@@ -95,6 +95,16 @@ struct SnapPanel: View {
             .opacity(isOn ? 1 : 0.35)
 
             Divider()
+            LabeledContent("Turn by") {
+                Picker("Turn by", selection: $settings.turnDegrees) {
+                    ForEach([1, 5, 10, 15, 30, 45, 90], id: \.self) { Text("\($0)°").tag($0) }
+                }
+                .labelsHidden()
+                .tint(.primary)
+                .padding(.trailing, -10)
+            }
+            .frame(height: 31)
+            .disabled(!isOn)
             Toggle("Place on Whole Tiles", isOn: $settings.placesOnCells)
             Toggle("Mirror", isOn: Bindable(editor.modeling).isMirrored)
         }

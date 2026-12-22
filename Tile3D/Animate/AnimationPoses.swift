@@ -72,14 +72,43 @@ extension AnimationController {
 
     // MARK: Copying
 
-    var canPastePose: Bool { !copiedPose.isEmpty }
+    /// A pose with what it takes to fit it to another object that is built alike.
+    struct CopiedPose {
+        var object: UUID
+        var skeleton: Skeleton
+        var poses: [TrackTarget: Pose]
+        var names: [TrackTarget: String]
+    }
 
-    func copyPose() { copiedPose = wholePose }
+    var canPastePose: Bool { copiedPose != nil }
+
+    func copyPose() {
+        let project = editor.project
+        copiedPose = CopiedPose(
+            object: project.activeObjectID, skeleton: project.skeleton, poses: wholePose,
+            names: Dictionary(project.animatedParts.map { ($0.target, $0.name) }) { first, _ in first })
+    }
 
     func pastePose(isMirrored: Bool = false) {
+        guard let copiedPose else { return }
         pause()
-        let parts = Set(editor.project.animatedParts.map(\.target)), pose = copiedPose.filter { parts.contains($0.key) }
-        writeChanged(isMirrored ? editor.project.mirrored(pose) : pose)
+        let project = editor.project, parts = project.animatedParts
+        var pose = copiedPose.poses
+        if copiedPose.object != project.activeObjectID {
+            // Another object may stand differently and have another size.
+            let old = copiedPose.skeleton, new = project.skeleton
+            let turn = simd_float3x3(new.facing.turn * old.facing.turn.inverse), size = old.size > 0 && new.size > 0 ? new.size / old.size : 1
+            let places = Dictionary(parts.map { ($0.name, $0.target) }) { first, _ in first }
+            pose = Dictionary(pose.compactMap { target, pose in
+                guard let place = copiedPose.names[target].flatMap({ places[$0] }) else { return nil }
+                var pose = pose.turned(by: turn)
+                pose.translation *= size
+                return (place, pose)
+            }) { first, _ in first }
+        }
+        let known = Set(parts.map(\.target))
+        pose = pose.filter { known.contains($0.key) }
+        writeChanged(isMirrored ? project.mirrored(pose) : pose)
     }
 
     func mirrorPose() {
@@ -116,14 +145,14 @@ extension AnimationController {
     /// Poses the other arm or leg like the selected one.
     func mirrorSelection() {
         pause()
-        let pose = currentPose, axis = editor.project.skeleton.facing.mirrorAxis
-        writeChanged(Dictionary(mirrorableSelection.map { ($0.to, pose($0.from).mirrored(across: axis)) }) { first, _ in first })
+        let pose = currentPose, side = editor.project.skeleton.facing.side
+        writeChanged(Dictionary(mirrorableSelection.map { ($0.to, pose($0.from).mirrored(across: side)) }) { first, _ in first })
     }
 
     // MARK: Pins
 
     /// The last bones of all limbs that stay in place while the body moves.
-    var pins: Set<Int> { chosenPins ?? editor.project.skeleton.feet }
+    var pins: Set<Int> { chosenPins[editor.project.activeObjectID] ?? editor.project.skeleton.feet }
 
     /// The end of the limb that the selected bone belongs to, if it can be pinned.
     private var pinnableLimb: Int? {
@@ -139,11 +168,14 @@ extension AnimationController {
 
     func togglePin() {
         guard let limb = pinnableLimb else { return }
-        chosenPins = pins.symmetricDifference([limb])
+        chosenPins[editor.project.activeObjectID] = pins.symmetricDifference([limb])
     }
 }
 
 nonisolated extension Skeleton {
+    /// The distance between its outermost joints, from corner to corner.
+    var size: Float { ModelShape.Box(bones.flatMap { [$0.head, $0.tail] }).map { simd_length($0.size) } ?? 0 }
+
     /// The last bones of legs that can bend.
     var feet: Set<Int> {
         let skeleton = withRoles, roles: Set<BoneRole> = [.thigh, .shin, .foot, .frontThigh, .frontShin]

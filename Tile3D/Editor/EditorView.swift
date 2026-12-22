@@ -35,6 +35,7 @@ struct EditorView: View {
                         .padding(.horizontal, Metrics.margin)
                         .padding(.bottom, Metrics.margin)
                         .padding(.top, isNarrow ? 66 : 8)
+                        .onPreferenceChange(ModePanelFrame.self) { frame in MainActor.assumeIsolated { modePanel = frame } }
                     if !showsFlatSheet { CanvasNavigator(editor: editor).padding(Metrics.margin) }
                     SidePanels(editor: editor, modePanel: modePanel)
                         .padding(.horizontal, Metrics.margin)
@@ -43,15 +44,13 @@ struct EditorView: View {
                     if editor.mode == .model { CanvasTips(editor: editor).padding(.bottom, 84).frame(maxHeight: .infinity, alignment: .bottom) }
                 }
                 .transition(.opacity)
-                .onPreferenceChange(ModePanelFrame.self) { frame in MainActor.assumeIsolated { modePanel = frame } }
             }
         }
-        // Naming something must not push the tools around.
-        .ignoresSafeArea(.keyboard)
         .overlay(alignment: .top) {
             if isNarrow, !editor.hidesTools { modePicker.padding(.top, 8) }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .background { KeyboardGuard { editor.keyboardEdge = $0 } }
         .overlay(alignment: .top) { CanvasLabel(editor: editor).padding(.top, isNarrow ? 70 : 12) }
         .toolbar { toolbar }
         .toolbarRole(.editor)

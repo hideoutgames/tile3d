@@ -54,6 +54,30 @@ struct ProjectFileTests {
         #expect(FileManager.default.fileExists(atPath: item.url.appending(path: ProjectPackage.previewFile).path(percentEncoded: false)))
     }
 
+    /// Drawing the picture would make people wait in the middle of their work.
+    @Test func thePictureOnlyChangesWhenPeopleLeave() async throws {
+        let project = try #require(StarterScene.tower.open())
+        let item = try store.create(project, name: "Tower", preview: Renderer.thumbnail(of: project, size: 64))
+        let picture = item.url.appending(path: ProjectPackage.previewFile), first = try Data(contentsOf: picture)
+        let session = ProjectSession(file: ProjectFile(item.url), item: item)
+        #expect(await session.file.openProject())
+        let faces = session.file.document.project.allLayers.reduce(0) { $0 + $1.mesh.faces.count }
+        addBlock(session.editor, at: SIMD3(0, 9, 0))
+        try await Task.sleep(for: .milliseconds(50))
+        // This is what the system does from time to time.
+        #expect(await withCheckedContinuation { answer in session.file.autosave { answer.resume(returning: $0) } })
+        #expect(try Data(contentsOf: picture) == first)
+        #expect(try ProjectPackage.read(FileWrapper(url: item.url)).allLayers.reduce(0) { $0 + $1.mesh.faces.count } == faces + 6)
+        #expect(!session.file.hasUnsavedChanges)
+
+        await session.file.saveNow()
+        let second = try Data(contentsOf: picture)
+        #expect(second != first)
+        #expect(!session.file.hasUnsavedChanges)
+        await session.file.closeProject()
+        #expect(try Data(contentsOf: picture) == second)
+    }
+
     /// Starters bring a picture along. Nobody would see one before the first change otherwise.
     @Test func aKnownPictureIsSavedWithANewProject() throws {
         let project = try #require(StarterScene.tower.open())

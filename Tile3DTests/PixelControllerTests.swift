@@ -403,6 +403,34 @@ struct PixelControllerTests {
         #expect(editor.project.sheets[0].height == before.sheets[0].height)
     }
 
+    @Test func strokesRunFromOneObjectToTheNext() throws {
+        let start = makeBlocks()
+        var project = start.project, layer = project.layers[0]
+        layer.id = UUID()
+        layer.mesh.updateVertices(layer.mesh.vertices.indices) { $1.position += SIMD3(2, 0, -1) }
+        project.objects.append(SceneObject(name: "Second", layers: [layer]))
+        let editor = makeEditor(project), pixels = editor.pixels!
+        pixels.paintsOnModel = true
+        pixels.tool = .pencil
+        editor.camera = start.camera
+        step(editor) {
+            pixels.beginStroke(touch(SIMD3(0.5, 0.5, 1), editor))
+            pixels.moveStroke(touch(SIMD3(1.5, 0.5, 0), editor))
+            pixels.endStroke()
+        }
+        let offer = try #require(pixels.offer)
+        #expect(Set(offer.stroke.marks.keys.map(\.layer)) == [project.layers[0].id, layer.id])
+        step(editor) { pixels.acceptOffer() }
+        for object in editor.project.objects.indices {
+            let faces = zip(editor.project.objects[object].layers[0].mesh.faces, project.objects[object].layers[0].mesh.faces)
+            #expect(faces.contains { $0 != $1 })
+        }
+        #expect(editor.project.activeObjectID == project.activeObjectID)
+        editor.undo()
+        editor.undo()
+        #expect(editor.project.objects[1].layers[0].mesh.faces == layer.mesh.faces)
+    }
+
     @Test func theOfferGoesAwayAndDoesNotNag() {
         let editor = makeBlocks(), pixels = editor.pixels!
         for index in 0..<4 {

@@ -146,9 +146,9 @@ nonisolated extension Skeleton {
         case .upperArm, .wing: return -facing.forward
         default: break
         }
-        let heights = bones.flatMap { [$0.head.y, $0.tail.y] }
+        let heights = bones.flatMap { [dot($0.head, facing.up), dot($0.tail, facing.up)] }
         let low = heights.min() ?? 0, high = heights.max() ?? 0
-        let isLeg = line.y < -0.5 && last.tail.y < low + (high - low) * 0.2
+        let isLeg = dot(line, facing.up) < -0.5 && dot(last.tail, facing.up) < low + (high - low) * 0.2
         return isLeg ? facing.forward : -facing.forward
     }
 

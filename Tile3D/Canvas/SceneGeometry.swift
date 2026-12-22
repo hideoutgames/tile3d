@@ -156,6 +156,8 @@ struct SheetTexture {
     let lastLevel: Float
     /// One for every tile, row by row.
     private(set) var surfaces: [Surface]
+    /// Changes when pixels may have appeared or vanished. Shadows do not depend on anything else.
+    private(set) var shape = Revision()
     private let tileSize: Int
     private let columns: Int
 
@@ -185,7 +187,13 @@ struct SheetTexture {
             of: image, tileSize: tileSize,
             in: PixelRect(x: tiles.x * tileSize, y: tiles.y * tileSize, width: tiles.width * tileSize, height: tiles.height * tileSize).intersection(image.bounds))
         if glass == nil, changed.contains(.glass) { return false }
-        for (index, surface) in changed.enumerated() { surfaces[(tiles.y + index / tiles.width) * columns + tiles.x + index % tiles.width] = surface }
+        var isStillSolid = true
+        for (index, surface) in changed.enumerated() {
+            let tile = (tiles.y + index / tiles.width) * columns + tiles.x + index % tiles.width
+            if surface != .solid || surfaces[tile] != .solid { isStillSolid = false }
+            surfaces[tile] = surface
+        }
+        if !isStillSolid { shape = Revision() }
         upload(image, in: area, commands: commands)
         return true
     }

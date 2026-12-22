@@ -23,6 +23,22 @@ struct PanelTests {
         #expect(both[1] == CGRect(x: 828, y: 272, width: 272, height: 328))
     }
 
+    @Test func onlyAKeyboardAtTheBottomCounts() {
+        let window = CGRect(x: 0, y: 0, width: 1180, height: 820)
+        #expect(KeyboardGuardView.edge(of: CGRect(x: 0, y: 420, width: 1180, height: 400), in: window) == 420)
+        #expect(KeyboardGuardView.edge(of: CGRect(x: -20, y: 420, width: 1366, height: 400), in: window) == 420)
+        #expect(KeyboardGuardView.edge(of: CGRect(x: 0, y: 820, width: 1180, height: 400), in: window) == nil)
+        #expect(KeyboardGuardView.edge(of: CGRect(x: 700, y: 300, width: 320, height: 260), in: window) == nil)
+    }
+
+    @Test func theKeyboardOnlyLiftsWhatItCovers() {
+        let frame = CGRect(x: 800, y: 400, width: 272, height: 200)
+        #expect(PanelLayout.lifted(frame, above: nil) == frame)
+        #expect(PanelLayout.lifted(frame, above: 620) == frame)
+        #expect(PanelLayout.lifted(frame, above: 340) == CGRect(x: 800, y: 140, width: 272, height: 200))
+        #expect(PanelLayout.lifted(frame, above: 150) == CGRect(x: 800, y: 0, width: 272, height: 150))
+    }
+
     @Test func aFullColumnStartsANewOne() {
         let result = frames([small, tall], below: CGRect(x: 828, y: 0, width: 272, height: 480))
         #expect(result.map(\.minX) == [544, 544])

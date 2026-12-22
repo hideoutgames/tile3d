@@ -34,12 +34,13 @@ struct SkyView: View {
     var isTurnable = false
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    @Environment(\.isCovered) private var isCovered
 
     var body: some View {
         let colors = Backdrop.colors(scheme)
         ZStack(alignment: .top) {
             colors[0]
-            SkyCanvas(sky: sky, color: colors[0], isDark: scheme == .dark, scroll: scroll, isTurnable: isTurnable, isStill: reduceMotion)
+            SkyCanvas(sky: sky, color: colors[0], isDark: scheme == .dark, scroll: scroll, isTurnable: isTurnable, isStill: reduceMotion || isCovered)
                 .frame(height: height)
             // Lighter toward the horizon, where it also softens the end of the canvas.
             LinearGradient(colors: [colors[1].opacity(0), colors[1]], startPoint: .top, endPoint: .bottom)

@@ -87,11 +87,14 @@ final class RigController: CanvasController {
     /// The bones that the weights of each object were worked out for.
     @ObservationIgnored var solvedFor: [UUID: SolvedWeights] = [:]
     @ObservationIgnored var knownBones: Set<Int> = []
+    /// The object that everything here is about.
+    @ObservationIgnored private var object: UUID
     @ObservationIgnored var cachedPieces: [UUID: (revision: Revision, pieces: [[Int]])] = [:]
     @ObservationIgnored var cachedColors: [UUID: (key: [AnyHashable], mesh: Mesh)] = [:]
 
     init(editor: Editor) {
         self.editor = editor
+        object = editor.project.activeObjectID
         tool = editor.project.hasRig ? .select : .add
         knownBones = Set(editor.project.skeleton.bones.map(\.id))
     }
@@ -130,7 +133,18 @@ final class RigController: CanvasController {
         ring = nil
     }
 
+    private func continueWithActiveObject() {
+        object = editor.project.activeObjectID
+        stopTest()
+        (selection, renaming, ghost, ring) = (nil, nil, nil, nil)
+        (chainStart, trail) = (nil, [])
+        knownBones = Set(skeleton.bones.map(\.id))
+        if skeleton.isEmpty { tool = .add } else if tool == .add { tool = .select }
+        if editor.mode == .rig { prepare() }
+    }
+
     func validate() {
+        if editor.project.activeObjectID != object { continueWithActiveObject() }
         let ids = Set(skeleton.bones.map(\.id))
         let added = ids.subtracting(knownBones).max()
         knownBones = ids
@@ -140,7 +154,7 @@ final class RigController: CanvasController {
         if ids.isEmpty, tool != .add { tool = .add }
         if tool == .paint, selection == nil { selectFirst() }
         // Weights that were worked out after a change are not part of the history, so they do not come back with undo.
-        if let solved = solvedFor[editor.project.activeObjectID], solved != SolvedWeights(editor.project) { updateWeights() }
+        if let solved = solvedFor[editor.project.activeObjectID], !solved.fit(skeleton) { updateWeights() }
         guard tool == .add else { return }
         if let added {
             if let chainStart { trail.append(chainStart) }
@@ -179,6 +193,7 @@ final class RigController: CanvasController {
 
     func tap(_ touch: CanvasTouch) {
         ghost = nil
+        if let other = otherObject(touch) { return editor.continueWith(other) }
         switch tool {
         case .select: selection = skeleton.pick(at: touch.location, camera: touch.camera, size: touch.size)
         case .add: placeJoint(touch)
@@ -186,6 +201,17 @@ final class RigController: CanvasController {
         case .paint: paintOnce(touch)
         case .test: selection = testGrab(touch).map { BoneSelection(bone: $0.bone) }
         }
+    }
+
+    /// Another object under a finger, unless there is something of this one that the finger can mean.
+    private func otherObject(_ touch: CanvasTouch) -> UUID? {
+        let isTaken = switch tool {
+        case .select: skeleton.pick(at: touch.location, camera: touch.camera, size: touch.size) != nil
+        case .add: isInChain || skeleton.pickJoint(at: touch.location, camera: touch.camera, size: touch.size) != nil
+        case .paint: false
+        case .test: testGrab(touch) != nil
+        }
+        return isTaken ? nil : editor.object(inFrontOfActive: touch.ray)
     }
 
     func canGrab(_ touch: CanvasTouch) -> Bool {

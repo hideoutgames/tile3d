@@ -32,6 +32,20 @@ nonisolated struct EdgeTable: Sendable {
 
     private static func key(_ a: UInt64, _ b: UInt64) -> UInt64 { min(a, b) << 32 | max(a, b) }
 
+    /// Every edge once, with the first two faces that use it.
+    var pairs: [(edge: Edge, faces: (Int, Int?))] {
+        var result: [(edge: Edge, faces: (Int, Int?))] = []
+        var start = 0
+        while start < entries.count {
+            var end = start + 1
+            while end < entries.count, entries[end].key == entries[start].key { end += 1 }
+            let key = entries[start].key
+            result.append((Edge(Int(key >> 32), Int(key & 0xFFFF_FFFF)), (Int(entries[start].face), end > start + 1 ? Int(entries[start + 1].face) : nil)))
+            start = end
+        }
+        return result
+    }
+
     func uses(of edge: Edge) -> [Use] {
         let key = Self.key(UInt64(edge.a), UInt64(edge.b))
         var low = 0, high = entries.count

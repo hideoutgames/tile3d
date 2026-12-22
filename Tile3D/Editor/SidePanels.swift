@@ -27,6 +27,7 @@ struct SidePanels: View {
         ZStack(alignment: .topLeading) {
             Color.clear
             ForEach(Array(zip(kinds, frames)), id: \.0) { kind, place in
+                let place = PanelLayout.lifted(place, above: editor.keyboardEdge.map { $0 - PanelLayout.gap - frame.minY })
                 panel(kind)
                     .frame(width: place.width, height: place.height)
                     .offset(x: place.minX, y: place.minY)
@@ -34,9 +35,11 @@ struct SidePanels: View {
             }
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+        .onChange(of: frames.map(\.minX).min().map { $0 + frame.minX }, initial: true) { editor.pixels.sidePanelEdge = $1 }
         .animation(.snappy(duration: 0.28), value: kinds)
         .animation(.snappy(duration: 0.28), value: modePanel)
         .animation(.snappy(duration: 0.28), value: settings.foldsPanels)
+        .animation(.snappy(duration: 0.28), value: editor.keyboardEdge)
     }
 
     @ViewBuilder private func panel(_ kind: Kind) -> some View {
@@ -54,7 +57,7 @@ struct SidePanels: View {
         switch kind {
         case .layers:
             let rows = editor.mode == .pixel ? editor.pixels.sheet?.layers.count ?? 1 : editor.project.layers.count + editor.project.objects.count
-            let ideal = editor.mode == .pixel ? CGFloat(rows) * 57 + 118 : CGFloat(rows) * 44 + 54
+            let ideal = editor.mode == .pixel ? CGFloat(rows) * 44 + 108 : CGFloat(rows) * 44 + 54
             return PanelLayout.Height(least: 170, ideal: min(max(ideal, 170), 420))
         case .library:
             return PanelLayout.Height(least: 230, ideal: 460)
@@ -115,6 +118,13 @@ nonisolated struct PanelLayout {
             y = frame.maxY + gap
         }
         return result
+    }
+
+    /// Moves a panel up, and makes it shorter when it has to be, so that the keyboard does not cover it.
+    static func lifted(_ frame: CGRect, above edge: CGFloat?) -> CGRect {
+        guard let edge, frame.maxY > edge else { return frame }
+        let height = min(frame.height, max(edge, 0))
+        return CGRect(x: frame.minX, y: max(edge - height, 0), width: frame.width, height: height)
     }
 }
 

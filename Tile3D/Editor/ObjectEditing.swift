@@ -97,12 +97,12 @@ extension Editor {
 
     // MARK: Finding
 
-    /// The closest visible object that a ray hits, other than the active one.
-    func otherObject(hitBy ray: Ray) -> (id: UUID, distance: Float)? {
-        var best: (id: UUID, distance: Float)?
+    /// The closest object that a ray hits, other than the active one. Locked layers let it through, like everywhere.
+    func otherObject(hitBy ray: Ray) -> (id: UUID, layer: ModelLayer, face: Int, distance: Float)? {
+        var best: (id: UUID, layer: ModelLayer, face: Int, distance: Float)?
         for object in project.objects where object.isVisible && object.id != project.activeObjectID {
-            for layer in object.layers where layer.isVisible {
-                if let hit = layer.mesh.hit(ray), hit.distance < best?.distance ?? .infinity { best = (object.id, hit.distance) }
+            for layer in object.layers where layer.isEditable {
+                if let hit = layer.mesh.hit(ray), hit.distance < best?.distance ?? .infinity { best = (object.id, layer, hit.face, hit.distance) }
             }
         }
         return best

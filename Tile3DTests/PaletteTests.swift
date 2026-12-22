@@ -71,6 +71,24 @@ struct PaletteTests {
         }
     }
 
+    @Test func shadingKeepsTheHueInAnUnsortedPalette() {
+        // Colors in the order in which they were found on a sheet. The brown right above the slate is no step of it.
+        let found = ["CB815E", "6F3E43", "AB6158", "F4AC66", "ECB06E", "C88563", "F3D8B4", "DFDFDF",
+                     "565656", "AEAFB0", "FFFFFF", "9FA5BD", "434A5F", "727890", "DCE1E7"].compactMap(RGBA.init(hex:))
+        let steps = PaletteSteps(found), slate = [found[12], found[13], found[11], found[14]]
+        for (dark, light) in zip(slate, slate.dropFirst()) { #expect(steps.step(from: dark, lighter: true) == light) }
+        #expect(steps.step(from: slate[2], lighter: false) == slate[1] && steps.step(from: slate[1], lighter: false) == slate[0])
+        // Orange gets darker as brown, although a gray is right below it.
+        #expect(steps.step(from: found[0], lighter: false) == found[2] && steps.step(from: found[2], lighter: false) == found[1])
+    }
+
+    @Test func shadingWalksAlongRampsInRows() {
+        let steps = PaletteSteps(BuiltInPalette.all[1].colors), row = BuiltInPalette.all[1].colors.prefix(8)
+        for (dark, light) in zip(row, row.dropFirst()) {
+            #expect(steps.step(from: dark, lighter: true) == light && steps.step(from: light, lighter: false) == dark)
+        }
+    }
+
     @Test func shadingStopsAtTheEndsAndKeepsOpacity() {
         let steps = PaletteSteps([.black, RGBA(r: 128, g: 128, b: 128, a: 255), .white])
         #expect(steps.step(from: .white, lighter: true) == .white)
