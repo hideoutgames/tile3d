@@ -242,6 +242,31 @@ struct GlassPicker<Value: Hashable>: View {
     }
 }
 
+/// A switch in a glass bar: a tinted symbol on the same soft background as the choice in a `GlassPicker`.
+struct BarToggleStyle: ToggleStyle {
+    var height: CGFloat = 44
+
+    func makeBody(configuration: Configuration) -> some View {
+        let isOn = configuration.isOn
+        Button {
+            withAnimation(.snappy(duration: 0.22)) { configuration.isOn.toggle() }
+        } label: {
+            configuration.label
+                .labelStyle(.iconOnly)
+                .font(.system(size: 17, weight: .medium))
+                .symbolVariant(isOn ? .fill : .none)
+                .foregroundStyle(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                // The whole height of the bar reacts to a finger.
+                .frame(width: 46, height: height)
+                .background { Capsule().fill(.primary.opacity(isOn ? 0.09 : 0)).padding(.vertical, 5) }
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
 /// A plain symbol button for use inside a glass bar or panel.
 struct BarButton: View {
     let title: LocalizedStringResource
