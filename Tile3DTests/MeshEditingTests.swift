@@ -352,6 +352,33 @@ struct ShapingTests {
     }
 }
 
+struct BoneTests {
+    /// Tiles that follow a bone as a whole keep it, and whatever grows out of them follows it too.
+    @Test func partsOfATileFollowItsBone() {
+        var mesh = box(2, 1, 1)
+        mesh.updateFaces { $1.bone = 5 }
+        var cut = mesh
+        cut.apply(cut.cut(face: 0, corner: 0, at: 0.5, isLoop: true, edges: EdgeTable(cut)))
+        #expect(cut.faces.count > mesh.faces.count)
+        #expect(cut.faces.allSatisfy { $0.bone == 5 })
+        var beveled = mesh
+        beveled.bevel(Set(mesh.uniqueEdges), by: 0.2)
+        #expect(beveled.faces.allSatisfy { $0.bone == 5 })
+        var pulled = mesh
+        pulled.push(mesh.faces { _, normal in normal.y > 0.9 }, by: SIMD3(0, 1.5, 0), tile: 1)
+        #expect(pulled.faces.count == 10 + 12)
+        #expect(pulled.faces.allSatisfy { $0.bone == 5 })
+        var filled = mesh
+        filled.removeFaces(mesh.faces { _, normal in normal.y > 0.9 })
+        filled.fill(filled.hole(at: EdgeTable(filled).borders[0])!, tile: 1)
+        #expect(filled.isClosed)
+        #expect(filled.faces.allSatisfy { $0.bone == 5 })
+        // Another picture on a tile changes nothing about it.
+        box(SIMD3(2, 1, 1), in: &mesh)
+        #expect(mesh.faces.allSatisfy { $0.bone == 5 })
+    }
+}
+
 struct SelectingTests {
     @Test func areasStopAtCorners() {
         let mesh = box(3, 2, 4)

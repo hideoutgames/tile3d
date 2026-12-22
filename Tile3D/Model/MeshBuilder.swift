@@ -121,6 +121,9 @@ nonisolated struct MeshBuilder {
                 drop(known)
                 return nil
             }
+            // A new picture on an old tile leaves it with its bone.
+            var face = face
+            if face.bone < 0 { face.bone = faces[known].bone }
             faces[known] = face
             return known
         }

@@ -65,7 +65,7 @@ nonisolated extension Mesh {
         }
         edit { vertices, faces in
             vertices = points
-            faces += plans.map { Face(corners: $0, uv: .zero, sheet: owner.sheet) }
+            faces += plans.map { Face(corners: $0, bone: owner.bone, uv: .zero, sheet: owner.sheet) }
         }
         for face in start..<faces.count { fitTexture(of: face, to: owner.uvBounds) }
         weld()
@@ -135,11 +135,13 @@ nonisolated extension Mesh {
                     let corners = [SIMD2(x, y), SIMD2(x + 1, y), SIMD2(x + 1, y + 1), SIMD2(x, y + 1)].map {
                         points[0] + (axes.right * Float($0.x) + axes.up * Float($0.y)) * tile
                     }
-                    if let face = setFace(corners, uv: [.zero, .zero, .zero, .zero], sheet: owner.sheet) { fitTexture(of: face, to: owner.uvBounds) }
+                    guard let face = setFace(corners, uv: [.zero, .zero, .zero, .zero], sheet: owner.sheet) else { continue }
+                    fitTexture(of: face, to: owner.uvBounds)
+                    update(face: face) { $0.bone = owner.bone }
                 }
             }
         } else if hole.count <= 4 {
-            var face = Face(corners: SIMD4(repeating: -1), uv: .zero, sheet: owner.sheet)
+            var face = Face(corners: SIMD4(repeating: -1), bone: owner.bone, uv: .zero, sheet: owner.sheet)
             for (slot, vertex) in hole.enumerated() { face[slot] = vertex }
             edit { $1.append(face) }
             fitTexture(of: start, to: owner.uvBounds)
@@ -151,7 +153,7 @@ nonisolated extension Mesh {
                 let place = (flat[index] - low) / size
                 return FaceCorner(vertex: hole[index], uv: SIMD2(simd_mix(area.min.x, area.max.x, place.x), simd_mix(area.max.y, area.min.y, place.y)), tint: .white)
             }
-            let pieces = Self.pieces(of: corners, sheet: owner.sheet) { position($0) }
+            let pieces = Self.pieces(of: corners, from: owner) { position($0) }
             edit { $1 += pieces }
         }
         return Set(start..<faces.count)
@@ -168,7 +170,7 @@ nonisolated extension Mesh {
         let ends = Set(sharp.flatMap { [$0.a, $0.b] })
         let mesh = self
         var points: [SIMD2<Int>: Int] = [:]
-        var strips: [Edge: [(start: FaceCorner, end: FaceCorner, outer: (FaceCorner, FaceCorner), sheet: UUID, from: Int)]] = [:]
+        var strips: [Edge: [(start: FaceCorner, end: FaceCorner, outer: (FaceCorner, FaceCorner), face: Face, from: Int)]] = [:]
         /// Sides of the small openings that are left where strips meet, by the vertex that was there.
         var openings: [Int: [(from: Int, to: Int)]] = [:]
         var sources: [Int: (face: Face, corner: Int)] = [:]
@@ -227,9 +229,9 @@ nonisolated extension Mesh {
                 for corner in 0..<count {
                     let after = (corner + 1) % count, edge = Edge(face[corner], face[after])
                     guard sharp.contains(edge) else { continue }
-                    strips[edge, default: []].append((emitted[corner].last!, emitted[after].first!, (face.corner(corner), face.corner(after)), face.sheet, face[corner]))
+                    strips[edge, default: []].append((emitted[corner].last!, emitted[after].first!, (face.corner(corner), face.corner(after)), face, face[corner]))
                 }
-                result += Self.pieces(of: emitted.flatMap(\.self), sheet: face.sheet) { vertices[$0].position }
+                result += Self.pieces(of: emitted.flatMap(\.self), from: face) { vertices[$0].position }
             }
 
             firstNew = result.count
@@ -238,7 +240,7 @@ nonisolated extension Mesh {
                 // The strip shows the band that was cut off the first face.
                 var outer = near.outer
                 (outer.0.vertex, outer.1.vertex) = (far.end.vertex, far.start.vertex)
-                result.append(Face([near.end, near.start, outer.0, outer.1], sheet: near.sheet))
+                result.append(Face([near.end, near.start, outer.0, outer.1], from: near.face))
                 let other = near.from == edge.a ? edge.b : edge.a
                 openings[near.from, default: []].append((far.end.vertex, near.start.vertex))
                 openings[other, default: []].append((near.end.vertex, far.start.vertex))
@@ -259,7 +261,7 @@ nonisolated extension Mesh {
                     corner.vertex = vertex
                     return corner
                 }
-                result += Self.pieces(of: corners, sheet: source.face.sheet) { vertices[$0].position }
+                result += Self.pieces(of: corners, from: source.face) { vertices[$0].position }
             }
             faces = result
         }

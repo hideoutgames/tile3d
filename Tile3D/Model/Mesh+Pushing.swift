@@ -184,7 +184,8 @@ private nonisolated struct Pull {
             // Rows count from the edge, so a wall that was shortened first ends on a row unless tiles have odd sizes.
             guard end > done + Mesh.weldDistance else { continue }
             let share = (end - start) / tile
-            var face = Face(corners: SIMD4(repeating: -1), uv: .zero, sheet: pattern.sheet)
+            var face = Face(corners: SIMD4(repeating: -1), uv: .zero, sheet: pattern.source.sheet)
+            face.bone = pattern.source.bone
             let corners = [
                 (copy(edge.from, row: row), pattern.start.from), (copy(edge.to, row: row), pattern.start.to),
                 (copy(edge.to, row: row + 1), simd_mix(pattern.start.to, pattern.end.to, SIMD2(repeating: share))),
@@ -201,12 +202,12 @@ private nonisolated struct Pull {
     private typealias Side = (from: SIMD2<Float>, to: SIMD2<Float>)
 
     /// What one full row shows: the tile of the wall behind the edge, or else the tile of the face that moves.
-    private func pattern(for edge: Rim, continues: Bool) -> (sheet: UUID, start: Side, end: Side) {
+    private func pattern(for edge: Rim, continues: Bool) -> (source: Face, start: Side, end: Side) {
         let source = continues ? sourceBehind(edge) : wall(from: edge, along: -direction, avoiding: [edge.owner])
             .map { (face: $0.face, from: ($0.corner + 1) % 4, to: $0.corner, farFrom: ($0.corner + 2) % 4, farTo: ($0.corner + 3) % 4) }
         if let source {
             let face = mesh.faces[source.face]
-            return (face.sheet, (face.uv(at: source.farFrom), face.uv(at: source.farTo)), (face.uv(at: source.from), face.uv(at: source.to)))
+            return (face, (face.uv(at: source.farFrom), face.uv(at: source.farTo)), (face.uv(at: source.from), face.uv(at: source.to)))
         }
         // Lay the tile onto a wall of full height so that it reads upright.
         let owner = mesh.faces[edge.owner], area = owner.uvBounds
@@ -216,7 +217,7 @@ private nonisolated struct Pull {
             faces: [Face(corners: continues ? SIMD4(1, 0, 3, 2) : SIMD4(0, 1, 2, 3), uv: .zero, sheet: owner.sheet)])
         wall.fitTexture(of: 0, to: area)
         let uv = (0..<4).map { vertex in wall.faces[0].uv(at: wall.faces[0].indices.firstIndex(of: vertex)!) }
-        return (owner.sheet, (uv[0], uv[1]), (uv[3], uv[2]))
+        return (owner, (uv[0], uv[1]), (uv[3], uv[2]))
     }
 
     /// The face that an edge belongs to, when it runs straight on in the direction of the pull.
