@@ -14,16 +14,15 @@ struct ObjectTests {
         project.layers[0].mesh.addBlock(at: place, size: 1, uv: { _ in Self.uv }, sheet: sheet)
     }
 
-    /// A block in the middle, and a second object with two blocks that stands three tiles to the right and is turned by a quarter.
+    /// A block in the middle, and a second object with two blocks that stands three tiles to the right.
     private func pair() -> Project {
         var project = Project.starter()
         block(in: &project)
         let first = project.activeObjectID
-        var other = SceneObject.empty(named: "Tower")
-        (other.position, other.turn) = (SIMD3(3, 0, 1), .pi / 2)
-        project.add(other)
-        block(in: &project)
-        block(at: SIMD3(0, 1, 0), in: &project)
+        project.add(.empty(named: "Tower"))
+        block(at: SIMD3(3, 0, 0), in: &project)
+        block(at: SIMD3(3, 1, 0), in: &project)
+        project.updateObject(project.activeObjectID) { $0.origin = SIMD3(3.5, 0, 0.5) }
         project.activate(first)
         return project
     }
@@ -48,7 +47,7 @@ struct ObjectTests {
         let loaded = try ProjectPackage.read(ProjectPackage.write(project))
         #expect(loaded.objects.map(\.name) == project.objects.map(\.name))
         #expect(loaded.activeObjectID == project.activeObjectID)
-        #expect(loaded.objects[1].position == SIMD3(3, 0, 1) && loaded.objects[1].turn == .pi / 2)
+        #expect(loaded.objects[1].origin == SIMD3(3.5, 0, 0.5))
         #expect(loaded.objects[1].layers[0].mesh.faces.count == 10)
     }
 
@@ -72,20 +71,54 @@ struct ObjectTests {
         #expect(project.objects.map(\.id) == [ids[1]])
     }
 
-    @Test func placesFollowFromBothSides() throws {
-        var project = pair()
-        let tower = project.objects[1]
-        // A quarter turn to the left takes x to negative z.
-        let corner = project.placement(of: tower).transform(point: SIMD3(1, 0, 0))
-        #expect(distance(corner, SIMD3(3, 0, 0)) < 1e-5)
+    @Test func aloneAnObjectStandsInTheMiddle() throws {
+        let project = pair(), tower = project.objects[1].id
         let bounds = try #require(project.sceneBounds)
-        #expect(distance(bounds.min, SIMD3(0, 0, 0)) < 1e-5 && distance(bounds.max, SIMD3(4, 2, 1)) < 1e-5)
-        project.activate(tower.id)
-        let back = project.placement(of: project.objects[0]).transform(point: SIMD3(3, 0, 0))
-        #expect(distance(back, SIMD3(1, 0, 0)) < 1e-5)
+        #expect(bounds.min == .zero && bounds.max == SIMD3(4, 2, 1))
         #expect(project.merged().layers.flatMap(\.mesh.faces).count == 16)
-        let alone = project.isolating(tower.id)
-        #expect(alone.objects.count == 1 && alone.activeObject.position == .zero && alone.activeObject.turn == 0)
+        let alone = project.isolating(tower)
+        #expect(alone.objects.count == 1 && alone.activeObject.origin == .zero)
+        #expect(alone.bounds?.min == SIMD3(-0.5, 0, -0.5) && alone.bounds?.max == SIMD3(0.5, 2, 0.5))
+    }
+
+    @Test func turningByRightAnglesStaysOnTheGrid() throws {
+        var tower = pair().objects[1]
+        let quarter = simd_float4x4(translation: .zero, rotation: simd_quatf(angle: .pi / 2, axis: .up))
+        let before = tower.layers[0].mesh.vertices
+        for turn in 1...4 {
+            tower.transform(by: .around(tower.origin, quarter))
+            #expect(tower.origin == SIMD3(3.5, 0, 0.5))
+            if turn < 4 { #expect(tower.layers[0].mesh.vertices.allSatisfy { ($0.position * 16).rounded(.toNearestOrAwayFromZero) == $0.position * 16 }) }
+        }
+        #expect(tower.layers[0].mesh.vertices == before)
+    }
+
+    @Test func mirroringKeepsTheOutsideOutside() throws {
+        var tower = pair().objects[1]
+        tower.transform(by: simd_float4x4(scale: SIMD3(-1, 1, 1)))
+        let mesh = tower.layers[0].mesh, middle = SIMD3<Float>(-3.5, 1, 0.5)
+        for face in mesh.faces.indices { #expect(dot(mesh.normal(of: face), mesh.center(of: face) - middle) > 0) }
+    }
+
+    @Test func bonesAndMotionsTurnAlong() throws {
+        var project = pair()
+        let bone = project.skeleton.add(parent: nil, head: .zero, tail: .up)
+        project.layers[0].mesh.updateVertices(project.layers[0].mesh.vertices.indices) { $1.setWeight(1, of: bone) }
+        var clip = Clip(name: "Nod", frameCount: 10)
+        let pose = Pose(translation: SIMD3(0.5, 0, 0), rotation: simd_quatf(angle: 0.8, axis: .right))
+        clip.updateTrack(.bone(bone)) { $0.setKey(Keyframe(frame: 0, pose: pose)) }
+        project.clips = [clip]
+        let object = project.activeObject
+        for angle in [Float.pi / 2, .pi / 6] {
+            let turn = simd_float4x4(translation: SIMD3(2, 0, 1), rotation: simd_quatf(angle: angle, axis: simd_normalize(SIMD3(0.2, 1, 0.1))))
+            var turned = object
+            turned.transform(by: turn)
+            let before = object.skeleton.skinMatrices { _ in object.clips[0].pose(of: .bone(bone), at: 0) }[0]
+            let after = turned.skeleton.skinMatrices { _ in turned.clips[0].pose(of: .bone(bone), at: 0) }[0]
+            for (old, new) in zip(object.layers[0].mesh.vertices, turned.layers[0].mesh.vertices) {
+                #expect(distance(turn.transform(point: before.transform(point: old.position)), after.transform(point: new.position)) < 1e-4)
+            }
+        }
     }
 
     @Test func sheetsAreSharedByAllObjects() {
@@ -96,16 +129,6 @@ struct ObjectTests {
         project.swapSheet(old, for: new.id, inLayers: Set(project.allLayers.map(\.id)))
         #expect(project.usedSheets == [new.id])
         #expect(project.objects[1].layers[0].mesh.faces[0].uvBounds.max == SIMD2(32, 32))
-    }
-
-    @Test func switchingObjectsKeepsTheView() throws {
-        let editor = Editor(document: ProjectDocument(project: pair()))
-        let size = CGSize(width: 1000, height: 700), tower = editor.project.objects[1]
-        let before = try #require(editor.camera.project(editor.project.placement(of: tower).transform(point: SIMD3(0, 2, 0)), in: size))
-        editor.activate(tower.id)
-        #expect(editor.project.activeObjectID == tower.id)
-        let after = try #require(editor.camera.project(SIMD3(0, 2, 0), in: size))
-        #expect(hypot(before.x - after.x, before.y - after.y) < 0.01)
     }
 
     @Test func otherObjectsCanBeTouched() throws {
@@ -122,6 +145,54 @@ struct ObjectTests {
         #expect(editor.project.objects.count == 3)
         #expect(Set(editor.project.allLayers.map(\.id)).count == 3)
         #expect(editor.project.activeObject.name == "Tower 2")
+        // Without a movement to repeat, the copy is in the same place.
+        #expect(editor.project.activeObject.bounds?.min == editor.project.objects[1].bounds?.min)
+    }
+
+    /// A petal that is copied, turned by 36 degrees around the middle of a flower, and copied again and again.
+    @Test func copiesRepeatTheLastMovement() throws {
+        let settings = CanvasSettings.shared, old = settings.repeatsMovement
+        defer { settings.repeatsMovement = old }
+        settings.repeatsMovement = true
+        let editor = Editor(document: ProjectDocument(project: pair()))
+        let turn = simd_float4x4(translation: .zero, rotation: simd_quatf(angle: .pi / 5, axis: .forward)), rise = simd_float4x4(translation: SIMD3(0, 0, 5.0 / 16))
+        editor.duplicateObject(editor.project.objects[1].id)
+        editor.transformObjects([editor.project.activeObjectID], by: turn)
+        editor.transformObjects([editor.project.activeObjectID], by: rise)
+        for _ in 2..<10 { editor.duplicateObject(editor.project.activeObjectID) }
+        let petals = editor.project.objects.filter { $0.name.hasPrefix("Tower") }
+        #expect(petals.count == 10)
+        let first = petals[0].layers[0].mesh.vertices, step = rise * turn
+        var movement = matrix_identity_float4x4
+        for petal in petals {
+            for (a, b) in zip(first, petal.layers[0].mesh.vertices) { #expect(distance(movement.transform(point: a.position), b.position) < 1e-3) }
+            movement = step * movement
+        }
+        settings.repeatsMovement = false
+        let last = editor.project.activeObject
+        editor.duplicateObject(last.id)
+        #expect(editor.project.activeObject.layers[0].mesh.vertices == last.layers[0].mesh.vertices)
+    }
+
+    @Test func objectsCanBeCopiedToAnotherProject() throws {
+        let first = Editor(document: ProjectDocument(project: pair()))
+        first.copyObjects([first.project.objects[1].id])
+        let second = Editor(document: ProjectDocument(project: .tileSet()))
+        #expect(second.canPasteObjects)
+        let pasted = second.pasteObjects()
+        #expect(pasted.count == 1 && second.project.objects.count == 2 && second.project.sheets.count == 2)
+        #expect(second.project.activeObject.layers[0].mesh.faces.count == 10)
+        #expect(second.project.sheet(second.project.activeObject.layers[0].mesh.faces[0].sheet) != nil)
+        // A second one stands beside the first.
+        second.pasteObjects()
+        #expect(second.project.activeObject.bounds?.min.x == 4)
+        UIPasteboard.general.items = []
+    }
+
+    @Test func joiningPutsAllLayersIntoOneObject() {
+        var project = pair()
+        project.joinObjects(project.objects.map(\.id))
+        #expect(project.objects.count == 1 && project.layers.count == 2)
     }
 
     @Test func allObjectsAreDrawn() throws {

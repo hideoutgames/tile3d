@@ -104,7 +104,6 @@ final class Editor {
         undoManager?.registerUndo(withTarget: self) { editor in
             let current = editor.document.project
             editor.document.project = memory.restored(from: current)
-            editor.keepView(from: current.activeObject)
             editor.registerUndo(current)
             editor.validate()
         }
@@ -308,6 +307,8 @@ final class CanvasSettings {
     /// New tiles land on whole cells instead of snapping steps.
     var placesOnCells = CanvasSettings.stored("canvas.cells", true) { didSet { store("canvas.cells", placesOnCells) } }
 
+    /// A duplicate is moved the way the object before it was moved.
+    var repeatsMovement = CanvasSettings.stored("objects.repeatsMovement", true) { didSet { store("objects.repeatsMovement", repeatsMovement) } }
     /// Panels that stay open next to the work.
     var showsLayers = CanvasSettings.stored("panel.layers", false) { didSet { store("panel.layers", showsLayers) } }
     var showsLibrary = CanvasSettings.stored("panel.library", false) { didSet { store("panel.library", showsLibrary) } }

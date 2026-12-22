@@ -2,15 +2,18 @@ import Foundation
 import simd
 
 extension SceneFrame {
-    /// Puts the other visible objects of the scene around the one that is being edited, so that everything after this sees one list of layers.
+    /// Puts the other visible objects of the scene next to the one that is being edited, so that everything after this sees one list of layers.
     mutating func addOtherObjects() {
-        let others = project.objects.enumerated().filter { $0.element.isVisible && $0.element.id != project.activeObjectID }
-        guard !others.isEmpty else { return }
-        for (index, object) in others {
-            let place = project.placement(of: object), offset = (index + 1) * 100_000
+        if let move = objectTransforms[project.activeObjectID] {
+            for layer in project.layers { layerTransforms[layer.id] = move * (layerTransforms[layer.id] ?? .identity) }
+        }
+        if !project.activeObject.isVisible { project.layers = [] }
+        for (index, object) in project.objects.enumerated() where object.isVisible && object.id != project.activeObjectID {
+            let offset = (index + 1) * 100_000, pose = objectPoses[object.id]
             var moves: [UUID: simd_float4x4] = [:]
-            if let pose = objectPoses[object.id] {
-                let alone = project.isolating(object.id)
+            if let pose {
+                var alone = project
+                alone.activate(object.id)
                 moves = alone.layerMatrices { pose(.layer($0)) }
                 if object.hasRig {
                     let rest = project.skeleton.bones.count
@@ -19,8 +22,9 @@ extension SceneFrame {
                 }
             }
             for var layer in object.layers where layer.isVisible {
-                layer.mesh = MovedBones.mesh(of: layer, by: offset, isPosed: objectPoses[object.id] != nil)
-                layerTransforms[layer.id] = moves[layer.id].map { place * $0 } ?? place
+                layer.mesh = MovedBones.mesh(of: layer, by: offset, isPosed: pose != nil)
+                let own = moves[layer.id]
+                if let move = objectTransforms[object.id] { layerTransforms[layer.id] = move * (own ?? .identity) } else { layerTransforms[layer.id] = own }
                 project.layers.append(layer)
             }
         }
