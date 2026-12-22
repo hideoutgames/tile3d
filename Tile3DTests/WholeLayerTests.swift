@@ -264,6 +264,20 @@ import UIKit
         #expect(project.objects.count == 1 && project.layers.count == 3)
     }
 
+    @Test func mirroringKeepsTilesFacingOutward() throws {
+        var arm = layer("Arm", SIMD3(2, 1, 1), at: SIMD3(1, 0, 0))
+        arm.pivot = SIMD3(0.5, 0, 0.5)
+        setLayers([layer("Body", at: .zero), arm])
+        modeling.select(layers: [arm.id])
+        inOneStep { modeling.mirrorWhole(axis: 0) }
+        #expect(try low(arm.id) == SIMD3(-2, 0, 0))
+        #expect(project.layers[0].mesh.bounds?.min == .zero)
+        let mesh = try find(arm.id).mesh, middle = SIMD3<Float>(-1, 0.5, 0.5)
+        #expect(mesh.faces.indices.allSatisfy { dot(mesh.normal(of: $0), mesh.center(of: $0) - middle) > 0 })
+        editor.undo()
+        #expect(try low(arm.id) == SIMD3(1, 0, 0))
+    }
+
     @Test func deletingTakesWhatIsInside() throws {
         let body = layer("Body", at: .zero), arm = layer("Arm", at: SIMD3(1, 0, 0), under: body.id)
         var locked = layer("Locked", at: SIMD3(0, 1, 0), under: body.id)
