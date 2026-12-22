@@ -9,6 +9,8 @@ nonisolated struct OrbitCamera: Sendable, Equatable {
     var pitch: Float = 0.5
     var distance: Float = 12
     var isOrthographic = false
+    /// The share of the view that a panel along the bottom covers. The scene shrinks into the free part above it.
+    var coveredHeight: Float = 0
 
     static let fieldOfView: Float = 0.7
     static let distanceRange: ClosedRange<Float> = 0.5...400
@@ -19,7 +21,7 @@ nonisolated struct OrbitCamera: Sendable, Equatable {
     var position: SIMD3<Float> { target + back * distance }
 
     /// World units covered by the height of the view at the target.
-    var visibleHeight: Float { 2 * distance * tan(Self.fieldOfView / 2) }
+    var visibleHeight: Float { 2 * distance * tan(Self.fieldOfView / 2) / (1 - coveredHeight) }
 
     // MARK: Moving
 
@@ -58,13 +60,15 @@ nonisolated struct OrbitCamera: Sendable, Equatable {
 
     func projectionMatrix(aspect: Float) -> simd_float4x4 {
         let far = distance * 4 + 400
-        if isOrthographic { return .orthographic(height: visibleHeight, aspect: aspect, near: -far, far: far) }
-        return .perspective(fovY: Self.fieldOfView, aspect: aspect, near: max(0.02, distance * 0.01), far: far)
+        let lift = simd_float4x4(translation: SIMD3(0, coveredHeight, 0))
+        if isOrthographic { return lift * .orthographic(height: visibleHeight, aspect: aspect, near: -far, far: far) }
+        let fovY = 2 * atan(visibleHeight / 2 / distance)
+        return lift * .perspective(fovY: fovY, aspect: aspect, near: max(0.02, distance * 0.01), far: far)
     }
 
     func ray(through point: CGPoint, in size: CGSize) -> Ray {
         let x = Float(point.x / max(size.width, 1)) * 2 - 1
-        let y = 1 - Float(point.y / max(size.height, 1)) * 2
+        let y = 1 - Float(point.y / max(size.height, 1)) * 2 - coveredHeight
         let halfHeight = visibleHeight / 2
         let halfWidth = halfHeight * Float(size.width / max(size.height, 1))
         let onPlane = target + right * (x * halfWidth) + up * (y * halfHeight)
@@ -86,7 +90,7 @@ nonisolated struct OrbitCamera: Sendable, Equatable {
         let halfWidth = halfHeight * Float(size.width / max(size.height, 1))
         return CGPoint(
             x: CGFloat(dot(local, right) / halfWidth + 1) / 2 * size.width,
-            y: CGFloat(1 - dot(local, up) / halfHeight) / 2 * size.height)
+            y: CGFloat(1 - dot(local, up) / halfHeight - coveredHeight) / 2 * size.height)
     }
 
     /// World units per point on screen at a place in the scene.
