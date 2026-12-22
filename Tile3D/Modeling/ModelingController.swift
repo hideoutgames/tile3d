@@ -57,12 +57,16 @@ final class ModelingController: CanvasController {
     // Whole objects
     /// How far the selected objects have been dragged. They only really move when the finger lifts.
     var objectMove: simd_float4x4?
+    /// Whether there are objects on the clipboard. The view keeps this up to date, because the clipboard tells nobody else.
+    var canPaste = false
     /// The handles move the origin of the selected objects instead of the objects.
     var movesOrigin = false
     /// Where the origin is while it is being dragged.
     var movedOrigin: SIMD3<Float>?
     @ObservationIgnored var objectSpots: [UUID: [CGPoint]] = [:]
     @ObservationIgnored var knownObject: UUID?
+    /// The layers that the selected copies were made from.
+    @ObservationIgnored var copiedLayers: Set<UUID> = []
 
     // Drawing
     let drawingPlane = DrawingPlane()
@@ -280,17 +284,18 @@ final class ModelingController: CanvasController {
 
     private func objectMenu(_ touch: CanvasTouch) -> UIMenu? {
         guard let hit = sceneHit(touch) else {
-            guard editor.canPasteObjects else { return nil }
-            return UIMenu(children: [UIAction(title: String(localized: "Paste")) { [weak self] _ in self?.pasteObjects() }])
+            guard editor.canPasteObjects || editor.canPasteLayers else { return nil }
+            return UIMenu(children: [UIAction(title: String(localized: "Paste")) { [weak self] _ in self?.paste() }])
         }
-        if !selection.objects.contains(hit.object) {
-            editor.activate(hit.object)
-            selection = ModelSelection(objects: [hit.object])
+        if !selection.layers.isEmpty, hit.object == editor.project.activeObjectID {
+            if !movedLayers.contains(hit.layer) { select(layers: [hit.layer]) }
+        } else if !selection.objects.contains(hit.object) {
+            select(objects: [hit.object])
         }
         return UIMenu(children: [
-            UIAction(title: String(localized: "Duplicate")) { [weak self] _ in self?.duplicateObjects() },
-            UIAction(title: String(localized: "Copy")) { [weak self] _ in self?.copyObjects() },
-            UIAction(title: String(localized: "Delete"), attributes: .destructive) { [weak self] _ in self?.deleteObjects() }
+            UIAction(title: String(localized: "Duplicate")) { [weak self] _ in self?.duplicateWhole() },
+            UIAction(title: String(localized: "Copy")) { [weak self] _ in self?.copyWhole() },
+            UIAction(title: String(localized: "Delete"), attributes: .destructive) { [weak self] _ in self?.deleteWhole() }
         ])
     }
 }

@@ -8,6 +8,7 @@ struct Transformation {
         /// Something new that grows out of the selection.
         case pull(MeshPull)
         case objects(Set<UUID>)
+        case layers(Set<UUID>)
     }
 
     enum Unit { case pixels, degrees, percent }

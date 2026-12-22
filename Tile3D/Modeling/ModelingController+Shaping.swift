@@ -15,7 +15,7 @@ extension ModelingController {
 
     func deleteSelection() {
         if draft != nil { return removeDraft() }
-        if selectsObjects { return deleteObjects() }
+        if selectsObjects { return deleteWhole() }
         guard !selection.isEmpty else { return }
         let selection = selection
         editor.changeMesh { mesh in
@@ -30,7 +30,7 @@ extension ModelingController {
 
     /// Leaves a copy in the same place, ready to be dragged away. The next copies can go on the way that one was moved.
     func duplicateSelection() {
-        if selectsObjects { return duplicateObjects() }
+        if selectsObjects { return duplicateWhole() }
         guard let mesh = editor.activeLayer?.mesh, !selection.faces.isEmpty else { return }
         var copy = mesh.extracting(selection.faces)
         let first = mesh.faces.count, move = settings.repeatsMovement ? repeatableMove ?? .identity : .identity

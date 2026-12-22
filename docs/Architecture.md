@@ -32,6 +32,18 @@ A `SceneFrame` describes one image with values only, and `Renderer` draws it whe
 
 Older iPads have to fill many pixels with a small graphics chip, so a few rules keep the canvas fast. Tiles without holes must not blend or discard, because then the chip skips what is hidden. Shaders that run for every pixel have no loops, and leave early where nothing is to be done. `CanvasPace` measures every image. When the chip cannot keep up, images get fewer pixels while the camera moves, and all of them again a tenth of a second after it stops.
 
+## Modeling
+
+`ModelingController` holds the state and hands touches to the active tool. Each group of tools is an extension in a file of its own.
+
+* A drag prepares what it needs once, when it begins. `MeshBuilder` adds tiles and shapes to a mesh, and `MeshPull` moves tiles out of it. Both give back a whole new mesh for every step, and only touch what changes.
+* A shape stays a `SolidDraft` for as long as it can be adjusted. It keeps the mesh from before, so the shape can be made again with another size.
+* `Transformation` is what a handle does: move, turn, stretch, scale or pull. It starts from how things were, which is why its amount can still be typed after the drag. The typed one replaces the drag and stays one step for undo.
+* Whole objects are only shown somewhere else while they are dragged. `Editor.transformObjects` changes them once, at the end, and remembers it for the next duplicate.
+* `DrawingPlane` decides what new things are drawn on. It follows the view only when that rests or is far past the border between two planes.
+* Quads are always split from their first to their third corner. `chooseDiagonals` turns the corners so that a bent tile looks best, which makes the canvas and every export agree.
+* Selections belong to a version of the mesh. That is how undo brings them back.
+
 ## Pixels
 
 `PixelImage` remembers where its latest edits were. The merged layers of a sheet, the textures and the undo history all use this, so a stroke only costs as much as the pixels it touches. `ProjectMemory` is what an undo step keeps: the old project, with only the changed parts of its pictures and meshes.
@@ -42,7 +54,7 @@ While something is drawn, the result lives in `PixelController`, not in the proj
 
 On the model, `Surface` finds the face below a finger in any object, and the brush unfolds the faces around it into its own plane. `SurfaceStroke` keeps what was painted on each face, so the same stroke can be repeated on tiles that no other face shows.
 
-`SheetCanvasView` picks tiles. `PixelCanvasView` is for drawing, and one shader draws everything flat.
+`PixelCanvasView` is for drawing, and one shader draws everything flat.
 
 ## Motion
 

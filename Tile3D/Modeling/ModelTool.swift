@@ -205,6 +205,8 @@ struct ModelSelection: Equatable {
     var edges: Set<Edge> = []
     var points: Set<Int> = []
     var objects: Set<UUID> = []
+    /// Layers of the active object that are selected as a whole, one level below objects.
+    var layers: Set<UUID> = []
 
-    var isEmpty: Bool { faces.isEmpty && edges.isEmpty && points.isEmpty && objects.isEmpty }
+    var isEmpty: Bool { faces.isEmpty && edges.isEmpty && points.isEmpty && objects.isEmpty && layers.isEmpty }
 }
