@@ -1,105 +1,4 @@
-#include <metal_stdlib>
-using namespace metal;
-
-struct Uniforms {
-    float4x4 viewProjection;
-    float4 cameraPosition;
-    float4 lightDirection;
-    float2 viewport;
-    float lineScale;
-    float lighting;
-    /// Moves something toward the viewer by a share of its distance, when multiplied with that share.
-    float depthUnit;
-};
-
-struct MeshVertex {
-    float3 position;
-    float3 normal;
-    float2 uv;
-    ushort4 joints;
-    float4 weights;
-    uchar4 tint;
-};
-
-struct MeshUniforms {
-    float4x4 transform;
-    float opacity;
-    /// Joint whose weights are shown as a heat map, or -1.
-    int weightJoint;
-    /// 1 for the back of a face to look slightly darker.
-    float backShade;
-    float depthBias;
-};
-
-struct MeshVaryings {
-    float4 position [[position]];
-    float3 normal;
-    // Edge pixels must not look past the end of their tile, where the next tile on the sheet begins.
-    float2 uv [[centroid_perspective]];
-    float weight;
-    float3 tint;
-};
-
-vertex MeshVaryings meshVertex(uint id [[vertex_id]],
-                               const device MeshVertex *vertices [[buffer(0)]],
-                               constant Uniforms &uniforms [[buffer(1)]],
-                               constant MeshUniforms &mesh [[buffer(2)]],
-                               const device float4x4 *joints [[buffer(3)]]) {
-    MeshVertex in = vertices[id];
-    float4 position = float4(in.position, 1);
-    float4 normal = float4(in.normal, 0);
-    float total = in.weights.x + in.weights.y + in.weights.z + in.weights.w;
-    if (total > 0) {
-        float4x4 skin = joints[in.joints.x] * in.weights.x + joints[in.joints.y] * in.weights.y
-                      + joints[in.joints.z] * in.weights.z + joints[in.joints.w] * in.weights.w;
-        position = skin * position;
-        normal = skin * normal;
-    }
-    MeshVaryings out;
-    out.position = uniforms.viewProjection * (mesh.transform * position);
-    out.position.z -= mesh.depthBias * uniforms.depthUnit;
-    out.normal = (mesh.transform * normal).xyz;
-    out.uv = in.uv;
-    out.tint = float3(in.tint.rgb) / 255.0;
-    out.weight = 0;
-    if (mesh.weightJoint >= 0) {
-        for (int slot = 0; slot < 4; slot++) {
-            if (in.weights[slot] > 0 && int(in.joints[slot]) == mesh.weightJoint) out.weight += in.weights[slot];
-        }
-    }
-    return out;
-}
-
-static float3 heat(float value) {
-    float3 cold = float3(0.16, 0.20, 0.44);
-    float3 cool = float3(0.10, 0.62, 0.72);
-    float3 warm = float3(0.98, 0.78, 0.25);
-    float3 hot = float3(0.96, 0.30, 0.22);
-    if (value < 0.33) return mix(cold, cool, value / 0.33);
-    if (value < 0.66) return mix(cool, warm, (value - 0.33) / 0.33);
-    return mix(warm, hot, (value - 0.66) / 0.34);
-}
-
-fragment float4 meshFragment(MeshVaryings in [[stage_in]],
-                             bool front [[front_facing]],
-                             constant Uniforms &uniforms [[buffer(1)]],
-                             constant MeshUniforms &mesh [[buffer(2)]],
-                             texture2d<float> sheet [[texture(0)]]) {
-    constexpr sampler nearestSampler(filter::nearest, address::clamp_to_edge);
-    float4 color = sheet.sample(nearestSampler, in.uv);
-    if (color.a < 0.02) discard_fragment();
-    color.rgb *= in.tint;
-    if (mesh.weightJoint >= 0) {
-        float gray = dot(color.rgb, float3(0.3, 0.59, 0.11));
-        color = float4(heat(in.weight) * (0.75 + 0.25 * gray), 1);
-    }
-    float3 normal = normalize(in.normal) * (front ? 1.0 : -1.0);
-    float sun = dot(normal, normalize(uniforms.lightDirection.xyz)) * 0.5 + 0.5;
-    float sky = normal.y * 0.5 + 0.5;
-    float shade = mix(1.0, 0.62 + 0.30 * sun + 0.10 * sky, uniforms.lighting);
-    if (!front) shade *= 1.0 - mesh.backShade;
-    return float4(color.rgb * min(shade, 1.0), color.a * mesh.opacity);
-}
+#include "Scene.h"
 
 // MARK: Flat triangles
 
@@ -123,7 +22,7 @@ vertex SolidVaryings solidVertex(uint id [[vertex_id]],
     return out;
 }
 
-fragment float4 solidFragment(SolidVaryings in [[stage_in]]) { return in.color; }
+fragment float4 solidFragment(SolidVaryings in [[stage_in]]) { return float4(in.color.rgb, 1) * in.color.a; }
 
 // MARK: Lines with round caps, sized in screen points
 
@@ -132,6 +31,8 @@ struct LineInstance {
     float3 end;
     float4 color;
     float width;
+    /// Another line ends here and has already drawn the round end.
+    int continues;
 };
 
 struct LineVaryings {
@@ -141,16 +42,25 @@ struct LineVaryings {
     float2 start [[flat]];
     float2 end [[flat]];
     float radius [[flat]];
+    float softness [[flat]];
+    int continues [[flat]];
 };
+
+/// A dark rim keeps bright lines visible on bright tiles, and a bright rim helps dark lines.
+static float4 rim(float4 color, float strength) {
+    float brightness = dot(color.rgb, float3(0.3, 0.59, 0.11));
+    return float4(float3(brightness < 0.25 ? 1 : 0), color.a * strength);
+}
 
 vertex LineVaryings lineVertex(uint id [[vertex_id]], uint instance [[instance_id]],
                                const device LineInstance *lines [[buffer(0)]],
-                               constant Uniforms &uniforms [[buffer(1)]]) {
+                               constant Uniforms &uniforms [[buffer(1)]],
+                               constant int &isRim [[buffer(2)]]) {
     LineInstance line = lines[instance];
     float4 a = uniforms.viewProjection * float4(line.start, 1);
     float4 b = uniforms.viewProjection * float4(line.end, 1);
     const float nearLimit = 0.001;
-    if (a.w < nearLimit && b.w < nearLimit) {
+    if ((a.w < nearLimit && b.w < nearLimit) || (isRim != 0 && line.width < 1.5)) {
         LineVaryings hidden = {};
         hidden.position = float4(2, 2, 2, 1);
         return hidden;
@@ -164,8 +74,9 @@ vertex LineVaryings lineVertex(uint id [[vertex_id]], uint instance [[instance_i
     float span = length(along);
     along = span > 0.0001 ? along / span : float2(1, 0);
     float2 across = float2(-along.y, along.x);
-    float radius = line.width * uniforms.lineScale * 0.5;
-    float reach = radius + 1.0;
+    float radius = (line.width * 0.5 + (isRim != 0 ? 1.0 : 0.0)) * uniforms.lineScale;
+    float softness = isRim != 0 ? uniforms.lineScale : 0.5;
+    float reach = radius + softness + 0.5;
 
     bool atEnd = (id == 1 || id == 3 || id == 4);
     float side = (id == 0 || id == 1 || id == 3) ? -1.0 : 1.0;
@@ -175,11 +86,13 @@ vertex LineVaryings lineVertex(uint id [[vertex_id]], uint instance [[instance_i
 
     LineVaryings out;
     out.position = float4(pixel / halfView * anchor.w, anchor.z - 0.004 * uniforms.depthUnit, anchor.w);
-    out.color = line.color;
+    out.color = isRim != 0 ? rim(line.color, 0.3) : line.color;
     out.pixel = pixel;
     out.start = pa;
     out.end = pb;
     out.radius = radius;
+    out.softness = softness;
+    out.continues = line.continues;
     return out;
 }
 
@@ -187,9 +100,11 @@ fragment float4 lineFragment(LineVaryings in [[stage_in]]) {
     float2 along = in.end - in.start;
     float t = saturate(dot(in.pixel - in.start, along) / max(dot(along, along), 0.0001));
     float distance = length(in.pixel - (in.start + along * t));
-    float coverage = saturate(in.radius - distance + 0.5);
+    float coverage = saturate((in.radius - distance) / (2 * in.softness) + 0.5);
+    // Two see through lines that meet would show their round ends twice.
+    if (in.continues != 0) coverage *= 1 - saturate((in.radius - length(in.pixel - in.start)) / (2 * in.softness) + 0.5);
     if (coverage <= 0) discard_fragment();
-    return float4(in.color.rgb, in.color.a * coverage);
+    return float4(in.color.rgb, 1) * (in.color.a * coverage);
 }
 
 // MARK: Round points, sized in screen points
@@ -209,6 +124,7 @@ struct PointVaryings {
     float2 pixel [[center_no_perspective]];
     float radius [[flat]];
     float borderWidth [[flat]];
+    float shade [[flat]];
 };
 
 vertex PointVaryings pointVertex(uint id [[vertex_id]], uint instance [[instance_id]],
@@ -218,7 +134,8 @@ vertex PointVaryings pointVertex(uint id [[vertex_id]], uint instance [[instance
     PointInstance point = points[instance];
     float4 center = uniforms.viewProjection * float4(point.position, 1);
     float radius = point.size * uniforms.lineScale * 0.5;
-    float2 pixel = corners[id] * (radius + 1.0);
+    float shade = 2.5 * uniforms.lineScale;
+    float2 pixel = corners[id] * (radius + shade + 1.0);
     PointVaryings out;
     out.position = center;
     out.position.xy += pixel / (uniforms.viewport * 0.5) * center.w;
@@ -228,16 +145,23 @@ vertex PointVaryings pointVertex(uint id [[vertex_id]], uint instance [[instance
     out.pixel = pixel;
     out.radius = radius;
     out.borderWidth = point.borderWidth * uniforms.lineScale;
+    out.shade = shade;
     return out;
 }
 
 fragment float4 pointFragment(PointVaryings in [[stage_in]]) {
     float distance = length(in.pixel);
     float coverage = saturate(in.radius - distance + 0.5);
-    if (coverage <= 0) discard_fragment();
     float inside = saturate(in.radius - in.borderWidth - distance + 0.5);
     float4 color = in.borderWidth > 0 ? mix(in.border, in.color, inside) : in.color;
-    return float4(color.rgb, color.a * coverage);
+    float4 dot = float4(color.rgb, 1) * color.a * coverage;
+    // A soft shadow lifts handles off the tiles below them.
+    float around = saturate(1 - (distance - in.radius) / in.shade);
+    float strength = in.borderWidth > 0 ? in.border.a : in.color.a;
+    float shadow = around * around * 0.28 * strength * (1 - coverage);
+    float4 out = dot + float4(0, 0, 0, shadow);
+    if (out.a <= 0.002) discard_fragment();
+    return out;
 }
 
 // MARK: Work plane grid
@@ -277,34 +201,35 @@ vertex GridVaryings gridVertex(uint id [[vertex_id]],
     return out;
 }
 
-static float gridLines(float2 cell, float2 change, float width) {
+/// Lines in both directions. Each direction fades on its own before its lines get too close to tell apart.
+static float gridLines(float2 cell, float2 change, float width, float2 spacing) {
     float2 distance = abs(fract(cell - 0.5) - 0.5) / change;
-    float2 coverage = saturate(width * 0.5 + 0.5 - distance);
-    return max(coverage.x, coverage.y);
+    float2 lines = clamp(width * 0.5 + 0.5 - distance, 0.0, min(width, 1.0)) * smoothstep(spacing.x, spacing.y, 1 / change);
+    return max(lines.x, lines.y);
 }
 
 fragment float4 gridFragment(GridVaryings in [[stage_in]],
                              constant GridUniforms &grid [[buffer(0)]],
                              constant Uniforms &uniforms [[buffer(1)]]) {
-    float2 change = max(fwidth(in.cell), 1e-6);
-    float width = uniforms.lineScale;
+    float2 across = dfdx(in.cell), down = dfdy(in.cell);
+    float2 change = max(sqrt(across * across + down * down), 1e-6);
+    float scale = uniforms.lineScale;
     float tiles = grid.tilesPerUnit;
-    float density = max(change.x, change.y) * tiles;
-    float fine = gridLines(in.cell * tiles, change * tiles, width * 0.7) * (1.0 - smoothstep(0.08, 0.30, density));
-    float coarse = gridLines(in.cell * tiles / 8.0, change * tiles / 8.0, width) * (1.0 - smoothstep(0.08, 0.30, density / 8.0));
-    float steps = 0;
+    float lines = 0.55 * gridLines(in.cell * tiles, change * tiles, scale * 0.5, float2(4, 22) * scale);
+    lines = max(lines, 0.85 * gridLines(in.cell * tiles / 8, change * tiles / 8, scale * 0.6, float2(4, 22) * scale));
+    lines = max(lines, gridLines(in.cell * tiles / 64, change * tiles / 64, scale * 0.6, float2(4, 22) * scale));
     if (grid.stepsPerUnit > tiles) {
-        float stepDensity = max(change.x, change.y) * grid.stepsPerUnit;
-        steps = gridLines(in.cell * grid.stepsPerUnit, change * grid.stepsPerUnit, width * 0.5) * (1.0 - smoothstep(0.03, 0.09, stepDensity));
+        lines = max(lines, 0.16 * gridLines(in.cell * grid.stepsPerUnit, change * grid.stepsPerUnit, scale * 0.5, float2(9, 26) * scale));
     }
-    float4 color = grid.lineColor;
-    color.a *= max(max(fine * 0.6, coarse), steps * 0.22);
+    float4 color = float4(grid.lineColor.rgb, grid.lineColor.a * lines);
 
-    float2 axis = saturate(width * 0.75 + 0.5 - abs(in.cell) / change);
+    // The axes show where the middle is, and leave the rest to the grid.
+    float2 axis = saturate(scale * 0.5 + 0.5 - abs(in.cell) / change) * exp(-in.cell.yx * in.cell.yx / (grid.extent * grid.extent * 0.05));
     if (axis.y > 0) color = mix(color, grid.rightColor, axis.y);
     if (axis.x > 0) color = mix(color, grid.upColor, axis.x);
 
-    color.a *= 1.0 - smoothstep(0.25, 1.0, length(in.fromCenter));
+    float fade = 1 - smoothstep(0.1, 0.9, length(in.fromCenter));
+    color.a *= fade * fade;
     if (color.a <= 0.002) discard_fragment();
-    return color;
+    return float4(color.rgb, 1) * color.a;
 }

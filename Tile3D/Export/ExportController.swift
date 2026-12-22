@@ -115,7 +115,8 @@ final class ExportController: CanvasController {
         var frame = editor.sceneFrame(camera: editor.camera, colors: CanvasColors(.current), size: canvasSize, isPreview: false)
         frame.window = SceneWindow(area: pictureArea, in: canvasSize)
         let size = pictureSize, fill = hasBackground ? RGBA(background.resolve(in: EnvironmentValues()).cgColor) : nil
-        guard let texture = Renderer.pictures?.texture(of: frame, width: size.width, height: size.height, background: fill) else {
+        guard let texture = try await Renderer.pictures?.texture(
+            of: frame, style: PictureStyle(background: fill.map { .color($0) } ?? .clear), width: size.width, height: size.height) else {
             throw CocoaError(.fileWriteUnknown)
         }
         return await Renderer.pngData(from: texture)
