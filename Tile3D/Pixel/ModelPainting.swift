@@ -41,13 +41,35 @@ extension PixelController {
             pickOnModel(touch)
             return endPicking(keeping: true)
         }
+        if tool == .move, !touch.isPencil { return pickTile(touch) }
         startPainting(touch)
         endStroke()
     }
 
+    /// A finger on the model paints, and one next to it turns the view. With the move tool it always turns the view.
     func canGrab(_ touch: CanvasTouch) -> Bool {
+        guard tool != .move || isPicking else { return false }
         surface.update(editor.project)
         return surface.spot(touch.ray) != nil
+    }
+
+    var editsOnlyWhereGrabbed: Bool { true }
+    var turnsWithTwoFingers: Bool { true }
+    /// The view compass makes room for the sheet in the corner.
+    var trailingInset: CGFloat { PixelStage.cornerSize.width + 12 }
+    var bottomInset: CGFloat { isNarrow ? PixelStage.barHeight : 0 }
+
+    /// Points out the tile below the finger on the small sheet, without changing anything.
+    private func pickTile(_ touch: CanvasTouch) {
+        surface.update(editor.project)
+        guard let spot = surface.spot(touch.ray) else { return }
+        if editor.activeSheet?.id != spot.sheet { editor.activeSheetID = spot.sheet }
+        noteTile(at: spot.at.pixel)
+    }
+
+    private func noteTile(at pixel: PixelPoint) {
+        guard let tile = sheet?.tile(at: pixel), tile != lastTile else { return }
+        lastTile = tile
     }
 
     func beginStroke(_ touch: CanvasTouch) {
@@ -68,7 +90,7 @@ extension PixelController {
         if let start = modelTouch.waiting { startPainting(start) }
         // A stroke that began next to the model starts as soon as it gets there.
         guard surfaceStroke != nil else { return startPainting(touch) }
-        if !tool.isFreehand { return fillOnModel(touch) }
+        if !drawingTool.isFreehand { return fillOnModel(touch) }
         surfaceStroke?.tip = tip(pressure: touch.pressure)
         let start = modelTouch.location
         for hand in hands {
@@ -77,6 +99,7 @@ extension PixelController {
             if let last = path.last { modelTouch.spots[hand] = last }
         }
         modelTouch.location = touch.location
+        if let spot = modelTouch.spots[0], let pixel = surfaceStroke?.place(of: spot) { noteTile(at: pixel) }
     }
 
     func endStroke() {
@@ -86,7 +109,7 @@ extension PixelController {
         guard let stroke = surfaceStroke else { return }
         let isNew = commit()
         guard isNew else { return }
-        if tool.usesColor { noteUse(of: color) }
+        if drawingTool.usesColor { noteUse(of: color) }
         if !makesUnique { offerUniqueTiles(after: stroke) }
     }
 
@@ -99,7 +122,7 @@ extension PixelController {
 
     /// Resting a finger on the model picks the color below it instead of showing a menu. A shorter rest is just a slow tap.
     func menu(_ touch: CanvasTouch) -> UIMenu? {
-        if let picked = modelTouch.pickedColor { color = picked } else { tap(touch) }
+        if let picked = modelTouch.pickedColor { choose(picked) } else { tap(touch) }
         modelTouch.pickedColor = nil
         return nil
     }
@@ -130,12 +153,13 @@ extension PixelController {
         surfaceStroke = SurfaceStroke(
             project, ink: ink, tip: tip(pressure: touch.pressure), isThin: brushSize == 1,
             pixelLayers: Dictionary(uniqueKeysWithValues: layers), makesUnique: makesUnique)
-        if !tool.isFreehand { return fillOnModel(touch) }
+        if !drawingTool.isFreehand { return fillOnModel(touch) }
         modelTouch.location = touch.location
         for hand in hands {
             modelTouch.spots[hand] = find(touch.location, touch, hand: hand)
             surfaceStroke?.add([modelTouch.spots[hand]], on: surface, hand: hand)
         }
+        if let pixel = surfaceStroke?.place(of: spot) { noteTile(at: pixel) }
     }
 
     /// Fills the connected pixels of the face below the finger.
@@ -146,7 +170,7 @@ extension PixelController {
                   let face = stroke.start.face(spot.face), let sheet = stroke.start.sheet(face.sheet),
                   let image = sheet.layerIndex(stroke.pixelLayers[sheet.id]).map({ sheet.layers[$0].image }) else { continue }
             let region = PixelRegion(area: face.pixelArea), pixel = spot.at.pixel
-            let mask = tool == .replace ? PixelMask(image[pixel.x, pixel.y], of: image, in: region) : PixelMask(connectedTo: pixel, of: image, in: region)
+            let mask = drawingTool == .replace ? PixelMask(image[pixel.x, pixel.y], of: image, in: region) : PixelMask(connectedTo: pixel, of: image, in: region)
             guard let mask else { continue }
             surfaceStroke?.paint(FacePixels(faces: [spot.face], points: [spot.face: mask.points.filter(face.shows)]))
         }
@@ -186,18 +210,24 @@ extension PixelController {
     // MARK: Hovering
 
     func hover(_ touch: CanvasTouch?) {
-        guard let touch, surfaceStroke == nil, loupe == nil else {
+        guard let touch, surfaceStroke == nil, loupe == nil, tool != .move || hasPencil || isPicking else {
             if !hovered.isEmpty { hovered = [:] }
             return
         }
+        let result = footprint(at: touch.location, of: touch)
+        if result != hovered { hovered = result }
+    }
+
+    /// The pixels that a touch would change, on all faces that the brush reaches.
+    private func footprint(at point: CGPoint, of touch: CanvasTouch) -> [FaceID: [PixelPoint]] {
         surface.update(editor.project)
         var result: [FaceID: [PixelPoint]] = [:]
         for hand in hands {
-            guard let spot = find(touch.location, touch, hand: hand), let tree = surface.trees[spot.layer] else { continue }
-            let tip = tool.isFreehand && !isPicking ? BrushTip(size: brushSize, isRound: isRound) : BrushTip()
+            guard let spot = find(point, touch, hand: hand), let tree = surface.trees[spot.layer] else { continue }
+            let tip = drawingTool.isFreehand && !isPicking ? BrushTip(size: brushSize, isRound: isRound) : BrushTip()
             for found in tree.pixels(under: tip, at: spot.at) where isInked(found.pixel) { result[FaceID(layer: spot.layer, face: found.face), default: []].append(found.pixel) }
         }
-        if result != hovered { hovered = result }
+        return result
     }
 
     func decorate(_ frame: inout SceneFrame, size: CGSize) {
@@ -208,9 +238,11 @@ extension PixelController {
                 frame.overlay.outline(project.layers[layer].mesh.positions(of: id.face), frame.colors.selection.opacity(0.85), width: 2)
             }
         }
-        let fill: SIMD4<Float>? = tool.usesColor && !isPicking ? SIMD4(Float(color.r), Float(color.g), Float(color.b), 255) / 255 : nil
+        let fill: SIMD4<Float>? = drawingTool.usesColor && !isPicking ? SIMD4(Float(color.r), Float(color.g), Float(color.b), 255) / 255 : nil
         var border: [(SIMD3<Float>, SIMD3<Float>)] = []
-        for (id, pixels) in hovered {
+        // While its size changes, the brush shows in the middle of the view.
+        let middle = CGPoint(x: size.width / 2, y: size.height / 2)
+        for (id, pixels) in isSizing ? footprint(at: middle, of: CanvasTouch(location: middle, size: size, camera: frame.camera)) : hovered {
             guard let layer = project.layerIndex(id.layer) else { continue }
             let mesh = project.layers[layer].mesh, all = Set(pixels)
             for pixel in pixels {

@@ -1,20 +1,26 @@
 import MetalKit
 import SwiftUI
 
-/// The flat sheet, ready to be drawn on. It watches the editor on its own, so drawing does not update any other view.
-struct PixelCanvasHost: UIViewRepresentable {
-    let editor: Editor
-
-    func makeUIView(context: Context) -> PixelCanvasView { PixelCanvasView(editor: editor) }
-    func updateUIView(_ view: PixelCanvasView, context: Context) {}
-}
-
-/// One finger or the Pencil draws, two fingers move and zoom. Once a Pencil has been used, one finger moves the canvas too.
+/// The flat sheet. One finger or the Pencil draws, two fingers move and zoom. With the move tool, or once a Pencil has been
+/// used, one finger moves the sheet too.
+///
+/// It watches the editor on its own, so drawing does not update any other view.
 final class PixelCanvasView: MTKView, MTKViewDelegate {
     let editor: Editor
     var controller: PixelController { editor.pixels }
     private let renderer = SheetRenderer()
     let overlay = PixelOverlay()
+
+    /// Set while the view sits in the corner: how much smaller than it is it looks there. It can only be moved and zoomed then.
+    var cornerScale: CGFloat? {
+        didSet { if cornerScale != oldValue { setNeedsDisplay() } }
+    }
+    /// What the bars of the system cover.
+    var barInsets = UIEdgeInsets.zero {
+        didSet { if barInsets != oldValue { setNeedsDisplay() } }
+    }
+    /// The tile in focus. The corner always shows more of the sheet than that.
+    var focus: PixelPoint? { cornerScale == nil ? controller.focus : nil }
 
     // MARK: Place of the sheet
 
@@ -41,6 +47,9 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
         var focus: PixelPoint?
         var isRepeating: Bool
         var showAllCount: Int
+        /// In the corner, the view follows this tile.
+        var marked: PixelPoint?
+        var isInCorner: Bool
     }
 
     /// A move of the view in progress, described by the sheet pixel in its middle.
@@ -91,11 +100,12 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
         withObservationTracking {
             guard let sheet = controller.shownSheet else { return }
             arrange(sheet)
-            if let focus = controller.focus { brightArea = sheet.area(ofTile: focus) } else if dimming == 0 { brightArea = nil }
+            if let focus { brightArea = sheet.area(ofTile: focus) } else if dimming == 0 { brightArea = nil }
+            let isClean = editor.hidesTools || cornerScale != nil
             renderer?.draw(SheetScene(
                 sheet: sheet, offset: offset, scale: scale, focus: brightArea, dimming: dimming, repeating: repeating,
-                barHeight: editor.hidesTools ? 0 : safeAreaInsets.top, showsGrid: CanvasSettings.shared.showsGrid && !editor.hidesTools,
-                showsFrame: !editor.hidesTools, traits: traitCollection), in: self)
+                barHeight: isClean ? 0 : barInsets.top, showsGrid: CanvasSettings.shared.showsGrid && !isClean,
+                showsFrame: !isClean, shownScale: cornerScale ?? 1, traits: traitCollection), in: self)
             overlay.update(for: self, sheet: sheet)
             let area = clearArea, middle = sheet.tile(at: pixel(at: CGPoint(x: area.midX, y: area.midY)))
             controller.visibleTile = PixelPoint(x: min(max(middle.x, 0), sheet.columns - 1), y: min(max(middle.y, 0), sheet.rows - 1))
@@ -108,24 +118,32 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
 
     /// Room that floating controls leave for the drawing.
     var clearArea: CGRect {
+        if let cornerScale {
+            // The part that can be seen in the corner, which is the middle of the view.
+            let size = PixelStage.cornerSize, inset = PixelStage.cornerPadding * 2 + 20
+            let seen = CGSize(width: (size.width - inset) / cornerScale, height: (size.height - inset) / cornerScale)
+            return CGRect(x: bounds.midX - seen.width / 2, y: bounds.midY - seen.height / 2, width: seen.width, height: seen.height)
+        }
         if editor.hidesTools { return bounds.insetBy(dx: 40, dy: 40) }
-        let isNarrow = bounds.width < 1000
+        let isNarrow = PixelStage.isNarrow(bounds.width)
         let right = CanvasSettings.shared.foldsPanels ? 90 : Metrics.panelWidth + 40
-        return bounds.inset(by: safeAreaInsets).inset(by: UIEdgeInsets(top: isNarrow ? 128 : 66, left: 92, bottom: 86, right: right))
+        return bounds.inset(by: barInsets).inset(by: UIEdgeInsets(top: isNarrow ? 128 : 66, left: 92, bottom: 86, right: right))
     }
 
     /// Shows a new sheet at once and flies to a new tile.
     private func arrange(_ sheet: Sheet) {
-        let wanted = Fitted(sheet: sheet.id, width: sheet.width, height: sheet.height, focus: controller.focus, isRepeating: controller.isRepeating && controller.focus != nil,
-            showAllCount: controller.showAllCount)
+        let wanted = Fitted(
+            sheet: sheet.id, width: sheet.width, height: sheet.height, focus: focus, isRepeating: controller.isRepeating && focus != nil,
+            showAllCount: controller.showAllCount, marked: cornerScale == nil ? nil : controller.markedTile, isInCorner: cornerScale != nil)
         let area = clearArea
         guard wanted != fitted || area != fittedArea else { return }
+        if area == fittedArea, isInSight(wanted, in: sheet) { return fitted = wanted }
         // Turning the iPad needs a new place at once, while folding a panel or choosing a tile leaves time to follow.
-        let isCalm = fittedSize == bounds.size && fittedInsets == safeAreaInsets, isSame = wanted == fitted
+        let isCalm = fittedSize == bounds.size && fittedInsets == barInsets, isSame = wanted == fitted
         let isSameSheet = fitted?.sheet == wanted.sheet && fitted?.width == wanted.width
         let isGrown = isSameSheet && fitted?.height != wanted.height && fitted?.focus == wanted.focus
         let shift = CGPoint(x: area.midX - fittedArea.midX, y: area.midY - fittedArea.midY)
-        (fitted, fittedArea, fittedInsets, fittedSize) = (wanted, area, safeAreaInsets, bounds.size)
+        (fitted, fittedArea, fittedInsets, fittedSize) = (wanted, area, barInsets, bounds.size)
         // A sheet that got a few more rows stays where it is.
         if isGrown, wanted.focus != nil { return }
         var place = place(for: wanted, in: sheet)
@@ -144,8 +162,16 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
         }
     }
 
+    /// Whether nothing changed except for the marked tile, and that tile can be seen already.
+    private func isInSight(_ wanted: Fitted, in sheet: Sheet) -> Bool {
+        guard var known = fitted, let marked = wanted.marked else { return false }
+        known.marked = marked
+        return known == wanted && clearArea.contains(rect(sheet.area(ofTile: marked)))
+    }
+
     private func place(for wanted: Fitted, in sheet: Sheet) -> (center: CGPoint, scale: CGFloat) {
         let area = clearArea
+        if let cornerScale { return cornerPlace(for: wanted.marked, in: sheet, area: area, smallestTile: 18 / cornerScale) }
         var target = CGRect(x: 0, y: 0, width: sheet.width, height: sheet.height)
         if let focus = wanted.focus {
             target = sheet.area(ofTile: focus).cgRect
@@ -156,6 +182,18 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
         // The middle of the free area is not the middle of the view.
         let shift = CGPoint(x: (area.midX - bounds.midX) / scale, y: (area.midY - bounds.midY) / scale)
         return (CGPoint(x: target.midX - shift.x, y: target.midY - shift.y), scale)
+    }
+
+    /// The whole sheet, or as much of it around a tile as leaves the tiles large enough to be made out.
+    private func cornerPlace(for tile: PixelPoint?, in sheet: Sheet, area: CGRect, smallestTile: CGFloat) -> (center: CGPoint, scale: CGFloat) {
+        let width = CGFloat(sheet.width), height = CGFloat(sheet.height)
+        let scale = max(min(area.width / width, area.height / height), smallestTile / CGFloat(sheet.tileSize))
+        let target = tile.map { sheet.area(ofTile: $0).cgRect } ?? .zero
+        /// Stays inside of the sheet as long as the sheet is larger than the area.
+        func middle(_ wanted: CGFloat, of length: CGFloat, seen: CGFloat) -> CGFloat {
+            length <= seen ? length / 2 : min(max(wanted, seen / 2), length - seen / 2)
+        }
+        return (CGPoint(x: middle(target.midX, of: width, seen: area.width / scale), y: middle(target.midY, of: height, seen: area.height / scale)), scale)
     }
 
     /// The sheet pixel in the middle of the view.
@@ -230,7 +268,7 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
 
     /// Zooming far out from a tile goes back to the whole sheet.
     func leaveFocusIfSmall() {
-        guard controller.focus != nil, let sheet = controller.sheet else { return }
+        guard focus != nil, let sheet = controller.sheet else { return }
         let area = clearArea
         if CGFloat(sheet.tileSize) * scale < min(area.width, area.height) * 0.3 { controller.leaveFocus() }
     }

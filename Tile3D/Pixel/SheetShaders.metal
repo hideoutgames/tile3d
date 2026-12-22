@@ -11,6 +11,8 @@ struct SheetUniforms {
     float4 focus;
     /// How much everything else is dimmed, how much the tile repeats, the height of the bar at the top, and whether the grid shows.
     float4 look;
+    /// Sheet pixels per square of the checkerboard, and how much of it is left before squares of twice that size take over.
+    float4 squares;
     float4 background;
     float4 lightSquare;
     float4 darkSquare;
@@ -66,6 +68,14 @@ static float sheetLines(float2 point, float scale, float width) {
     return max(coverage.x, coverage.y);
 }
 
+/// The pattern that stands for empty pixels, from 0 to 1. It is a part of the sheet and moves and grows with it.
+static float checkerboard(float2 point, float side, float scale) {
+    // The distance to the next change in device pixels, positive on one kind of square and negative on the other.
+    float2 wave = (abs(fract(point / (2.0 * side) - 0.25) - 0.5) - 0.25) * 2.0 * side * scale;
+    float2 sign = clamp(wave * 2.0, -1.0, 1.0);
+    return 0.5 + 0.5 * sign.x * sign.y;
+}
+
 fragment float4 sheetFragment(SheetVaryings in [[stage_in]],
                               constant SheetUniforms &view [[buffer(0)]],
                               texture2d<float> sheet [[texture(0)]]) {
@@ -80,8 +90,8 @@ fragment float4 sheetFragment(SheetVaryings in [[stage_in]],
     float3 color = view.background.rgb;
     bool isInside = all(point >= 0) && all(point < view.size.xy);
     if (isInside || repeats) {
-        int2 square = int2(floor(screen / (8.0 * unit)));
-        color = ((square.x + square.y) & 1) == 0 ? view.lightSquare.rgb : view.darkSquare.rgb;
+        float squares = mix(checkerboard(point, view.squares.x * 2.0, scale), checkerboard(point, view.squares.x, scale), view.squares.y);
+        color = mix(view.darkSquare.rgb, view.lightSquare.rgb, squares);
         // The focused tile reads across its own border too, so that a seam looks the same from both sides.
         bool wraps = repeats || (inFocus && view.look.y > 0);
         float4 ink = sheetColor(sheet, point, scale, int4(view.focus), wraps);

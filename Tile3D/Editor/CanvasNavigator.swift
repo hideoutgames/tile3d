@@ -8,6 +8,7 @@ struct CanvasNavigator: View {
     var body: some View {
         ZStack {
             Compass(editor: editor)
+                .padding(.trailing, editor.canvasController?.trailingInset ?? 0)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             if CanvasSettings.shared.showsJoystick {
                 Joystick { editor.camera.travel($0) }

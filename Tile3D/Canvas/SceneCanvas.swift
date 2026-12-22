@@ -31,6 +31,12 @@ protocol CanvasController: AnyObject {
     var dragLabel: String? { get }
     /// Height of a panel along the bottom that the view compass has to stay clear of.
     var bottomInset: CGFloat { get }
+    /// Width of whatever sits in the bottom trailing corner, where the view compass would be otherwise.
+    var trailingInset: CGFloat { get }
+    /// Two fingers turn and zoom at once, because one finger has something else to do.
+    var turnsWithTwoFingers: Bool { get }
+    /// Fingers only edit where `canGrab` allows it, whatever the settings are and however long they rest.
+    var editsOnlyWhereGrabbed: Bool { get }
     /// Called when another mode takes over.
     func finish()
     /// Called after undo and redo, when selected things may be gone.
@@ -40,6 +46,9 @@ protocol CanvasController: AnyObject {
 extension CanvasController {
     var dragLabel: String? { nil }
     var bottomInset: CGFloat { 0 }
+    var trailingInset: CGFloat { 0 }
+    var turnsWithTwoFingers: Bool { false }
+    var editsOnlyWhereGrabbed: Bool { false }
     func finish() {}
     func validate() {}
     func tap(_ touch: CanvasTouch) {}
@@ -56,16 +65,18 @@ extension CanvasController {
 /// The 3D view of the model.
 struct SceneCanvas: UIViewRepresentable {
     let editor: Editor
-    /// A view that can only be turned and zoomed, with its own camera.
-    var isPreview = false
 
-    func makeUIView(context: Context) -> SceneCanvasView { SceneCanvasView(editor: editor, isPreview: isPreview) }
+    func makeUIView(context: Context) -> SceneCanvasView { SceneCanvasView(editor: editor) }
     func updateUIView(_ view: SceneCanvasView, context: Context) {}
 }
 
 final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDelegate {
     private let editor: Editor
-    private let isPreview: Bool
+    /// Set while the view is shown smaller than it is. It can only be turned and zoomed then.
+    var previewScale: CGFloat? {
+        didSet { if previewScale != oldValue { setNeedsDisplay() } }
+    }
+    private var isPreview: Bool { previewScale != nil }
     private let renderer = Renderer()
     private var touches = TouchTracker()
     private var glide: Glide?
@@ -73,9 +84,8 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
     private var pendingMenu: UIMenu?
     private lazy var editMenu = UIEditMenuInteraction(delegate: self)
 
-    init(editor: Editor, isPreview: Bool) {
+    init(editor: Editor) {
         self.editor = editor
-        self.isPreview = isPreview
         super.init(frame: .zero, device: renderer?.device)
         delegate = self
         isPaused = true
@@ -87,7 +97,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
         isMultipleTouchEnabled = true
         isAccessibilityElement = true
         accessibilityLabel = String(localized: "Model")
-        accessibilityIdentifier = isPreview ? "preview" : "canvas"
+        accessibilityIdentifier = "canvas"
         accessibilityTraits = .allowsDirectInteraction
         addInteraction(editMenu)
         addPointerGestures()
@@ -107,8 +117,8 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
     }
 
     private var camera: OrbitCamera {
-        get { isPreview ? editor.previewCamera : editor.camera }
-        set { if isPreview { editor.previewCamera = newValue } else { editor.camera = newValue } }
+        get { editor.camera }
+        set { editor.camera = newValue }
     }
 
     /// Without tools on screen, touches only move the view.
@@ -153,7 +163,8 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
     /// A second finger that lands this soon was meant to land together with the first.
     private static let gatherTime: TimeInterval = 0.15
 
-    private var drawsWithFinger: Bool { controller != nil && CanvasSettings.shared.drawsWithFinger }
+    private var drawsWithFinger: Bool { controller?.editsOnlyWhereGrabbed == false && CanvasSettings.shared.drawsWithFinger }
+    private var turnsWithTwoFingers: Bool { drawsWithFinger || controller?.turnsWithTwoFingers == true }
     /// Felt in an Apple Pencil Pro or a trackpad when a drag snaps to the next step.
     private lazy var feedback = UICanvasFeedbackGenerator(view: self)
 
@@ -188,16 +199,16 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
             touches.last = touches.start
             touches.lastTime = first.timestamp
             touches.action = .waiting
-            if first.type != .pencil, !isPreview { startHoldTimer(first) }
+            if first.type != .pencil, !isPreview, canRest(first) { startHoldTimer(first) }
         case 2:
-            let isGathering = drawsWithFinger && first.type != .pencil && (event?.timestamp ?? 0) - touches.startTime < Self.gatherTime
+            let isGathering = turnsWithTwoFingers && first.type != .pencil && (event?.timestamp ?? 0) - touches.startTime < Self.gatherTime
             guard touches.action != .stroke || touches.isHolding && !touches.hasMoved || isGathering else { return }
             if touches.action == .stroke {
                 controller?.cancelStroke()
                 touches.hasMoved = false
             }
             touches.holdTimer?.cancel()
-            touches.action = drawsWithFinger ? .turn : .zoom
+            touches.action = turnsWithTwoFingers ? .turn : .zoom
             touches.lastSpread = spread
             touches.last = middle
         case 3:
@@ -215,7 +226,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
         case .idle: break
         case .waiting:
             let location = first.location(in: self)
-            let threshold = first.type == .pencil ? 3 : Self.moveThreshold
+            let threshold = (first.type == .pencil ? 3 : Self.moveThreshold) / (previewScale ?? 1)
             guard hypot(location.x - touches.start.x, location.y - touches.start.y) > threshold else { return }
             touches.holdTimer?.cancel()
             touches.hasMoved = true
@@ -311,6 +322,12 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
         touches = TouchTracker()
     }
 
+    /// Whether a drag after resting a finger here edits.
+    private func canRest(_ touch: UITouch) -> Bool {
+        guard let controller, controller.editsOnlyWhereGrabbed else { return true }
+        return controller.canGrab(canvasTouch(touch))
+    }
+
     private func startHoldTimer(_ touch: UITouch) {
         touches.holdTimer = Task { [weak self] in
             try? await Task.sleep(for: Self.holdDelay)
@@ -378,7 +395,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
     // MARK: Pointer and Pencil hover
 
     private func addPointerGestures() {
-        if !isPreview { addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hover))) }
+        addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hover)))
         let scroll = UIPanGestureRecognizer(target: self, action: #selector(scroll))
         scroll.allowedScrollTypesMask = .all
         scroll.allowedTouchTypes = []

@@ -15,6 +15,8 @@ struct SheetScene {
     var showsGrid = true
     /// Marks the tile in focus.
     var showsFrame = true
+    /// How much smaller than it is the view looks on screen.
+    var shownScale: CGFloat = 1
     var traits: UITraitCollection
 }
 
@@ -23,6 +25,7 @@ private nonisolated struct SheetUniforms {
     var size: SIMD4<Float>
     var focus: SIMD4<Float>
     var look: SIMD4<Float>
+    var squares: SIMD4<Float>
     var background: SIMD4<Float>
     var lightSquare: SIMD4<Float>
     var darkSquare: SIMD4<Float>
@@ -65,12 +68,17 @@ final class SheetRenderer {
     func encode(_ scene: SheetScene, pointScale: CGFloat, into encoder: MTLRenderCommandEncoder) {
         let isDark = scene.traits.userInterfaceStyle == .dark, unit = Float(pointScale)
         let focus = scene.focus.map { SIMD4(Float($0.x), Float($0.y), Float($0.width), Float($0.height)) } ?? .zero
-        func gray(_ white: Float) -> SIMD4<Float> { SIMD4(white, white, white, 1) }
+        func gray(_ white: CGFloat) -> SIMD4<Float> { SIMD4(Float(white), Float(white), Float(white), 1) }
+        let shades = Checkerboard.shades(isDark: isDark), pointsPerPixel = scene.scale * scene.shownScale
+        let side = Checkerboard.side(forTile: scene.sheet.tileSize, pointsPerPixel: pointsPerPixel)
+        // Shortly before the squares get too small, the next larger ones begin to show through.
+        let share = min(max((CGFloat(side) * pointsPerPixel / Checkerboard.smallestSide - 1) / 0.6, 0), 1)
         var uniforms = SheetUniforms(
             place: SIMD4(Float(scene.offset.x) * unit, Float(scene.offset.y) * unit, Float(scene.scale) * unit, unit),
             size: SIMD4(Float(scene.sheet.width), Float(scene.sheet.height), Float(scene.sheet.tileSize), scene.showsFrame ? 1 : 0),
             focus: focus, look: SIMD4(Float(scene.dimming), Float(scene.repeating), Float(scene.barHeight) * unit, scene.showsGrid ? 1 : 0),
-            background: gray(isDark ? 0.11 : 0.93), lightSquare: gray(isDark ? 0.25 : 0.97), darkSquare: gray(isDark ? 0.20 : 0.88),
+            squares: SIMD4(Float(side), Float(share), 0, 0),
+            background: gray(isDark ? 0.11 : 0.93), lightSquare: gray(shades.light), darkSquare: gray(shades.dark),
             frame: gray(isDark ? 1 : 0))
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<SheetUniforms>.stride, index: 0)

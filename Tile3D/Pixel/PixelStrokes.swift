@@ -16,7 +16,7 @@ enum PixelAction {
 /// Drawing on the flat sheet.
 extension PixelController {
     var ink: Ink {
-        let effect: Ink.Effect = switch tool {
+        let effect: Ink.Effect = switch drawingTool {
         case .eraser: .erase
         case .dither: .dither(color, level: ditherLevel)
         case .lighten: .shade(PaletteSteps(editor.project.palette), lighter: true)
@@ -27,7 +27,7 @@ extension PixelController {
     }
 
     /// Whether the tool changes a pixel at all. The dither tool leaves gaps.
-    func isInked(_ point: PixelPoint) -> Bool { tool != .dither || isPicking || Ink.isDithered(point.x, point.y, level: ditherLevel) }
+    func isInked(_ point: PixelPoint) -> Bool { drawingTool != .dither || isPicking || Ink.isDithered(point.x, point.y, level: ditherLevel) }
 
     func tip(pressure: Float = 1) -> BrushTip {
         let size = usesPressure ? max(1, Int((Float(brushSize) * pressure).rounded())) : brushSize
@@ -45,12 +45,17 @@ extension PixelController {
     }
 
     func begin(at point: PixelPoint, pressure: Float = 1) {
+        let tool = drawingTool
         // Colors that are being adjusted have to be kept or dropped first.
         guard adjustment == nil, let image = layer?.image, let sheet else { return }
         if tool.selects { return beginSelecting(at: point) }
         guard checkLayer(layer) else { return }
         let region = region(from: point)
-        if let place = region.place(point.x, point.y) { lastTile = sheet.tile(at: place) }
+        if let place = region.place(point.x, point.y) {
+            if lastTile != sheet.tile(at: place) { lastTile = sheet.tile(at: place) }
+        } else if selection != nil {
+            editor.notice = Editor.Notice(text: "Outside the Selection", symbol: "rectangle.dashed")
+        }
         live = editor.project
         if tool.isFreehand {
             action = .freehand(PixelStroke(base: image, region: region, ink: ink, tip: tip(pressure: pressure), isThin: brushSize == 1, symmetry: symmetry))
@@ -93,7 +98,7 @@ extension PixelController {
         switch action {
         case .none: return
         case .marquee, .lasso, .move, .scale: endSelecting()
-        default: if commit(), tool.usesColor { noteUse(of: color) }
+        default: if commit(), drawingTool.usesColor { noteUse(of: color) }
         }
     }
 
@@ -112,8 +117,8 @@ extension PixelController {
         guard let image, let spot = region.place(point.x, point.y) else { return }
         let old = image[spot.x, spot.y], ink = ink
         guard ink.result(over: old, x: spot.x, y: spot.y) != old else { return }
-        let mask = tool == .replace ? PixelMask(old, of: image, in: region) : PixelMask(connectedTo: spot, of: image, in: region)
-        if symmetry.isActive, tool == .fill {
+        let mask = drawingTool == .replace ? PixelMask(old, of: image, in: region) : PixelMask(connectedTo: spot, of: image, in: region)
+        if symmetry.isActive, drawingTool == .fill {
             for copy in symmetry.copies(of: spot).dropFirst() where mask?.contains(copy.x, copy.y) == false {
                 paint(PixelMask(connectedTo: copy, of: image, in: region), ink)
             }

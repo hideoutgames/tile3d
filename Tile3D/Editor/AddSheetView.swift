@@ -156,7 +156,8 @@ struct SheetPreview: View {
             context.draw(picture, in: rect(image.bounds))
             context.opacity = 1
             context.clip(to: Path(rect(area)))
-            context.fill(Path(rect(area)), with: .tiledImage(Image(uiImage: Checkerboard.image)))
+            let square = CGFloat(Checkerboard.side(forTile: grid.tileSize, pointsPerPixel: scale)) * scale
+            context.fill(Path(rect(area)), with: .tiledImage(Image(uiImage: Checkerboard.image), origin: rect(area).origin, scale: square / 8))
             context.draw(picture, in: rect(image.bounds))
 
             let columns = grid.columns(in: area.width), rows = grid.rows(in: area.height)

@@ -4,6 +4,7 @@ import SwiftUI
 struct LoupeView: View {
     let editor: Editor
     let pixels: PixelController
+    @Environment(\.colorScheme) private var colorScheme
     private static let size: CGFloat = 132
     private static let count = 9
 
@@ -25,10 +26,14 @@ struct LoupeView: View {
     private func magnifier(_ loupe: Loupe, _ sheet: Sheet) -> some View {
         Canvas { context, size in
             let side = size.width / CGFloat(Self.count), half = Self.count / 2, image = sheet.composite
+            let shades = Checkerboard.shades(isDark: colorScheme == .dark), square = Checkerboard.side(forTile: sheet.tileSize, pointsPerPixel: side)
             for y in 0..<Self.count {
                 for x in 0..<Self.count {
-                    let color = image[loupe.point.x + x - half, loupe.point.y + y - half]
+                    let place = PixelPoint(x: loupe.point.x + x - half, y: loupe.point.y + y - half), color = image[place.x, place.y]
                     let cell = CGRect(x: CGFloat(x) * side, y: CGFloat(y) * side, width: side, height: side)
+                    // The squares below empty pixels belong to the sheet, so they move along with it.
+                    let isLight = (place.x.wrapped(square * 2) < square) == (place.y.wrapped(square * 2) < square)
+                    context.fill(Path(cell.insetBy(dx: -0.25, dy: -0.25)), with: .color(white: isLight ? shades.light : shades.dark))
                     if color.a > 0 { context.fill(Path(cell.insetBy(dx: -0.25, dy: -0.25)), with: .color(color.color)) }
                     context.stroke(Path(cell), with: .color(.gray.opacity(0.25)), lineWidth: 0.5)
                 }
@@ -37,7 +42,6 @@ struct LoupeView: View {
             context.stroke(Path(middle.insetBy(dx: -1, dy: -1)), with: .color(.black.opacity(0.6)), lineWidth: 3)
             context.stroke(Path(middle), with: .color(.white), lineWidth: 2)
         }
-        .background(Color(uiColor: UIColor(patternImage: Checkerboard.image)))
         .frame(width: Self.size, height: Self.size)
         .clipShape(.circle)
         .overlay {

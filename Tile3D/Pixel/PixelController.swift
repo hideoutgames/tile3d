@@ -10,12 +10,17 @@ final class PixelController: CanvasController {
 
     // MARK: Tools
 
-    var tool = PixelTool.pencil {
-        didSet {
-            if tool != oldValue, !tool.selects { selection = nil }
-        }
+    /// What a finger does. Pixel mode starts with moving around, so that nobody paints by accident.
+    var tool = PixelTool.move {
+        didSet { if tool != .move { pencilTool = tool } }
     }
+    /// What the Pencil draws with. It keeps doing that while fingers only move the view.
+    private(set) var pencilTool = PixelTool.pencil
+    @ObservationIgnored private var toolBeforeEraser = PixelTool.pencil
+    static let largestBrush = 16
     var brushSize = 1
+    /// The size is being dragged, so the canvas shows the tip.
+    var isSizing = false
     var isRound = false
     /// A light touch of the Pencil makes the brush smaller.
     var usesPressure = false
@@ -49,13 +54,15 @@ final class PixelController: CanvasController {
     var paintsOnModel = false {
         didSet { if paintsOnModel != oldValue { surfaceChanged() } }
     }
-    var showsPreview = true
+    /// There is not enough room for everything in one row.
+    var isNarrow = false
     var activeLayerID: UUID?
     /// The tile being worked on. Everything else is dimmed and protected.
     var focus: PixelPoint? {
-        didSet { if let focus { lastTile = focus } }
+        didSet { if let focus, focus != lastTile { lastTile = focus } }
     }
-    var lastTile = PixelPoint(x: 0, y: 0)
+    /// The tile that was drawn on or picked last.
+    var lastTile: PixelPoint?
     /// Shows the tile next to itself, and lets strokes continue on the opposite side.
     var isRepeating = false
     /// Marks the tiles that the model shows.
@@ -130,7 +137,7 @@ final class PixelController: CanvasController {
         hovered = [:]
         guard let sheet else { return }
         if let focus, !sheet.contains(tile: focus) { self.focus = nil }
-        if tool.selects, let lift = layer.flatMap({ lifts[$0.image.revision] }) {
+        if drawingTool.selects, let lift = layer.flatMap({ lifts[$0.image.revision] }) {
             selection = lift.selection
         } else {
             selection = selection.flatMap { $0.intersection(sheet.bounds) }
@@ -161,7 +168,36 @@ final class PixelController: CanvasController {
 
     private func surfaceChanged() {
         finish()
-        if paintsOnModel, !tool.worksOnModel { tool = .pencil }
+        if paintsOnModel, !tool.worksOnModel { tool = .move }
+    }
+
+    // MARK: Choosing tools
+
+    /// The tool behind everything that is being drawn.
+    var drawingTool: PixelTool {
+        let tool = tool == .move ? pencilTool : tool
+        return paintsOnModel && !tool.worksOnModel ? .pencil : tool
+    }
+
+    /// The tool whose options show. With the move tool they belong to the Pencil, which still draws.
+    var shownTool: PixelTool { tool == .move && hasPencil ? drawingTool : tool }
+
+    /// Whether the tool draws with a brush. Filled shapes have no line that could be thicker.
+    var usesBrush: Bool { shownTool.isFreehand || shownTool == .line || shownTool.shape != nil && !isShapeFilled }
+
+    /// Whether the selection can be moved and scaled right now.
+    var isSelecting: Bool { tool.selects || tool == .move && hasPencil && pencilTool.selects }
+
+    /// Goes to the eraser, or back to the tool used before it. While fingers move the view, only the Pencil changes.
+    func switchEraser() {
+        let next = drawingTool == .eraser ? toolBeforeEraser : .eraser
+        toolBeforeEraser = drawingTool
+        if tool == .move {
+            pencilTool = next
+            editor.notice = Editor.Notice(text: next.title, symbol: next.symbol)
+        } else {
+            tool = next
+        }
     }
 
     // MARK: Changing pictures

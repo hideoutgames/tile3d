@@ -193,8 +193,92 @@ struct PixelControllerTests {
         pixels.tool = .wand
         drag(editor, [(20, 4)])
         #expect(pixels.selection?.bounds == PixelRect(x: 20, y: 0, width: 1, height: 16))
+        // The selection stays, and drawing only reaches what is selected.
         pixels.tool = .pencil
-        #expect(pixels.selection == nil)
+        drag(editor, [(18, 4), (22, 4)])
+        #expect(image(editor)[20, 4] == red && image(editor)[19, 4] == .clear && image(editor)[21, 4] == .clear)
+        #expect(editor.notice != nil)
+        pixels.deselect()
+        drag(editor, [(18, 6), (22, 6)])
+        #expect(image(editor)[19, 6] == red)
+    }
+
+    // MARK: Moving around
+
+    @Test func theMoveToolIsFirstAndNeverPaints() {
+        let editor = makeBlocks(), pixels = editor.pixels!, before = image(editor)
+        #expect(PixelController(editor: editor).tool == .move)
+        pixels.tool = .move
+        let place = touch(SIMD3(0.5, 0.5, 1), editor)
+        #expect(!pixels.canGrab(place))
+        pixels.tap(place)
+        #expect(pixels.lastTile == PixelPoint(x: 0, y: 0) && pixels.markedTile == PixelPoint(x: 0, y: 0))
+        #expect(image(editor).revision == before.revision)
+    }
+
+    @Test func thePencilKeepsDrawingWhileFingersMove() {
+        let editor = makeBlocks(), pixels = editor.pixels!
+        pixels.tool = .eraser
+        pixels.tool = .move
+        var place = touch(SIMD3(0.5, 0.5, 1), editor)
+        place.isPencil = true
+        pixels.tap(place)
+        #expect(pixels.drawingTool == .eraser)
+        #expect(image(editor).pixels.count { $0 == .clear } == 1)
+        // A double tap changes what the Pencil does, and leaves the finger alone.
+        editor.switchEraser()
+        #expect(pixels.tool == .move && pixels.drawingTool == .pencil)
+        pixels.tap(place)
+        #expect(image(editor).pixels.count { $0 == red } == 1)
+        editor.switchEraser()
+        #expect(pixels.tool == .move && pixels.drawingTool == .eraser)
+    }
+
+    @Test func choosingAColorMeansDrawing() {
+        let editor = makeSketch(), pixels = editor.pixels!
+        pixels.tool = .move
+        pixels.choose(.white)
+        #expect(pixels.tool == .pencil && pixels.color == .white)
+        pixels.tool = .fill
+        pixels.tool = .move
+        pixels.choose(red)
+        #expect(pixels.tool == .fill)
+        pixels.tool = .eraser
+        pixels.choose(.white)
+        #expect(pixels.tool == .eraser)
+        pixels.tool = .move
+        pixels.choose(red)
+        #expect(pixels.tool == .pencil)
+    }
+
+    @Test func toolsThatNeedTheSheetGiveWayOnTheModel() {
+        let editor = makeSketch(), pixels = editor.pixels!
+        pixels.tool = .lasso
+        pixels.paint(onModel: true)
+        #expect(pixels.tool == .move && pixels.drawingTool == .pencil)
+        pixels.paint(onModel: false)
+        #expect(pixels.drawingTool == .lasso)
+    }
+
+    @Test func theCornerFollowsTheBrush() {
+        var project = Project.starter()
+        let sheet = project.sheets[0].id
+        for x in 0..<2 {
+            let left = Float(x * 48), top = Float(32)
+            project.layers[0].mesh.setFace(
+                [SIMD3(Float(x), 0, 0), SIMD3(Float(x + 1), 0, 0), SIMD3(Float(x + 1), 1, 0), SIMD3(Float(x), 1, 0)],
+                uv: [SIMD2(left, top + 16), SIMD2(left + 16, top + 16), SIMD2(left + 16, top), SIMD2(left, top)], sheet: sheet)
+        }
+        let editor = makeEditor(project), pixels = editor.pixels!
+        pixels.paintsOnModel = true
+        pixels.tool = .pencil
+        editor.camera = OrbitCamera(target: SIMD3(1, 0.5, 0), yaw: 0, pitch: 0, distance: 4)
+        pixels.beginStroke(touch(SIMD3(0.3, 0.5, 0), editor))
+        pixels.moveStroke(touch(SIMD3(0.6, 0.5, 0), editor))
+        #expect(pixels.markedTile == PixelPoint(x: 0, y: 2))
+        pixels.moveStroke(touch(SIMD3(1.5, 0.5, 0), editor))
+        #expect(pixels.markedTile == PixelPoint(x: 3, y: 2))
+        pixels.endStroke()
     }
 
     @Test func placedPicturesFloatUntilTheyAreInPlace() {
@@ -289,6 +373,7 @@ struct PixelControllerTests {
         }
         let editor = makeEditor(project)
         editor.pixels.paintsOnModel = true
+        editor.pixels.tool = .pencil
         editor.camera = OrbitCamera(target: SIMD3(0, 0.5, 0.5), yaw: 0, pitch: 0, distance: 5)
         return editor
     }
@@ -397,7 +482,7 @@ struct PixelControllerTests {
 
     @Test func everySymbolExists() {
         let names = PixelTool.allCases.map(\.symbol) + [
-            Symbols.flipHorizontally, Symbols.flipVertically, "plus.magnifyingglass", "square.grid.3x3", "repeat", "square.on.square.dashed",
+            Symbols.flipHorizontally, Symbols.flipVertically, "square.grid.3x3.fill", "cube.fill", "arrow.up.left.and.down.right.magnifyingglass", "xmark.square", "plus.magnifyingglass", "square.grid.3x3", "repeat", "square.on.square.dashed",
             "arrow.up.and.down.and.arrow.left.and.right", "square.split.2x2", "square.dashed", "arrow.left.arrow.right", "applepencil.gen1",
             "checkmark.square", "drop.halffull", "paintpalette", "sun.max", "circle.lefthalf.filled", "rectangle.2.swap", "eyedropper", "checkerboard.shield",
             "lock.square", "lock.square.fill", "link", "arrow.up.left.and.arrow.down.right", "rectangle.fill", "circle.fill", "cube", "scissors"

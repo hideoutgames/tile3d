@@ -2,10 +2,10 @@ import SwiftUI
 
 /// The options of the active tool. Only shows what applies right now.
 struct PixelBar: View {
-    static let largestBrush = 16
-
     let editor: Editor
     @Bindable var pixels: PixelController
+
+    private var tool: PixelTool { pixels.shownTool }
 
     var body: some View {
         VStack(spacing: 10) {
@@ -31,11 +31,13 @@ struct PixelBar: View {
                 BarButton(title: "Cancel", symbol: "xmark") { pixels.swapSource = nil }
             }
             .glassBar()
-        } else if pixels.tool.selects {
-            PixelSelectionBar(pixels: pixels)
+        } else if tool == .move {
+            HStack(spacing: 2) { BarButton(title: "Show All", symbol: "arrow.up.left.and.down.right.magnifyingglass") { editor.focus() } }
+                .glassBar()
+        } else if tool.selects {
+            PixelSelectionBar(pixels: pixels, tool: tool)
         } else {
-            if pixels.tool.shape != nil || pixels.tool == .dither || pixels.tool == .gradient { variants.glassBar() }
-            if pixels.tool.isFreehand || pixels.tool.shape == .line || pixels.tool.shape != nil && !pixels.isShapeFilled { BrushSize(pixels: pixels).glassBar() }
+            if tool.shape != nil || tool == .dither || tool == .gradient { variants.glassBar() }
             limits
         }
     }
@@ -44,7 +46,7 @@ struct PixelBar: View {
 
     @ViewBuilder private var variants: some View {
         HStack(spacing: 2) {
-            if pixels.tool == .dither {
+            if tool == .dither {
                 ForEach(1..<4) { level in
                     Button { pixels.ditherLevel = level } label: { DitherSwatch(level: level, isOn: pixels.ditherLevel == level) }
                         .buttonStyle(.plain)
@@ -52,13 +54,13 @@ struct PixelBar: View {
                         .accessibilityLabel(Text(Double(level) / 4, format: .percent))
                         .accessibilityAddTraits(pixels.ditherLevel == level ? .isSelected : [])
                 }
-            } else if pixels.tool == .gradient {
+            } else if tool == .gradient {
                 Button { pixels.swapColors() } label: { BlendSwatch(steps: pixels.blend.steps) }
                     .buttonStyle(.plain)
                     .hoverEffect(.highlight)
                     .accessibilityLabel("Swap Colors")
                 BarButton(title: "Dither", symbol: "checkerboard.rectangle", isOn: pixels.isGradientDithered) { pixels.isGradientDithered.toggle() }
-            } else if let shape = pixels.tool.shape, shape != .line {
+            } else if let shape = tool.shape, shape != .line {
                 BarButton(
                     title: "Filled", symbol: shape == .rectangle ? (pixels.isShapeFilled ? "rectangle.fill" : "rectangle") : (pixels.isShapeFilled ? "circle.fill" : "circle"),
                     isOn: pixels.isShapeFilled) { pixels.isShapeFilled.toggle() }
@@ -73,11 +75,14 @@ struct PixelBar: View {
                 BarButton(title: "Mirror", symbol: Symbols.flipHorizontally, isOn: pixels.mirrorsHorizontally) { pixels.mirrorsHorizontally.toggle() }
                 BarButton(title: "Only Change This Tile", symbol: "square.on.square.dashed", isOn: pixels.makesUnique) { pixels.makesUnique.toggle() }
             } else {
-                if pixels.tool != .replace, pixels.tool != .gradient { mirrorMenu }
+                if tool != .replace, tool != .gradient { mirrorMenu }
                 if pixels.focus == nil {
                     BarButton(title: "Stay Inside Tile", symbol: pixels.staysInTile ? "lock.square.fill" : "lock.square", isOn: pixels.staysInTile) {
                         pixels.staysInTile.toggle()
                     }
+                }
+                if pixels.selection != nil {
+                    BarButton(title: "Deselect", symbol: "xmark.square") { pixels.deselect() }
                 }
             }
         }
@@ -99,40 +104,13 @@ struct PixelBar: View {
     }
 }
 
-/// Size and shape of the brush, drawn the way it will draw.
-private struct BrushSize: View {
-    @Bindable var pixels: PixelController
-
-    var body: some View {
-        HStack(spacing: 2) {
-            Button { pixels.isRound.toggle() } label: {
-                TipSwatch(tip: BrushTip(size: pixels.brushSize, isRound: pixels.isRound))
-                    .frame(width: 40, height: 40)
-                    .contentShape(.rect)
-            }
-            .buttonStyle(.plain)
-            .disabled(pixels.brushSize < 3)
-            .accessibilityLabel("Round Brush")
-            .accessibilityAddTraits(pixels.isRound ? .isSelected : [])
-            Slider(value: Binding { Double(pixels.brushSize) } set: { pixels.brushSize = Int($0.rounded()) }, in: 1...Double(PixelBar.largestBrush)) { Text("Size") }
-                .frame(width: 120)
-            Text(pixels.brushSize, format: .number)
-                .font(.callout.monospacedDigit())
-                .frame(width: 28)
-            if pixels.hasPencil, pixels.brushSize > 1 {
-                BarButton(title: "Pressure", symbol: "applepencil.gen1", isOn: pixels.usesPressure) { pixels.usesPressure.toggle() }
-            }
-        }
-        .padding(.trailing, 2)
-    }
-}
-
 /// What to do with the selected pixels.
 private struct PixelSelectionBar: View {
     @Bindable var pixels: PixelController
+    let tool: PixelTool
 
     var body: some View {
-        if pixels.tool == .wand {
+        if tool == .wand {
             HStack(spacing: 2) {
                 BarButton(title: "Connected Pixels Only", symbol: "link", isOn: pixels.wandStaysConnected) { pixels.wandStaysConnected.toggle() }
             }
@@ -226,24 +204,6 @@ private struct AdjustmentBar: View {
 }
 
 // MARK: Swatches
-
-/// The pixels of a brush tip, scaled to fit.
-private struct TipSwatch: View {
-    let tip: BrushTip
-
-    var body: some View {
-        Canvas { context, size in
-            // Small brushes stay small, so that the picture grows along with the slider.
-            let pixel = min(size.width / CGFloat(max(tip.size, 1)), 6), start = (size.width - pixel * CGFloat(tip.size)) / 2
-            var path = Path()
-            for offset in tip.offsets {
-                path.addRect(CGRect(x: start + CGFloat(offset.x + tip.reach) * pixel, y: start + CGFloat(offset.y + tip.reach) * pixel, width: pixel, height: pixel))
-            }
-            context.fill(path, with: .style(.primary))
-        }
-        .frame(width: 26, height: 26)
-    }
-}
 
 private struct DitherSwatch: View {
     let level: Int

@@ -32,7 +32,6 @@ final class Editor {
         }
     }
     var camera = OrbitCamera()
-    var previewCamera = OrbitCamera()
 
     /// Leaves nothing but the canvas on screen.
     var hidesTools = false
@@ -59,7 +58,6 @@ final class Editor {
         animation = AnimationController(editor: self)
         export = ExportController(editor: self)
         frameModel()
-        previewCamera = camera
     }
 
     var project: Project { document.project }
@@ -168,16 +166,12 @@ final class Editor {
             let next = modeling.tool == .erase ? modelToolBeforeEraser : .erase
             modelToolBeforeEraser = modeling.tool
             modeling.tool = next
-        case .pixel:
-            let next = pixels.tool == .eraser ? pixelToolBeforeEraser : .eraser
-            pixelToolBeforeEraser = pixels.tool
-            pixels.tool = next
+        case .pixel: pixels.switchEraser()
         case .rig, .animate, .export: break
         }
     }
 
     @ObservationIgnored private var modelToolBeforeEraser = ModelTool.tile
-    @ObservationIgnored private var pixelToolBeforeEraser = PixelTool.pencil
 
     // MARK: Canvas
 
@@ -194,7 +188,7 @@ final class Editor {
     func sceneFrame(camera: OrbitCamera, colors: CanvasColors, size: CGSize, isPreview: Bool) -> SceneFrame {
         let shown = mode == .pixel ? pixels.shownProject : project
         var frame = SceneFrame(project: shown, camera: camera, plane: modeling.plane, isLit: CanvasSettings.shared.isLit, colors: colors)
-        if isPreview { pixels.decoratePreview(&frame) }
+        if isPreview { pixels.decoratePreview(&frame, size: size) }
         if !isPreview { canvasController?.decorate(&frame, size: size) }
         if hidesTools {
             frame.overlay = SceneOverlay()
@@ -217,12 +211,12 @@ final class Editor {
     @ObservationIgnored private var cameraTask: Task<Void, Never>?
 
     /// Eases the camera to a new place.
-    func withCameraAnimation(_ camera: ReferenceWritableKeyPath<Editor, OrbitCamera> = \.camera, _ change: (inout OrbitCamera) -> Void) {
-        let start = self[keyPath: camera]
+    func withCameraAnimation(_ change: (inout OrbitCamera) -> Void) {
+        let start = camera
         var end = start
         change(&end)
         cameraTask?.cancel()
-        guard !UIAccessibility.isReduceMotionEnabled else { return self[keyPath: camera] = end }
+        guard !UIAccessibility.isReduceMotionEnabled else { return camera = end }
         let turn = remainder(end.yaw - start.yaw, 2 * .pi)
         cameraTask = Task {
             let began = ContinuousClock.now
@@ -235,7 +229,7 @@ final class Editor {
                 next.distance = start.distance + (end.distance - start.distance) * eased
                 next.target = simd_mix(start.target, end.target, SIMD3(repeating: eased))
                 next.coveredHeight = start.coveredHeight + (end.coveredHeight - start.coveredHeight) * eased
-                self[keyPath: camera] = next
+                camera = next
                 if t >= 1 { break }
                 try? await Task.sleep(for: .milliseconds(8))
             }

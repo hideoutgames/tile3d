@@ -1,17 +1,18 @@
 import SwiftUI
 
 enum PixelTool: String, CaseIterable, Identifiable {
-    case pencil, dither, lighten, darken, eraser, fill, replace, gradient, line, rectangle, ellipse, select, lasso, wand
+    case move, pencil, dither, lighten, darken, eraser, fill, replace, gradient, line, rectangle, ellipse, select, lasso, wand
 
     /// Tools that share one place in the palette.
     static let groups: [[PixelTool]] = [
-        [.pencil, .dither], [.lighten, .darken], [.eraser], [.fill, .replace, .gradient], [.line, .rectangle, .ellipse], [.select, .lasso, .wand]
+        [.move], [.pencil, .dither], [.lighten, .darken], [.eraser], [.fill, .replace, .gradient], [.line, .rectangle, .ellipse], [.select, .lasso, .wand]
     ]
 
     var id: Self { self }
 
     var title: LocalizedStringResource {
         switch self {
+        case .move: "Move"
         case .pencil: "Pencil"
         case .dither: "Dither"
         case .lighten: "Lighten"
@@ -31,6 +32,7 @@ enum PixelTool: String, CaseIterable, Identifiable {
 
     var symbol: String {
         switch self {
+        case .move: "hand.draw"
         case .pencil: "pencil"
         case .dither: "checkerboard.rectangle"
         case .lighten: "sun.max"
@@ -51,8 +53,8 @@ enum PixelTool: String, CaseIterable, Identifiable {
     /// Draws along the path of the finger.
     var isFreehand: Bool { [.pencil, .dither, .lighten, .darken, .eraser].contains(self) }
     var selects: Bool { [.select, .lasso, .wand].contains(self) }
-    var usesColor: Bool { ![.eraser, .lighten, .darken].contains(self) && !selects }
-    var worksOnModel: Bool { isFreehand || self == .fill || self == .replace }
+    var usesColor: Bool { ![.move, .eraser, .lighten, .darken].contains(self) && !selects }
+    var worksOnModel: Bool { self == .move || isFreehand || self == .fill || self == .replace }
 
     var shape: PixelShape? {
         switch self {

@@ -130,6 +130,9 @@ nonisolated struct SurfaceStroke {
         return sheet
     }
 
+    /// The sheet pixel that a spot shows by now. Faces may have moved to a tile of their own.
+    func place(of spot: SurfaceSpot) -> PixelPoint { moved(spot.at.pixel, on: spot.face) }
+
     private func moved(_ point: PixelPoint, on face: FaceID) -> PixelPoint {
         guard let offset = offsets[face] else { return point }
         return PixelPoint(x: point.x + offset.x, y: point.y + offset.y)

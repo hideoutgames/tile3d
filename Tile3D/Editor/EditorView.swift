@@ -21,8 +21,8 @@ struct EditorView: View {
 
     var body: some View {
         ZStack {
-            if showsFlatSheet {
-                PixelCanvasHost(editor: editor).ignoresSafeArea()
+            if editor.mode == .pixel {
+                PixelStage(editor: editor).ignoresSafeArea()
             } else {
                 SceneCanvas(editor: editor).placesDroppedObjects(editor).ignoresSafeArea()
             }

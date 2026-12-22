@@ -4,7 +4,6 @@ import SwiftUI
 struct PixelView: View {
     let editor: Editor
     @Bindable var pixels: PixelController
-    @State private var isNarrow = false
 
     init(editor: Editor) {
         self.editor = editor
@@ -18,73 +17,65 @@ struct PixelView: View {
         }
     }
 
-    /// Room at the bottom of the trailing edge: for the view compass, or in portrait for the bar below the preview.
-    private var trailingSpace: CGFloat { pixels.paintsOnModel ? 100 : isNarrow ? 62 : 0 }
+    /// Room for the bar with options below the corner.
+    private var barSpace: CGFloat { pixels.isNarrow ? PixelStage.barHeight : 0 }
 
     var body: some View {
         ZStack {
-            ToolPalette(groups: groups, selection: $pixels.tool)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            HStack(spacing: 10) {
+                ToolPalette(groups: groups, selection: $pixels.tool)
+                if pixels.usesBrush {
+                    BrushSlider(pixels: pixels).transition(.move(edge: .leading).combined(with: .opacity))
+                }
+            }
+            .animation(.snappy(duration: 0.25), value: pixels.usesBrush)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
 
-            SurfaceBar(editor: editor, pixels: pixels, isNarrow: isNarrow)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+            if !pixels.paintsOnModel {
+                TileBar(pixels: pixels)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .transition(.opacity)
+            }
 
             VStack(alignment: .trailing, spacing: 12) {
                 ColorPanel(editor: editor, pixels: pixels)
                     .frame(maxHeight: .infinity, alignment: .top)
-                if !pixels.paintsOnModel, !editor.project.isEmpty { ModelPreview(editor: editor, pixels: pixels) }
+                CornerBadge(pixels: pixels)
             }
-            .padding(.bottom, trailingSpace)
+            .padding(.bottom, barSpace)
             .frame(maxWidth: .infinity, alignment: .trailing)
 
             PixelBar(editor: editor, pixels: pixels)
-                .padding(.trailing, isNarrow || pixels.paintsOnModel ? 0 : Metrics.panelWidth + 12)
-                .padding(.leading, isNarrow ? 0 : Metrics.toolSize + 12)
+                .padding(.leading, pixels.isNarrow ? 0 : Metrics.toolSize + 12)
+                .padding(.trailing, pixels.isNarrow ? 0 : PixelStage.cornerSize.width + 12 + (pixels.paintsOnModel ? 100 : 0))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
 
             LoupeView(editor: editor, pixels: pixels)
         }
-        .onGeometryChange(for: Bool.self) { $0.size.width < 1000 - 2 * Metrics.margin } action: { isNarrow = $0 }
+        .onGeometryChange(for: Bool.self) { PixelStage.isNarrow($0.size.width + 2 * Metrics.margin) } action: { pixels.isNarrow = $0 }
+        .onChange(of: pixels.lastTile) { pixels.turnPreview() }
         .background { PixelShortcuts(editor: editor, pixels: pixels) }
         .sensoryFeedback(.selection, trigger: pixels.focus)
+        .sensoryFeedback(.impact(weight: .light), trigger: pixels.paintsOnModel)
     }
 }
 
-/// Switches between the flat sheet and the model, and between all tiles and a single one.
-private struct SurfaceBar: View {
-    let editor: Editor
+/// Switches between all tiles and a single one.
+private struct TileBar: View {
     @Bindable var pixels: PixelController
-    let isNarrow: Bool
 
     var body: some View {
-        GlassEffectContainer(spacing: 12) {
-            HStack(spacing: 12) {
-                Picker("Draw on", selection: Binding { pixels.paintsOnModel } set: { pixels.paint(onModel: $0) }) {
-                    Text("Sheet").tag(false)
-                    Text("Model").tag(true)
-                }
-                .pickerStyle(.segmented)
-                .disabled(editor.project.isEmpty && !pixels.paintsOnModel)
-                .frame(width: isNarrow ? 136 : 168)
-                .padding(.horizontal, 6)
-                .glassBar()
-
-                if !pixels.paintsOnModel {
-                    HStack(spacing: 2) {
-                        BarButton(
-                            title: pixels.focus == nil ? "Work on One Tile" : "Show All Tiles",
-                            symbol: pixels.focus == nil ? "plus.magnifyingglass" : "square.grid.3x3") { pixels.toggleFocus() }
-                        if pixels.focus != nil {
-                            BarButton(title: "Repeat Tile", symbol: "repeat", isOn: pixels.isRepeating) { pixels.isRepeating.toggle() }
-                            TileMenu(pixels: pixels)
-                        }
-                    }
-                    .glassBar()
-                }
+        HStack(spacing: 2) {
+            BarButton(
+                title: pixels.focus == nil ? "Work on One Tile" : "Show All Tiles",
+                symbol: pixels.focus == nil ? "plus.magnifyingglass" : "square.grid.3x3") { pixels.toggleFocus() }
+            if pixels.focus != nil {
+                BarButton(title: "Repeat Tile", symbol: "repeat", isOn: pixels.isRepeating) { pixels.isRepeating.toggle() }
+                TileMenu(pixels: pixels)
             }
         }
+        .glassBar()
         .animation(.snappy(duration: 0.25), value: pixels.focus == nil)
-        .animation(.snappy(duration: 0.25), value: pixels.paintsOnModel)
     }
 }
 
@@ -155,10 +146,11 @@ private struct PixelShortcuts: View {
             ForEach(PixelTool.allCases.filter { !pixels.paintsOnModel || $0.worksOnModel }) { tool in
                 if let key = tool.key { button(tool.title, key) { pixels.tool = tool } }
             }
+            button("Trade Places", "\t") { pixels.paint(onModel: !pixels.paintsOnModel) }
             button("Swap Colors", "x") { pixels.swapColors() }
             button("Pick Color", "i") { pixels.isPicking = true }
             button("Smaller Brush", "[") { pixels.brushSize = max(1, pixels.brushSize - 1) }
-            button("Larger Brush", "]") { pixels.brushSize = min(PixelBar.largestBrush, pixels.brushSize + 1) }
+            button("Larger Brush", "]") { pixels.brushSize = min(PixelController.largestBrush, pixels.brushSize + 1) }
             if !pixels.paintsOnModel {
                 button("Work on One Tile", "z") { pixels.toggleFocus() }
                 button("Repeat Tile", "t") { pixels.isRepeating.toggle() }
@@ -181,6 +173,7 @@ private struct PixelShortcuts: View {
 private extension PixelTool {
     var key: KeyEquivalent? {
         switch self {
+        case .move: "h"
         case .pencil: "b"
         case .eraser: "e"
         case .fill: "g"

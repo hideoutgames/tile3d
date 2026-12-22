@@ -8,6 +8,8 @@ final class PixelOverlay {
 
     /// Holds all of the following, so that they can be hidden together.
     private let layers = CALayer()
+    private let markBack = CAShapeLayer()
+    private let markFront = CAShapeLayer()
     private let used = CAShapeLayer()
     private let swapLayer = CAShapeLayer()
     private let selectionBack = CAShapeLayer()
@@ -19,6 +21,7 @@ final class PixelOverlay {
 
     /// Where the handles are on screen, with the corner of the selection that each one moves.
     private var handlePlaces: [(handle: SelectionHandle, place: CGPoint, corner: CGPoint)] = []
+    private var wasSizing = false
     private var outline: (mask: PixelMask, path: CGPath)?
     private var usedTiles: (key: [AnyHashable], tiles: Set<PixelPoint>)?
 
@@ -37,6 +40,12 @@ final class PixelOverlay {
             layer.fillColor = nil
             layer.lineJoin = .round
             layers.addSublayer(layer)
+        }
+        for layer in [markBack, markFront] {
+            layer.actions = selectionBack.actions
+            layer.fillColor = nil
+            layer.lineJoin = .round
+            view.layer.addSublayer(layer)
         }
         view.layer.addSublayer(layers)
         for (layer, color, width) in [(selectionBack, UIColor.black, 2), (selectionFront, .white, 2), (hover, .white, 1.5)] as [(CAShapeLayer, UIColor, CGFloat)] {
@@ -71,9 +80,11 @@ final class PixelOverlay {
 
     func update(for view: PixelCanvasView, sheet: Sheet) {
         let controller = view.controller, accent = view.tintColor.cgColor
-        let transform = view.pixelTransform, isHidden = view.editor.hidesTools
-        layers.isHidden = isHidden
-        for step in steps { step.button.alpha = isHidden ? 0 : 1 }
+        let transform = view.pixelTransform, isHidden = view.editor.hidesTools, corner = view.cornerScale
+        layers.isHidden = isHidden || corner != nil
+        for step in steps { step.button.alpha = isHidden || corner != nil ? 0 : 1 }
+        showMarkedTile(isHidden ? nil : corner == nil && (controller.tool != .move || view.focus != nil) ? nil : controller.markedTile, on: sheet, in: view)
+        guard corner == nil else { return }
 
         showUsedTiles(controller.showsUsedTiles ? sheet : nil, in: view)
 
@@ -105,7 +116,14 @@ final class PixelOverlay {
             lasso.strokeColor = accent
         }
 
-        placeHandles(around: controller.tool.selects && controller.isDrawable && controller.lassoPath.isEmpty ? selection : nil, in: view, accent: accent)
+        // While its size changes, the brush shows in the middle of the view.
+        if controller.isSizing {
+            showHover(at: view.pixel(at: CGPoint(x: view.clearArea.midX, y: view.clearArea.midY)), in: view)
+        } else if wasSizing {
+            hideHover()
+        }
+        wasSizing = controller.isSizing
+        placeHandles(around: controller.isSelecting && controller.isDrawable && controller.lassoPath.isEmpty ? selection : nil, in: view, accent: accent)
         placeSteps(sheet, in: view)
     }
 
@@ -118,6 +136,20 @@ final class PixelOverlay {
         march.duration = 0.7
         march.repeatCount = .infinity
         selectionFront.add(march, forKey: "march")
+    }
+
+    /// The tile that a finger with the move tool picked, or that is being painted on the model.
+    private func showMarkedTile(_ tile: PixelPoint?, on sheet: Sheet, in view: PixelCanvasView) {
+        for layer in [markBack, markFront] { layer.isHidden = tile == nil }
+        guard let tile, sheet.contains(tile: tile) else { return }
+        // In the corner everything is drawn smaller, so lines have to start out wider.
+        let unit = 1 / (view.cornerScale ?? 1), path = CGPath(rect: view.rect(sheet.area(ofTile: tile)).insetBy(dx: -unit, dy: -unit), transform: nil)
+        for (layer, width) in [(markBack, 5), (markFront, 2.5)] as [(CAShapeLayer, CGFloat)] {
+            layer.path = path
+            layer.lineWidth = width * unit
+        }
+        markBack.strokeColor = UIColor.white.cgColor
+        markFront.strokeColor = view.tintColor.cgColor
     }
 
     // MARK: Used tiles
@@ -175,7 +207,7 @@ final class PixelOverlay {
     private func placeSteps(_ sheet: Sheet, in view: PixelCanvasView) {
         // A selection has its own handles in the same places.
         let controller = view.controller, isBusy = view.touch.action != .idle || controller.selection != nil
-        let frame = controller.focus.map { view.rect(sheet.area(ofTile: $0)) } ?? .zero, area = view.clearArea.insetBy(dx: -34, dy: -34)
+        let frame = view.focus.map { view.rect(sheet.area(ofTile: $0)) } ?? .zero, area = view.clearArea.insetBy(dx: -34, dy: -34)
         for (x, y, button) in steps {
             let place = CGPoint(
                 x: x == 0 ? frame.midX : x < 0 ? frame.minX - 34 : frame.maxX + 34,
@@ -191,8 +223,11 @@ final class PixelOverlay {
     /// Shows exactly the pixels that a touch would change.
     func showHover(at point: PixelPoint, in view: PixelCanvasView) {
         let controller = view.controller, region = controller.region(from: point)
-        let isBrush = controller.tool.isFreehand && !controller.isPicking
-        let tip = isBrush ? BrushTip(size: controller.brushSize, isRound: controller.isRound) : BrushTip()
+        // A pointer only moves the sheet with the move tool, but a Pencil still draws.
+        guard controller.tool != .move || controller.hasPencil || controller.isPicking else { return hideHover() }
+        let isLine = controller.drawingTool.shape != nil
+        let isBrush = controller.drawingTool.isFreehand && !controller.isPicking
+        let tip = isBrush || isLine && controller.usesBrush ? BrushTip(size: controller.brushSize, isRound: controller.isRound) : BrushTip()
         var pixels = tip.offsets.map { PixelPoint(x: point.x + $0.x, y: point.y + $0.y) }
         if isBrush, controller.symmetry.isActive {
             pixels = controller.symmetry.copies(of: point, brushSize: tip.size).flatMap { copy in tip.offsets.map { PixelPoint(x: copy.x + $0.x, y: copy.y + $0.y) } }
@@ -203,7 +238,7 @@ final class PixelOverlay {
         let bits = (area.y..<area.maxY).flatMap { y in (area.x..<area.maxX).map { places.contains(PixelPoint(x: $0, y: y)) } }
         hover.isHidden = false
         hover.path = PixelMask(area, bits: bits)?.outline.transformed(by: view.pixelTransform)
-        hover.fillColor = isBrush && controller.tool.usesColor ? controller.color.cgColor : nil
+        hover.fillColor = isBrush && controller.drawingTool.usesColor ? controller.color.cgColor : nil
     }
 
     func hideHover() { hover.isHidden = true }

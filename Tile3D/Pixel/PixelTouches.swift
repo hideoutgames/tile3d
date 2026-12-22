@@ -41,10 +41,12 @@ extension PixelCanvasView {
         }
         // A palm that lands during a Pencil stroke changes nothing, and must not start the stroke again.
         guard touches.contains(where: touch.active.contains), let first = touch.active.first else { return }
-        editor.lastTouch = first.location(in: self)
+        if cornerScale == nil {
+            editor.lastTouch = first.location(in: self)
+            becomeFirstResponder()
+        }
         // Several fingers can land in the same event, so this must not wait for a first one on its own.
         if touch.startTime == 0 { touch.startTime = first.timestamp }
-        becomeFirstResponder()
         touch.mostFingers = max(touch.mostFingers, touch.active.count)
         overlay.hideHover()
         if touch.active.count == 1 {
@@ -83,7 +85,7 @@ extension PixelCanvasView {
         case .idle: break
         case .waiting:
             let place = first.location(in: self)
-            guard hypot(place.x - touch.start.x, place.y - touch.start.y) > 6 else { return }
+            guard hypot(place.x - touch.start.x, place.y - touch.start.y) > 6 / (cornerScale ?? 1) else { return }
             touch.holdTimer?.cancel()
             touch.hasMoved = true
             if !canEdit || isElsewhere(touch.start) || first.type != .pencil && movesWithOneFinger && !canGrabSelection(at: touch.start) {
@@ -103,14 +105,15 @@ extension PixelCanvasView {
         }
     }
 
-    /// Without tools on screen, touches only move the view.
-    private var canEdit: Bool { !editor.hidesTools }
+    /// Without tools on screen or in the corner, touches only move the view.
+    private var canEdit: Bool { !editor.hidesTools && cornerScale == nil }
     /// Whoever draws with the Pencil has a finger free to move the sheet.
-    private var movesWithOneFinger: Bool { controller.hasPencil && !CanvasSettings.shared.drawsWithFinger }
+    private var movesWithOneFinger: Bool { controller.tool == .move || controller.hasPencil && !CanvasSettings.shared.drawsWithFinger }
 
     private func navigate() {
         let place = middle, gap = spread, isFirst = !touch.hasMoved
-        if isFirst, hypot(place.x - touch.lastMiddle.x, place.y - touch.lastMiddle.y) < 5, abs(gap - touch.lastSpread) < 6 { return }
+        let slack = 1 / (cornerScale ?? 1)
+        if isFirst, hypot(place.x - touch.lastMiddle.x, place.y - touch.lastMiddle.y) < 5 * slack, abs(gap - touch.lastSpread) < 6 * slack { return }
         touch.hasMoved = true
         if !isFirst {
             pan(by: CGPoint(x: place.x - touch.lastMiddle.x, y: place.y - touch.lastMiddle.y))
@@ -139,8 +142,8 @@ extension PixelCanvasView {
         case .waiting: if canEdit { tap(at: touch.start) }
         case .draw: controller.end()
         case .pick: controller.endPicking(keeping: true)
-        case .navigate where isTap && touch.mostFingers == 2: editor.undo()
-        case .navigate where isTap && touch.mostFingers >= 3: editor.redo()
+        case .navigate where isTap && cornerScale == nil && touch.mostFingers == 2: editor.undo()
+        case .navigate where isTap && cornerScale == nil && touch.mostFingers >= 3: editor.redo()
         case .navigate: leaveFocusIfSmall()
         case .idle: break
         }
@@ -163,7 +166,7 @@ extension PixelCanvasView {
 
     private func startDrawing(pressure: Float) {
         touch.action = .draw
-        if controller.tool.selects, let (handle, corner) = overlay.handle(at: touch.start) {
+        if controller.drawingTool.selects, let (handle, corner) = overlay.handle(at: touch.start) {
             touch.handleOffset = CGPoint(x: corner.x - touch.start.x, y: corner.y - touch.start.y)
             controller.beginScaling(handle)
         } else {
@@ -192,7 +195,7 @@ extension PixelCanvasView {
 
     /// Whether a place is dimmed, so that touching it cannot draw.
     private func isElsewhere(_ point: CGPoint) -> Bool {
-        guard let sheet = controller.sheet, let focus = controller.focus, !controller.isRepeating, !canGrabSelection(at: point) else { return false }
+        guard let sheet = controller.sheet, let focus, !controller.isRepeating, !canGrabSelection(at: point) else { return false }
         let pixel = pixel(at: point)
         return !sheet.area(ofTile: focus).contains(pixel.x, pixel.y)
     }
@@ -205,8 +208,13 @@ extension PixelCanvasView {
         if controller.swapSource != nil { return controller.swap(with: tile) }
         // Tapping another tile goes there.
         if isElsewhere(place) { return controller.focus(on: tile) }
-        controller.begin(at: point)
-        guard isTileSmall(sheet), sheet.contains(tile: tile) else { return controller.end() }
+        if controller.tool == .move {
+            guard sheet.contains(tile: tile) else { return }
+            controller.lastTile = tile
+        } else {
+            controller.begin(at: point)
+            guard isTileSmall(sheet), sheet.contains(tile: tile) else { return controller.end() }
+        }
         touch.tapLocation = place
         touch.pendingTap = Task { [weak self] in
             try? await Task.sleep(for: Self.doubleTapDelay)
@@ -218,7 +226,7 @@ extension PixelCanvasView {
 
     /// Only a sheet that is zoomed out has tiles to zoom into. Close up, two quick taps are two dots.
     private func isTileSmall(_ sheet: Sheet) -> Bool {
-        controller.focus == nil && CGFloat(sheet.tileSize) * scale < min(clearArea.width, clearArea.height) * 0.5
+        focus == nil && CGFloat(sheet.tileSize) * scale < min(clearArea.width, clearArea.height) * 0.5
     }
 
     /// Takes back the dot of a first tap and opens the tile when a second tap follows in the same place.
@@ -231,7 +239,8 @@ extension PixelCanvasView {
             return false
         }
         controller.cancel()
-        controller.focus(on: sheet.tile(at: pixel(at: touch.tapLocation)))
+        // The move tool can also go back this way, because its taps have nothing else to do.
+        if focus == nil { controller.focus(on: sheet.tile(at: pixel(at: touch.tapLocation))) } else { controller.leaveFocus() }
         touch.action = .idle
         return true
     }
@@ -240,7 +249,7 @@ extension PixelCanvasView {
 
     /// Resting a finger picks the color below it.
     private func startHoldTimer() {
-        guard !controller.tool.selects, controller.swapSource == nil else { return }
+        guard controller.tool != .move, !controller.tool.selects, controller.swapSource == nil else { return }
         touch.holdTimer = Task { [weak self] in
             try? await Task.sleep(for: Self.holdDelay)
             guard !Task.isCancelled, let self, touch.action == .waiting else { return }
@@ -330,7 +339,7 @@ extension PixelCanvasView: UIDropInteractionDelegate {
     }
 
     func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: any UIDropSession) -> UIDropProposal {
-        UIDropProposal(operation: controller.isDrawable ? .copy : .forbidden)
+        UIDropProposal(operation: controller.isDrawable && canEdit ? .copy : .forbidden)
     }
 
     func dropInteraction(_ interaction: UIDropInteraction, performDrop session: any UIDropSession) {

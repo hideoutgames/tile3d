@@ -11,7 +11,7 @@ extension PixelController {
             action = .move(floating(selection, in: image), start: point)
             return
         }
-        switch tool {
+        switch drawingTool {
         case .lasso:
             selection = nil
             lassoPath = [point]
@@ -66,7 +66,7 @@ extension PixelController {
             // A tap is no loop.
             selection = lassoPath.count > 2 ? PixelMask(lasso: lassoPath, in: selectable.area) : nil
             lassoPath = []
-        case .move(_, let start) where shownLift == nil && tool == .wand:
+        case .move(_, let start) where shownLift == nil && drawingTool == .wand:
             selectColor(at: start)
         case .move, .scale:
             if let lift = shownLift { put(lift) }

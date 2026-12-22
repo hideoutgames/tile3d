@@ -347,6 +347,18 @@ struct SheetTests {
         #expect(try !JSONDecoder().decode(PixelLayer.self, from: JSONSerialization.data(withJSONObject: old)).locksAlpha)
     }
 
+    @Test func theCheckerboardFitsIntoTilesAndStepsUpByWholeFactors() {
+        for (tile, side) in [(16, 4), (18, 3), (20, 5), (24, 6), (32, 8), (8, 2), (17, 1), (4, 1), (1, 1)] {
+            #expect(Checkerboard.side(forTile: tile, pointsPerPixel: 100) == side)
+        }
+        for zoom in stride(from: 0.02, through: 8, by: 0.07) {
+            let side = Checkerboard.side(forTile: 16, pointsPerPixel: zoom)
+            #expect(CGFloat(side) * zoom >= Checkerboard.smallestSide)
+            #expect(side % 4 == 0 && side.nonzeroBitCount == 1)
+            #expect(side == 4 || CGFloat(side) * zoom < Checkerboard.smallestSide * 2)
+        }
+    }
+
     @Test func edgesAreTrimmedToWhatIsUsed() {
         var sheet = Sheet(name: "", width: 64, height: 64, tileSize: 16)
         #expect(sheet.filledSize(keeping: [at(1, 0)]) == PixelSize(width: 32, height: 16))

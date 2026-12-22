@@ -4,8 +4,10 @@ import UniformTypeIdentifiers
 /// The active sheet, the current color with everything to mix a new one, and the palette.
 struct ColorPanel: View {
     let editor: Editor
-    @Bindable var pixels: PixelController
+    let pixels: PixelController
     @AppStorage("pixel.showsColorField") private var showsField = true
+
+    private var color: Binding<RGBA> { Binding { pixels.color } set: { pixels.choose($0) } }
 
     var body: some View {
         FoldingPanel("Colors") {
@@ -20,12 +22,12 @@ struct ColorPanel: View {
                     .buttonStyle(.plain)
                     .hoverEffect(.lift)
                     .accessibilityLabel("Mix a Color")
-                    HexField(color: $pixels.color)
+                    HexField(color: color)
                     BarButton(title: "Pick Color", symbol: "eyedropper", isOn: pixels.isPicking) { pixels.isPicking.toggle() }
                     PaletteMenu(editor: editor, pixels: pixels)
                 }
-                if showsField { ColorField(color: $pixels.color) }
-                if !pixels.recentColors.isEmpty { RecentColors(colors: pixels.recentColors, selection: $pixels.color) }
+                if showsField { ColorField(color: color) }
+                if !pixels.recentColors.isEmpty { RecentColors(colors: pixels.recentColors, selection: color) }
                 PaletteGrid(editor: editor, pixels: pixels)
             }
             .padding(.horizontal, 14)
@@ -69,7 +71,7 @@ private struct HexField: View {
             .onChange(of: color, initial: true) { if !isFocused { text = color.hex } }
             .onChange(of: text) { if isFocused, text.count >= 6, let typed = RGBA(hex: text) { color = typed } }
             .onChange(of: isFocused) {
-                if !isFocused, let typed = RGBA(hex: text) { color = typed }
+                if !isFocused, let typed = RGBA(hex: text), typed != color { color = typed }
                 text = color.hex
             }
             .accessibilityLabel("Hex Color")
@@ -241,7 +243,7 @@ enum PaletteStrip {
 /// The palette. Colors can be dragged to another place.
 private struct PaletteGrid: View {
     let editor: Editor
-    @Bindable var pixels: PixelController
+    let pixels: PixelController
     private static let columns = Array(repeating: GridItem(.flexible(), spacing: 0), count: Palette.columns)
 
     var body: some View {
@@ -257,7 +259,7 @@ private struct PaletteGrid: View {
         let colors = editor.project.palette
         return LazyVGrid(columns: Self.columns, spacing: 0) {
             ForEach(colors, id: \.self) { color in
-                PaletteCell(color: color, isSelected: color == pixels.color) { pixels.color = color }
+                PaletteCell(color: color, isSelected: color == pixels.color) { pixels.choose(color) }
                     .contentShape(.contextMenuPreview, .rect(cornerRadius: 7))
                     .contextMenu { menu(for: color) }
             }

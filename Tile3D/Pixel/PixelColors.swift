@@ -21,9 +21,15 @@ extension PixelController {
     }
 
     func endPicking(keeping: Bool) {
-        if keeping, let picked = loupe?.color { color = picked }
+        if keeping, let picked = loupe?.color { choose(picked) }
         if loupe != nil { loupe = nil }
         if isPicking { isPicking = false }
+    }
+
+    /// Takes a color that somebody asked for. Whoever does that while moving around wants to draw next.
+    func choose(_ color: RGBA) {
+        self.color = color
+        if tool == .move { tool = drawingTool.usesColor ? drawingTool : .pencil }
     }
 
     func swapColors() { (color, secondColor) = (secondColor, color) }

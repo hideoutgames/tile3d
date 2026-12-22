@@ -12,7 +12,7 @@ extension PixelController {
     }
 
     func toggleFocus() {
-        if focus == nil { focus(on: lastTile) } else { leaveFocus() }
+        if focus == nil { focus(on: lastTile ?? visibleTile) } else { leaveFocus() }
     }
 
     func leaveFocus() {
