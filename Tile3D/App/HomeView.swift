@@ -14,9 +14,8 @@ struct HomeView: View {
     @State private var search = ""
     @State private var isSelecting = false
     @State private var selection: Set<ProjectItem.ID> = []
-    @State private var isChoosing = false
-    /// A picture from outside that is about to become a tile sheet.
-    @State private var picture: SheetPicture?
+    /// What the template chooser starts with, while it is open.
+    @State private var choice: Choice?
     @State private var isOpeningFile = false
     @State private var showsSettings = false
     /// Opens as soon as the template chooser is out of the way.
@@ -37,10 +36,16 @@ struct HomeView: View {
 
     var body: some View {
         NavigationStack {
-            ZStack {
-                SkyView(sky: layout.sky(isEmpty: isEmpty, scene: isEmpty ? .cottage : world), height: layout.skyHeight(isEmpty: isEmpty), scroll: isEmpty ? 0 : scroll, isTurnable: isEmpty)
-                    .ignoresSafeArea()
+            Group {
                 if isEmpty { welcome } else { gallery }
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background {
+                // Behind the layout and not a part of it, or its height would change the size that it is made for.
+                SkyView(
+                    sky: layout.sky(isEmpty: isEmpty, scene: isEmpty ? .cottage : world), height: layout.skyHeight(isEmpty: isEmpty),
+                    scroll: isEmpty ? 0 : scroll, isTurnable: isEmpty)
+                    .ignoresSafeArea()
             }
             .animation(.smooth(duration: 0.4), value: isEmpty)
             .onGeometryChange(for: HomeLayout.self) { HomeLayout($0) } action: { next in
@@ -53,7 +58,7 @@ struct HomeView: View {
             // Renaming or searching must not push the projects around.
             .ignoresSafeArea(.keyboard)
         }
-        .sheet(isPresented: $isChoosing, onDismiss: openCreated) { TemplatePicker(picture: picture, choose: create) }
+        .sheet(item: $choice, onDismiss: openCreated) { TemplatePicker(picture: $0.picture, choose: create) }
         .sheet(isPresented: $showsSettings) { SettingsView() }
         .fileImporter(isPresented: $isOpeningFile, allowedContentTypes: [.tile3DProject, .image]) { result in
             guard let url = try? result.get() else { return }
@@ -66,13 +71,20 @@ struct HomeView: View {
 
     // MARK: Without projects
 
+    /// The name and the way to start, with the world next to them or above them, and models to start from below.
     private var welcome: some View {
-        VStack(spacing: 26) {
-            Text("Tile3D").font(.system(size: layout.titleSize, weight: .bold)).accessibilityAddTraits(.isHeader)
-            NewProjectButton { isChoosing = true }
+        VStack(spacing: 0) {
+            VStack(alignment: layout.isWide ? .leading : .center, spacing: layout.isCompact ? 18 : 26) {
+                Text("Tile3D").font(.system(size: layout.welcomeTitleSize, weight: .bold)).accessibilityAddTraits(.isHeader)
+                NewProjectButton { choice = Choice() }
+            }
+            .padding(.leading, layout.isWide ? layout.margin * 2 : 0)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: layout.isWide ? .leading : .bottom)
+            .padding(.bottom, layout.isWide ? 0 : layout.isCompact ? 22 : 40)
+            StarterRow(size: layout.starterSize, margin: layout.margin, start: start)
+                .frame(height: layout.starterRowHeight, alignment: .top)
         }
-        .padding(.top, layout.welcomeTop)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        .padding(.top, layout.bar)
         .ignoresSafeArea()
         .transition(.opacity)
     }
@@ -87,8 +99,19 @@ struct HomeView: View {
                     .accessibilityAddTraits(.isHeader)
                     .frame(height: layout.headerHeight, alignment: .bottomLeading)
                     .padding(.bottom, layout.isCompact ? 16 : 26)
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: layout.cardWidth, maximum: layout.cardWidth * 1.5), spacing: layout.spacing)], alignment: .leading, spacing: layout.spacing + 6) {
+                // A few projects leave room for the starters below them. Many fill the width.
+                let isFew = store.items.count <= 3, widest = layout.cardWidth * (isFew ? 1.1 : 1.5)
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: layout.cardWidth, maximum: widest), spacing: layout.spacing)], alignment: .leading, spacing: layout.spacing + 6) {
                     ForEach(items) { item in card(item) }
+                }
+                if isFew, !isSelecting {
+                    Text("Start with")
+                        .font(.headline)
+                        .accessibilityAddTraits(.isHeader)
+                        .padding(.top, 38)
+                        .padding(.bottom, 14)
+                    StarterRow(size: layout.isCompact ? 96 : 118, margin: layout.margin, start: start)
+                        .padding(.horizontal, -layout.margin)
                 }
             }
             .padding(.horizontal, layout.margin)
@@ -132,7 +155,7 @@ struct HomeView: View {
         if isSelecting {
             SelectedProjectsBar(items: store.items.filter { selection.contains($0.id) }, done: endSelecting) { failure = $0 }
         } else {
-            NewProjectButton { isChoosing = true }
+            NewProjectButton { choice = Choice() }
         }
     }
 
@@ -190,9 +213,14 @@ struct HomeView: View {
     private func start(with url: URL) {
         Task {
             guard let picture = await SheetPicture.read(url) else { return failure = "The image can’t be opened." }
-            self.picture = picture
-            isChoosing = true
+            choice = Choice(picture: picture)
         }
+    }
+
+    /// Opens a copy of a starter right away.
+    private func start(_ new: NewProject) {
+        create(new)
+        openCreated()
     }
 
     private func create(_ new: NewProject) {
@@ -207,11 +235,16 @@ struct HomeView: View {
     }
 
     private func openCreated() {
-        picture = nil
         guard let item = created else { return }
         created = nil
         open(item)
     }
+}
+
+private struct Choice: Identifiable {
+    let id = UUID()
+    /// Came from outside and is about to become a tile sheet.
+    var picture: SheetPicture?
 }
 
 enum ProjectOrder: String {
@@ -241,8 +274,24 @@ nonisolated struct HomeLayout: Equatable {
     var titleSize: CGFloat { isCompact ? 44 : 68 }
     /// The space for the name, below the bar.
     var headerHeight: CGFloat { isCompact ? 84 : size.height > size.width ? 196 : 158 }
-    /// Where the name starts when there are no projects, below the world.
-    var welcomeTop: CGFloat { size.height * 0.64 }
+
+    /// Without projects, the name stands next to the world in wide windows and below it in others.
+    var isWide: Bool { size.width >= 860 && size.width > size.height }
+    var welcomeTitleSize: CGFloat { isCompact ? 48 : isWide ? min(size.width * 0.078, 104) : 80 }
+    var starterSize: CGFloat { isCompact || size.height < 700 ? 108 : 148 }
+    /// The row of starters with its names, down to the lower edge of the window.
+    var starterRowHeight: CGFloat { starterSize + (isCompact ? 66 : 76) }
+
+    /// The room for the first world.
+    var welcomeWorld: CGRect {
+        let top = bar - 24, bottom = size.height - starterRowHeight
+        if isWide {
+            let left = margin * 2 + welcomeTitleSize * 3.4
+            return CGRect(x: left, y: top, width: size.width - margin - left, height: bottom - top - 14)
+        }
+        let below = welcomeTitleSize + (isCompact ? 100 : 160)
+        return CGRect(x: margin, y: top, width: size.width - margin * 2, height: max(bottom - below - top, 0))
+    }
 
     func skyHeight(isEmpty: Bool) -> CGFloat { isEmpty ? size.height : bar + headerHeight + 190 }
 
@@ -252,10 +301,10 @@ nonisolated struct HomeLayout: Equatable {
             Sky.Cloud(start: CGPoint(x: width * x, y: y), size: isCompact ? size * 0.7 : size, speed: speed, depth: depth)
         }
         if isEmpty {
-            let height = size.height, side = min(width * 0.72, height * 0.52)
-            return Sky(worlds: [.init(scene: scene, center: CGPoint(x: width / 2, y: height * 0.36), size: side)], clouds: [
-                cloud(0.04, height * 0.16, 210, 7, 2.2), cloud(0.62, height * 0.1, 150, 4, 3), cloud(0.8, height * 0.34, 240, 8, 1.8),
-                cloud(0.2, height * 0.5, 170, 5, 2.6), cloud(0.95, height * 0.62, 190, 6, 2.2), cloud(0.4, height * 0.82, 260, 9, 1.7)
+            let height = size.height, room = welcomeWorld, side = min(room.width, room.height)
+            return Sky(worlds: [.init(scene: scene, center: CGPoint(x: room.midX, y: room.midY), size: side)], clouds: [
+                cloud(0.02, height * 0.16, 210, 7, 2.2), cloud(0.3, height * 0.1, 140, 4, 3), cloud(0.86, height * 0.2, 180, 5, 2.4),
+                cloud(0.12, height * 0.62, 190, 6, 2.2), cloud(0.94, height * 0.56, 230, 8, 1.7), cloud(0.5, height * 0.78, 250, 8, 1.8)
             ])
         }
         let bottom = bar + headerHeight, side = isCompact ? headerHeight + 14 : min(bottom - 28, width * 0.3)
@@ -292,6 +341,60 @@ private struct NewProjectButton: View {
     }
 }
 
+/// A clear pane in front of the sky.
+private struct SkyCard<Content: View>: View {
+    let radius: CGFloat
+    @ViewBuilder let content: Content
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: radius)
+            .fill(.white.opacity(scheme == .dark ? 0.08 : 0.66))
+            .overlay { content }
+            .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(.white.opacity(scheme == .dark ? 0.1 : 0.9)) }
+            .shadow(color: .black.opacity(scheme == .dark ? 0.3 : 0.07), radius: 16, y: 7)
+    }
+}
+
+/// Models that open a copy of themselves with one tap, after an empty one.
+private struct StarterRow: View {
+    let size: CGFloat
+    let margin: CGFloat
+    let start: (NewProject) -> Void
+
+    var body: some View {
+        ScrollView(.horizontal) {
+            LazyHStack(alignment: .top, spacing: size * 0.13) {
+                card(BuiltInTemplate.empty.title) { EmptyFloor().padding(size * 0.1) } start: {
+                    start(NewProject(project: BuiltInTemplate.empty.project, name: String(localized: "Untitled")))
+                }
+                ForEach([StarterScene.cottage, .island, .tower, .hero, .market, .room, .treasure, .forest]) { scene in
+                    let key = "scene.\(scene.rawValue)"
+                    card(scene.title) { ModelPictureView(key: key) { scene.open() } } start: {
+                        guard let project = scene.open() else { return }
+                        start(NewProject(project: project, name: String(localized: scene.title), picture: ModelPicture.known(key)))
+                    }
+                }
+            }
+            .padding(.horizontal, margin)
+        }
+        .scrollIndicators(.hidden)
+        .scrollClipDisabled()
+    }
+
+    private func card(_ title: LocalizedStringResource, @ViewBuilder picture: () -> some View, start: @escaping () -> Void) -> some View {
+        Button(action: start) {
+            VStack(spacing: 8) {
+                SkyCard(radius: size * 0.16) { picture() }.frame(width: size, height: size)
+                Text(title).font(.subheadline.weight(.medium)).lineLimit(1)
+            }
+            .contentShape(.rect(cornerRadius: size * 0.16))
+        }
+        .buttonStyle(CardButtonStyle())
+        .accessibilityLabel(Text(title))
+    }
+}
+
 /// A project as a picture with its name and age.
 private struct ProjectCard: View {
     let item: ProjectItem
@@ -305,7 +408,6 @@ private struct ProjectCard: View {
     @State private var isRenaming = false
     @State private var isDeleting = false
     @State private var name = ""
-    @Environment(\.colorScheme) private var scheme
 
     private let store = ProjectStore.shared
     private static let radius: CGFloat = 26
@@ -344,9 +446,7 @@ private struct ProjectCard: View {
     }
 
     private var frame: some View {
-        ZStack {
-            RoundedRectangle(cornerRadius: Self.radius)
-                .fill(scheme == .dark ? AnyShapeStyle(.white.opacity(0.08)) : AnyShapeStyle(.white.opacity(0.66)))
+        SkyCard(radius: Self.radius) {
             if let picture {
                 Image(uiImage: picture)
                     .interpolation(picture.size.width < 300 ? .none : .medium)
@@ -354,13 +454,12 @@ private struct ProjectCard: View {
                     .aspectRatio(contentMode: .fit)
                     .padding(8)
             } else {
-                EmptyFloor()
+                EmptyFloor().padding(20)
             }
         }
         .aspectRatio(1.3, contentMode: .fit)
         .overlay {
-            RoundedRectangle(cornerRadius: Self.radius)
-                .strokeBorder(isSelected == true ? AnyShapeStyle(.tint) : AnyShapeStyle(.white.opacity(scheme == .dark ? 0.1 : 0.9)), lineWidth: isSelected == true ? 3 : 1)
+            if isSelected == true { RoundedRectangle(cornerRadius: Self.radius).strokeBorder(.tint, lineWidth: 3) }
         }
         .overlay(alignment: .bottomTrailing) {
             if let isSelected {
@@ -373,7 +472,6 @@ private struct ProjectCard: View {
             }
         }
         .matchedTransitionSource(id: item.id, in: namespace) { $0.clipShape(.rect(cornerRadius: Self.radius)) }
-        .shadow(color: .black.opacity(scheme == .dark ? 0.3 : 0.07), radius: 16, y: 7)
     }
 
     @ViewBuilder private var menu: some View {
@@ -468,7 +566,6 @@ private struct EmptyFloor: View {
             }
             context.stroke(lines, with: .style(.tertiary), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
         }
-        .padding(20)
     }
 }
 

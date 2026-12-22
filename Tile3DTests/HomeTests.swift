@@ -23,11 +23,17 @@ struct HomeTests {
         #expect(world.maxY < layout.bar + layout.headerHeight + 26)
     }
 
-    @Test(arguments: windows) func theFirstWorldFloatsAboveTheName(_ layout: HomeLayout) throws {
+    @Test(arguments: windows) func theFirstWorldLeavesRoomForEverythingElse(_ layout: HomeLayout) throws {
         let world = frame(try #require(layout.sky(isEmpty: true, scene: .cottage).worlds.first))
-        #expect(world.minY > 24 && world.maxY < layout.welcomeTop)
-        // The name and the button need about this much space below it.
-        #expect(layout.welcomeTop + layout.titleSize + 100 < layout.size.height)
+        #expect(world.width > 200)
+        #expect(world.minY > 24 && world.minX >= 0 && world.maxX <= layout.size.width)
+        #expect(world.maxY < layout.size.height - layout.starterRowHeight)
+        // The name and the button are next to it, or between it and the row of starters.
+        if layout.isWide {
+            #expect(world.minX > layout.margin * 2 + layout.welcomeTitleSize * 3.2)
+        } else {
+            #expect(world.maxY + layout.welcomeTitleSize + 90 < layout.size.height - layout.starterRowHeight)
+        }
     }
 
     /// Worlds have to appear where the layout puts them, whatever their depth and size in space.

@@ -23,12 +23,11 @@ nonisolated extension Project {
         return objects[place.object].layers[place.layer].mesh.faces[id.face]
     }
 
-    /// Everything visible in the order in which it is drawn, with the way from each object to the canvas.
-    var shownLayers: [(object: UUID, layer: ModelLayer, placement: simd_float4x4)] {
+    /// Everything visible in the order in which it is drawn, which begins with the active object.
+    var shownLayers: [(object: SceneObject, layer: ModelLayer)] {
         let active = activeObject
         return ([active] + objects.filter { $0.isVisible && $0.id != active.id }).flatMap { object in
-            let placement = placement(of: object)
-            return object.layers.filter { $0.isVisible && !$0.mesh.isEmpty }.map { (object.id, $0, placement) }
+            object.layers.filter { $0.isVisible && !$0.mesh.isEmpty }.map { (object, $0) }
         }
     }
 }

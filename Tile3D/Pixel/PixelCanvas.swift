@@ -126,7 +126,9 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
         }
         if editor.hidesTools { return bounds.insetBy(dx: 40, dy: 40) }
         let isNarrow = PixelStage.isNarrow(bounds.width)
-        let right = CanvasSettings.shared.foldsPanels ? 90 : Metrics.panelWidth + 40
+        var right = CanvasSettings.shared.foldsPanels ? 90 : Metrics.panelWidth + 40
+        // Panels in a second column push the sheet aside, as long as enough of it stays in sight.
+        if let edge = controller.sidePanelEdge, edge > 460 { right = max(right, bounds.width - edge + 24) }
         // The size of the brush keeps its place even while it is not shown, so that the sheet stays where it is.
         return bounds.inset(by: barInsets).inset(by: UIEdgeInsets(top: isNarrow ? 128 : 66, left: 132, bottom: 86, right: right))
     }

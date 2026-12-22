@@ -76,7 +76,7 @@ struct BrushSlider: View {
     /// The pixels of the tip with the number, next to the finger that would hide them otherwise.
     private var bubble: some View {
         VStack(spacing: 6) {
-            TipSwatch(tip: BrushTip(size: pixels.brushSize, isRound: pixels.isRound), largest: 64)
+            TipSwatch(tip: BrushTip(size: pixels.brushSize, isRound: pixels.isRound), color: pixels.shownTool.usesColor ? pixels.color.color : .primary)
             Text("\(pixels.brushSize) px")
                 .font(.callout.weight(.semibold).monospacedDigit())
                 .lineLimit(1)
@@ -133,7 +133,7 @@ private nonisolated struct Wedge: Shape {
 /// The pixels of a brush tip.
 private struct TipSwatch: View {
     let tip: BrushTip
-    let largest: CGFloat
+    let color: Color
 
     var body: some View {
         Canvas { context, size in
@@ -143,8 +143,10 @@ private struct TipSwatch: View {
             for offset in tip.offsets {
                 path.addRect(CGRect(x: start + CGFloat(offset.x + tip.reach) * pixel, y: start + CGFloat(offset.y + tip.reach) * pixel, width: pixel, height: pixel))
             }
-            context.fill(path, with: .style(.primary))
+            context.fill(path, with: .color(color))
         }
-        .frame(width: largest, height: largest)
+        .frame(width: 64, height: 64)
+        // Keeps light colors visible on light glass.
+        .shadow(color: .black.opacity(0.35), radius: 1)
     }
 }

@@ -54,6 +54,21 @@ struct ProjectFileTests {
         #expect(FileManager.default.fileExists(atPath: item.url.appending(path: ProjectPackage.previewFile).path(percentEncoded: false)))
     }
 
+    /// Starters bring a picture along. Nobody would see one before the first change otherwise.
+    @Test func aKnownPictureIsSavedWithANewProject() throws {
+        let project = try #require(StarterScene.tower.open())
+        let item = try store.create(project, name: "Tower", preview: Renderer.thumbnail(of: project, size: 64))
+        #expect(FileManager.default.fileExists(atPath: item.url.appending(path: ProjectPackage.previewFile).path(percentEncoded: false)))
+    }
+
+    @Test func projectsWithoutASavedPictureGetOne() async throws {
+        let item = try store.create(#require(StarterScene.tower.open()), name: "Old Tower")
+        let empty = try store.create(.tileSet(), name: "Empty")
+        #expect(store.picture(of: item) == nil && store.picture(of: empty) == nil)
+        while store.picture(of: item) == nil { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(store.picture(of: empty) == nil)
+    }
+
     @Test func undoWorksInAnOpenProject() async throws {
         let item = try store.create(.tileSet(), name: "Undo")
         let session = ProjectSession(file: ProjectFile(item.url), item: item)

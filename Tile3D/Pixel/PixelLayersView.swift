@@ -1,21 +1,19 @@
 import SwiftUI
 
 /// The layers of the active sheet, with the topmost one first. It fills the space it is given, like the layers of the model.
-///
-/// The last 44 points of the header belong to the button that closes the panel around it.
 struct PixelLayersView: View {
     let editor: Editor
     private var pixels: PixelController { editor.pixels }
     @State private var renaming: UUID?
     @State private var lastTap: (id: UUID, time: Date)?
 
-    private static let headerHeight: CGFloat = 46
     private static let optionsHeight: CGFloat = 54
 
     var body: some View {
         let layers = pixels.sheet?.layers ?? []
-        VStack(spacing: 0) {
-            header
+        PanelContent(title: "Layers") {
+            Button("Add Layer", systemImage: "plus", action: add)
+        } content: {
             List {
                 ForEach(layers.reversed()) { layer in
                     PixelLayerRow(
@@ -36,28 +34,6 @@ struct PixelLayersView: View {
             .scrollBounceBehavior(.basedOnSize)
             if let layer = pixels.layer { options(for: layer) }
         }
-        .frame(
-            minWidth: 220, idealWidth: Metrics.panelWidth, minHeight: Self.headerHeight + PixelLayerRow.height + Self.optionsHeight,
-            idealHeight: Self.headerHeight + PixelLayerRow.height * CGFloat(min(max(layers.count, 1), 8)) + Self.optionsHeight)
-    }
-
-    private var header: some View {
-        HStack(spacing: 0) {
-            Text("Layers")
-                .font(.headline)
-                .accessibilityAddTraits(.isHeader)
-                .padding(.leading, 18)
-            Spacer()
-            Button("Add Layer", systemImage: "plus", action: add)
-                .labelStyle(.iconOnly)
-                .buttonStyle(.plain)
-                .font(.body.weight(.medium))
-                .frame(width: 44, height: Self.headerHeight)
-                .contentShape(.rect)
-                .hoverEffect(.highlight)
-        }
-        .padding(.trailing, 44)
-        .frame(height: Self.headerHeight)
     }
 
     /// The active layer: how opaque it is, and whether empty pixels stay empty.

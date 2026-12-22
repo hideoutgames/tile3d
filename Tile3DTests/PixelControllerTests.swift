@@ -407,7 +407,8 @@ struct PixelControllerTests {
         let start = makeBlocks()
         var project = start.project, layer = project.layers[0]
         layer.id = UUID()
-        project.objects.append(SceneObject(name: "Second", position: SIMD3(2, 0, 0), turn: .pi, layers: [layer]))
+        layer.mesh.updateVertices(layer.mesh.vertices.indices) { $1.position += SIMD3(2, 0, -1) }
+        project.objects.append(SceneObject(name: "Second", layers: [layer]))
         let editor = makeEditor(project), pixels = editor.pixels!
         pixels.paintsOnModel = true
         pixels.tool = .pencil

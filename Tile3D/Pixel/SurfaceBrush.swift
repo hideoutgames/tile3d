@@ -125,7 +125,6 @@ nonisolated struct SurfaceSpot: Equatable, Sendable {
     var layer: UUID
     var sheet: UUID
     var at: FacePixel
-    /// In the space of the object.
     var position: SIMD3<Float>
 
     var face: FaceID { FaceID(layer: layer, face: at.face) }
@@ -136,8 +135,8 @@ nonisolated struct Surface: Sendable {
     private struct Part {
         var layer: UUID
         var object: UUID
-        /// Leads from the canvas into the space of the object. The active one is there already.
-        var inward: simd_float4x4?
+        /// Where the object is mirrored, from left to right.
+        var middle: Float
     }
 
     private(set) var trees: [UUID: FaceTree] = [:]
@@ -148,8 +147,8 @@ nonisolated struct Surface: Sendable {
     /// Only builds again what has changed.
     mutating func update(_ project: Project) {
         let shown = project.shownLayers
-        parts = shown.map { Part(layer: $0.layer.id, object: $0.object, inward: $0.object == project.activeObjectID ? nil : $0.placement.inverse) }
-        for (_, layer, _) in shown where revisions[layer.id] != layer.mesh.revision {
+        parts = shown.map { Part(layer: $0.layer.id, object: $0.object.id, middle: $0.object.origin.x) }
+        for (_, layer) in shown where revisions[layer.id] != layer.mesh.revision {
             trees[layer.id] = FaceTree(layer.mesh)
             revisions[layer.id] = layer.mesh.revision
         }
@@ -160,26 +159,24 @@ nonisolated struct Surface: Sendable {
         }
     }
 
-    func spot(_ ray: Ray) -> SurfaceSpot? { nearest(in: parts) { $0.inward.map { ray.moved(by: $0) } ?? ray } }
+    func spot(_ ray: Ray) -> SurfaceSpot? { nearest(in: parts, ray) }
 
     /// The same place on the other half of the object, if there is one.
     func reflection(_ ray: Ray) -> SurfaceSpot? {
         guard let original = spot(ray), let owner = parts.first(where: { $0.layer == original.layer }) else { return nil }
-        let mirrored = (owner.inward.map { ray.moved(by: $0) } ?? ray).mirrored
-        guard let other = nearest(in: parts.filter { $0.object == owner.object }, { _ in mirrored }),
-              simd_distance(other.position, original.position * SIMD3(-1, 1, 1)) < 0.1 else { return nil }
+        guard let other = nearest(in: parts.filter { $0.object == owner.object }, ray.mirrored(at: owner.middle)),
+              simd_distance(other.position, original.position.mirrored(at: owner.middle)) < 0.1 else { return nil }
         return other
     }
 
-    private func nearest(in parts: [Part], _ ray: (Part) -> Ray) -> SurfaceSpot? {
-        var best: (layer: UUID, tree: FaceTree, face: Int, distance: Float, ray: Ray)?
+    private func nearest(in parts: [Part], _ ray: Ray) -> SurfaceSpot? {
+        var best: (layer: UUID, tree: FaceTree, face: Int, distance: Float)?
         for part in parts {
-            let ray = ray(part)
             guard let tree = trees[part.layer], let hit = tree.hit(ray), hit.distance < (best?.distance ?? .infinity) + FaceTree.tieDistance else { continue }
-            best = (part.layer, tree, hit.face, hit.distance, ray)
+            best = (part.layer, tree, hit.face, hit.distance)
         }
         guard let best else { return nil }
-        let position = best.ray.point(at: best.distance), face = best.tree.mesh.faces[best.face]
+        let position = ray.point(at: best.distance), face = best.tree.mesh.faces[best.face]
         guard let uv = best.tree.mesh.textureCoordinate(on: best.face, at: position) else { return nil }
         let area = face.pixelArea
         let pixel = PixelPoint(x: min(max(Int(uv.x.rounded(.down)), area.x), area.maxX - 1), y: min(max(Int(uv.y.rounded(.down)), area.y), area.maxY - 1))
@@ -214,11 +211,12 @@ nonisolated struct Surface: Sendable {
     }
 }
 
-nonisolated extension Ray {
-    /// The same ray on the other side of the model.
-    var mirrored: Ray { Ray(origin: origin * SIMD3(-1, 1, 1), direction: direction * SIMD3(-1, 1, 1)) }
+private nonisolated extension SIMD3 where Scalar == Float {
+    func mirrored(at middle: Float) -> SIMD3 { SIMD3(2 * middle - x, y, z) }
+}
 
-    func moved(by matrix: simd_float4x4) -> Ray { Ray(origin: matrix.transform(point: origin), direction: matrix.transform(direction: direction)) }
+private nonisolated extension Ray {
+    func mirrored(at middle: Float) -> Ray { Ray(origin: origin.mirrored(at: middle), direction: direction.mirrored(at: 0)) }
 }
 
 nonisolated extension Mesh {

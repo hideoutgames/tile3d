@@ -247,28 +247,28 @@ struct SurfaceTests {
 
     // MARK: Several objects
 
-    /// A second wall of two tiles that share the middle of their object. It has been turned by a quarter and stands to the right.
+    /// A second wall of two tiles stands to the right. The middle of its object is where they meet.
     private func scene(tile: PixelPoint = PixelPoint(x: 0, y: 0)) -> Project {
         var project = wall(columns: 2), layer = wall(columns: 2) { _, _ in tile }.layers[0]
         layer.id = UUID()
-        layer.mesh.updateVertices(layer.mesh.vertices.indices) { $1.position.x -= 1 }
+        layer.mesh.updateVertices(layer.mesh.vertices.indices) { $1.position.x += 5 }
         for face in layer.mesh.faces.indices { layer.mesh.update(face: face) { $0.sheet = project.sheets[0].id } }
-        project.objects.append(SceneObject(name: "Second", position: SIMD3(5, 0, 0), turn: .pi / 2, layers: [layer]))
+        project.objects.append(SceneObject(name: "Second", origin: SIMD3(6, 0, 0), layers: [layer]))
         project.sheets[0].layers[0].image.clear(PixelRect(x: 48, y: 16, width: 16, height: 16))
         return project
     }
 
-    /// Looks at the second wall from its front, a quarter to the left of the middle of its left tile.
-    private let side = Ray(origin: SIMD3(9, 0.47, 0.75), direction: SIMD3(-1, 0, 0))
+    /// A place on the left tile of the second wall.
+    private var place: Ray { ray(CGPoint(x: 525, y: 47)) }
 
     @Test func theBrushReachesOtherObjects() throws {
         let project = scene(), surface = surface(project), second = project.objects[1].layers[0].id
-        let spot = try #require(surface.spot(side))
+        let spot = try #require(surface.spot(place))
         #expect(spot.layer == second && spot.at.pixel == PixelPoint(x: 4, y: 8))
-        #expect(surface.reflection(side)?.at.face != spot.at.face && surface.reflection(side)?.at.pixel == PixelPoint(x: 12, y: 8))
+        #expect(surface.reflection(place)?.at.face != spot.at.face && surface.reflection(place)?.at.pixel == PixelPoint(x: 12, y: 8))
         var hidden = project
         hidden.objects[1].isVisible = false
-        #expect(self.surface(hidden).spot(side) == nil)
+        #expect(self.surface(hidden).spot(place) == nil)
 
         var stroke = stroke(project)
         stroke.add([spot], on: surface)

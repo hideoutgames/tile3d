@@ -3,10 +3,16 @@ import simd
 
 extension ModelingController {
     func decorate(_ frame: inout SceneFrame, size: CGSize) {
-        // Only tiles are drawn on a plane that can be moved. Everything else stands on the floor.
         frame.plane = WorkPlane()
-        if case .draw = tool { frame.plane = plane }
-        if case .tiles(let tiles) = stroke { frame.plane = tiles.plane }
+        if tool.places {
+            drawingPlane.follow(
+                frame.camera, size: size, tile: tileLength, fingers: { [weak editor] in editor?.canvasFingers ?? 0 }, isBusy: { [weak self] in self?.isDrawing ?? false })
+            canvasSize = size
+            frame.plane = plane
+            frame.planeOpacity = drawingPlane.opacity
+            frame.fadingPlane = drawingPlane.leaving
+            frame.fadingPlaneOpacity = drawingPlane.leavingOpacity
+        }
         frame.tileLength = tileLength
         frame.snapStep = snapStep
         frame.overlay.showsGrid = settings.showsGrid
@@ -72,7 +78,7 @@ extension ModelingController {
             active = handle
             // The middle of a selection wanders while it turns, but what it turns around does not.
             if case .turn = handle { shown = start }
-        case .pull(let index, var start, _, _, _):
+        case .pull(let index, var start, _, _):
             active = .pull(index)
             start.center += currentMove.translation
             shown = start
@@ -87,7 +93,7 @@ extension ModelingController {
         var active: SolidHandle?
         switch stroke {
         case .none: break
-        case .resize(let handle, _, _, _): active = handle
+        case .resize(let handle, _, _, _, _): active = handle
         default: return
         }
         for handle in solidHandles(frame.camera) where active == nil || active == handle {

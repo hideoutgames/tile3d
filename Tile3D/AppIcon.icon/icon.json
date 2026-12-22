@@ -1,43 +1,5 @@
 {
- "fill-specializations": [
-  {
-   "value": {
-    "linear-gradient": [
-     "extended-srgb:0.10588,0.16471,0.29020,1.00000",
-     "extended-srgb:0.03922,0.06275,0.12549,1.00000"
-    ],
-    "orientation": {
-     "start": {
-      "x": 0.5,
-      "y": 0
-     },
-     "stop": {
-      "x": 0.5,
-      "y": 1
-     }
-    }
-   }
-  },
-  {
-   "appearance": "dark",
-   "value": {
-    "linear-gradient": [
-     "extended-srgb:0.10588,0.16471,0.29020,1.00000",
-     "extended-srgb:0.03922,0.06275,0.12549,1.00000"
-    ],
-    "orientation": {
-     "start": {
-      "x": 0.5,
-      "y": 0
-     },
-     "stop": {
-      "x": 0.5,
-      "y": 1
-     }
-    }
-   }
-  }
- ],
+ "fill": "system-dark",
  "groups": [
   {
    "name": "Cube",

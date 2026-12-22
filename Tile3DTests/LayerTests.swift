@@ -108,14 +108,16 @@ struct LayerTreeTests {
         var project = Humanoid.project()
         project.clips = [Humanoid.walk(in: project)]
         var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(project)) as? [String: Any])
-        // There was only one object, and it was the whole project.
+        // There was only one object, and its parts were at the top.
         let object = try #require((json["objects"] as? [[String: Any]])?.first)
-        (json["objects"], json["activeObject"], json["version"], json["clips"]) = (nil, nil, 1, object["clips"])
-        var skeleton = try #require(object["skeleton"] as? [String: Any])
+        for key in ["layers", "skeleton", "clips"] { json[key] = object[key] }
+        for key in ["objects", "activeObject"] { json[key] = nil }
+        json["version"] = 1
+        var skeleton = try #require(json["skeleton"] as? [String: Any])
         for key in ["direction", "weightStyle", "isPainted", "center"] { skeleton[key] = nil }
         skeleton["bones"] = (skeleton["bones"] as? [[String: Any]])?.map { bone in bone.filter { $0.key != "role" } }
         json["skeleton"] = skeleton
-        json["layers"] = (object["layers"] as? [[String: Any]])?.map { layer in
+        json["layers"] = (json["layers"] as? [[String: Any]])?.map { layer in
             var layer = layer.filter { !["parent", "ignoresBones", "pivot"].contains($0.key) }
             layer["mesh"] = (layer["mesh"] as? [String: Any])?.filter { !["faceBones", "tints"].contains($0.key) }
             return layer

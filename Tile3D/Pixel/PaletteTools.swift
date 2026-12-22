@@ -65,46 +65,56 @@ nonisolated final class PaletteSteps {
     private let places: [RGBA: Int]
     private var lighter: [RGBA: RGBA] = [:]
     private var darker: [RGBA: RGBA] = [:]
+    /// Anything smaller would hardly be seen.
+    private static let leastStep: Float = 0.05
 
-    private static let smallestStep: Float = 0.025
-    /// Colors in a row of the palette or below each other.
-    private static let neighbors = [-1, 1, -Palette.columns, Palette.columns]
-    private static let largestNeighborCost: Float = 0.45
+    /// How far apart the steps of a ramp are, with the usual way first. Some palettes keep ramps in rows, others in columns.
+    private let ways: [Int]
 
     init(_ palette: [RGBA]) {
-        colors = palette.map { ($0, $0.lab) }
+        let labs = palette.map(\.lab)
+        colors = Array(zip(palette, labs))
         places = Dictionary(palette.enumerated().map { ($1, $0) }) { first, _ in first }
+        func share(_ way: Int) -> Double {
+            let pairs = zip(labs, labs.dropFirst(way)).map { a, b in Step(from: a, to: b, isLighter: b.x > a.x).isOnRamp }
+            return pairs.isEmpty ? 0 : Double(pairs.count { $0 }) / Double(pairs.count)
+        }
+        ways = share(1) >= share(Palette.columns) ? [1, Palette.columns] : [Palette.columns, 1]
     }
 
     func step(from old: RGBA, lighter isLighter: Bool) -> RGBA {
         guard old.a > 0 else { return old }
         if let known = isLighter ? lighter[old] : darker[old] { return known }
-        let lab = old.lab
-        func best(_ choices: some Sequence<Int>) -> (cost: Float, index: Int)? {
-            choices.compactMap { index in Self.cost(from: lab, to: colors[index].lab, isLighter: isLighter).map { ($0, index) } }.min { $0.0 < $1.0 }
-        }
-        // Whoever made the palette put the steps of a ramp next to each other, so those come first.
         var solid = old
         solid.a = 255
-        let near = places[solid].flatMap { place in best(Self.neighbors.map { place + $0 }.filter(colors.indices.contains)) }
-        var result = old
-        if let near, near.cost < Self.largestNeighborCost {
-            result = colors[near.index].color
-        } else if let any = best(colors.indices) {
-            result = colors[any.index].color
+        let steps = colors.map { Step(from: solid.lab, to: $0.lab, isLighter: isLighter) }
+        // Whoever made the palette put the steps of a ramp next to each other, so those come first.
+        let ramps = places[solid].map { place in
+            ways.map { way in [place - way, place + way].filter { colors.indices.contains($0) && steps[$0].isOnRamp } }
         }
+        let choices = ramps?.first { !$0.isEmpty } ?? colors.indices.filter { steps[$0].climb > Self.leastStep }
+        var result = choices.min { steps[$0].cost < steps[$1].cost }.map { colors[$0].color } ?? old
         result.a = old.a
         if isLighter { lighter[old] = result } else { darker[old] = result }
         return result
     }
 
-    /// Low for a small step in lightness that keeps the hue. Nil when it is no step in the right direction.
-    private static func cost(from a: SIMD3<Float>, to b: SIMD3<Float>, isLighter: Bool) -> Float? {
-        let climb = isLighter ? b.x - a.x : a.x - b.x
-        guard climb > smallestStep else { return nil }
-        let strengths = (simd_length(SIMD2(a.y, a.z)), simd_length(SIMD2(b.y, b.z)))
-        let across = max(simd_distance_squared(SIMD2(a.y, a.z), SIMD2(b.y, b.z)) - (strengths.0 - strengths.1) * (strengths.0 - strengths.1), 0).squareRoot()
-        return climb + 2 * across + 0.6 * abs(strengths.0 - strengths.1)
+    private struct Step {
+        /// How much lighter or darker it gets.
+        let climb: Float
+        /// How far the hue moves, no matter how strong the colors are.
+        let turn: Float
+        let cost: Float
+
+        init(from a: SIMD3<Float>, to b: SIMD3<Float>, isLighter: Bool) {
+            climb = isLighter ? b.x - a.x : a.x - b.x
+            let old = SIMD2(a.y, a.z), new = SIMD2(b.y, b.z), fade = simd_length(old) - simd_length(new)
+            turn = max(simd_distance_squared(old, new) - fade * fade, 0).squareRoot()
+            cost = climb + 2 * turn + 1.5 * abs(fade)
+        }
+
+        /// Whether it looks like the next color of the same ramp.
+        var isOnRamp: Bool { climb > 0.015 && climb < 0.22 && turn < 0.06 }
     }
 }
 

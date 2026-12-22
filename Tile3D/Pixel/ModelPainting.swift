@@ -64,12 +64,14 @@ extension PixelController {
         surface.update(editor.project)
         guard let spot = surface.spot(touch.ray) else { return }
         if editor.activeSheet?.id != spot.sheet { editor.activeSheetID = spot.sheet }
-        noteTile(at: spot.at.pixel)
+        noteTile(of: spot)
     }
 
-    private func noteTile(at pixel: PixelPoint) {
-        guard let tile = sheet?.tile(at: pixel), tile != lastTile else { return }
-        lastTile = tile
+    /// Marks the tile on the small sheet. A stroke may run on to other sheets, which do not show there.
+    private func noteTile(of spot: SurfaceSpot) {
+        guard let sheet, spot.sheet == sheet.id else { return }
+        let tile = sheet.tile(at: surfaceStroke?.place(of: spot) ?? spot.at.pixel)
+        if tile != lastTile { lastTile = tile }
     }
 
     func beginStroke(_ touch: CanvasTouch) {
@@ -99,7 +101,7 @@ extension PixelController {
             if let last = path.last { modelTouch.spots[hand] = last }
         }
         modelTouch.location = touch.location
-        if let spot = modelTouch.spots[0], let pixel = surfaceStroke?.place(of: spot) { noteTile(at: pixel) }
+        if let spot = modelTouch.spots[0] { noteTile(of: spot) }
     }
 
     func endStroke() {
@@ -159,7 +161,7 @@ extension PixelController {
             modelTouch.spots[hand] = find(touch.location, touch, hand: hand)
             surfaceStroke?.add([modelTouch.spots[hand]], on: surface, hand: hand)
         }
-        if let pixel = surfaceStroke?.place(of: spot) { noteTile(at: pixel) }
+        noteTile(of: spot)
     }
 
     /// Fills the connected pixels of the face below the finger.
@@ -231,20 +233,20 @@ extension PixelController {
     }
 
     func decorate(_ frame: inout SceneFrame, size: CGSize) {
-        let shown = Dictionary(uniqueKeysWithValues: shownProject.shownLayers.map { ($0.layer.id, (mesh: $0.layer.mesh, placement: $0.placement)) })
+        let shown = Dictionary(uniqueKeysWithValues: shownProject.shownLayers.map { ($0.layer.id, $0.layer.mesh) })
         for id in offer?.bystanders ?? [] {
-            guard let (mesh, placement) = shown[id.layer] else { continue }
-            frame.overlay.outline(mesh.positions(of: id.face).map { placement.transform(point: $0) }, frame.colors.selection.opacity(0.85), width: 2)
+            guard let mesh = shown[id.layer] else { continue }
+            frame.overlay.outline(mesh.positions(of: id.face), frame.colors.selection.opacity(0.85), width: 2)
         }
         let fill: SIMD4<Float>? = drawingTool.usesColor && !isPicking ? SIMD4(Float(color.r), Float(color.g), Float(color.b), 255) / 255 : nil
         var border: [(face: FaceID, a: SIMD3<Float>, b: SIMD3<Float>)] = []
         // While its size changes, the brush shows in the middle of the view.
         let middle = CGPoint(x: size.width / 2, y: size.height / 2)
         for (id, pixels) in isSizing ? footprint(at: middle, of: CanvasTouch(location: middle, size: size, camera: frame.camera)) : hovered {
-            guard let (mesh, placement) = shown[id.layer] else { continue }
+            guard let mesh = shown[id.layer] else { continue }
             let all = Set(pixels)
             for pixel in pixels {
-                guard let corners = mesh.corners(of: pixel, on: id.face)?.map({ placement.transform(point: $0) }) else { continue }
+                guard let corners = mesh.corners(of: pixel, on: id.face) else { continue }
                 if let fill { frame.overlay.fill(corners, fill) }
                 // Only the sides around all pixels together.
                 for (side, way) in [(0, -1), (1, 0), (0, 1), (-1, 0)].enumerated() where !all.contains(PixelPoint(x: pixel.x + way.0, y: pixel.y + way.1)) {
