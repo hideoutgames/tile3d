@@ -33,6 +33,24 @@ struct MeshTests {
         #expect(Set(mesh.uniqueEdges) == Set(mesh.faces.flatMap(\.edges)))
     }
 
+    @Test func cornerColorsFollowTheirCorners() throws {
+        var mesh = Mesh()
+        let corners = [SIMD3<Float>(0, 0, 0), SIMD3(1, 0, 0), SIMD3(1, 1, 0), SIMD3(0, 1, 0)]
+        mesh.setFace(corners, uv: unit, sheet: sheet)
+        let red = RGBA(r: 200, g: 10, b: 20, a: 255)
+        mesh.update(face: 0) { $0.setTint(red, at: 1) }
+        mesh.flip([0])
+        let flipped = mesh.faces[0]
+        #expect((0..<4).filter { flipped.tint(at: $0) == red }.map { mesh.position(flipped[$0]) } == [corners[1]])
+
+        let saved = try JSONDecoder().decode(Mesh.self, from: JSONEncoder().encode(mesh))
+        #expect(saved.faces == mesh.faces)
+        mesh.updateVertices([mesh.vertex(at: corners[0])!]) { $1.position = corners[3] }
+        mesh.weld()
+        #expect(mesh.faces[0].count == 3)
+        #expect((0..<3).filter { mesh.faces[0].tint(at: $0) == red }.map { mesh.position(mesh.faces[0][$0]) } == [corners[1]])
+    }
+
     @Test func placingATileTwiceReplacesIt() {
         var mesh = Mesh()
         let corners = [SIMD3<Float>(0, 0, 1), SIMD3(1, 0, 1), SIMD3(1, 0, 0), SIMD3(0, 0, 0)]

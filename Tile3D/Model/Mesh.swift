@@ -63,6 +63,22 @@ nonisolated struct Face: Sendable, Equatable {
     /// Texture coordinates in sheet pixels, with the origin at the top left.
     var uv: SIMD8<Float>
     var sheet: UUID
+    /// A color per corner that the texture is multiplied with, four bytes each. White changes nothing.
+    var tints = Face.untinted
+
+    static let untinted = SIMD16<UInt8>(repeating: 255)
+
+    var isTinted: Bool { tints != Face.untinted }
+
+    func tint(at corner: Int) -> RGBA {
+        RGBA(r: tints[corner * 4], g: tints[corner * 4 + 1], b: tints[corner * 4 + 2], a: 255)
+    }
+
+    mutating func setTint(_ value: RGBA, at corner: Int) {
+        tints[corner * 4] = value.r
+        tints[corner * 4 + 1] = value.g
+        tints[corner * 4 + 2] = value.b
+    }
 
     var count: Int { corners.w < 0 ? 3 : 4 }
 
@@ -104,6 +120,7 @@ nonisolated struct Face: Sendable, Equatable {
         for corner in 0...last {
             self[corner] = old[last - corner]
             setUV(old.uv(at: last - corner), at: corner)
+            setTint(old.tint(at: last - corner), at: corner)
         }
     }
 }
@@ -358,10 +375,10 @@ nonisolated struct Mesh: Sendable {
         var faceMap = [Int?](repeating: nil, count: faces.count)
         var result: [Face] = []
         for (index, face) in faces.enumerated() {
-            var corners: [(vertex: Int, uv: SIMD2<Float>)] = []
+            var corners: [(vertex: Int, uv: SIMD2<Float>, tint: RGBA)] = []
             for corner in 0..<face.count {
                 let vertex = target[face[corner]]
-                if corners.last?.vertex != vertex { corners.append((vertex, face.uv(at: corner))) }
+                if corners.last?.vertex != vertex { corners.append((vertex, face.uv(at: corner), face.tint(at: corner))) }
             }
             if corners.count > 1, corners.first?.vertex == corners.last?.vertex { corners.removeLast() }
             guard isUsable(corners.map(\.vertex)) else { continue }
@@ -369,6 +386,7 @@ nonisolated struct Mesh: Sendable {
             for (slot, corner) in corners.enumerated() {
                 welded[slot] = corner.vertex
                 welded.setUV(corner.uv, at: slot)
+                welded.setTint(corner.tint, at: slot)
             }
             faceMap[index] = result.count
             result.append(welded)
@@ -517,7 +535,7 @@ nonisolated enum BlockSide: CaseIterable, Sendable {
 // MARK: Storage
 
 nonisolated extension Mesh: Codable {
-    private enum CodingKeys: String, CodingKey { case positions, bones, weights, corners, uvs, sheets, sheetIndices }
+    private enum CodingKeys: String, CodingKey { case positions, bones, weights, corners, uvs, tints, sheets, sheetIndices }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -526,6 +544,7 @@ nonisolated extension Mesh: Codable {
         let weights = [SIMD4<Float>](bytes: try container.decodeIfPresent(Data.self, forKey: .weights) ?? Data())
         let corners = [SIMD4<Int32>](bytes: try container.decode(Data.self, forKey: .corners))
         let uvs = [SIMD8<Float>](bytes: try container.decode(Data.self, forKey: .uvs))
+        let tints = [SIMD16<UInt8>](bytes: try container.decodeIfPresent(Data.self, forKey: .tints) ?? Data())
         let sheets = try container.decode([UUID].self, forKey: .sheets)
         let sheetIndices = [Int32](bytes: try container.decode(Data.self, forKey: .sheetIndices))
         let count = positions.count / 3
@@ -541,7 +560,8 @@ nonisolated extension Mesh: Codable {
             throw DecodingError.dataCorruptedError(forKey: .corners, in: container, debugDescription: "Face data does not match")
         }
         faces = corners.indices.compactMap { index in
-            let face = Face(corners: corners[index], uv: uvs[index], sheet: sheets[Int(sheetIndices[index])])
+            var face = Face(corners: corners[index], uv: uvs[index], sheet: sheets[Int(sheetIndices[index])])
+            if tints.count == corners.count { face.tints = tints[index] }
             return face.indices.allSatisfy { $0 >= 0 && $0 < count } ? face : nil
         }
     }
@@ -555,6 +575,7 @@ nonisolated extension Mesh: Codable {
         }
         try container.encode(faces.map(\.corners).bytes, forKey: .corners)
         try container.encode(faces.map(\.uv).bytes, forKey: .uvs)
+        if faces.contains(where: \.isTinted) { try container.encode(faces.map(\.tints).bytes, forKey: .tints) }
         var sheets: [UUID] = []
         var lookup: [UUID: Int32] = [:]
         let indices = faces.map { face -> Int32 in

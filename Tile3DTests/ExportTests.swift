@@ -320,6 +320,20 @@ struct GLBTests {
         #expect(bare.list("nodes").count == 4)
     }
 
+    @Test func cornerColorsAreLinearAndOnlyThereWhenUsed() throws {
+        var project = Sample.triangle()
+        func colors() throws -> [[Float]]? {
+            let file = try GLBReader(GLBExporter.data(for: project, name: "Test", options: ExportOptions()))
+            try file.validate()
+            return file.list("meshes")[0].list("primitives")[0].object("attributes").int("COLOR_0").map(file.floats)
+        }
+        #expect(try colors() == nil)
+        project.layers[0].mesh.update(face: 0) { $0.setTint(RGBA(r: 188, g: 255, b: 0, a: 255), at: 1) }
+        let written = try #require(try colors())
+        #expect(written[0] == [1, 1, 1, 1])
+        #expect(abs(written[1][0] - 0.503) < 0.002 && written[1][1] == 1 && written[1][2] == 0)
+    }
+
     @Test func alphaFollowsThePixelsInUse() throws {
         func mode(tile: [SIMD2<Float>]) throws -> String? {
             var project = Sample.still()

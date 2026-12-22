@@ -69,6 +69,7 @@ private nonisolated struct MeshVertex {
     var uv: SIMD2<Float>
     var joints: SIMD4<UInt16>
     var weights: SIMD4<Float>
+    var tint: SIMD4<UInt8>
 }
 
 private nonisolated struct MeshUniforms {
@@ -362,7 +363,8 @@ final class Renderer {
 
                 func write(_ corner: Int, at slot: Int) {
                     let vertex = vertices[Int(face.corners[corner])]
-                    var out = MeshVertex(position: vertex.position, normal: normal, uv: face.uv(at: corner) / size, joints: .zero, weights: .zero)
+                    var out = MeshVertex(position: vertex.position, normal: normal, uv: face.uv(at: corner) / size, joints: .zero, weights: .zero, tint: .init(repeating: 255))
+                    out.tint = SIMD4(face.tints[corner * 4], face.tints[corner * 4 + 1], face.tints[corner * 4 + 2], 255)
                     if !joints.isEmpty, vertex.isWeighted {
                         for influence in 0..<4 {
                             guard vertex.weights[influence] > 0, let joint = joints[vertex.bones[influence]] else { continue }

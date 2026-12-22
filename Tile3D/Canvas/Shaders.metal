@@ -18,6 +18,7 @@ struct MeshVertex {
     float2 uv;
     ushort4 joints;
     float4 weights;
+    uchar4 tint;
 };
 
 struct MeshUniforms {
@@ -36,6 +37,7 @@ struct MeshVaryings {
     // Edge pixels must not look past the end of their tile, where the next tile on the sheet begins.
     float2 uv [[centroid_perspective]];
     float weight;
+    float3 tint;
 };
 
 vertex MeshVaryings meshVertex(uint id [[vertex_id]],
@@ -58,6 +60,7 @@ vertex MeshVaryings meshVertex(uint id [[vertex_id]],
     out.position.z -= mesh.depthBias * uniforms.depthUnit;
     out.normal = (mesh.transform * normal).xyz;
     out.uv = in.uv;
+    out.tint = float3(in.tint.rgb) / 255.0;
     out.weight = 0;
     if (mesh.weightJoint >= 0) {
         for (int slot = 0; slot < 4; slot++) {
@@ -85,6 +88,7 @@ fragment float4 meshFragment(MeshVaryings in [[stage_in]],
     constexpr sampler nearestSampler(filter::nearest, address::clamp_to_edge);
     float4 color = sheet.sample(nearestSampler, in.uv);
     if (color.a < 0.02) discard_fragment();
+    color.rgb *= in.tint;
     if (mesh.weightJoint >= 0) {
         float gray = dot(color.rgb, float3(0.3, 0.59, 0.11));
         color = float4(heat(in.weight) * (0.75 + 0.25 * gray), 1);

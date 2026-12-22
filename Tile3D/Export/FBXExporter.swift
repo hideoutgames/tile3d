@@ -154,7 +154,8 @@ private nonisolated struct FBXFile {
 
     private mutating func addGeometry(of part: ExportScene.Part, scene: ExportScene, materials: [Int]) -> Int64 {
         var polygons: [Int32] = [], slots: [Int32] = [], uvIndices: [Int32] = []
-        var normals: [Double] = [], uvs: [Double] = []
+        var normals: [Double] = [], uvs: [Double] = [], tints: [Double] = []
+        let isTinted = part.mesh.faces.contains(where: \.isTinted)
         for (index, face) in part.mesh.faces.enumerated() {
             let material = scene.material(of: face.sheet), image = scene.materials[material].image
             let normal = SIMD3<Double>(part.normals[index])
@@ -163,6 +164,10 @@ private nonisolated struct FBXFile {
                     let uv = face.uv(at: corner)
                     polygons.append(Int32(face[corner]))
                     normals += [normal.x, normal.y, normal.z]
+                    if isTinted {
+                        let tint = face.tint(at: corner)
+                        tints += [tint.r, tint.g, tint.b].map { Double($0) / 255 } + [1]
+                    }
                     uvIndices.append(Int32(uvs.count / 2))
                     // The origin of textures is at the bottom left.
                     uvs += [Double(uv.x) / Double(image.width), 1 - Double(uv.y) / Double(image.height)]
@@ -182,7 +187,7 @@ private nonisolated struct FBXFile {
                 FBXNode("ReferenceInformationType", .string(reference))
             ] + data)
         }
-        let elements = [
+        var elements = [
             element("LayerElementNormal", version: 101, mapping: "ByPolygonVertex", reference: "Direct", [
                 FBXNode("Normals", .doubles(normals))
             ]),
@@ -197,6 +202,11 @@ private nonisolated struct FBXFile {
                 FBXNode("Materials", .int32s(materials.count == 1 ? [0] : slots))
             ])
         ]
+        if isTinted {
+            elements.append(element("LayerElementColor", version: 101, title: "Color", mapping: "ByPolygonVertex", reference: "IndexToDirect", [
+                FBXNode("Colors", .doubles(tints)), FBXNode("ColorIndex", .int32s((0..<Int32(tints.count / 4)).map { $0 }))
+            ]))
+        }
         return add("Geometry", name: part.name, kind: "Geometry", type: "Mesh", [
             .properties([]),
             FBXNode("GeometryVersion", .int32(124)),

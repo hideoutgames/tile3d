@@ -83,7 +83,8 @@ private nonisolated struct GLBFile {
 
     private mutating func addPrimitive(_ faces: [Int], of part: ExportScene.Part, material: Int, image: PixelImage) -> GLTF.Primitive {
         var positions: [Float] = [], normals: [Float] = [], uvs: [Float] = [], weights: [Float] = []
-        var joints: [UInt16] = []
+        var joints: [UInt16] = [], tints: [Float] = []
+        let isTinted = faces.contains { part.mesh.faces[$0].isTinted }
         var indices: [UInt32] = []
         for index in faces {
             let face = part.mesh.faces[index], normal = part.normals[index]
@@ -93,6 +94,11 @@ private nonisolated struct GLBFile {
                 positions += [position.x, position.y, position.z]
                 normals += [normal.x, normal.y, normal.z]
                 uvs += [uv.x / Float(image.width), uv.y / Float(image.height)]
+                if isTinted {
+                    // Unlike textures, vertex colors are stored in linear light.
+                    let tint = face.tint(at: corner)
+                    tints += [tint.r, tint.g, tint.b].map { Self.linear(Float($0) / 255) } + [1]
+                }
                 guard part.isSkinned else { continue }
                 let influences = part.influences[face[corner]]
                 for slot in 0..<4 {
@@ -108,6 +114,7 @@ private nonisolated struct GLBFile {
             "NORMAL": addFloats(normals, .vector3, target: .vertices),
             "TEXCOORD_0": addFloats(uvs, .vector2, target: .vertices)
         ]
+        if isTinted { attributes["COLOR_0"] = addFloats(tints, .vector4, target: .vertices) }
         if part.isSkinned {
             attributes["JOINTS_0"] = addAccessor(joints.bytes, .uint16, .vector4, count: joints.count / 4, target: .vertices)
             attributes["WEIGHTS_0"] = addFloats(weights, .vector4, target: .vertices)
@@ -118,6 +125,10 @@ private nonisolated struct GLBFile {
             isShort ? indices.map(UInt16.init).bytes : indices.bytes, isShort ? .uint16 : .uint32, .scalar,
             count: indices.count, target: .indices)
         return GLTF.Primitive(attributes: attributes, indices: indexAccessor, material: material)
+    }
+
+    private static func linear(_ value: Float) -> Float {
+        value <= 0.04045 ? value / 12.92 : pow((value + 0.055) / 1.055, 2.4)
     }
 
     // MARK: Rig
