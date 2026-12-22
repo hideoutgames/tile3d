@@ -159,7 +159,7 @@ final class PixelOverlay {
         used.isHidden = sheet == nil
         guard let sheet else { return }
         let project = view.editor.project
-        let key = project.layers.map { AnyHashable($0.mesh.revision) } + [sheet.id, sheet.tileSize, sheet.width, sheet.height]
+        let key = project.allLayers.map { AnyHashable($0.mesh.revision) } + [sheet.id, sheet.tileSize, sheet.width, sheet.height]
         if usedTiles?.key != key { usedTiles = (key, project.usedTiles(of: sheet)) }
         let path = CGMutablePath(), side = min(CGFloat(sheet.tileSize) * view.scale * 0.3, 14)
         for tile in usedTiles?.tiles ?? [] {

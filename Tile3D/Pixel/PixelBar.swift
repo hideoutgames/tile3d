@@ -37,8 +37,8 @@ struct PixelBar: View {
         } else if tool.selects {
             PixelSelectionBar(pixels: pixels, tool: tool)
         } else {
-            if tool.shape != nil || tool == .dither || tool == .gradient { variants.glassBar() }
-            limits
+            if tool == .rectangle || tool == .ellipse || tool == .dither || tool == .gradient { variants.glassBar() }
+            if canMirror || pixels.focus == nil || pixels.selection != nil { limits.glassBar() }
         }
     }
 
@@ -60,22 +60,24 @@ struct PixelBar: View {
                     .hoverEffect(.highlight)
                     .accessibilityLabel("Swap Colors")
                 BarButton(title: "Dither", symbol: "checkerboard.rectangle", isOn: pixels.isGradientDithered) { pixels.isGradientDithered.toggle() }
-            } else if let shape = tool.shape, shape != .line {
+            } else {
                 BarButton(
-                    title: "Filled", symbol: shape == .rectangle ? (pixels.isShapeFilled ? "rectangle.fill" : "rectangle") : (pixels.isShapeFilled ? "circle.fill" : "circle"),
+                    title: "Filled", symbol: tool == .rectangle ? (pixels.isShapeFilled ? "rectangle.fill" : "rectangle") : (pixels.isShapeFilled ? "circle.fill" : "circle"),
                     isOn: pixels.isShapeFilled) { pixels.isShapeFilled.toggle() }
             }
         }
     }
 
+    private var canMirror: Bool { pixels.paintsOnModel || tool != .replace && tool != .gradient }
+
     /// Where strokes are repeated and where they stop.
-    @ViewBuilder private var limits: some View {
+    private var limits: some View {
         HStack(spacing: 2) {
             if pixels.paintsOnModel {
                 BarButton(title: "Mirror", symbol: Symbols.flipHorizontally, isOn: pixels.mirrorsHorizontally) { pixels.mirrorsHorizontally.toggle() }
                 BarButton(title: "Only Change This Tile", symbol: "square.on.square.dashed", isOn: pixels.makesUnique) { pixels.makesUnique.toggle() }
             } else {
-                if tool != .replace, tool != .gradient { mirrorMenu }
+                if canMirror { mirrorMenu }
                 if pixels.focus == nil {
                     BarButton(title: "Stay Inside Tile", symbol: pixels.staysInTile ? "lock.square.fill" : "lock.square", isOn: pixels.staysInTile) {
                         pixels.staysInTile.toggle()
@@ -86,7 +88,6 @@ struct PixelBar: View {
                 }
             }
         }
-        .glassBar()
     }
 
     private var mirrorMenu: some View {
