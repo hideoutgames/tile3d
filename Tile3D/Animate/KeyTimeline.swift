@@ -28,6 +28,8 @@ final class KeyTimelineView: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
     private var pinch: (zoom: CGFloat, time: Double, offsetY: CGFloat, y: CGFloat)?
     private var shownSelection: TrackTarget?
     private var shownKeys = 0
+    /// Where the last finger came down. A recognizer only knows the place where it began to see a movement.
+    private var touchDown = CGPoint.zero
     private lazy var haptics = UISelectionFeedbackGenerator(view: self)
 
     private lazy var scrub = UILongPressGestureRecognizer(target: self, action: #selector(scrub(_:)))
@@ -61,7 +63,7 @@ final class KeyTimelineView: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
             addSubview(scroller)
         }
         laneScroller.isDirectionalLockEnabled = true
-        laneScroller.allowsOneFinger = { [weak self] point in self.map { !$0.movesSomething(at: $0.convert(point, from: $0.laneScroller.superview)) } ?? false }
+        laneScroller.allowsOneFinger = { [weak self] in self.map { !$0.movesSomething(at: $0.touchDown) } ?? false }
         playheadArea.isUserInteractionEnabled = false
         playheadArea.clipsToBounds = true
         playheadArea.addSubview(playhead)
@@ -232,6 +234,7 @@ final class KeyTimelineView: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
 
     func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
         let point = touch.location(in: self)
+        touchDown = point
         switch recognizer {
         case scrub: return isOnRuler(point)
         case pan: return !isOnRuler(point) && point.x >= layout.namesWidth
@@ -242,9 +245,7 @@ final class KeyTimelineView: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
     }
 
     override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-        guard recognizer === pan else { return true }
-        let point = pan.location(in: self), moved = pan.translation(in: self)
-        return movesSomething(at: CGPoint(x: point.x - moved.x, y: point.y - moved.y))
+        recognizer !== pan || movesSomething(at: touchDown)
     }
 
     func gestureRecognizer(_ first: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith second: UIGestureRecognizer) -> Bool {
@@ -288,15 +289,13 @@ final class KeyTimelineView: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
         let point = recognizer.location(in: self)
         switch recognizer.state {
         case .began:
-            let translation = recognizer.translation(in: self)
-            let start = CGPoint(x: point.x - translation.x, y: point.y - translation.y)
             haptics.prepare()
-            if let grip = grip(at: start) {
+            if let grip = grip(at: touchDown) {
                 animation.beginKeyDrag(animation.selectedKeys)
                 drag = .stretch(anchor: grip.anchor, end: grip.end)
-            } else if let hit = key(at: start, reach: 18) {
+            } else if let hit = key(at: touchDown, reach: 18) {
                 animation.beginKeyDrag(hit.keys)
-                drag = .keys(anchor: hit.frame, start: start.x, offset: 0)
+                drag = .keys(anchor: hit.frame, start: touchDown.x, offset: 0)
             } else {
                 drag = .scrub
             }
@@ -431,14 +430,10 @@ final class KeyTimelineView: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
 
 /// Scrolls with one finger, except where a finger moves something else.
 private final class LaneScroller: UIScrollView {
-    /// Takes a place in the coordinates of the view around this one.
-    var allowsOneFinger: (CGPoint) -> Bool = { _ in false }
+    var allowsOneFinger: () -> Bool = { false }
 
     override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-        if recognizer === panGestureRecognizer, panGestureRecognizer.numberOfTouches < 2 {
-            let point = panGestureRecognizer.location(in: superview), moved = panGestureRecognizer.translation(in: superview)
-            guard allowsOneFinger(CGPoint(x: point.x - moved.x, y: point.y - moved.y)) else { return false }
-        }
+        if recognizer === panGestureRecognizer, panGestureRecognizer.numberOfTouches < 2, !allowsOneFinger() { return false }
         return super.gestureRecognizerShouldBegin(recognizer)
     }
 }

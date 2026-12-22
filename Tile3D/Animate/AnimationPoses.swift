@@ -100,8 +100,9 @@ extension AnimationController {
 
     /// The whole arm or leg around the selected part, with the same parts on the other side.
     private var mirrorableSelection: [(from: TrackTarget, to: TrackTarget)] {
-        guard let selection else { return [] }
         let project = editor.project
+        // A part in the middle has no other side, even though its limbs have one.
+        guard let selection, project.counterpart(of: selection) != nil else { return [] }
         var targets = [selection]
         if case .bone(var top) = selection {
             while let parent = project.skeleton.bone(top)?.parent, project.counterpart(of: .bone(parent)) != nil { top = parent }

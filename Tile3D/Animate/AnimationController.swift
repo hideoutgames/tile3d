@@ -205,7 +205,8 @@ final class AnimationController: CanvasController {
     /// A short hint for the first steps.
     var hint: LocalizedStringResource? {
         guard clips.isEmpty, selection == nil else { return nil }
-        return hasModel ? "Pull a part of the model to pose it" : "Build a model to animate it"
+        guard hasModel else { return "Build a model to animate it" }
+        return editor.project.hasRig ? "Pull a hand, a foot or the body to pose it" : "Tap a part to pose it"
     }
 
     /// Called when Animate mode opens. Tiles may have been added in the meantime.

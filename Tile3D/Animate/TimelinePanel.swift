@@ -192,6 +192,9 @@ private struct KeyButtons: View {
     var body: some View {
         HStack(spacing: 2) {
             if !animation.selectedKeys.isEmpty {
+                // The last one takes the place of the button that was here before, so it must not be the one that deletes.
+                BarButton(title: "Delete Keys", symbol: "trash") { animation.deleteSelectedKeys() }
+                BarButton(title: "Duplicate Keys", symbol: "plus.square.on.square") { animation.duplicateSelectedKeys() }
                 Menu {
                     Picker("Motion", selection: Binding { animation.selectedEasing } set: { if let easing = $0 { animation.setSelectedEasing(easing) } }) {
                         ForEach(Easing.allCases, id: \.self) { easing in
@@ -208,8 +211,6 @@ private struct KeyButtons: View {
                 .buttonStyle(.plain)
                 .menuOrder(.fixed)
                 .accessibilityLabel("Motion")
-                BarButton(title: "Duplicate Keys", symbol: "plus.square.on.square") { animation.duplicateSelectedKeys() }
-                BarButton(title: "Delete Keys", symbol: "trash") { animation.deleteSelectedKeys() }
             } else {
                 BarButton(title: "Ghosts", symbol: "square.on.square.dashed", isOn: animation.showsGhosts) { animation.showsGhosts.toggle() }
                     .disabled(animation.clip == nil)

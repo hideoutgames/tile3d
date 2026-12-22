@@ -98,6 +98,9 @@ extension KeyTimelineView {
             }
             drawLine(from: a, to: b, at: y, changes: changes, layout, context)
         }
+        if clip.loops, let last = frames.last, last < clip.frameCount, frames.count > 1 {
+            drawLine(from: last, to: clip.frameCount, at: y, changes: true, toEdge: true, layout, context)
+        }
         let marked = Set(selected.map(\.frame))
         for frame in frames { drawKey(at: CGPoint(x: layout.x(of: frame), y: y), isSelected: marked.contains(frame), context) }
     }
