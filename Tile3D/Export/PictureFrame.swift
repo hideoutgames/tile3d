@@ -49,12 +49,12 @@ struct PictureFrame: View {
         Rectangle().frame(width: area.width, height: area.height).position(x: area.midX, y: area.midY)
     }
 
-    /// The largest frame that fits next to the panel or below it. The compass keeps its corner.
+    /// The largest frame that fits next to the panels or below them. The compass keeps its corner.
     private func area(in size: CGSize, insets: EdgeInsets) -> CGRect {
-        let margin: CGFloat = 28, gap: CGFloat = 20, compass: CGFloat = 96, panel = export.panelArea
+        let margin: CGFloat = 28, gap: CGFloat = 20, compass: CGFloat = 96, panel = export.panelArea, edge = export.sidePanelEdge ?? .infinity
         let top = max(panel.minY, insets.top) + 6, bottom = size.height - max(insets.bottom, margin)
-        let beside = CGRect(x: margin, y: top, width: min(panel.minX - gap, size.width - compass - gap) - margin, height: bottom - top)
-        let below = CGRect(x: margin, y: panel.maxY + gap, width: size.width - margin * 2, height: bottom - compass - panel.maxY - gap)
+        let beside = CGRect(x: margin, y: top, width: min(panel.minX - gap, edge - gap, size.width - compass - gap) - margin, height: bottom - top)
+        let below = CGRect(x: margin, y: panel.maxY + gap, width: min(size.width - margin, edge - gap) - margin, height: bottom - compass - panel.maxY - gap)
         func fitted(_ place: CGRect) -> CGRect {
             guard place.width > 40, place.height > 40 else { return .zero }
             let aspect = export.plan.aspect

@@ -141,6 +141,8 @@ final class ExportController: CanvasController {
     private var canvasSize = CGSize.zero
     /// The place of the panel on the canvas.
     var panelArea = CGRect.zero
+    /// Where other panels at the trailing side begin, such as the one with the scene.
+    var sidePanelEdge: CGFloat? { editor.pixels.sidePanelEdge }
 
     /// The view while a picture is composed is separate from the one for modeling, and each waits for the other to end.
     @ObservationIgnored private var modelingCamera: OrbitCamera?
