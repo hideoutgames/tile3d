@@ -47,3 +47,35 @@ final class KeyboardGuardView: UIView {
 extension UIHostingController: KeyboardAvoiding {
     fileprivate func stayInPlace() { safeAreaRegions.remove(.keyboard) }
 }
+
+/// Tells whether somebody types into a text field that lies on top of this view.
+struct TypingDetector: UIViewRepresentable {
+    let change: (Bool) -> Void
+
+    func makeUIView(context: Context) -> TypingDetectorView { TypingDetectorView() }
+
+    func updateUIView(_ view: TypingDetectorView, context: Context) { view.change = change }
+}
+
+final class TypingDetectorView: UIView {
+    var change: (Bool) -> Void = { _ in }
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isUserInteractionEnabled = false
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(typingBegins), name: UITextField.textDidBeginEditingNotification, object: nil)
+        center.addObserver(self, selector: #selector(typingEnds), name: UITextField.textDidEndEditingNotification, object: nil)
+    }
+
+    required init?(coder: NSCoder) { fatalError("Not used") }
+
+    private func contains(_ notification: Notification) -> Bool {
+        guard let field = notification.object as? UIView, let window, field.window == window else { return false }
+        return bounds.contains(field.convert(CGPoint(x: field.bounds.midX, y: field.bounds.midY), to: self))
+    }
+
+    @objc private func typingBegins(_ notification: Notification) { change(contains(notification)) }
+
+    @objc private func typingEnds(_ notification: Notification) { if contains(notification) { change(false) } }
+}

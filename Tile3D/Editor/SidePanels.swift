@@ -7,6 +7,8 @@ struct SidePanels: View {
     let modePanel: CGRect?
     @Bindable private var settings = CanvasSettings.shared
     @State private var frame = CGRect.zero
+    /// The panel with the text field that somebody types into.
+    @State private var typing: Kind?
 
     private enum Kind { case layers, library }
 
@@ -27,10 +29,13 @@ struct SidePanels: View {
         ZStack(alignment: .topLeading) {
             Color.clear
             ForEach(Array(zip(kinds, frames)), id: \.0) { kind, place in
-                let place = PanelLayout.lifted(place, above: editor.keyboardEdge.map { $0 - PanelLayout.gap - frame.minY })
+                let place = typing == kind ? PanelLayout.lifted(place, above: editor.keyboardEdge.map { $0 - PanelLayout.gap - frame.minY }) : place
                 panel(kind)
+                    .background { TypingDetector { isTyping in if isTyping { typing = kind } else if typing == kind { typing = nil } } }
                     .frame(width: place.width, height: place.height)
                     .offset(x: place.minX, y: place.minY)
+                    // The panel that somebody types into may have to cover the others.
+                    .zIndex(typing == kind ? 1 : 0)
                     .transition(.scale(scale: 0.94, anchor: .topTrailing).combined(with: .opacity))
             }
         }
@@ -40,6 +45,7 @@ struct SidePanels: View {
         .animation(.snappy(duration: 0.28), value: modePanel)
         .animation(.snappy(duration: 0.28), value: settings.foldsPanels)
         .animation(.snappy(duration: 0.28), value: editor.keyboardEdge)
+        .animation(.snappy(duration: 0.28), value: typing)
     }
 
     @ViewBuilder private func panel(_ kind: Kind) -> some View {
