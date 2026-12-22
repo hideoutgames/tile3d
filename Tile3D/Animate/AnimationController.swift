@@ -119,6 +119,11 @@ final class AnimationController: CanvasController {
         return "\(base) \(number)"
     }
 
+    /// Lets an object show another clip from now on.
+    func show(_ id: UUID, of object: UUID) {
+        if object == editor.project.activeObjectID { showClip(id) } else { clipIDs[object] = id }
+    }
+
     /// Changes the current clip, and makes one if there is none.
     func changeClip(_ body: (inout Clip) -> Void) {
         let current = shownClip

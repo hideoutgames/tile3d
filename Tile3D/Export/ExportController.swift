@@ -47,8 +47,8 @@ final class ExportController: CanvasController {
     }
 
     var render = ExportController.stored("export.render", RenderSettings()) { didSet { if render != oldValue { store("export.render", render) } } }
-    /// The animation that is shown, or nil for the model at rest.
-    var clipID: UUID? { didSet { startTime = .now } }
+    /// Whether animations are shown, or everything at rest.
+    private var isMoving = false { didSet { startTime = .now } }
     /// The moment of the animation that a picture shows.
     var clipFrame = 0.0
     var turnsClip = false { didSet { if turnsClip != oldValue, isFitted, tab == .render { fitPicture() } } }
@@ -81,12 +81,12 @@ final class ExportController: CanvasController {
         }
     }
 
-    /// The part of the scene that is exported, right where it is. The animations to choose from are those of its active object.
+    /// The part of the scene that is exported, right where it is. The animation of its active object decides about time.
     var project: Project {
         let project = editor.project
         if case .object(let id) = subject { return project.focusing(on: id).solo }
-        guard project.clips.isEmpty, let moving = objects.first(where: { !$0.clips.isEmpty }) else { return project }
-        return project.focusing(on: moving.id)
+        if project.activeObject.hasVisibleTiles, !project.clips.isEmpty { return project }
+        return objects.first { !$0.clips.isEmpty }.map { project.focusing(on: $0.id) } ?? project
     }
 
     var exportedObjects: [SceneObject] { project.objects.filter(\.hasVisibleTiles) }
@@ -94,14 +94,22 @@ final class ExportController: CanvasController {
     var clips: [Clip] { project.clips }
     var isEmpty: Bool { objects.isEmpty }
 
-    var plan: RenderPlan {
-        let project = project, clip = project.clips.first { $0.id == clipID }
-        var plan = RenderPlan(kind: kind, settings: render, clip: clip, clipFrame: clipFrame, turnsClip: turnsClip)
-        if clip != nil {
-            for object in project.objects where object.id != project.activeObjectID && object.isVisible {
-                plan.otherClips[object.id] = editor.animation.clip(of: object)
-            }
+    /// Every exported object with animations. In a scene they all move together.
+    var movingObjects: [SceneObject] { exportedObjects.filter { !$0.clips.isEmpty } }
+
+    /// The animation that decides about time, or nil for everything at rest. Animate mode shows the same one.
+    var clipID: UUID? {
+        get { isMoving ? editor.animation.clip(of: project.activeObject)?.id : nil }
+        set {
+            if let newValue { editor.animation.show(newValue, of: project.activeObjectID) }
+            isMoving = newValue != nil
         }
+    }
+
+    var plan: RenderPlan {
+        var plan = RenderPlan(kind: kind, settings: render, leader: project.activeObjectID, clipFrame: clipFrame, turnsClip: turnsClip)
+        guard isMoving else { return plan }
+        for object in movingObjects { plan.clips[object.id] = editor.animation.clip(of: object) }
         return plan
     }
 
@@ -120,10 +128,11 @@ final class ExportController: CanvasController {
 
     /// Starts with the pose that was last shown while animating.
     func prepare() {
-        let animation = editor.animation!
-        guard animation.clip?.id != lastClipID || animation.time != lastClipFrame else { return }
-        (lastClipID, lastClipFrame) = (animation.clip?.id, animation.time)
-        (clipID, clipFrame) = (lastClipID, lastClipFrame)
+        let animation = editor.animation!, leader = project.activeObject, clip = animation.clip(of: leader)
+        guard clip?.id != lastClipID || animation.time != lastClipFrame else { return }
+        (lastClipID, lastClipFrame) = (clip?.id, animation.time)
+        isMoving = clip != nil
+        clipFrame = leader.id == editor.project.activeObjectID ? animation.time : clip?.frame(after: animation.sceneTime) ?? 0
     }
 
     @ObservationIgnored private var lastClipID: UUID?
@@ -141,8 +150,8 @@ final class ExportController: CanvasController {
     private var canvasSize = CGSize.zero
     /// The place of the panel on the canvas.
     var panelArea = CGRect.zero
-    /// Where other panels at the trailing side begin, such as the one with the scene.
-    var sidePanelEdge: CGFloat? { editor.pixels.sidePanelEdge }
+    /// The places of the other open panels.
+    var sidePanels: [CGRect] = []
 
     /// The view while a picture is composed is separate from the one for modeling, and each waits for the other to end.
     @ObservationIgnored private var modelingCamera: OrbitCamera?
@@ -203,8 +212,8 @@ final class ExportController: CanvasController {
         let project = project, plan = plan
         guard let bounds = project.sceneBounds, pictureArea.width > 1 else { return }
         let middle = (bounds.min + bounds.max) / 2
-        var points = project.outerPoints(at: plan.moments(of: project.activeObjectID))
-        if plan.turns { points = (0..<16).flatMap { step in points.map { middle + ($0 - middle).turned(by: Float(step) / 16 * 2 * .pi) } } }
+        var points = project.outerPoints(at: plan.moments)
+        if plan.isTurning { points = (0..<16).flatMap { step in points.map { middle + ($0 - middle).turned(by: Float(step) / 16 * 2 * .pi) } } }
         editor.withCameraAnimation { camera in
             turn(&camera)
             camera.compose(points, around: middle, in: pictureArea.insetBy(dx: pictureArea.width * 0.1, dy: pictureArea.height * 0.1), of: canvasSize)
@@ -241,9 +250,10 @@ final class ExportController: CanvasController {
         didSet { if playsClip, let clip = plan.clip { startTime = .now - clipFrame / Double(clip.framesPerSecond) } }
     }
 
-    /// Shows what an animation looks like as soon as it is chosen.
-    func choose(clip id: UUID?) {
-        clipID = id
+    /// Shows what an animation looks like as soon as it is chosen. Without an object it is one of the active object.
+    func choose(clip id: UUID?, of object: UUID? = nil) {
+        if let id, let object { editor.animation.show(id, of: object) } else { clipID = id }
+        isMoving = id != nil
         clipFrame = 0
         playsClip = id != nil && !UIAccessibility.isReduceMotionEnabled
         if isFitted, tab == .render { fitPicture() }

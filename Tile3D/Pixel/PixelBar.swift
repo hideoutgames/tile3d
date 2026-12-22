@@ -141,7 +141,7 @@ private struct PixelSelectionBar: View {
             Menu("Scale", systemImage: "arrow.up.left.and.arrow.down.right") {
                 ForEach(2..<5) { factor in Button("\(factor)×") { pixels.scaleSelection(by: factor) } }
             }
-            Button("Outline", systemImage: "square.dashed") { pixels.outlineShapes() }
+            if pixels.canOutline { OutlineButton(pixels: pixels) }
             Button("Adjust Colors", systemImage: "slider.horizontal.3") { pixels.beginAdjusting() }
             Divider()
             Button("Select All", systemImage: "checkmark.square") { pixels.selectAll() }
