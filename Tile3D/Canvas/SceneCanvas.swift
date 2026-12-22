@@ -1,0 +1,377 @@
+import MetalKit
+import SwiftUI
+
+/// A finger, Pencil or pointer position on the 3D canvas.
+struct CanvasTouch {
+    var location: CGPoint
+    var size: CGSize
+    var camera: OrbitCamera
+    var isPencil = false
+    /// From 0 to 1. Fingers always press fully.
+    var pressure: Float = 1
+
+    var ray: Ray { camera.ray(through: location, in: size) }
+}
+
+/// What a mode does with touches on the 3D canvas.
+@MainActor
+protocol CanvasController: AnyObject {
+    func tap(_ touch: CanvasTouch)
+    /// Whether a drag that starts here edits. Otherwise it turns the camera.
+    func canGrab(_ touch: CanvasTouch) -> Bool
+    func beginStroke(_ touch: CanvasTouch)
+    func moveStroke(_ touch: CanvasTouch)
+    func endStroke()
+    func cancelStroke()
+    func hover(_ touch: CanvasTouch?)
+    /// Shown when a finger rests on the canvas without moving.
+    func menu(_ touch: CanvasTouch) -> UIMenu?
+    func decorate(_ frame: inout SceneFrame, size: CGSize)
+    /// How far the current drag has changed something, such as "8 px".
+    var dragLabel: String? { get }
+    /// Called when another mode takes over.
+    func finish()
+    /// Called after undo and redo, when selected things may be gone.
+    func validate()
+}
+
+extension CanvasController {
+    var dragLabel: String? { nil }
+    func finish() {}
+    func validate() {}
+    func tap(_ touch: CanvasTouch) {}
+    func canGrab(_ touch: CanvasTouch) -> Bool { false }
+    func beginStroke(_ touch: CanvasTouch) {}
+    func moveStroke(_ touch: CanvasTouch) {}
+    func endStroke() {}
+    func cancelStroke() {}
+    func hover(_ touch: CanvasTouch?) {}
+    func menu(_ touch: CanvasTouch) -> UIMenu? { nil }
+    func decorate(_ frame: inout SceneFrame, size: CGSize) {}
+}
+
+/// The 3D view of the model.
+struct SceneCanvas: UIViewRepresentable {
+    let editor: Editor
+    /// A view that can only be turned and zoomed, with its own camera.
+    var isPreview = false
+
+    func makeUIView(context: Context) -> SceneCanvasView { SceneCanvasView(editor: editor, isPreview: isPreview) }
+    func updateUIView(_ view: SceneCanvasView, context: Context) {}
+}
+
+final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDelegate {
+    private let editor: Editor
+    private let isPreview: Bool
+    private let renderer = Renderer()
+    private var touches = TouchTracker()
+    private var glide: Glide?
+    private var glideLink: CADisplayLink?
+    private var pendingMenu: UIMenu?
+    private lazy var editMenu = UIEditMenuInteraction(delegate: self)
+
+    init(editor: Editor, isPreview: Bool) {
+        self.editor = editor
+        self.isPreview = isPreview
+        super.init(frame: .zero, device: renderer?.device)
+        delegate = self
+        isPaused = true
+        enableSetNeedsDisplay = true
+        sampleCount = Renderer.sampleCount
+        colorPixelFormat = Renderer.colorFormat
+        depthStencilPixelFormat = Renderer.depthFormat
+        (layer as? CAMetalLayer)?.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
+        isMultipleTouchEnabled = true
+        isAccessibilityElement = true
+        accessibilityLabel = String(localized: "Model")
+        accessibilityIdentifier = isPreview ? "preview" : "canvas"
+        accessibilityTraits = .allowsDirectInteraction
+        addInteraction(editMenu)
+        addPointerGestures()
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: SceneCanvasView, _) in view.setNeedsDisplay() }
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) { fatalError() }
+
+    /// Three finger drags move the camera, so the system editing gestures stay off here.
+    override var editingInteractionConfiguration: UIEditingInteractionConfiguration { .none }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil { stopGlide() }
+        setNeedsDisplay()
+    }
+
+    private var camera: OrbitCamera {
+        get { isPreview ? editor.previewCamera : editor.camera }
+        set { if isPreview { editor.previewCamera = newValue } else { editor.camera = newValue } }
+    }
+
+    private var controller: (any CanvasController)? { isPreview ? nil : editor.canvasController }
+
+    // MARK: Drawing
+
+    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { setNeedsDisplay() }
+
+    func draw(in view: MTKView) {
+        guard bounds.width > 0 else { return }
+        let frame = withObservationTracking {
+            editor.sceneFrame(camera: camera, colors: CanvasColors(traitCollection), size: bounds.size, isPreview: isPreview)
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in self?.setNeedsDisplay() }
+        }
+        renderer?.draw(frame, in: self)
+    }
+
+    // MARK: Touches
+
+    private enum Action { case idle, waiting, orbit, zoom, pan, stroke }
+
+    private struct TouchTracker {
+        var action = Action.idle
+        var active: [UITouch] = []
+        var mostFingers = 0
+        var start = CGPoint.zero
+        var last = CGPoint.zero
+        var lastSpread: CGFloat = 0
+        var startTime: TimeInterval = 0
+        var hasMoved = false
+        var holdTimer: Task<Void, Never>?
+        var isHolding = false
+        var velocity = CGPoint.zero
+        var lastTime: TimeInterval = 0
+    }
+
+    private static let moveThreshold: CGFloat = 8
+    private static let holdDelay = Duration.milliseconds(280)
+
+    private func canvasTouch(_ touch: UITouch) -> CanvasTouch {
+        let isPencil = touch.type == .pencil
+        let force = touch.maximumPossibleForce > 0 ? Float(touch.force / touch.maximumPossibleForce) : 1
+        return CanvasTouch(
+            location: touch.preciseLocation(in: self), size: bounds.size, camera: camera, isPencil: isPencil,
+            pressure: isPencil ? min(force * 1.6, 1) : 1)
+    }
+
+    private func canvasTouch(at point: CGPoint) -> CanvasTouch { CanvasTouch(location: point, size: bounds.size, camera: camera) }
+
+    override func touchesBegan(_ new: Set<UITouch>, with event: UIEvent?) {
+        stopGlide()
+        let isDrawingWithPencil = touches.active.contains { $0.type == .pencil }
+        for touch in new {
+            // A resting hand never disturbs the Pencil.
+            if isDrawingWithPencil, touch.type != .pencil { continue }
+            if touch.type == .pencil, !touches.active.isEmpty { resetTouches(cancelling: true) }
+            touches.active.append(touch)
+        }
+        guard let first = touches.active.first else { return }
+        touches.mostFingers = max(touches.mostFingers, touches.active.count)
+        switch touches.active.count {
+        case 1:
+            touches.start = first.location(in: self)
+            touches.last = touches.start
+            touches.startTime = first.timestamp
+            touches.lastTime = first.timestamp
+            touches.action = .waiting
+            if first.type != .pencil, !isPreview { startHoldTimer(first) }
+        case 2:
+            guard touches.action != .stroke || touches.isHolding && !touches.hasMoved else { return }
+            if touches.action == .stroke { controller?.cancelStroke() }
+            touches.holdTimer?.cancel()
+            touches.action = .zoom
+            touches.lastSpread = spread
+            touches.last = middle
+        case 3:
+            guard touches.action != .stroke else { return }
+            touches.action = .pan
+            touches.last = middle
+        default:
+            break
+        }
+    }
+
+    override func touchesMoved(_ moved: Set<UITouch>, with event: UIEvent?) {
+        guard let first = touches.active.first else { return }
+        switch touches.action {
+        case .idle: break
+        case .waiting:
+            let location = first.location(in: self)
+            let threshold = first.type == .pencil ? 3 : Self.moveThreshold
+            guard hypot(location.x - touches.start.x, location.y - touches.start.y) > threshold else { return }
+            touches.holdTimer?.cancel()
+            touches.hasMoved = true
+            touches.last = location
+            var start = canvasTouch(first)
+            start.location = touches.start
+            if let controller, first.type == .pencil || controller.canGrab(start) {
+                touches.action = .stroke
+                controller.beginStroke(start)
+                controller.moveStroke(canvasTouch(first))
+            } else {
+                touches.action = .orbit
+            }
+        case .orbit:
+            let location = first.location(in: self)
+            let delta = CGPoint(x: location.x - touches.last.x, y: location.y - touches.last.y)
+            camera.orbit(by: delta)
+            let elapsed = max(first.timestamp - touches.lastTime, 0.001)
+            let current = CGPoint(x: delta.x / elapsed, y: delta.y / elapsed)
+            touches.velocity = CGPoint(x: touches.velocity.x * 0.6 + current.x * 0.4, y: touches.velocity.y * 0.6 + current.y * 0.4)
+            touches.last = location
+            touches.lastTime = first.timestamp
+        case .zoom:
+            let newSpread = spread
+            if abs(newSpread - touches.lastSpread) > (touches.hasMoved ? 0 : 6) {
+                touches.hasMoved = true
+                if touches.lastSpread > 1 { camera.zoom(by: Float(newSpread / touches.lastSpread), toward: middle, in: bounds.size) }
+                touches.lastSpread = newSpread
+            }
+        case .pan:
+            let location = middle
+            let delta = CGPoint(x: location.x - touches.last.x, y: location.y - touches.last.y)
+            if touches.hasMoved || hypot(delta.x, delta.y) > 6 {
+                touches.hasMoved = true
+                camera.pan(by: delta, viewHeight: bounds.height)
+                touches.last = location
+            }
+        case .stroke:
+            touches.hasMoved = touches.hasMoved || hypot(first.location(in: self).x - touches.start.x, first.location(in: self).y - touches.start.y) > 6
+            if touches.isHolding, !touches.hasMoved { return }
+            for touch in event?.coalescedTouches(for: first) ?? [first] { controller?.moveStroke(canvasTouch(touch)) }
+        }
+    }
+
+    override func touchesEnded(_ ended: Set<UITouch>, with event: UIEvent?) {
+        let first = touches.active.first
+        touches.active.removeAll { ended.contains($0) }
+        guard touches.active.isEmpty, let first else {
+            // Lifting one of several fingers ends the gesture calmly instead of turning it into another one.
+            if touches.action == .zoom || touches.action == .pan, touches.active.count < 2 { touches.action = .idle }
+            return
+        }
+        let elapsed = first.timestamp - touches.startTime
+        let wasTap = !touches.hasMoved && elapsed < 0.35
+        switch (touches.action, touches.mostFingers) {
+        case (.waiting, 1):
+            var touch = canvasTouch(first)
+            touch.location = touches.start
+            controller?.tap(touch)
+        case (.stroke, _):
+            if touches.isHolding, !touches.hasMoved {
+                controller?.cancelStroke()
+                showMenu(at: touches.start)
+            } else {
+                controller?.endStroke()
+            }
+        case (.orbit, 1):
+            if first.timestamp - touches.lastTime < 0.05 { startGlide(touches.velocity) }
+        case (_, 2) where wasTap && !isPreview: editor.undo()
+        case (_, 3) where wasTap && !isPreview: editor.redo()
+        default: break
+        }
+        resetTouches(cancelling: false)
+    }
+
+    override func touchesCancelled(_ cancelled: Set<UITouch>, with event: UIEvent?) { resetTouches(cancelling: true) }
+
+    private func resetTouches(cancelling: Bool) {
+        touches.holdTimer?.cancel()
+        if cancelling, touches.action == .stroke { controller?.cancelStroke() }
+        touches = TouchTracker()
+    }
+
+    private func startHoldTimer(_ touch: UITouch) {
+        touches.holdTimer = Task { [weak self] in
+            try? await Task.sleep(for: Self.holdDelay)
+            guard !Task.isCancelled, let self, touches.action == .waiting, touches.active.count == 1 else { return }
+            touches.action = .stroke
+            touches.isHolding = true
+            var start = canvasTouch(touch)
+            start.location = touches.start
+            controller?.beginStroke(start)
+        }
+    }
+
+    private var middle: CGPoint {
+        let points = touches.active.map { $0.location(in: self) }
+        let count = CGFloat(max(points.count, 1))
+        return CGPoint(x: points.reduce(0) { $0 + $1.x } / count, y: points.reduce(0) { $0 + $1.y } / count)
+    }
+
+    private var spread: CGFloat {
+        guard touches.active.count >= 2 else { return 0 }
+        let a = touches.active[0].location(in: self), b = touches.active[1].location(in: self)
+        return hypot(a.x - b.x, a.y - b.y)
+    }
+
+    // MARK: Glide
+
+    private struct Glide { var velocity: CGPoint }
+
+    private func startGlide(_ velocity: CGPoint) {
+        guard hypot(velocity.x, velocity.y) > 120, !UIAccessibility.isReduceMotionEnabled else { return }
+        glide = Glide(velocity: velocity)
+        let link = CADisplayLink(target: self, selector: #selector(stepGlide))
+        link.add(to: .main, forMode: .common)
+        glideLink = link
+    }
+
+    @objc private func stepGlide(_ link: CADisplayLink) {
+        guard var current = glide else { return stopGlide() }
+        let time = link.targetTimestamp - link.timestamp
+        camera.orbit(by: CGPoint(x: current.velocity.x * time, y: current.velocity.y * time))
+        let decay = pow(0.004, time)
+        current.velocity = CGPoint(x: current.velocity.x * decay, y: current.velocity.y * decay)
+        glide = current
+        if hypot(current.velocity.x, current.velocity.y) < 12 { stopGlide() }
+    }
+
+    private func stopGlide() {
+        glideLink?.invalidate()
+        glideLink = nil
+        glide = nil
+    }
+
+    // MARK: Menu
+
+    private func showMenu(at point: CGPoint) {
+        guard let menu = controller?.menu(canvasTouch(at: point)) else { return }
+        pendingMenu = menu
+        editMenu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: point))
+    }
+
+    func editMenuInteraction(_ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration, suggestedActions: [UIMenuElement]) -> UIMenu? {
+        pendingMenu
+    }
+
+    // MARK: Pointer and Pencil hover
+
+    private func addPointerGestures() {
+        if !isPreview { addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hover))) }
+        let scroll = UIPanGestureRecognizer(target: self, action: #selector(scroll))
+        scroll.allowedScrollTypesMask = .all
+        scroll.allowedTouchTypes = []
+        addGestureRecognizer(scroll)
+        let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinch))
+        pinch.allowedTouchTypes = [UITouch.TouchType.indirectPointer.rawValue as NSNumber]
+        addGestureRecognizer(pinch)
+    }
+
+    @objc private func hover(_ recognizer: UIHoverGestureRecognizer) {
+        switch recognizer.state {
+        case .began, .changed: controller?.hover(canvasTouch(at: recognizer.location(in: self)))
+        default: controller?.hover(nil)
+        }
+    }
+
+    @objc private func scroll(_ recognizer: UIPanGestureRecognizer) {
+        camera.pan(by: recognizer.translation(in: self), viewHeight: bounds.height)
+        recognizer.setTranslation(.zero, in: self)
+    }
+
+    @objc private func pinch(_ recognizer: UIPinchGestureRecognizer) {
+        camera.zoom(by: Float(recognizer.scale), toward: recognizer.location(in: self), in: bounds.size)
+        recognizer.scale = 1
+    }
+}

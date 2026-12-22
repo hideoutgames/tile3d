@@ -1,0 +1,133 @@
+import SwiftUI
+import simd
+
+/// The view compass, and a joystick when it is turned on.
+struct CanvasNavigator: View {
+    let editor: Editor
+
+    var body: some View {
+        ZStack {
+            Compass(editor: editor)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+            if CanvasSettings.shared.showsJoystick {
+                Joystick { editor.camera.travel($0) }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            }
+        }
+    }
+}
+
+/// Three axes that turn with the camera. Tapping one looks along it.
+private struct Compass: View {
+    let editor: Editor
+    private let size: CGFloat = 76
+
+    private struct Tip: Identifiable {
+        let id: Int
+        let direction: SIMD3<Float>
+        let color: Color
+        let label: String
+        let name: LocalizedStringKey
+        var isPositive: Bool { id < 3 }
+    }
+
+    private static let tips = [
+        Tip(id: 0, direction: .right, color: .red, label: "X", name: "Right"),
+        Tip(id: 1, direction: .up, color: .green, label: "Y", name: "Top"),
+        Tip(id: 2, direction: .forward, color: .blue, label: "Z", name: "Front"),
+        Tip(id: 3, direction: -.right, color: .red, label: "", name: "Left"),
+        Tip(id: 4, direction: -.up, color: .green, label: "", name: "Bottom"),
+        Tip(id: 5, direction: -.forward, color: .blue, label: "", name: "Back")
+    ]
+
+    var body: some View {
+        let camera = editor.camera
+        let radius = size / 2 - 13
+        ZStack {
+            ForEach(Self.tips.sorted { dot($0.direction, camera.back) < dot($1.direction, camera.back) }) { tip in
+                let x = CGFloat(dot(tip.direction, camera.right)) * radius
+                let y = -CGFloat(dot(tip.direction, camera.up)) * radius
+                if tip.isPositive {
+                    Path { path in
+                        path.move(to: CGPoint(x: size / 2, y: size / 2))
+                        path.addLine(to: CGPoint(x: size / 2 + x, y: size / 2 + y))
+                    }
+                    .stroke(tip.color, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                }
+                Button { look(along: tip.direction) } label: {
+                    ZStack {
+                        Circle().fill(tip.isPositive ? tip.color : tip.color.opacity(0.35))
+                        Text(tip.label).font(.system(size: 9, weight: .bold, design: .rounded)).foregroundStyle(.white)
+                    }
+                    .frame(width: tip.isPositive ? 17 : 11, height: tip.isPositive ? 17 : 11)
+                    .padding(6)
+                    .contentShape(.circle)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text(tip.name))
+                .offset(x: x, y: y)
+            }
+        }
+        .frame(width: size, height: size)
+        .padding(6)
+        .glassEffect(.regular, in: .circle)
+        .contextMenu {
+            Button("Show Everything", systemImage: "arrow.up.left.and.arrow.down.right") { editor.focus() }
+        }
+    }
+
+    private func look(along direction: SIMD3<Float>) {
+        editor.withCameraAnimation { camera in
+            // Tapping the side that already faces you turns to the opposite one.
+            let direction = dot(camera.back, direction) > 0.999 ? -direction : direction
+            if abs(direction.y) > 0.9 {
+                camera.pitch = direction.y * (.pi / 2 - 0.001)
+                camera.yaw = (camera.yaw / (.pi / 2)).rounded() * (.pi / 2)
+            } else {
+                camera.pitch = 0
+                camera.yaw = atan2(direction.x, direction.z)
+            }
+        }
+    }
+}
+
+/// Moves the camera across the ground for as long as it is held.
+private struct Joystick: View {
+    let move: (SIMD2<Float>) -> Void
+    @State private var offset = CGSize.zero
+    @State private var isActive = false
+    private let radius: CGFloat = 36
+
+    var body: some View {
+        Circle()
+            .fill(.primary.opacity(isActive ? 0.55 : 0.35))
+            .frame(width: 44, height: 44)
+            .offset(offset)
+            .frame(width: 112, height: 112)
+            .glassEffect(.regular, in: .circle)
+            .contentShape(.circle)
+            .gesture(
+                DragGesture(minimumDistance: 0)
+                    .onChanged { value in
+                        let length = hypot(value.translation.width, value.translation.height)
+                        let scale = length > radius ? radius / length : 1
+                        offset = CGSize(width: value.translation.width * scale, height: value.translation.height * scale)
+                        isActive = true
+                    }
+                    .onEnded { _ in
+                        isActive = false
+                        withAnimation(.snappy(duration: 0.2)) { offset = .zero }
+                    })
+            .task(id: isActive) {
+                var last = ContinuousClock.now
+                while isActive, !Task.isCancelled {
+                    try? await Task.sleep(for: .milliseconds(8))
+                    let now = ContinuousClock.now
+                    let seconds = Float((now - last) / .seconds(1))
+                    last = now
+                    move(SIMD2(Float(offset.width / radius), Float(-offset.height / radius)) * seconds * 0.9)
+                }
+            }
+            .accessibilityLabel("Move Camera")
+    }
+}

@@ -1,0 +1,209 @@
+import Observation
+import SwiftUI
+import simd
+
+enum EditorMode: String, CaseIterable, Identifiable {
+    case model, pixel, rig, animate, export
+
+    var id: Self { self }
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .model: "Model"
+        case .pixel: "Pixel"
+        case .rig: "Rig"
+        case .animate: "Animate"
+        case .export: "Export"
+        }
+    }
+}
+
+/// The state of one open document window. All changes to the project go through here so that they can be undone.
+@Observable
+final class Editor {
+    let document: ProjectDocument
+    @ObservationIgnored var undoManager: UndoManager?
+
+    var mode = EditorMode.model {
+        willSet { if mode != newValue { canvasController?.finish() } }
+    }
+    var camera = OrbitCamera()
+    var previewCamera = OrbitCamera()
+
+    var activeLayerID: UUID?
+    var activeSheetID: UUID?
+
+    private(set) var modeling: ModelingController!
+    private(set) var rigging: RigController!
+    private(set) var animation: AnimationController!
+    @ObservationIgnored private var openChange: Project?
+
+    init(document: ProjectDocument) {
+        self.document = document
+        activeLayerID = document.project.layers.last?.id
+        activeSheetID = document.project.sheets.first?.id
+        modeling = ModelingController(editor: self)
+        rigging = RigController(editor: self)
+        animation = AnimationController(editor: self)
+        frameModel()
+        previewCamera = camera
+    }
+
+    var project: Project { document.project }
+
+    // MARK: Active layer and sheet
+
+    var activeLayer: ModelLayer? { project.layerIndex(activeLayerID).map { project.layers[$0] } ?? project.layers.last }
+    var activeSheet: Sheet? { project.sheetIndex(activeSheetID).map { project.sheets[$0] } ?? project.sheets.first }
+
+    // MARK: Changes
+
+    /// Makes a change in one undoable step. The body works on a copy, so it can safely read the editor.
+    func change(_ body: (inout Project) -> Void) {
+        let before = document.project
+        var next = before
+        body(&next)
+        document.project = next
+        if openChange == nil { registerUndo(before) }
+    }
+
+    /// Starts a change that grows while a finger moves. Finish it with `endChange` or `cancelChange`.
+    func beginChange() { openChange = openChange ?? document.project }
+
+    func endChange() {
+        guard let before = openChange else { return }
+        openChange = nil
+        registerUndo(before)
+    }
+
+    func cancelChange() {
+        guard let before = openChange else { return }
+        openChange = nil
+        document.project = before
+        validate()
+    }
+
+    /// The project as it was when the open change began.
+    var projectBeforeChange: Project { openChange ?? document.project }
+
+    private func registerUndo(_ before: Project) {
+        undoManager?.registerUndo(withTarget: self) { editor in
+            let current = editor.document.project
+            editor.document.project = before
+            editor.registerUndo(current)
+            editor.validate()
+        }
+        refreshUndoState()
+    }
+
+    private(set) var canUndo = false
+    private(set) var canRedo = false
+
+    private func refreshUndoState() {
+        Task {
+            canUndo = undoManager?.canUndo ?? false
+            canRedo = undoManager?.canRedo ?? false
+        }
+    }
+
+    func undo() {
+        guard openChange == nil, let undoManager, undoManager.canUndo else { return }
+        undoManager.undo()
+        refreshUndoState()
+    }
+
+    func redo() {
+        guard openChange == nil, let undoManager, undoManager.canRedo else { return }
+        undoManager.redo()
+        refreshUndoState()
+    }
+
+    /// Drops references to things that no longer exist.
+    func validate() {
+        if project.layerIndex(activeLayerID) == nil { activeLayerID = project.layers.last?.id }
+        if project.sheetIndex(activeSheetID) == nil { activeSheetID = project.sheets.first?.id }
+        modeling.validate()
+        rigging.validate()
+        animation.validate()
+    }
+
+    /// Changes the mesh of the active layer.
+    func changeMesh(_ body: (inout Mesh) -> Void) {
+        guard let index = project.layerIndex(activeLayer?.id), project.layers[index].isEditable else { return }
+        change { body(&$0.layers[index].mesh) }
+    }
+
+    // MARK: Canvas
+
+    var canvasController: (any CanvasController)? {
+        switch mode {
+        case .model: modeling
+        case .rig: rigging
+        case .animate: animation
+        case .pixel, .export: nil
+        }
+    }
+
+    func sceneFrame(camera: OrbitCamera, colors: CanvasColors, size: CGSize, isPreview: Bool) -> SceneFrame {
+        var frame = SceneFrame(project: project, camera: camera, plane: modeling.plane, isLit: CanvasSettings.shared.isLit, colors: colors)
+        if !isPreview { canvasController?.decorate(&frame, size: size) }
+        return frame
+    }
+
+    func frameModel() {
+        camera.frame(project.bounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2)))
+    }
+
+    /// Fits the camera to the selection, or to the whole model.
+    func focus() {
+        withCameraAnimation { $0.frame(modeling.selectionBounds ?? project.bounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2))) }
+    }
+
+    @ObservationIgnored private var cameraTask: Task<Void, Never>?
+
+    /// Eases the camera to a new place.
+    func withCameraAnimation(_ change: (inout OrbitCamera) -> Void) {
+        let start = camera
+        var end = start
+        change(&end)
+        cameraTask?.cancel()
+        guard !UIAccessibility.isReduceMotionEnabled else { return camera = end }
+        let turn = remainder(end.yaw - start.yaw, 2 * .pi)
+        cameraTask = Task {
+            let began = ContinuousClock.now
+            while !Task.isCancelled {
+                let t = min(Float((ContinuousClock.now - began) / .milliseconds(320)), 1)
+                let eased = 1 - pow(1 - t, 3)
+                var next = end
+                next.yaw = start.yaw + turn * eased
+                next.pitch = start.pitch + (end.pitch - start.pitch) * eased
+                next.distance = start.distance + (end.distance - start.distance) * eased
+                next.target = simd_mix(start.target, end.target, SIMD3(repeating: eased))
+                camera = next
+                if t >= 1 { break }
+                try? await Task.sleep(for: .milliseconds(8))
+            }
+        }
+    }
+}
+
+/// Canvas preferences that apply to every project.
+@Observable
+final class CanvasSettings {
+    static let shared = CanvasSettings()
+
+    var isLit = CanvasSettings.stored("canvas.lit", true) { didSet { store("canvas.lit", isLit) } }
+    var showsEdges = CanvasSettings.stored("canvas.edges", true) { didSet { store("canvas.edges", showsEdges) } }
+    var showsGrid = CanvasSettings.stored("canvas.grid", true) { didSet { store("canvas.grid", showsGrid) } }
+    var showsJoystick = CanvasSettings.stored("canvas.joystick", false) { didSet { store("canvas.joystick", showsJoystick) } }
+    /// Snapping distance in sheet pixels. Zero turns snapping off.
+    var snapPixels = CanvasSettings.stored("canvas.snap", 1) { didSet { store("canvas.snap", snapPixels) } }
+    /// New tiles land on whole cells instead of snapping steps.
+    var placesOnCells = CanvasSettings.stored("canvas.cells", true) { didSet { store("canvas.cells", placesOnCells) } }
+
+    private static func stored<Value>(_ key: String, _ standard: Value) -> Value {
+        UserDefaults.standard.object(forKey: key) as? Value ?? standard
+    }
+
+    private func store(_ key: String, _ value: Any) { UserDefaults.standard.set(value, forKey: key) }
+}
