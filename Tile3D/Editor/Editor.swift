@@ -36,6 +36,8 @@ final class Editor {
 
     var activeLayerID: UUID?
     var activeSheetID: UUID?
+    /// A library object that is being dragged over the canvas.
+    var placing: PlacingPreview?
 
     private(set) var modeling: ModelingController!
     private(set) var pixels: PixelController!
@@ -157,6 +159,7 @@ final class Editor {
     func sceneFrame(camera: OrbitCamera, colors: CanvasColors, size: CGSize, isPreview: Bool) -> SceneFrame {
         var frame = SceneFrame(project: project, camera: camera, plane: modeling.plane, isLit: CanvasSettings.shared.isLit, colors: colors)
         if !isPreview { canvasController?.decorate(&frame, size: size) }
+        placing?.add(to: &frame)
         return frame
     }
 

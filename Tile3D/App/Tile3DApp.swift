@@ -1,8 +1,13 @@
 import SwiftUI
+import TipKit
 
 @main
 struct Tile3DApp: App {
     @State private var templates = TemplateChooser()
+
+    init() {
+        try? Tips.configure([.displayFrequency(.immediate)])
+    }
 
     var body: some Scene {
         DocumentGroup { (document: ProjectDocument) in

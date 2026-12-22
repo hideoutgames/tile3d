@@ -50,7 +50,7 @@ struct TilePanel: View {
                 SheetMenu(editor: editor)
                     .padding(.horizontal, 8)
                 SheetCanvas(sheet: sheet, area: $modeling.brush.area)
-                    .aspectRatio(max(CGFloat(sheet.width) / CGFloat(sheet.height), 0.75), contentMode: .fit)
+                    .aspectRatio(max(CGFloat(sheet.width) / CGFloat(sheet.height), 0.62), contentMode: .fit)
                     .clipShape(.rect(cornerRadius: 14))
                     .padding(.horizontal, 12)
                 HStack(spacing: 8) {

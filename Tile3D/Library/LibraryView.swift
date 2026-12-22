@@ -101,15 +101,13 @@ private struct LibraryCard: View {
         }
         .buttonStyle(CardButtonStyle())
         .accessibilityLabel(item.name)
-        .onDrag {
-            // The library would cover the place where the object is going.
-            Task {
-                try? await Task.sleep(for: .milliseconds(250))
-                close()
-            }
-            return LibraryDrag.begin(item)
-        } preview: {
+        .draggable(DroppedObject.library(item.id)) {
             picture.frame(width: 130, height: 130)
+        }
+        .onDragSessionUpdated { session in
+            LibraryDrag.begin(item)
+            // The library would cover the place where the object is going.
+            if session.phase == .active { close() }
         }
         .modifier(SavedItemMenu(item: item))
     }

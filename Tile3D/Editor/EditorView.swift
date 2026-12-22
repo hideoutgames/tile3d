@@ -30,6 +30,7 @@ struct EditorView: View {
                 .padding(.bottom, Metrics.margin)
                 .padding(.top, isNarrow ? 66 : 8)
             if !showsFlatSheet { CanvasNavigator(editor: editor).padding(Metrics.margin) }
+            if editor.mode == .model { CanvasTips(editor: editor).padding(.bottom, 84).frame(maxHeight: .infinity, alignment: .bottom) }
         }
         // Naming something must not push the tools around.
         .ignoresSafeArea(.keyboard)

@@ -42,14 +42,7 @@ extension Editor {
 
     /// Places an object on whatever the ray meets first: on top of the model, in front of a wall, or on the ground.
     func place(_ object: Project, name: String, along ray: Ray) {
-        guard let piece = PlacedObject(object, pixelsPerUnit: project.pixelsPerUnit) else { return }
-        let tile = activeSheet.map(project.tileLength) ?? 1
-        let step = CanvasSettings.shared.placesOnCells ? tile : 0
-        let spot = project.landing(of: piece, along: ray) ?? SIMD3(camera.target.x, 0, camera.target.z)
-        var mesh = piece.mesh
-        let offset = piece.offset(to: spot, cell: step, pixel: 1 / Float(project.pixelsPerUnit))
-        mesh.updateVertices(mesh.vertices.indices) { _, vertex in vertex.position += offset }
-
+        guard let piece = PlacedObject(object, pixelsPerUnit: project.pixelsPerUnit), var mesh = arrange(piece, along: ray) else { return }
         var added: Range<Int> = 0..<0
         change { project in
             let map = project.adopt(object.sheets)
@@ -72,6 +65,16 @@ extension Editor {
         mode = .model
         modeling.select(faces: Set(added))
         if let bounds = modeling.selectionBounds, !isInView(bounds) { focus() }
+    }
+
+    /// The mesh of an object at the place where a ray leads.
+    fileprivate func arrange(_ piece: PlacedObject, along ray: Ray) -> Mesh? {
+        let tile = activeSheet.map(project.tileLength) ?? 1
+        let spot = project.landing(of: piece, along: ray) ?? SIMD3(camera.target.x, 0, camera.target.z)
+        let offset = piece.offset(to: spot, cell: CanvasSettings.shared.placesOnCells ? tile : 0, pixel: 1 / Float(project.pixelsPerUnit))
+        var mesh = piece.mesh
+        mesh.updateVertices(mesh.vertices.indices) { _, vertex in vertex.position += offset }
+        return mesh
     }
 
     private func isInView(_ bounds: (min: SIMD3<Float>, max: SIMD3<Float>)) -> Bool {
@@ -164,19 +167,60 @@ nonisolated extension Project {
 
 // MARK: Dragging
 
-/// The object that is being dragged out of the library. It stays inside the app, so nothing has to be written for it.
-@MainActor
-enum LibraryDrag {
-    fileprivate static var item: LibraryItem?
+/// What arrives on the canvas: an object from the library, or a model from Files.
+nonisolated enum DroppedObject: Transferable, Sendable {
+    case library(String)
+    case file(name: String, Project)
 
-    static func begin(_ item: LibraryItem) -> NSItemProvider {
-        self.item = item
-        let provider = NSItemProvider()
-        provider.registerDataRepresentation(for: .tile3DProject, visibility: .ownProcess) { done in
-            done(Data(), nil)
-            return nil
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .tile3DProject) { received in
+            .file(name: received.file.deletingPathExtension().lastPathComponent, try ProjectPackage.read(FileWrapper(url: received.file)))
         }
-        return provider
+        ProxyRepresentation { object in
+            guard case .library(let id) = object else { throw CocoaError(.fileWriteUnknown) }
+            return id
+        } importing: { .library($0) }
+            .visibility(.ownProcess)
+    }
+}
+
+/// The library object under the finger, prepared once for the whole drag.
+@MainActor
+final class LibraryDrag {
+    private(set) static var current: LibraryDrag?
+
+    let name: String
+    let project: Project
+    private var piece: PlacedObject?
+
+    private init?(_ item: LibraryItem) {
+        guard let project = item.open() else { return nil }
+        (name, self.project) = (item.name, project)
+    }
+
+    static func begin(_ item: LibraryItem) {
+        if current?.name != item.name { current = LibraryDrag(item) }
+    }
+
+    static func end() { current = nil }
+
+    /// The object the way it would be placed right now.
+    func preview(in editor: Editor, along ray: Ray) -> PlacingPreview? {
+        piece = piece ?? PlacedObject(project, pixelsPerUnit: editor.project.pixelsPerUnit)
+        guard let piece, let mesh = editor.arrange(piece, along: ray) else { return nil }
+        return PlacingPreview(mesh: mesh, sheets: project.sheets)
+    }
+}
+
+/// An object that follows the finger before it becomes a part of the model.
+struct PlacingPreview {
+    var mesh: Mesh
+    var sheets: [Sheet]
+
+    func add(to frame: inout SceneFrame) {
+        frame.project.sheets += sheets.filter { frame.project.sheet($0.id) == nil }
+        frame.overlay.preview = mesh
+        frame.overlay.previewOpacity = 1
     }
 }
 
@@ -192,22 +236,23 @@ private struct ObjectDrop: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
-            .onDrop(of: [.tile3DProject], isTargeted: nil) { providers, location in
-                let ray = editor.camera.ray(through: location, in: size)
-                if let item = LibraryDrag.item {
-                    LibraryDrag.item = nil
-                    guard let object = item.open() else { return false }
-                    editor.place(object, name: item.name, along: ray)
-                    return true
+            .dropDestination(for: DroppedObject.self) { objects, session in
+                let ray = editor.camera.ray(through: session.location, in: size)
+                if let drag = LibraryDrag.current {
+                    editor.place(drag.project, name: drag.name, along: ray)
+                } else if case .file(let name, let project) = objects.first {
+                    editor.place(project, name: name, along: ray)
                 }
-                guard let provider = providers.first else { return false }
-                _ = provider.loadFileRepresentation(for: .tile3DProject) { url, _, _ in
-                    // The file is gone when this block ends.
-                    guard let url, let object = try? ProjectPackage.read(FileWrapper(url: url)) else { return }
-                    let name = url.deletingPathExtension().lastPathComponent
-                    Task { @MainActor in editor.place(object, name: name, along: ray) }
+                editor.placing = nil
+                LibraryDrag.end()
+            }
+            .onDropSessionUpdated { session in
+                switch session.phase {
+                case .entering, .active:
+                    editor.placing = LibraryDrag.current?.preview(in: editor, along: editor.camera.ray(through: session.location, in: size))
+                default:
+                    editor.placing = nil
                 }
-                return true
             }
     }
 }
