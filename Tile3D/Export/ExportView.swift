@@ -429,13 +429,12 @@ private struct RenderOptions: View {
         return Menu {
             Toggle("None", isOn: Binding { clips.isEmpty } set: { if $0 { export.choose(clip: nil) } }.animation(.snappy(duration: 0.2)))
             ForEach(objects) { object in
-                Section(object.name) {
-                    Picker(object.name, selection: Binding { clips[object.id]?.id } set: { export.choose(clip: $0, of: object.id) }.animation(.snappy(duration: 0.2))) {
-                        ForEach(object.clips) { Text($0.name).tag(Optional($0.id)) }
-                    }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
+                // The label of an inline picker is the title above it. The row around this menu hides all others.
+                Picker(object.name, selection: Binding { clips[object.id]?.id } set: { export.choose(clip: $0, of: object.id) }.animation(.snappy(duration: 0.2))) {
+                    ForEach(object.clips) { Text($0.name).tag(Optional($0.id)) }
                 }
+                .pickerStyle(.inline)
+                .labelsVisibility(.visible)
             }
         } label: {
             MenuLabel(clips.isEmpty ? String(localized: "None") : objects.compactMap { clips[$0.id]?.name }.formatted(.list(type: .and, width: .narrow)))
