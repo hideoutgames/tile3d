@@ -38,6 +38,7 @@ final class PixelController: CanvasController {
     /// Where gradients end.
     var secondColor: RGBA
     var recentColors: [RGBA] = []
+    @ObservationIgnored var knownBlend: (key: [RGBA], blend: PaletteBlend)?
     /// The next touch picks a color instead of drawing.
     var isPicking = false
     var loupe: Loupe?

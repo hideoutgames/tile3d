@@ -179,12 +179,13 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
         // A palm that lands during a Pencil stroke changes nothing, and must not start the stroke again.
         guard new.contains(where: touches.active.contains), let first = touches.active.first else { return }
         editor.lastTouch = first.location(in: self)
+        // Several fingers can land in the same event, so this must not wait for a first one on its own.
+        if touches.startTime == 0 { touches.startTime = first.timestamp }
         touches.mostFingers = max(touches.mostFingers, touches.active.count)
         switch touches.active.count {
         case 1:
             touches.start = first.location(in: self)
             touches.last = touches.start
-            touches.startTime = first.timestamp
             touches.lastTime = first.timestamp
             touches.action = .waiting
             if first.type != .pencil, !isPreview { startHoldTimer(first) }

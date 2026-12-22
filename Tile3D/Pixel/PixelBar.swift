@@ -53,7 +53,7 @@ struct PixelBar: View {
                         .accessibilityAddTraits(pixels.ditherLevel == level ? .isSelected : [])
                 }
             } else if pixels.tool == .gradient {
-                Button { pixels.swapColors() } label: { BlendSwatch(steps: PaletteBlend(from: pixels.color, to: pixels.secondColor, palette: editor.project.palette).steps) }
+                Button { pixels.swapColors() } label: { BlendSwatch(steps: pixels.blend.steps) }
                     .buttonStyle(.plain)
                     .hoverEffect(.highlight)
                     .accessibilityLabel("Swap Colors")

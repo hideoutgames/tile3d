@@ -53,7 +53,7 @@ extension PixelController {
     func beginStroke(_ touch: CanvasTouch) {
         if isPicking { return pickOnModel(touch) }
         modelTouch = ModelTouch(waiting: touch)
-        guard !touch.isPencil else { return }
+        guard !touch.isPencil else { return hasPencil = true }
         modelTouch.holdTimer = Task { [weak self] in
             try? await Task.sleep(for: Self.holdDelay)
             guard !Task.isCancelled, let self, modelTouch.waiting != nil else { return }

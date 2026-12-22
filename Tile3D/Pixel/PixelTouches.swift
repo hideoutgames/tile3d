@@ -42,12 +42,13 @@ extension PixelCanvasView {
         // A palm that lands during a Pencil stroke changes nothing, and must not start the stroke again.
         guard touches.contains(where: touch.active.contains), let first = touch.active.first else { return }
         editor.lastTouch = first.location(in: self)
+        // Several fingers can land in the same event, so this must not wait for a first one on its own.
+        if touch.startTime == 0 { touch.startTime = first.timestamp }
         becomeFirstResponder()
         touch.mostFingers = max(touch.mostFingers, touch.active.count)
         overlay.hideHover()
         if touch.active.count == 1 {
             touch.start = first.preciseLocation(in: self)
-            touch.startTime = first.timestamp
             touch.lastMiddle = touch.start
             if finishDoubleTap() { return }
             touch.action = .waiting

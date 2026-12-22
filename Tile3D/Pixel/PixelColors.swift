@@ -28,6 +28,15 @@ extension PixelController {
 
     func swapColors() { (color, secondColor) = (secondColor, color) }
 
+    /// The colors that a gradient goes through. Finding them takes a moment, so the last answer is kept.
+    var blend: PaletteBlend {
+        let key = [color, secondColor] + editor.project.palette
+        if let knownBlend, knownBlend.key == key { return knownBlend.blend }
+        let blend = PaletteBlend(from: color, to: secondColor, palette: editor.project.palette)
+        knownBlend = (key, blend)
+        return blend
+    }
+
     static let recentLimit = 8
 
     /// Keeps a color at hand after it has been drawn with.

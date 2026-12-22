@@ -93,6 +93,21 @@ struct PaletteTests {
         #expect(PaletteBlend(from: start, to: start, palette: palette).steps == [start])
     }
 
+    @Test func blendsFollowTheRampsOfThePalette() {
+        // Whites, grays and black sit in the last row of the standard palette.
+        let grays = Array(Palette.standard.suffix(8))
+        #expect(PaletteBlend(from: grays[0], to: grays[7], palette: Palette.standard).steps == grays)
+        for palette in BuiltInPalette.all where palette.id == "Dusk" || palette.id == "Ember" {
+            let ramp = Array(palette.colors[palette.id == "Dusk" ? 0..<8 : 8..<16])
+            #expect(PaletteBlend(from: ramp[0], to: ramp[7], palette: palette.colors).steps == ramp)
+        }
+        // From orange to a cool gray, cream lies on the way and dark gray does not.
+        let rock = ["CB815E", "F4AC66", "ECB06E", "F3D8B4", "DFDFDF", "565656", "AEAFB0", "DCE1E7"].compactMap { RGBA(hex: $0) }
+        let steps = PaletteBlend(from: rock[0], to: rock[7], palette: rock).steps
+        #expect(steps.contains(rock[3]) && !steps.contains(rock[5]) && !steps.contains(rock[6]))
+        #expect(PaletteBlend(from: .black, to: .white, palette: []).steps == [.black, .white])
+    }
+
     @Test func rampsGetSteadilyLighter() {
         let ramp = [RGBA.black] + Palette.ramp(from: .black, to: .white, steps: 5) + [.white]
         #expect(ramp.count == 7)

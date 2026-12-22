@@ -112,18 +112,36 @@ nonisolated final class PaletteSteps {
 nonisolated struct PaletteBlend: Sendable {
     let steps: [RGBA]
 
+    /// Finds the smoothest way through the palette. Many small steps are better than a few large ones.
     init(from start: RGBA, to end: RGBA, palette: [RGBA]) {
-        let colors = palette.map { ($0, $0.lab) }, a = start.lab, b = end.lab, span = simd_distance(a, b)
-        var steps = [start]
-        for index in 1..<32 {
-            let wanted = simd_mix(a, b, SIMD3(repeating: Float(index) / 32))
-            // A color far off to the side would look like a stain.
-            guard let nearest = colors.min(by: { simd_distance($0.1, wanted) < simd_distance($1.1, wanted) }),
-                  simd_distance(nearest.1, wanted) < span * 0.3, !steps.contains(nearest.0), nearest.0 != end else { continue }
-            steps.append(nearest.0)
+        guard start != end else {
+            steps = [start]
+            return
         }
-        if end != start { steps.append(end) }
-        self.steps = steps
+        let colors = [start] + palette.filter { $0 != start && $0 != end } + [end], labs = colors.map(\.lab)
+        let places = colors.map(palette.firstIndex), strengths = labs.map { simd_length(SIMD2($0.y, $0.z)) }
+        // Between two grays, anything with a hue would look like a stain.
+        let isGray = max(strengths[0], strengths[colors.count - 1]) < 0.03
+        func cost(from a: Int, to b: Int) -> Float {
+            var cost = pow(simd_distance(labs[a], labs[b]), 1.6)
+            if isGray { cost *= 1 + 10 * strengths[b] }
+            // Whoever made the palette put the steps of a ramp next to each other.
+            if let a = places[a], let b = places[b], abs(a - b) == 1 || abs(a - b) == Palette.columns { cost *= 0.7 }
+            return cost
+        }
+        var costs = [Float](repeating: .infinity, count: colors.count), previous = [Int?](repeating: nil, count: colors.count)
+        var open = Set(colors.indices)
+        costs[0] = 0
+        while let next = open.min(by: { (costs[$0], $0) < (costs[$1], $1) }), next != colors.count - 1 {
+            open.remove(next)
+            for other in open {
+                let total = costs[next] + cost(from: next, to: other)
+                if total < costs[other] { (costs[other], previous[other]) = (total, next) }
+            }
+        }
+        var way = [colors.count - 1]
+        while let last = way.last, let before = previous[last] { way.append(before) }
+        steps = way.reversed().map { colors[$0] }
     }
 
     /// The color at a place between 0 and 1. A dithered blend mixes neighbors in a pattern.

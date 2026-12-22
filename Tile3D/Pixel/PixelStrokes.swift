@@ -142,7 +142,7 @@ extension PixelController {
 
     private func drawGradient(from start: PixelPoint, to end: PixelPoint, in mask: PixelMask) {
         guard let place, let base = layer?.image else { return }
-        let blend = PaletteBlend(from: color, to: secondColor, palette: editor.project.palette)
+        let blend = blend
         let dx = Double(end.x - start.x), dy = Double(end.y - start.y), length = max(dx * dx + dy * dy, 0.25)
         let isDithered = isGradientDithered, locksAlpha = layer?.locksAlpha ?? false
         live?.sheets[place.sheet].layers[place.layer].image.recolor(mask, over: base) { x, y, old in

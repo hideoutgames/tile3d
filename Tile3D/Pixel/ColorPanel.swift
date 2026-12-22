@@ -258,6 +258,7 @@ private struct PaletteGrid: View {
         return LazyVGrid(columns: Self.columns, spacing: 0) {
             ForEach(colors, id: \.self) { color in
                 PaletteCell(color: color, isSelected: color == pixels.color) { pixels.color = color }
+                    .contentShape(.contextMenuPreview, .rect(cornerRadius: 7))
                     .contextMenu { menu(for: color) }
             }
             .reorderable()
