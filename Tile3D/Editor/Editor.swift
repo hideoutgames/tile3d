@@ -212,6 +212,9 @@ final class CanvasSettings {
     /// New tiles land on whole cells instead of snapping steps.
     var placesOnCells = CanvasSettings.stored("canvas.cells", true) { didSet { store("canvas.cells", placesOnCells) } }
 
+    /// The panel at the trailing edge is folded to a small swatch.
+    var foldsPanels = CanvasSettings.stored("canvas.foldsPanels", false) { didSet { store("canvas.foldsPanels", foldsPanels) } }
+
     private static func stored<Value>(_ key: String, _ standard: Value) -> Value {
         UserDefaults.standard.object(forKey: key) as? Value ?? standard
     }
