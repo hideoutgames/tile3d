@@ -121,18 +121,12 @@ struct Hero {
         }
         // The fringe
         page.turn(to: 3, 0)
-        box(SIMD3(-9, 35, 5), SIMD3(4, 4, 4), head)
-        box(SIMD3(6, 35, 5), SIMD3(3, 4, 4), head)
-        box(SIMD3(-5, 36, 7), SIMD3(3, 3, 3), head, without: [.back])
-        box(SIMD3(3, 36, 7), SIMD3(3, 3, 3), head, without: [.back])
-        box(SIMD3(-2, 36, 7), SIMD3(3, 3, 2), head, without: [.back])
-        box(SIMD3(1, 35, 7), SIMD3(2, 4, 2), head, without: [.back])
-        // Its tips curve in, so that no shadow falls on the eyes.
-        box(SIMD3(-9, 32, 5), SIMD3(4, 3, 3), head, without: [.top])
-        box(SIMD3(6, 32, 5), SIMD3(3, 3, 3), head, without: [.top])
-        box(SIMD3(-5, 33, 7), SIMD3(3, 3, 1), head, without: [.back, .top])
-        box(SIMD3(3, 34, 7), SIMD3(3, 2, 1), head, without: [.back, .top])
-        box(SIMD3(-2, 34, 7), SIMD3(3, 2, 1), head, without: [.back, .top])
+        box(SIMD3(-9, 32, 5), SIMD3(3, 6, 4), head)
+        box(SIMD3(6, 30, 5), SIMD3(3, 8, 4), head)
+        // Short above the eyes and long between them, so that no shadow falls on them.
+        box(SIMD3(-5, 34, 7), SIMD3(2, 5, 2), head, without: [.back])
+        box(SIMD3(-2, 33, 7), SIMD3(2, 6, 2), head, without: [.back])
+        box(SIMD3(3, 34, 7), SIMD3(2, 5, 2), head, without: [.back])
         // Above and behind the ears
         page.turn(to: 0, 1)
         box(SIMD3(-8, 31, -2), SIMD3(1, 5, 7), head, without: [.right, .top])
