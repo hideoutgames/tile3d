@@ -89,6 +89,7 @@ private struct LayerCell: View {
                 LayerName(editor: editor, list: list, layer: layer, isActive: isActive)
                 if layer.isLocked {
                     button("Unlock", "lock.fill", size: .caption, width: 26) { editor.updateLayer(layer.id) { $0.isLocked = false } }
+                        .foregroundStyle(.secondary)
                 }
                 if isActive, list.renaming != layer.id {
                     Menu { LayerMenu(editor: editor, list: list, id: layer.id) } label: { symbol("ellipsis", .callout, width: 30) }
@@ -339,10 +340,15 @@ private struct LayerList: UIViewRepresentable {
             }
             guard active != self.active else { return }
             self.active = active
-            guard let index = rows.firstIndex(where: { $0.id == active }) else { return }
+            // A list that has just been made has no size yet.
+            if view.bounds.isEmpty { DispatchQueue.main.async { [weak self] in self?.reveal(active, in: view, animated: false) } } else { reveal(active, in: view, animated: true) }
+        }
+
+        private func reveal(_ id: UUID?, in view: UICollectionView, animated: Bool) {
+            guard let index = rows.firstIndex(where: { $0.id == id }) else { return }
             let path = IndexPath(item: index, section: 0)
             if let frame = view.layoutAttributesForItem(at: path)?.frame, !view.bounds.contains(frame) {
-                view.scrollToItem(at: path, at: .centeredVertically, animated: view.window != nil)
+                view.scrollToItem(at: path, at: .centeredVertically, animated: animated)
             }
         }
 

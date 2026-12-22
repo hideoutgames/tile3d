@@ -105,6 +105,11 @@ nonisolated struct Skeleton: Codable, Sendable, Equatable {
         return id
     }
 
+    /// Adds bones that only stand for matrices, with ids that are not taken.
+    mutating func append(_ ids: [Int]) {
+        bones += ids.map { Bone(id: $0, name: "", parent: nil, head: .zero, tail: .zero) }
+    }
+
     private func uniqueName() -> String {
         var number = bones.count + 1
         let used = Set(bones.map(\.name))

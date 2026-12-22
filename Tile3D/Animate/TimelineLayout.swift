@@ -9,6 +9,8 @@ nonisolated struct TimelineLayout: Equatable, Sendable {
     static let topHeight = rulerHeight + summaryHeight
     static let namesWidth: CGFloat = 136
     static let keySize: CGFloat = 14
+    /// From the outermost selected key to the grip that stretches the selection.
+    static let gripOffset: CGFloat = 17
     /// Room before the first frame and after the last one.
     static let padding: CGFloat = 24
     static let widestFrame: CGFloat = 72

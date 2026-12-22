@@ -31,6 +31,15 @@ enum ViewPicture {
 @MainActor
 @Suite(.serialized, .enabled(if: ViewPicture.folder != nil))
 struct ViewPictures {
+    /// Controllers do not keep their editor alive.
+    private static var editors: [Editor] = []
+
+    private func editor(_ project: Project) -> Editor {
+        let editor = Editor(document: ProjectDocument(project: project))
+        Self.editors.append(editor)
+        return editor
+    }
+
     private func figure() -> Editor {
         var project = Humanoid.project(isRigged: false)
         func id(_ name: String) -> UUID { project.layers.first { $0.name == name }!.id }
@@ -40,7 +49,7 @@ struct ViewPictures {
         ] { project.setParent(ofLayer: id(child), to: id(parent)) }
         project.layers[project.layerIndex(id("Shin.R"))!].isVisible = false
         project.layers[project.layerIndex(id("Spine"))!].isLocked = true
-        let editor = Editor(document: ProjectDocument(project: project))
+        let editor = self.editor(project)
         editor.activeLayerID = id("Upper Arm.L")
         return editor
     }
@@ -48,5 +57,54 @@ struct ViewPictures {
     @Test func layers() async throws {
         try await ViewPicture.save("view-layers", size: CGSize(width: 244, height: 420), LayersView(editor: figure()))
         try await ViewPicture.save("view-layers-dark", size: CGSize(width: 244, height: 200), style: .dark, LayersView(editor: figure()))
+    }
+
+    /// The canvas of Animate mode with everything that it can show.
+    @Test func posing() async throws {
+        let editor = self.editor(RigidPartTests.rigged(Body.grown, .person))
+        editor.mode = .animate
+        let animation = editor.animation!, size = CGSize(width: 520, height: 520)
+        editor.camera.distance *= 0.75
+        func picture(_ change: () -> Void) -> PixelImage? {
+            change()
+            var frame = SceneFrame(project: editor.project, camera: editor.camera, plane: WorkPlane(), colors: CanvasColors(UITraitCollection(userInterfaceStyle: .light)))
+            animation.decorate(&frame, size: size)
+            return Renderer.pictures?.picture(of: frame, width: 1040, height: 1040, background: RGBA(r: 237, g: 237, b: 237, a: 255))
+        }
+        func bone(_ name: String) -> TrackTarget { Humanoid.bone(name, in: editor.project) }
+        animation.add(.walk)
+        let pictures = [
+            picture { animation.setTime(4) },
+            picture { animation.select(bone("Forearm.L")) },
+            picture { animation.showsGhosts = true },
+            picture {
+                animation.showClip(animation.clips[0].id)
+                animation.select(bone("Spine"))
+            }
+        ]
+        animation.showsGhosts = false
+        try Body.save("view-posing", pictures, columns: 2)
+    }
+
+    @Test func gallery() async throws {
+        let editor = self.editor(RigidPartTests.rigged(Body.grown, .person))
+        editor.mode = .animate
+        try await ViewPicture.save("view-gallery", size: CGSize(width: 400, height: 460), wait: .seconds(5), MotionGallery(animation: editor.animation) {})
+        let plain = self.editor(Body.grown)
+        try await ViewPicture.save("view-gallery-start", size: CGSize(width: 440, height: 190), MotionGallery(animation: plain.animation) {})
+    }
+
+    @Test func timeline() async throws {
+        let editor = self.editor(RigidPartTests.rigged(Body.grown, .person))
+        editor.mode = .animate
+        let animation = editor.animation!
+        animation.add(.walk)
+        animation.setTime(6)
+        animation.isExpanded = true
+        animation.select(Humanoid.bone("Thigh.L", in: editor.project))
+        animation.selectKeys(animation.shownClip.allKeys.filter { $0.target == animation.selection && $0.frame > 2 && $0.frame < 20 })
+        animation.setSelectedEasing(.overshoot)
+        try await ViewPicture.save("view-timeline", size: CGSize(width: 1178, height: 284), TimelinePanel(animation: animation))
+        try await ViewPicture.save("view-timeline-narrow", size: CGSize(width: 712, height: 284), style: .dark, TimelinePanel(animation: animation))
     }
 }
