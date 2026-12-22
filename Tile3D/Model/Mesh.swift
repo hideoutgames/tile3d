@@ -60,6 +60,8 @@ nonisolated struct Vertex: Sendable, Equatable {
 nonisolated struct Face: Sendable, Equatable {
     /// Vertex indices. The last one is -1 for a triangle.
     var corners: SIMD4<Int32>
+    /// The bone that this tile follows as a whole, or -1 when each of its corners follows bones of its own.
+    var bone: Int32 = -1
     /// Texture coordinates in sheet pixels, with the origin at the top left.
     var uv: SIMD8<Float>
     var sheet: UUID
@@ -355,6 +357,12 @@ nonisolated struct Mesh: Sendable {
         changed()
     }
 
+    /// Changes every face in one go.
+    mutating func updateFaces(_ change: (Int, inout Face) -> Void) {
+        for index in faces.indices { change(index, &faces[index]) }
+        changed()
+    }
+
     /// A copy of some faces with their own vertices.
     func extracting(_ selected: some Sequence<Int>) -> Mesh {
         var result = Mesh(vertices: vertices, faces: Set(selected).sorted().filter(faces.indices.contains).map { faces[$0] })
@@ -388,6 +396,7 @@ nonisolated struct Mesh: Sendable {
                 welded.setUV(corner.uv, at: slot)
                 welded.setTint(corner.tint, at: slot)
             }
+            welded.bone = face.bone
             faceMap[index] = result.count
             result.append(welded)
         }
@@ -535,7 +544,7 @@ nonisolated enum BlockSide: CaseIterable, Sendable {
 // MARK: Storage
 
 nonisolated extension Mesh: Codable {
-    private enum CodingKeys: String, CodingKey { case positions, bones, weights, corners, uvs, tints, sheets, sheetIndices }
+    private enum CodingKeys: String, CodingKey { case positions, bones, weights, corners, faceBones, uvs, tints, sheets, sheetIndices }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -545,6 +554,7 @@ nonisolated extension Mesh: Codable {
         let corners = [SIMD4<Int32>](bytes: try container.decode(Data.self, forKey: .corners))
         let uvs = [SIMD8<Float>](bytes: try container.decode(Data.self, forKey: .uvs))
         let tints = [SIMD16<UInt8>](bytes: try container.decodeIfPresent(Data.self, forKey: .tints) ?? Data())
+        let faceBones = [Int32](bytes: try container.decodeIfPresent(Data.self, forKey: .faceBones) ?? Data())
         let sheets = try container.decode([UUID].self, forKey: .sheets)
         let sheetIndices = [Int32](bytes: try container.decode(Data.self, forKey: .sheetIndices))
         let count = positions.count / 3
@@ -562,6 +572,7 @@ nonisolated extension Mesh: Codable {
         faces = corners.indices.compactMap { index in
             var face = Face(corners: corners[index], uv: uvs[index], sheet: sheets[Int(sheetIndices[index])])
             if tints.count == corners.count { face.tints = tints[index] }
+            if faceBones.count == corners.count { face.bone = faceBones[index] }
             return face.indices.allSatisfy { $0 >= 0 && $0 < count } ? face : nil
         }
     }
@@ -576,6 +587,7 @@ nonisolated extension Mesh: Codable {
         try container.encode(faces.map(\.corners).bytes, forKey: .corners)
         try container.encode(faces.map(\.uv).bytes, forKey: .uvs)
         if faces.contains(where: \.isTinted) { try container.encode(faces.map(\.tints).bytes, forKey: .tints) }
+        if faces.contains(where: { $0.bone >= 0 }) { try container.encode(faces.map(\.bone).bytes, forKey: .faceBones) }
         var sheets: [UUID] = []
         var lookup: [UUID: Int32] = [:]
         let indices = faces.map { face -> Int32 in
