@@ -106,21 +106,10 @@ nonisolated struct Gizmo: Sendable {
         switch mode {
         case .rotate:
             for axis in 0..<3 {
-                let points = ring(axis, unit: unit, camera: camera)
-                for index in 1..<points.count { overlay.line(points[index - 1], points[index], color(axis, .axis(axis)), width: 4, onTop: true) }
+                overlay.path(ring(axis, unit: unit, camera: camera), color(axis, .axis(axis)), halo: colors.halo)
             }
-            overlay.point(center, .white, size: 8, onTop: true)
+            overlay.knob(center, .white, size: 10, halo: colors.halo)
         case .move, .scale:
-            for axis in 0..<3 where isAxisVisible(axis, camera: camera) {
-                let color = color(axis, .axis(axis))
-                let tip = center + axes[axis] * Self.armLength * unit
-                overlay.line(center + axes[axis] * 12 * unit, tip, color, width: 4, onTop: true)
-                if mode == .move {
-                    drawArrow(at: tip, along: axes[axis], unit: unit, camera: camera, color: color, into: &overlay)
-                } else {
-                    overlay.point(tip, color, size: 18, onTop: true)
-                }
-            }
             if mode == .move, showsPlanes {
                 for axis in 0..<3 where isPlaneVisible(axis, camera: camera) {
                     let middle = planeCenter(axis, unit: unit)
@@ -130,13 +119,17 @@ nonisolated struct Gizmo: Sendable {
                     overlay.outline(corners, color(axis, .plane(axis)), width: 1.5, onTop: true)
                 }
             }
-            overlay.point(center, .white, size: 14, border: colors.label.opacity(0.35), borderWidth: 1, onTop: true)
+            for axis in 0..<3 where isAxisVisible(axis, camera: camera) {
+                let tip = center + axes[axis] * Self.armLength * unit, color = color(axis, .axis(axis))
+                if mode == .move {
+                    overlay.arrow(from: center + axes[axis] * 12 * unit, to: tip, unit: unit, camera: camera, color, halo: colors.halo)
+                } else {
+                    overlay.path([center + axes[axis] * 12 * unit, tip], color, halo: colors.halo)
+                    overlay.knob(tip, color, size: 16, halo: colors.halo)
+                }
+            }
+            overlay.knob(center, .white, size: 14, halo: colors.halo)
         }
-    }
-
-    private func drawArrow(at tip: SIMD3<Float>, along axis: SIMD3<Float>, unit: Float, camera: OrbitCamera, color: SIMD4<Float>, into overlay: inout SceneOverlay) {
-        let across = cross(axis, camera.directionToViewer(from: tip)).normalizedOrZero
-        overlay.fill([tip - across * 9 * unit, tip + across * 9 * unit, tip + axis * 20 * unit], color, onTop: true)
     }
 
     // MARK: Dragging
@@ -180,4 +173,41 @@ nonisolated struct Gizmo: Sendable {
               let b = current.distance(toPlaneAt: center, normal: normal) else { return nil }
         return current.point(at: b) - start.point(at: a)
     }
+}
+
+// MARK: Parts of handles
+
+/// Everything that can be grabbed on the canvas is drawn from these, with a thin rim that keeps it apart from any texture.
+nonisolated extension SceneOverlay {
+    mutating func path(_ points: [SIMD3<Float>], _ color: SIMD4<Float>, width: Float = 4, halo: SIMD4<Float>) {
+        for index in points.indices.dropFirst() { line(points[index - 1], points[index], halo.opacity(color.w), width: width + 3, onTop: true) }
+        for index in points.indices.dropFirst() { line(points[index - 1], points[index], color, width: width, onTop: true) }
+    }
+
+    mutating func knob(_ place: SIMD3<Float>, _ color: SIMD4<Float>, size: Float, halo: SIMD4<Float>) {
+        point(place, color, size: size + 4, border: halo.opacity(color.w), borderWidth: 2, onTop: true)
+    }
+
+    /// A flat arrow that always faces the viewer. The head begins at `end`.
+    mutating func arrow(from start: SIMD3<Float>, to end: SIMD3<Float>, unit: Float, camera: OrbitCamera, _ color: SIMD4<Float>,
+                        width: Float = 4, head: Float = 20, halo: SIMD4<Float>) {
+        let along = (end - start).normalizedOrZero * unit
+        let across = cross(along, camera.directionToViewer(from: end)).normalizedOrZero * unit
+        for (grow, color) in [(Float(1.6), halo.opacity(color.w)), (0, color)] {
+            let half = width / 2 + grow, wing = head * 0.48 + grow * 1.5
+            // The round end at the start, the shaft and the head.
+            let round = (0...8).map { step -> SIMD3<Float> in
+                let angle = Float.pi * (0.5 + Float(step) / 8)
+                return start + (along * cos(angle) + across * sin(angle)) * half
+            }
+            fill(round, color, onTop: true)
+            fill([start - across * half, end - across * half, end + across * half, start + across * half], color, onTop: true)
+            fill([end - across * wing - along * grow, end + across * wing - along * grow, end + along * (head + grow * 2)], color, onTop: true)
+        }
+    }
+}
+
+nonisolated extension CanvasColors {
+    /// The rim around handles.
+    var halo: SIMD4<Float> { background.opacity(0.9) }
 }

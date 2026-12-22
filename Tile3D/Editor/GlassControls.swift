@@ -264,6 +264,7 @@ struct BarSymbol: View {
     var body: some View {
         Image(systemName: symbol)
             .font(.system(size: 17, weight: .medium))
+            .symbolVariant(isOn ? .fill : .none)
             .foregroundStyle(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
             .opacity(isEnabled ? 1 : 0.35)
             .frame(width: 40, height: 40)

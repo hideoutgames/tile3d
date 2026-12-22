@@ -86,7 +86,7 @@ struct SceneFrame {
 
 extension WorkPlane {
     /// Whether this is the floor that every grid starts from.
-    var isFloor: Bool { orientation != .surface && axis == .floor && abs(origin.y) < 1e-4 }
+    var isFloor: Bool { orientation == .floor && abs(origin.y) < 1e-4 }
 }
 
 extension SceneFrame {
