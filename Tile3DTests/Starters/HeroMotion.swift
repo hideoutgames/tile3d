@@ -19,7 +19,7 @@ struct HeroMotion {
             clip("Walk", frames: 24, wind: 2.2, blinks: [15], walk),
             clip("Run", frames: 16, wind: 5.5, run),
             clip("Jump", frames: 34, loops: false, jump),
-            clip("Strike", frames: 32, loops: false, strike)
+            clip("Strike", frames: 38, loops: false, strike)
         ]
     }
 
@@ -41,6 +41,39 @@ struct HeroMotion {
             body.set(lower, turn(-bend, .right))
             body.set(hand, turn(-wrist, .right) * turn(roll, .forward))
         }
+
+        /// Brings the right fist to a place, with the blade turned as given. The arm follows as far as it can reach.
+        mutating func hold(_ fist: Pose) {
+            let skeleton = body.skeleton, poses = body.poses
+            guard let upper = skeleton.bone(.upperArm, isLeft: false), let lower = skeleton.children(of: upper.id).first, let hand = skeleton.children(of: lower.id).first,
+                  let parent = upper.parent.flatMap(skeleton.index(of:)) else { return }
+            let base = skeleton.skinMatrices { poses[$0] ?? .rest }[parent]
+            let joints = [upper.head, lower.head, hand.head].map(base.transform(point:))
+            let wrist = fist.translation + fist.rotation.act(hand.head - HeroMotion.fist)
+            // The elbow stays outside and a little behind.
+            let solved = LimbSolver.solve(joints, target: wrist, bend: base.turn.act(simd_normalize(SIMD3(-1, -0.4, -0.7))))
+            var turn = base.turn
+            for (index, bone) in [upper, lower].enumerated() {
+                let rotation = simd_quatf(turning: bone.tail - bone.head, to: turn.inverse.act(solved[index + 1] - solved[index]))
+                body.set(bone, rotation)
+                turn = turn * rotation
+            }
+            body.set(hand, simd_normalize(turn.inverse * fist.rotation))
+        }
+    }
+
+    /// Where the right hand holds the sword at rest.
+    private static let fist = SIMD3<Float>(-9, 12, 0) / 16
+
+    /// A path for the blade. `at` is the place of the fist in pixels, `tip` the way the blade points, and `back` the way its
+    /// upper edge does.
+    private static func swing(_ keys: [(frame: Int, at: SIMD3<Float>, tip: SIMD3<Float>, back: SIMD3<Float>)]) -> Track {
+        var track = Track(target: .bone(0))
+        for key in keys {
+            let tip = simd_normalize(key.tip), side = simd_normalize(cross(key.back, tip))
+            track.setKey(Keyframe(frame: key.frame, pose: Pose(translation: key.at / 16, rotation: simd_quatf(simd_float3x3(side, cross(tip, side), tip)))))
+        }
+        return track
     }
 
     private func clip(_ name: String, frames: Int, loops: Bool = true, wind: Float = 0, blinks: [Int] = [], _ act: (inout Actor, Float) -> Void) -> Clip {
@@ -199,65 +232,81 @@ struct HeroMotion {
     /// Leans into the wind, with the shield in front and the blade up.
     private func run(_ actor: inout Actor, _ frame: Float) {
         let phase = frame / 16, beat = cos((phase - 0.2) * 4 * .pi), side = wave(phase), swing = cos((phase - 0.04) * 2 * .pi)
-        actor.body.body(left: 0.02 * side, up: 0.075 * beat - 0.05, lean: 8, turn: -10 * swing, tilt: -3 * side)
-        actor.body.turn(.spine, lean: 8 - 3 * beat, turn: 20 * swing, tilt: 3 * wave(phase - 0.06))
-        actor.body.turn(.head, lean: -11 + 4 * cos((phase - 0.3) * 4 * .pi), turn: -11 * swing, tilt: -3 * wave(phase - 0.08))
+        actor.body.body(forward: -0.04, left: 0.02 * side, up: 0.075 * beat - 0.05, lean: 11, turn: -10 * swing, tilt: -3 * side)
+        actor.body.turn(.spine, lean: 16 - 3 * beat, turn: 20 * swing, tilt: 3 * wave(phase - 0.06))
+        actor.body.turn(.head, lean: -21 + 4 * cos((phase - 0.3) * 4 * .pi), turn: -11 * swing, tilt: -3 * wave(phase - 0.08))
         actor.arm(isLeft: true, forward: -24 * swing + 14, out: 14, inward: 24, bend: 72)
         actor.arm(isLeft: false, forward: 24 * swing - 14, out: 14, inward: -12, bend: 70, wrist: -4 + 7 * wave(2 * phase - 0.1))
-        stride(&actor, phase, length: 0.33, lift: 0.13, ground: 0.4, push: 34, hop: 0.075 * beat)
+        stride(&actor, phase, length: 0.33, lift: 0.2, ground: 0.4, push: 34, hop: 0.075 * beat)
     }
 
-    /// Gathers, leaps with the blade held high, and catches the weight with bent knees.
+    /// Gathers, leaps with the blade held high, and lands on both feet with a short squat.
     private func jump(_ actor: inout Actor, _ frame: Float) {
-        let crouch = Course((0, 0), (7, 1), (9, 0.92), (11.5, -0.06), (21, 0), (24, 0.95), (34, 0))[frame]
+        let squat = Course((0, 0), (7, 1), (9, 0.9), (11.5, 0), (21, 0.28), (23.2, 1.08), (24.8, 0.98), (30, -0.02), (34, 0))[frame]
         let air = min(max((frame - 11) / 10, 0), 1), rise = 4 * air * (1 - air) * 0.85, isInAir = frame > 11 && frame < 21
-        actor.body.body(forward: -0.03 * max(crouch, 0), up: rise - 0.14 * max(crouch, 0), lean: 10 * max(crouch, 0))
-        actor.body.turn(.spine, lean: Course((0, 0), (7, 20), (9, 17), (12, -9), (16, 5), (21, -2), (24.5, 19), (30, -2), (34, 0))[frame])
-        actor.body.turn(.head, lean: Course((0, 0), (6, -17), (9, -20), (13, -11), (17, 10), (21, 6), (25, -12), (30, 3), (34, 0))[frame])
+        actor.body.body(forward: -0.05 * squat, up: rise - 0.2 * max(squat, 0), lean: 11 * max(squat, 0))
+        actor.body.turn(.spine, lean: Course((0, 0), (7, 21), (9, 18), (12, -9), (16, 5), (21, 6), (23.6, 23), (30.5, -4), (34, 0))[frame])
+        actor.body.turn(.head, lean: Course((0, 0), (6, -17), (9, -20), (13, -11), (17, 10), (21, -6), (24.6, -13), (31, 4), (34, 0))[frame])
         actor.arm(
-            isLeft: true, forward: Course((0, 0), (7, -34), (9, -30), (13, 62), (17, 50), (21, 40), (25, 4), (30, 6), (34, 0))[frame],
-            out: Course((0, 0), (7, 16), (13, 22), (18, 34), (22, 34), (26, 20), (34, 0))[frame],
-            inward: Course((0, 0), (9, 0), (14, 26), (21, 20), (27, 8), (34, 0))[frame],
-            bend: Course((0, 0), (7, 34), (13, 48), (17, 62), (22, 48), (26, 30), (34, 0))[frame])
+            isLeft: true, forward: Course((0, 0), (7, -34), (9, -30), (13, 62), (17, 50), (21, 40), (24, 8), (30, 8), (34, 0))[frame],
+            out: Course((0, 0), (7, 16), (13, 22), (18, 34), (21, 36), (24, 24), (30, 4), (34, 0))[frame],
+            inward: Course((0, 0), (9, 0), (14, 26), (21, 20), (26, 8), (34, 0))[frame],
+            bend: Course((0, 0), (7, 34), (13, 48), (17, 62), (21, 50), (24, 34), (30, 8), (34, 0))[frame])
         actor.arm(
-            isLeft: false, forward: Course((0, 0), (7, -38), (9, -34), (13, 96), (17, 104), (21, 74), (25, 4), (29, -4), (34, 0))[frame],
-            out: Course((0, 0), (7, 18), (13, 30), (18, 34), (22, 30), (26, 20), (34, 0))[frame],
-            inward: Course((0, 0), (9, 0), (13, -26), (18, -34), (23, -30), (28, -10), (34, 0))[frame],
-            bend: Course((0, 0), (7, 58), (10, 52), (14, 18), (18, 26), (22, 40), (26, 46), (30, 26), (34, 0))[frame],
-            wrist: Course((0, 0), (8, 14), (12, -20), (16, 4), (21, 6), (25, 10), (34, 0))[frame])
+            isLeft: false, forward: Course((0, 0), (7, -38), (9, -34), (13, 96), (17, 104), (21, 74), (24, 6), (30, -6), (34, 0))[frame],
+            out: Course((0, 0), (7, 18), (13, 30), (18, 34), (21, 32), (25, 22), (30, 4), (34, 0))[frame],
+            inward: Course((0, 0), (9, 0), (13, -26), (18, -34), (22, -30), (27, -10), (34, 0))[frame],
+            bend: Course((0, 0), (7, 58), (10, 52), (14, 18), (18, 26), (21, 38), (24.5, 48), (30, 14), (34, 0))[frame],
+            wrist: Course((0, 0), (8, 14), (12, -20), (16, 4), (21, 6), (24, -12), (28, 8), (34, 0))[frame])
         for leg in actor.body.legs {
             if isInAir {
-                let length = Course((11, 0.99), (12.5, 0.98), (16, 0.76), (21, 0.97))[frame]
-                actor.body.hang(leg, length: length, forward: Course((11, -0.05), (16, leg.isLeft ? 0.4 : 0.1), (21, 0.04))[frame], toes: Course((11, 42), (15, 24), (20, -8), (21, 0))[frame])
+                // One knee comes up on the way, and both feet are level again before they touch the ground.
+                let length = Course((11, 0.99), (12.5, 0.98), (16, 0.72), (19.5, 0.92), (21, 0.94))[frame]
+                actor.body.hang(leg, length: length, forward: Course((11, -0.05), (15.5, leg.isLeft ? 0.42 : 0.08), (19.5, 0.1), (21, 0.05))[frame], toes: Course((11, 42), (15, 24), (19.5, -6), (21, 0))[frame])
             } else {
-                actor.body.step(leg, toes: Course((0, 0), (9, 0), (11, 34), (12, 34), (20.9, -6), (22, 0), (34, 0))[frame])
+                actor.body.step(leg, toes: Course((0, 0), (9, 0), (11, 34), (12, 34), (20.9, 0), (34, 0))[frame])
             }
         }
     }
 
-    /// Winds up over the right shoulder, steps in and cuts down to the left. The hand leads and the blade follows.
+    private static let cut = swing([
+        (0, SIMD3(-9, 12, 0), SIMD3(0, 0, 1), SIMD3(0, 1, 0)),
+        (4, SIMD3(-10, 12, 1), SIMD3(-0.1, 0.25, 1), SIMD3(0, 1, 0)),
+        (10, SIMD3(-15.5, 25, -3), SIMD3(-0.42, 0.85, -0.42), SIMD3(-0.1, -0.5, -1)),
+        (13, SIMD3(-15.5, 25, -4), SIMD3(-0.42, 0.72, -0.62), SIMD3(-0.1, -0.6, -1)),
+        (15, SIMD3(-14, 23, 9), SIMD3(-0.4, 0.85, 0.35), SIMD3(-0.4, 0.3, -0.9)),
+        (16, SIMD3(-9, 18, 17), SIMD3(0, 0.5, 0.86), SIMD3(-0.5, 0.75, -0.4)),
+        (17, SIMD3(-5, 14.5, 18), SIMD3(0.7, -0.1, 0.7), SIMD3(-0.5, 0.85, 0.5)),
+        (20, SIMD3(-3.5, 13.5, 18), SIMD3(0.97, -0.24, 0.1), SIMD3(-0.2, 0.95, 0.2)),
+        (23, SIMD3(-4, 14, 17.5), SIMD3(0.95, -0.17, 0.26), SIMD3(-0.2, 0.95, 0.1)),
+        (26, SIMD3(-9.5, 13.5, 11), SIMD3(0.4, 0.04, 1), SIMD3(-0.1, 1, 0)),
+        (30, SIMD3(-10.5, 12.5, 1.5), SIMD3(-0.3, 0.22, 1), SIMD3(0.05, 1, -0.1)),
+        (33, SIMD3(-9, 12, -0.5), SIMD3(0.07, -0.05, 1), SIMD3(0, 1, 0)),
+        (38, SIMD3(-9, 12, 0), SIMD3(0, 0, 1), SIMD3(0, 1, 0))
+    ])
+
+    /// Winds up over the right shoulder, steps in and cuts down to the left. The blade carries him a little too far.
     private func strike(_ actor: inout Actor, _ frame: Float) {
-        let turning = Course((0, 0), (3, 4), (9, -40), (12, -42), (15, 34), (18, 38), (23, 30), (32, 0))[frame]
-        let weight = Course((0, 0), (9, -0.09), (12, -0.10), (15, 0.17), (20, 0.18), (32, 0))[frame]
-        actor.body.body(forward: weight, up: Course((0, 0), (9, -0.04), (12, -0.02), (15, -0.12), (20, -0.13), (32, 0))[frame], turn: turning * 0.45)
-        actor.body.turn(.spine, lean: Course((0, 0), (9, -9), (12, -11), (15, 19), (19, 17), (32, 0))[frame], turn: turning * 0.65,
-                        tilt: Course((0, 0), (10, 7), (15, -7), (20, -5), (32, 0))[frame])
-        actor.body.turn(.head, lean: Course((0, 0), (10, 4), (15, -9), (20, -8), (32, 0))[frame], turn: -turning * 0.85)
+        let turning = Course((0, 0), (3, 4), (10, -30), (13, -33), (16.2, 27), (19, 33), (23, 29), (29, -5), (33, 1.5), (38, 0))[frame]
+        actor.body.body(
+            forward: Course((0, 0), (10, -0.09), (13, -0.10), (16, 0.17), (22, 0.18), (29, -0.02), (33, 0.005), (38, 0))[frame],
+            up: Course((0, 0), (5, -0.05), (10, -0.03), (13, -0.02), (16, -0.13), (18, -0.16), (22, -0.13), (29, -0.01), (32, -0.025), (38, 0))[frame],
+            turn: turning * 0.45)
+        actor.body.turn(
+            .spine, lean: Course((0, 0), (10, -9), (13, -11), (16, 17), (18, 21), (23, 17), (29, -4), (33, 1.5), (38, 0))[frame], turn: turning * 0.65,
+            tilt: Course((0, 0), (11, 7), (16, -6), (21, -5), (29, 1.5), (38, 0))[frame])
+        actor.body.turn(
+            .head, lean: Course((0, 0), (11, 5), (16, -11), (18, -7), (23, -9), (30, 3), (34, -1), (38, 0))[frame], turn: -turning * 0.85)
+        actor.hold(Self.cut.pose(at: Double(frame)))
         actor.arm(
-            isLeft: false, forward: Course((0, 0), (3, -8), (9, 98), (12, 103), (13.8, 84), (15.6, 50), (19, 46), (26, 24), (32, 0))[frame],
-            out: Course((0, 0), (9, 40), (12, 40), (14, 28), (16, 6), (22, 6), (32, 0))[frame],
-            inward: Course((0, 0), (9, -34), (12, -38), (13.8, -26), (16, 30), (20, 34), (26, 12), (32, 0))[frame],
-            bend: Course((0, 0), (4, 20), (9.5, 66), (12, 72), (13.8, 30), (15.4, 8), (18, 6), (24, 16), (32, 0))[frame],
-            wrist: Course((0, 0), (9, 4), (12.5, 14), (13.8, 6), (16.5, -34), (20, -30), (32, 0))[frame])
-        actor.arm(
-            isLeft: true, forward: Course((0, 0), (9, 46), (12, 48), (15.5, -28), (20, -24), (32, 0))[frame],
-            out: Course((0, 0), (9, 16), (15, 30), (20, 28), (32, 0))[frame],
-            inward: Course((0, 0), (9, 34), (12, 34), (16, 0), (32, 0))[frame],
-            bend: Course((0, 0), (9, 56), (12, 58), (16, 34), (21, 30), (32, 0))[frame])
+            isLeft: true, forward: Course((0, 0), (10, 46), (13, 48), (16.5, -26), (22, -22), (30, 6), (34, -2), (38, 0))[frame],
+            out: Course((0, 0), (10, 16), (16, 30), (22, 27), (30, 2), (38, 0))[frame],
+            inward: Course((0, 0), (10, 34), (13, 34), (17, 0), (38, 0))[frame],
+            bend: Course((0, 0), (10, 56), (13, 58), (17, 34), (22, 30), (30, 10), (34, -1), (38, 0))[frame])
         // The left foot steps into the cut and back again. The right one pushes on its toes.
         actor.body.step(
-            leg(actor, isLeft: true), forward: Course((0, 0), (9, 0), (13.5, 0.34), (22, 0.34), (29, 0), (32, 0))[frame],
-            lift: Course((0, 0), (9, 0), (11.5, 0.12), (13.5, 0), (22, 0), (25.5, 0.07), (29, 0))[frame])
-        actor.body.step(leg(actor, isLeft: false), forward: Course((0, 0), (32, 0))[frame], toes: Course((12, 0), (15.5, 24), (21, 22), (28, 0))[frame])
+            leg(actor, isLeft: true), forward: Course((0, 0), (10, 0), (14.5, 0.34), (23, 0.34), (29, 0), (38, 0))[frame],
+            lift: Course((0, 0), (10, 0), (12.5, 0.12), (14.5, 0), (23, 0), (26, 0.07), (29, 0))[frame])
+        actor.body.step(leg(actor, isLeft: false), toes: Course((13, 0), (16.5, 24), (22, 22), (28, 0))[frame])
     }
 }

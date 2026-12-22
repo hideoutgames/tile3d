@@ -276,15 +276,22 @@ extension Renderer {
 
     // MARK: Thumbnails
 
-    /// A small picture of a whole project, or of its first sheet when there is no model yet.
+    /// A small picture of a whole project, or of its first sheet when there is no model yet. Objects that move are shown
+    /// the way their first animation starts.
     static func thumbnail(of project: Project, size: Int = 512) -> PixelImage? {
-        let project = project.merged()
-        guard let bounds = project.bounds else { return project.sheets.first.map(\.composite) }
+        guard let bounds = project.sceneBounds else { return project.sheets.first.map(\.composite) }
+        let start: Project.ObjectPose = { object in
+            guard let clip = object.clips.first else { return { _ in .rest } }
+            return { clip.pose(of: $0, at: 0) }
+        }
         var camera = OrbitCamera()
         let square = CGSize(width: size, height: size), margin = CGFloat(size) * 0.09
         camera.fit(
-            project.outerPoints([{ _ in .rest }]), around: (bounds.min + bounds.max) / 2, into: CGRect(origin: .zero, size: square).insetBy(dx: margin, dy: margin), of: square)
+            project.outerPoints(at: [start]), around: (bounds.min + bounds.max) / 2, into: CGRect(origin: .zero, size: square).insetBy(dx: margin, dy: margin), of: square)
         var frame = SceneFrame(project: project, camera: camera, plane: WorkPlane(), colors: CanvasColors(.current))
+        for object in project.objects where !object.clips.isEmpty {
+            if object.id == project.activeObjectID { frame.apply(start(object)) } else { frame.objectPoses[object.id] = start(object) }
+        }
         // The edge of a small picture would cut the shadow off.
         frame.light.shadesGround = false
         return pictures?.picture(of: frame, width: size, height: size)
