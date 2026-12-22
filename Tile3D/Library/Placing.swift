@@ -69,16 +69,21 @@ nonisolated extension SceneObject {
 // MARK: Placing
 
 extension Editor {
-    /// Places a model where the camera looks.
+    /// Places a model where people look, or as close to it as there is room.
     func place(_ model: Project, name: String) {
-        place(model, name: name, along: Ray(origin: camera.position, direction: -camera.back))
+        guard let piece = PlacedObject(model, pixelsPerUnit: project.pixelsPerUnit) else { return }
+        place(model, name: name, by: project.freeOffset(for: piece, near: camera, cell: cell))
     }
 
-    /// Adds a model to the scene as an object of its own and continues with it. It stands on whatever the ray meets first:
-    /// on top of something, in front of a wall, or on the ground.
+    /// Places a model on whatever the ray meets first: on top of something, in front of a wall, or on the ground.
     func place(_ model: Project, name: String, along ray: Ray) {
         guard let piece = PlacedObject(model, pixelsPerUnit: project.pixelsPerUnit) else { return }
-        let move = simd_float4x4(translation: offset(of: piece, along: ray))
+        place(model, name: name, by: offset(of: piece, along: ray))
+    }
+
+    /// Adds a model to the scene as an object of its own and continues with it.
+    private func place(_ model: Project, name: String, by offset: SIMD3<Float>) {
+        let move = simd_float4x4(translation: offset)
         var placed: Set<UUID> = []
         change { project in
             // The empty object that a new project starts with makes room, and leaves its name to others.
@@ -100,11 +105,13 @@ extension Editor {
         if let bounds = project.bounds, !isInView(bounds) { focus() }
     }
 
+    /// The size of the cells that things from the library stand on, or 0 for anywhere.
+    private var cell: Float { CanvasSettings.shared.placesOnCells ? activeSheet.map(project.tileLength) ?? 1 : 0 }
+
     /// How far a model has to move to stand where a ray leads.
     fileprivate func offset(of piece: PlacedObject, along ray: Ray) -> SIMD3<Float> {
-        let tile = activeSheet.map(project.tileLength) ?? 1
         let spot = project.landing(of: piece, along: ray, within: camera.distance * 2.5) ?? SIMD3(camera.target.x, 0, camera.target.z)
-        return piece.offset(to: spot, cell: CanvasSettings.shared.placesOnCells ? tile : 0, pixel: 1 / Float(project.pixelsPerUnit))
+        return piece.offset(to: spot, cell: cell, pixel: 1 / Float(project.pixelsPerUnit))
     }
 
     private func isInView(_ bounds: (min: SIMD3<Float>, max: SIMD3<Float>)) -> Bool {
@@ -166,10 +173,52 @@ nonisolated extension Project {
         return SIMD3(above.x, min(floor, above.y), above.z)
     }
 
+    /// How far an object has to move to stand on the closest free place to the point that a camera looks at.
+    /// Beside and in front of other things come before places behind them, where nobody would see it.
+    func freeOffset(for object: PlacedObject, near camera: OrbitCamera, cell: Float) -> SIMD3<Float> {
+        let pixel = 1 / Float(pixelsPerUnit), layers = merged().layers.filter(\.isVisible)
+        let tiles = layers.flatMap { layer in
+            layer.mesh.faces.indices.map { face in
+                let points = layer.mesh.positions(of: face)
+                return (low: points.reduce(points[0], simd_min), high: points.reduce(points[0], simd_max))
+            }
+        }
+        // Rows along the axes, the way the camera sees them.
+        let alongX = abs(camera.right.x) >= abs(camera.right.z)
+        let right: SIMD3<Float> = alongX ? SIMD3(camera.right.x < 0 ? -1 : 1, 0, 0) : SIMD3(0, 0, camera.right.z < 0 ? -1 : 1)
+        let front = SIMD3(-right.z, 0, right.x)
+        func step(_ length: Float) -> Float { cell > 0 ? max(((length - pixel / 2) / cell).rounded(.up), 1) * cell : length + 2 * pixel }
+        let across = step(alongX ? object.size.x : object.size.z), deep = step(alongX ? object.size.z : object.size.x)
+
+        func offset(_ column: Int, _ row: Int) -> SIMD3<Float> {
+            var spot = camera.target + right * (Float(column) * across) + front * (Float(row) * deep)
+            spot.y = surface(Ray(origin: spot + .up, direction: -.up), of: layers)?.point.y ?? 0
+            return object.offset(to: spot, cell: cell, pixel: pixel)
+        }
+        // Uneven ground may touch the lowest pixels.
+        let margin = SIMD3(repeating: pixel * 1.5), foot = SIMD3(0, pixel * 3, 0)
+        func isFree(_ offset: SIMD3<Float>) -> Bool {
+            let low = object.low + offset + margin + foot, high = object.high + offset - margin
+            return !tiles.contains { all($0.low .< high) && all($0.high .> low) }
+        }
+        var places: [(column: Int, row: Int)] = []
+        for row in -3...3 { for column in -4...4 { places.append((column, row)) } }
+        func effort(_ place: (column: Int, row: Int)) -> Double {
+            Double(abs(place.column)) + Double(abs(place.row)) * 1.1 + (place.row < 0 ? 0.6 : 0) + (place.column < 0 ? 0.05 : 0)
+        }
+        for place in places.sorted(by: { effort($0) < effort($1) }) {
+            let offset = offset(place.column, place.row)
+            if isFree(offset) { return offset }
+        }
+        return offset(0, 0)
+    }
+
     /// The first visible tile of the scene along a ray, with the side that faces the ray.
-    private func surface(_ ray: Ray) -> (point: SIMD3<Float>, normal: SIMD3<Float>)? {
+    private func surface(_ ray: Ray) -> (point: SIMD3<Float>, normal: SIMD3<Float>)? { surface(ray, of: merged().layers.filter(\.isVisible)) }
+
+    private func surface(_ ray: Ray, of layers: [ModelLayer]) -> (point: SIMD3<Float>, normal: SIMD3<Float>)? {
         var best: (distance: Float, normal: SIMD3<Float>)?
-        for layer in merged().layers where layer.isVisible {
+        for layer in layers {
             guard let hit = layer.mesh.hit(ray), hit.distance < best?.distance ?? .infinity else { continue }
             let normal = layer.mesh.normal(of: hit.face)
             best = (hit.distance, dot(normal, ray.direction) > 0 ? -normal : normal)

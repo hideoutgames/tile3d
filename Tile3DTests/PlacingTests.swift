@@ -1,3 +1,4 @@
+import CoreGraphics
 import simd
 import Testing
 @testable import Tile3D
@@ -80,6 +81,36 @@ struct PlacingTests {
         #expect(editor.project.activeObject.name == "Barrel")
         #expect(Set(editor.project.allLayers.map(\.id)).count == 3)
         #expect(editor.project.sheets.count == 1)
+    }
+
+    /// Several taps in the library must not put everything into the same place.
+    @MainActor @Test(arguments: [Float(0.6), 2.2, 3.9, 5.4]) func tapsPutThingsNextToEachOther(yaw: Float) throws {
+        let editor = Editor(document: ProjectDocument(project: .tileSet()))
+        editor.camera.yaw = yaw
+        for _ in 0..<5 { editor.place(try #require(StarterObject.tree.open()), name: "Tree") }
+        let trees = try editor.project.objects.map { try #require($0.bounds) }
+        #expect(trees.count == 5)
+        for (index, tree) in trees.enumerated() {
+            #expect(abs(tree.min.y) < 0.01)
+            for other in trees[(index + 1)...] {
+                let shared = simd_min(tree.max, other.max) - simd_max(tree.min, other.min)
+                #expect(shared.min() < 0.1, "\(shared)")
+            }
+        }
+        // The first one stands where the camera looks, the second beside it.
+        let view = CGSize(width: 1000, height: 1000)
+        let places = trees.map { editor.camera.project(($0.min + $0.max) / 2, in: view)! }
+        #expect(abs(places[0].x - 500) < 100 && places[1].x > places[0].x + 100)
+    }
+
+    /// The ground is no reason to go away.
+    @MainActor @Test func tapsStandOnTheLandOfAScene() throws {
+        let editor = Editor(document: ProjectDocument(project: try #require(StarterScene.tower.open())))
+        let land = editor.project.objects.flatMap(\.layers).compactMap(\.mesh.bounds).map(\.max.y).max()!
+        editor.camera.target = SIMD3(0, 1, 0)
+        editor.place(try #require(StarterObject.crate.open()), name: "Crate")
+        let crate = try #require(editor.project.activeObject.bounds)
+        #expect(crate.min.y > -0.5 && crate.max.y < land)
     }
 
     @MainActor @Test func anEmptyObjectWithANameStays() throws {

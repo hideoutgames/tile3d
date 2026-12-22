@@ -163,7 +163,7 @@ final class ShadowMaps {
             var matrix = light.contactMatrix(depth: max(height, 0.1) * 1.01), ground = SIMD2(key.ground, min(max(height * 0.5, 0.35), 1.5))
             encoder.setVertexBytes(&matrix, length: MemoryLayout<simd_float4x4>.stride, index: 1)
             encoder.setFragmentBytes(&ground, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
-            drawModel(encoder, pipelines.contact, pipelines.contact)
+            drawModel(encoder, pipelines.contact, pipelines.contactCutouts)
             encoder.endEncoding()
         }
         for (source, target, step) in [(maps.contact, maps.contactSpare, SIMD4<Float>(1, 0, 0, 0)), (maps.contactSpare, maps.contact, SIMD4<Float>(0, 1, 0, 0))] {
@@ -180,6 +180,7 @@ final class OcclusionMap {
     private struct Key: Equatable {
         var solid: SolidKey
         var shadowSize: Int
+        var isFine: Bool
         var camera: OrbitCamera
         var window: SceneWindow
         var width: Int
@@ -221,11 +222,11 @@ final class OcclusionMap {
     }
 
     func update(
-        for solid: SolidKey, camera: OrbitCamera, window: SceneWindow, uniforms: inout SceneUniforms, shadows: ShadowMaps, showsGround: Bool,
+        for solid: SolidKey, camera: OrbitCamera, window: SceneWindow, uniforms: inout SceneUniforms, shadows: ShadowMaps, showsGround: Bool, isFine: Bool,
         commands: MTLCommandBuffer, drawModel: DrawModel
     ) {
         let width = Int(uniforms.viewport.x), height = Int(uniforms.viewport.y)
-        let key = Key(solid: solid, shadowSize: shadows.size, camera: camera, window: window, width: width, height: height, showsGround: showsGround)
+        let key = Key(solid: solid, shadowSize: shadows.size, isFine: isFine, camera: camera, window: window, width: width, height: height, showsGround: showsGround)
         guard key != self.key else { return }
         if openness.width != width || openness.height != height {
             guard let textures = Textures(pipelines, width: width, height: height) else { return }
@@ -251,7 +252,7 @@ final class OcclusionMap {
             encoder.setFragmentBytes(&light, length: MemoryLayout<LightUniforms>.stride, index: 1)
         }
         commands.fill(textures.copies, pipelines.copies, from: [textures.distances])
-        commands.fill(textures.rough, pipelines.occlusion, from: [textures.distances, textures.facings, textures.copies, shadows.shadow, shadows.low], bind)
+        commands.fill(textures.rough, isFine ? pipelines.fineOcclusion : pipelines.occlusion, from: [textures.distances, textures.facings, textures.copies, shadows.shadow, shadows.low], bind)
         commands.fill(openness, pipelines.smooth, from: [textures.rough, textures.facings], bind)
     }
 }

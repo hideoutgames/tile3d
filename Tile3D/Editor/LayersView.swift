@@ -17,7 +17,7 @@ struct LayersView: View {
     var body: some View {
         VStack(spacing: 0) {
             OutlineHeader(editor: editor, canPaste: list.canPaste)
-            OutlineList(editor: editor, list: list, rows: editor.project.outline(folded: list.folded), active: editor.markedRow)
+            OutlineList(editor: editor, list: list, rows: editor.project.outline(folded: list.folded(in: editor.project)), active: editor.markedRow)
                 .mask {
                     // Rows fade out where there is more to scroll to.
                     VStack(spacing: 0) {
@@ -41,26 +41,41 @@ struct LayersView: View {
 private final class OutlineState {
     /// The layer or object whose name is being edited.
     var renaming: UUID?
-    private(set) var folded: Set<UUID>
+    /// Objects whose layers somebody wants to see.
+    private var unfoldedObjects: Set<UUID> = []
+    private var foldedLayers: Set<UUID> = []
     /// The object that only shows its layers because it is in hand. The next one takes its place, which keeps big scenes short.
-    @ObservationIgnored private var opened: UUID?
+    private var opened: UUID?
     var canPaste = false
     var isAtTop = true
     var isAtEnd = true
 
-    init(_ project: Project) {
-        opened = project.activeObjectID
-        folded = Set(project.objects.map(\.id)).subtracting([project.activeObjectID])
+    init(_ project: Project) { opened = project.activeObjectID }
+
+    /// Everything that hides what is inside of it.
+    func folded(in project: Project) -> Set<UUID> {
+        foldedLayers.union(project.objects.map(\.id).filter { !isUnfolded($0) })
     }
 
-    func open(_ object: UUID) {
-        if let opened { folded.insert(opened) }
-        opened = folded.remove(object)
+    private func isUnfolded(_ object: UUID) -> Bool { object == opened || unfoldedObjects.contains(object) }
+
+    func isFolded(_ item: Project.OutlineRow.Item) -> Bool {
+        switch item {
+        case .object(let id): !isUnfolded(id)
+        case .layer(let id): foldedLayers.contains(id)
+        }
     }
 
-    func setFolded(_ isFolded: Bool, _ id: UUID) {
-        if id == opened { opened = nil }
-        if isFolded { folded.insert(id) } else { folded.remove(id) }
+    func open(_ object: UUID) { opened = object }
+
+    func setFolded(_ isFolded: Bool, _ item: Project.OutlineRow.Item) {
+        switch item {
+        case .object(let id):
+            if id == opened { opened = nil }
+            if isFolded { unfoldedObjects.remove(id) } else { unfoldedObjects.insert(id) }
+        case .layer(let id):
+            if isFolded { foldedLayers.insert(id) } else { foldedLayers.remove(id) }
+        }
     }
 }
 
@@ -185,9 +200,9 @@ private struct OutlineCell: View {
     }
 
     private var foldButton: some View {
-        let isFolded = list.folded.contains(row.item.id)
+        let isFolded = list.isFolded(row.item)
         return Button {
-            withAnimation(.snappy(duration: 0.2)) { list.setFolded(!isFolded, row.item.id) }
+            withAnimation(.snappy(duration: 0.2)) { list.setFolded(!isFolded, row.item) }
         } label: {
             Image(systemName: "chevron.right")
                 .font(.system(size: 9, weight: .bold))
@@ -372,6 +387,8 @@ private struct OutlineList: UIViewRepresentable {
         private let list: OutlineState
         private var rows: [Project.OutlineRow] = []
         private var active: UUID?
+        /// The layer in hand has changed, but its row has not been on screen since.
+        private var isBehind = false
         private var source: UICollectionViewDiffableDataSource<Int, Project.OutlineRow.Item>!
         private let mark = UIView()
         private var lastTap: (id: UUID, time: Date)?
@@ -438,18 +455,23 @@ private struct OutlineList: UIViewRepresentable {
                 snapshot.reconfigureItems(next.filter { row in old[row.item].map { $0 != row } ?? false }.map(\.item))
                 source.apply(snapshot, animatingDifferences: !isFirst && view.window != nil) { [weak self, weak view] in view.map { self?.scrollViewDidScroll($0) } }
             }
-            guard active != self.active else { return }
-            self.active = active
-            // A list that has just been made has no size yet.
-            if view.bounds.isEmpty { DispatchQueue.main.async { [weak self] in self?.reveal(active, in: view, animated: false) } } else { reveal(active, in: view, animated: true) }
+            if active != self.active { (self.active, isBehind) = (active, true) }
+            // An object that has just been taken in hand unfolds a moment later, and only then its layers have rows.
+            guard isBehind, rows.contains(where: { $0.item.id == active }) else { return }
+            isBehind = false
+            let isNew = view.bounds.isEmpty
+            DispatchQueue.main.async { [weak self] in self?.reveal(active, in: view, animated: !isNew) }
         }
 
+        /// Scrolls to a layer, together with the name of its object if there is room for both.
         private func reveal(_ id: UUID?, in view: UICollectionView, animated: Bool) {
-            guard let index = rows.firstIndex(where: { $0.item.id == id }) else { return }
-            let path = IndexPath(item: index, section: 0)
-            if let frame = view.layoutAttributesForItem(at: path)?.frame, !view.bounds.contains(frame) {
-                view.scrollToItem(at: path, at: .centeredVertically, animated: animated)
+            guard let index = rows.firstIndex(where: { $0.item.id == id }), !view.bounds.isEmpty else { return }
+            let first = rows.firstIndex { $0.object == rows[index].object }!
+            func area(_ rows: ClosedRange<Int>) -> CGRect {
+                CGRect(x: 0, y: CGFloat(rows.lowerBound) * OutlineCell.height, width: 1, height: CGFloat(rows.count) * OutlineCell.height)
             }
+            let both = area(first...index)
+            view.scrollRectToVisible((both.height <= view.bounds.height ? both : area(index...index)).insetBy(dx: 0, dy: -8), animated: animated)
         }
 
         func scrollViewDidScroll(_ view: UIScrollView) {
@@ -559,7 +581,8 @@ private struct OutlineList: UIViewRepresentable {
             case (.object, .onto): break
             case (.layer(let id), .onto(let row)):
                 let target = rows[row], tree = editor.project.focusing(on: target.object).layerTree
-                list.setFolded(false, target.item.id)
+                // An object unfolds by itself, because it is the one in hand from now on.
+                if target.depth > 0 { list.setFolded(false, target.item) }
                 let parent: UUID? = target.depth == 0 ? nil : target.item.id
                 editor.moveLayer(id, toObject: target.object, under: parent, above: tree.first { $0.layer.parent == parent && $0.id != id }?.id)
             case (.layer(let id), .between(let gap)):

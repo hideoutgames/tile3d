@@ -3,6 +3,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import simd
+import SwiftUI
 import Testing
 @testable import Tile3D
 
@@ -186,7 +187,13 @@ struct RenderTests {
         #expect(missing() < 0)
         editor.camera.yaw = 0.1
         #expect(missing() > 0)
-        export.keepFitted()
+        // Nothing moves on its own as long as a finger rests on the canvas.
+        editor.canvasFingers = 1
+        let waiting = Task { await export.keepFitted() }
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(missing() > 0)
+        editor.canvasFingers = 0
+        await waiting.value
         try await Task.sleep(for: .milliseconds(450))
         #expect(missing() < 0 && export.isFitted)
 
@@ -194,9 +201,29 @@ struct RenderTests {
         editor.camera.zoom(by: 3)
         let camera = editor.camera
         editor.camera.yaw += 1
-        export.keepFitted()
+        await export.keepFitted()
         try await Task.sleep(for: .milliseconds(450))
         #expect(editor.camera.distance == camera.distance && !export.isFitted)
+    }
+
+    /// The view on the canvas has to notice when the camera has turned.
+    @Test func theFrameFollowsATurn() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let editor = makeEditor(Look.castle()), export = editor.export!, window = UIWindow(windowScene: scene)
+        defer { window.isHidden = true }
+        editor.mode = .export
+        export.kind = .picture
+        window.rootViewController = UIHostingController(rootView: PictureFrame(export: export))
+        window.isHidden = false
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(export.pictureArea.width > 100 && export.isFitted)
+        let before = editor.camera
+        for _ in 0..<10 {
+            editor.camera.yaw += 0.08
+            try await Task.sleep(for: .milliseconds(16))
+        }
+        try await Task.sleep(for: .milliseconds(900))
+        #expect(editor.camera.target != before.target)
     }
 
     /// Everybody in the scene is in the picture and moves along.
@@ -214,7 +241,7 @@ struct RenderTests {
         export.choose(clip: project.objects[0].clips[0].id)
         export.playsClip = false
         export.clipFrame = 3
-        #expect(Array(export.plan.otherClips.keys) == [friend.id])
+        #expect(Set(export.plan.clips.keys) == [project.objects[0].id, friend.id])
         export.place(area, in: size)
         try await Task.sleep(for: .milliseconds(450))
         let frame = editor.sceneFrame(camera: editor.camera, colors: Look.colors(), size: size, isPreview: false)
@@ -228,7 +255,7 @@ struct RenderTests {
 
         // Alone, only one of them is left.
         export.subject = .object(friend.id)
-        #expect(export.plan.otherClips.isEmpty && export.project.objects.count == 1)
+        #expect(Array(export.plan.clips.keys) == [friend.id] && export.project.objects.count == 1)
     }
 
     @Test func playingMovesTheMoment() {

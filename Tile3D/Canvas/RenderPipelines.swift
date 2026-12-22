@@ -22,8 +22,8 @@ final class RenderPipelines {
     let tiles, cutouts, fadedTiles, fadedCutouts, glass, ghost: MTLRenderPipelineState
     let setting, ground, grid: MTLRenderPipelineState
     let triangles, lines, points: MTLRenderPipelineState
-    let surface, surfaceCutouts, groundSurface, shadow, shadowCutouts, contact: MTLRenderPipelineState
-    let low, copies, occlusion, smooth, blur: MTLRenderPipelineState
+    let surface, surfaceCutouts, groundSurface, shadow, shadowCutouts, contact, contactCutouts: MTLRenderPipelineState
+    let low, copies, occlusion, fineOcclusion, smooth, blur: MTLRenderPipelineState
     let shrink: MTLRenderPipelineState
 
     // Pictures are put together from finished layers, so these need no depth.
@@ -38,11 +38,17 @@ final class RenderPipelines {
 
         func pipeline(
             _ vertex: String, _ fragment: String?, color format: MTLPixelFormat? = RenderPipelines.colorFormat, second: MTLPixelFormat? = nil,
-            samples: Int = RenderPipelines.sampleCount, hasDepth: Bool = true, blends: Bool = true, writesColor: Bool = true
+            samples: Int = RenderPipelines.sampleCount, hasDepth: Bool = true, blends: Bool = true, writesColor: Bool = true, isFine: Bool? = nil
         ) throws -> MTLRenderPipelineState {
             let descriptor = MTLRenderPipelineDescriptor()
             descriptor.vertexFunction = library.makeFunction(name: vertex)
-            descriptor.fragmentFunction = fragment.flatMap(library.makeFunction)
+            if let fragment, var isFine {
+                let constants = MTLFunctionConstantValues()
+                constants.setConstantValue(&isFine, type: .bool, index: 0)
+                descriptor.fragmentFunction = try library.makeFunction(name: fragment, constantValues: constants)
+            } else {
+                descriptor.fragmentFunction = fragment.flatMap(library.makeFunction)
+            }
             descriptor.rasterSampleCount = samples
             if hasDepth { descriptor.depthAttachmentPixelFormat = RenderPipelines.depthFormat }
             if let second { descriptor.colorAttachments[1].pixelFormat = second }
@@ -83,10 +89,14 @@ final class RenderPipelines {
             groundSurface = try pipeline("groundVertex", "groundSurfaceFragment", color: Self.distanceFormat, second: Self.facingFormat, samples: 1, blends: false)
             shadow = try pipeline("shadowVertex", nil, color: nil, samples: 1)
             shadowCutouts = try pipeline("cutoutVertex", "shadowCutoutFragment", color: nil, samples: 1)
-            contact = try pipeline("cutoutVertex", "contactFragment", color: Self.contactFormat, samples: 1, blends: false)
+            contact = try pipeline("surfaceVertex", "contactFragment", color: Self.contactFormat, samples: 1, blends: false)
+            contactCutouts = try pipeline("cutoutVertex", "contactCutoutFragment", color: Self.contactFormat, samples: 1, blends: false)
             low = try pipeline("fullscreenVertex", "lowFragment", color: Self.distanceFormat, samples: 1, hasDepth: false, blends: false)
             copies = try pipeline("fullscreenVertex", "copiesFragment", color: Self.distanceFormat, samples: 1, hasDepth: false, blends: false)
-            occlusion = try pipeline("fullscreenVertex", "occlusionFragment", color: Self.roughFormat, samples: 1, hasDepth: false, blends: false)
+            func occlusion(isFine: Bool) throws -> MTLRenderPipelineState {
+                try pipeline("fullscreenVertex", "occlusionFragment", color: Self.roughFormat, samples: 1, hasDepth: false, blends: false, isFine: isFine)
+            }
+            (self.occlusion, fineOcclusion) = (try occlusion(isFine: false), try occlusion(isFine: true))
             smooth = try pipeline("fullscreenVertex", "smoothFragment", color: Self.occlusionFormat, samples: 1, hasDepth: false, blends: false)
             shrink = try pipeline("fullscreenVertex", "shrinkFragment", color: Self.sheetFormat, samples: 1, hasDepth: false, blends: false)
             blur = try pipeline("fullscreenVertex", "blurFragment", color: Self.contactFormat, samples: 1, hasDepth: false, blends: false)
@@ -103,8 +113,8 @@ final class RenderPipelines {
             outline = try layer("outlineFragment")
             pixelOutline = try layer("pixelOutlineFragment")
             copy = try layer("copyFragment")
-            canvasCopy = try pipeline("fullscreenVertex", "copyFragment")
-            canvasChecker = try pipeline("fullscreenVertex", "checkerFragment")
+            canvasCopy = try pipeline("coverVertex", "copyFragment")
+            canvasChecker = try pipeline("coverVertex", "checkerFragment")
             enlarge = try pipeline("fullscreenVertex", "enlargeFragment", samples: 1, hasDepth: false, blends: false)
         } catch {
             assertionFailure("Pipelines failed to build: \(error)")

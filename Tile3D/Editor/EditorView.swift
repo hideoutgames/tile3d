@@ -113,6 +113,21 @@ struct EditorView: View {
             selection: Bindable(editor).mode, height: isNarrow ? 50 : 44)
     }
 
+    /// The system fills the switches in its own bar with solid circles. These look like the mode picker beside them.
+    private var panelSwitches: some View {
+        HStack(spacing: 2) {
+            Toggle(editor.mode == .pixel ? "Layers" : "Scene", systemImage: "square.3.layers.3d", isOn: $settings.showsLayers)
+            if editor.mode == .model {
+                Toggle("Library", systemImage: "shippingbox", isOn: $settings.showsLibrary)
+            }
+            Toggle("View", systemImage: "slider.horizontal.3", isOn: $showsOptions)
+                .popover(isPresented: $showsOptions) { ViewOptions(editor: editor) { setToolsHidden(true) } }
+        }
+        .toggleStyle(BarToggleStyle())
+        .padding(.horizontal, 5)
+        .glassEffect(.regular.interactive(), in: .capsule)
+    }
+
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
         if editor.hidesTools {
             ToolbarItem(placement: .topBarTrailing) {
@@ -136,14 +151,8 @@ struct EditorView: View {
             UndoButtons(editor: editor)
         }
         ToolbarSpacer(.fixed, placement: .topBarTrailing)
-        ToolbarItemGroup(placement: .topBarTrailing) {
-            Toggle("Layers", systemImage: "square.3.layers.3d", isOn: $settings.showsLayers)
-            if editor.mode == .model {
-                Toggle("Library", systemImage: "shippingbox", isOn: $settings.showsLibrary)
-            }
-            Button("View", systemImage: "slider.horizontal.3") { showsOptions.toggle() }
-                .popover(isPresented: $showsOptions) { ViewOptions(editor: editor) { setToolsHidden(true) } }
-        }
+        ToolbarItem(placement: .topBarTrailing) { panelSwitches }
+            .sharedBackgroundVisibility(.hidden)
     }
 }
 

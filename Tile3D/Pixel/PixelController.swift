@@ -61,12 +61,18 @@ final class PixelController: CanvasController {
     var activeLayerID: UUID?
     /// The tile being worked on. Everything else is dimmed and protected.
     var focus: PixelPoint? {
-        didSet { if let focus, focus != lastTile { lastTile = focus } }
+        didSet {
+            if let focus, focus != lastTile { lastTile = focus }
+            if focus != oldValue { views.forgetTile() }
+        }
     }
+    @ObservationIgnored var views = SheetViews()
     /// The tile that was drawn on or picked last.
     var lastTile: PixelPoint?
     /// Shows the tile next to itself, and lets strokes continue on the opposite side.
-    var isRepeating = false
+    var isRepeating = false {
+        didSet { if isRepeating != oldValue { views.forgetTile() } }
+    }
     /// Marks the tiles that the model shows.
     var showsUsedTiles = false
     /// Counts how often the whole sheet was asked for, so that the canvas shows it again after it was moved.
@@ -158,6 +164,7 @@ final class PixelController: CanvasController {
 
     func showAll() {
         focus = nil
+        if let sheet { views[sheet.id, nil] = nil }
         showAllCount += 1
     }
 

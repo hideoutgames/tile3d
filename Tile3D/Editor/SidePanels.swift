@@ -49,6 +49,8 @@ struct SidePanels: View {
         .onChange(of: kinds) { lastModePanel = modePanel }
         .onChange(of: frame.size) { lastModePanel = modePanel }
         .onChange(of: frames.map(\.minX).min().map { $0 + frame.minX }, initial: true) { editor.pixels.sidePanelEdge = $1 }
+        .onChange(of: frames.map { $0.offsetBy(dx: frame.minX, dy: frame.minY) }, initial: true) { editor.export.sidePanels = $1 }
+        .onDisappear { editor.export.sidePanels = [] }
         .animation(.snappy(duration: 0.28), value: kinds)
         .animation(.snappy(duration: 0.28), value: modePanel)
         .animation(.snappy(duration: 0.28), value: settings.foldsPanels)

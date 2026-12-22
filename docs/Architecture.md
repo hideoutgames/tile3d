@@ -6,10 +6,12 @@ Tile3D is a document based SwiftUI app for iPad with a Metal canvas.
 
 `Project` holds everything a document contains. All model types are plain values, are `nonisolated`, and carry a `Revision` where they are expensive to compare.
 
+* `SceneObject` is one thing in the scene, with layers, bones and clips of its own. Everything in it is stored where it is in the scene. `Project.layers`, `skeleton` and `clips` are those of the active object.
 * `ModelLayer` has a `Mesh` of quads and triangles. Vertices are shared, so moving one keeps the surface closed. Texture coordinates are sheet pixels with the origin at the top left.
 * `Sheet` is a tile sheet with pixel layers. `Project.pixelsPerUnit` sets how many sheet pixels make one unit in space.
 * `Skeleton` keeps bones in model space, parents first. Bone ids never change. Vertices store up to four bone ids with weights that add up to 1.
-* `Clip` has one `Track` per bone or layer. A `Pose` is relative to the rest pose.
+* `Clip` has one `Track` per bone or layer. A `Pose` is relative to the model at rest, along the axes of the scene.
+* A layer can follow another one of its object. `Project.layerMatrices` is the only place that works out where layers end up.
 * `ProjectPackage` reads and writes the `.tile3d` folder.
 
 ## Editor
@@ -54,11 +56,21 @@ On the model, `Surface` finds the face below a finger in any object, and the bru
 
 `PixelCanvasView` is for drawing, and one shader draws everything flat.
 
+## Motion
+
+`ModelShape` sees a model as evenly spread points that face forward, and `SkeletonFitter` looks for legs, a neck and elbows in them. Joints prefer the seams between tiles, because blocks can only bend there. `Facing` keeps how a model stands. Mirroring, both sides at once, knees and ready made motion all start from it, so they work at any angle.
+
+By default every tile follows one bone as a whole, which is `Face.bone`. The mesh that people edit stays closed. Only on the canvas while it moves, and in files, `takenApart` cuts it where two bones meet and covers the open sides. `RigController.updateWeights` works the bones of all tiles out again in the background after every change, until somebody paints. These results are not steps of the history, so they are checked after undo.
+
+`Motion` poses a `Puppet` at every frame of a clip, and `KeyFinder` keeps the few keys that describe the same motion. After that it is a clip like any other. `Skeleton.reach` and `bend` pose limbs that are pulled, and pinned feet are pulled back to where they were.
+
+All objects play at the same time. `AnimationController.sceneTime` counts seconds, and every object finds the frame in the clip that it showed last.
+
 ## Export
 
-`ExportScene` turns a project into neutral parts, joints, materials and curves. `GLBExporter` and `FBXExporter` only write it down.
+`ExportScene` turns a project into neutral parts, joints, materials and curves. `GLBExporter` and `FBXExporter` only write it down. An object on its own stands in the middle. In a scene, every object is a part that holds its layers and its skeleton.
 
-Pictures come from the same renderer as the canvas. A `RenderPlan` says what is shown at every moment and how it looks. The canvas draws it inside the frame, and `RenderWriter` writes a copy of it as a picture, video, GIF or sprite sheet, so both always match.
+Pictures come from the same renderer as the canvas. A `RenderPlan` says what is shown at every moment and how it looks. It plays whole rounds of every clip, so that all objects are back at the start when a video repeats. The canvas draws it inside the frame, and `RenderWriter` writes a copy of it as a picture, video, GIF or sprite sheet, so both always match.
 
 ## Interface rules
 

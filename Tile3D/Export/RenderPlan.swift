@@ -6,24 +6,33 @@ import simd
 struct RenderPlan {
     var kind: ExportKind
     var settings: RenderSettings
-    /// The clip that is shown, or nil for the model at rest.
-    var clip: Clip?
+    /// The clip that each object shows. Objects that are not listed stay at rest.
+    var clips: [UUID: Clip] = [:]
+    /// The object whose clip decides about time.
+    var leader: UUID?
+    /// The moment of that clip which a picture shows.
     var clipFrame = 0.0
     /// Turns the model while the clip plays.
     var turnsClip = false
-    /// What all other objects do meanwhile.
-    var otherClips: [UUID: Clip] = [:]
+
+    /// The clip that decides about time, or nil when everything is at rest.
+    var clip: Clip? { leader.flatMap { clips[$0] } }
 
     // MARK: Shots
 
-    /// A moment of the clip, seen after the model has turned.
+    /// A moment of the motion, seen after the model has turned.
     struct Shot {
-        var frame: Double?
+        /// The frame of its clip that each object shows.
+        var frames: [UUID: Double] = [:]
         var turn: Float = 0
     }
 
-    /// The single shot of a picture.
-    var still: Shot { Shot(frame: clipFrame) }
+    /// The single shot of a picture. Everyone is where they are at this moment in Animate mode, too.
+    var still: Shot {
+        guard let clip else { return Shot() }
+        let seconds = clipFrame / Double(clip.framesPerSecond)
+        return Shot(frames: Dictionary(uniqueKeysWithValues: clips.map { ($0.key, $0.key == leader ? clipFrame : $0.value.frame(after: seconds)) }))
+    }
 
     /// How many shots there are before the first one comes again.
     var count: Int {
@@ -52,12 +61,31 @@ struct RenderPlan {
     /// Shots in one round of the clip.
     private var round: Int { max(Int(((clip?.duration ?? 1) * framesPerSecond).rounded()), 1) }
 
-    /// Whole rounds of the clip, so that the end leads back to the start.
+    /// Whole rounds of the clip, so that the end leads back to the start. When others move along, it takes as many until
+    /// all of them are back at the start as well.
     private var rounds: Int {
         guard let clip else { return 1 }
         if turnsClip { return max(Int((Double(settings.turnSeconds) / clip.duration).rounded()), 1) }
+        /// How much faster or slower somebody has to move to arrive in time.
+        func strain(_ rounds: Int) -> Double {
+            let length = Double(rounds) * clip.duration
+            return clips.values.map { abs(Double(Self.rounds(of: $0, in: length)) * $0.duration / length - 1) }.max() ?? 0
+        }
         // A GIF repeats by itself. A video should not be over before anyone has seen it.
-        return settings.videoFormat == .gif ? 1 : max(Int((3 / clip.duration).rounded(.up)), 1)
+        let least = settings.videoFormat == .gif ? 1 : max(Int((3 / clip.duration).rounded(.up)), 1)
+        let choices = least...max(Int(Self.longestLoop / clip.duration), least)
+        return choices.first { strain($0) < 0.06 } ?? choices.min { strain($0) < strain($1) }!
+    }
+
+    /// In seconds.
+    private static let longestLoop = 10.0
+
+    private static func rounds(of clip: Clip, in length: Double) -> Int { max(Int((length / clip.duration).rounded()), 1) }
+
+    /// Where everyone is after some of the steps that whole rounds of the leading clip are divided into.
+    private func frames(at step: Int, of count: Int, rounds: Int) -> [UUID: Double] {
+        let length = Double(rounds) * (clip?.duration ?? 1)
+        return clips.mapValues { Double(step * Self.rounds(of: $0, in: length) % count) / Double(count) * Double($0.frameCount) }
     }
 
     func shot(_ index: Int) -> Shot {
@@ -65,38 +93,45 @@ struct RenderPlan {
         switch kind {
         case .model, .picture: return still
         case .video:
-            guard let clip else { return Shot(turn: share * 2 * .pi) }
-            return Shot(frame: Double(index % round) / Double(round) * Double(clip.frameCount), turn: turnsClip ? share * 2 * .pi : 0)
+            guard clip != nil else { return Shot(turn: share * 2 * .pi) }
+            return Shot(frames: frames(at: index, of: count, rounds: rounds), turn: turnsClip ? share * 2 * .pi : 0)
         case .sprites:
             let column = index % spriteFrames, row = index / spriteFrames, turn = Float(row) / Float(settings.directions) * 2 * .pi
-            guard let clip, spriteFrames > 1 else { return Shot(frame: clipFrame, turn: turn) }
-            return Shot(frame: Double(column) / Double(spriteFrames) * Double(clip.frameCount), turn: turn)
+            return Shot(frames: spriteFrames > 1 ? frames(at: column, of: spriteFrames, rounds: 1) : still.frames, turn: turn)
         }
     }
 
-    /// How the objects stand at some moments that tell how much room the clip needs. The clip belongs to the given object.
-    func moments(of leader: UUID) -> [Project.ObjectPose] {
-        let frames = clip.map { clip in kind == .picture ? [clipFrame] : (0..<8).map { Double($0) / 8 * Double(clip.frameCount) } } ?? [0]
-        return frames.map { frame in
-            { object in object.id == leader ? pose(clip, at: frame) : pose(otherClips[object.id], at: frame, isOther: true) }
+    /// Whether everything turns in front of the camera.
+    var isTurning: Bool {
+        switch kind {
+        case .model, .picture: false
+        case .video: clip == nil || turnsClip
+        case .sprites: true
         }
     }
 
-    /// Other objects are as far in their clips as the time says, and begin again whenever they are through.
-    private func pose(_ shown: Clip?, at frame: Double, isOther: Bool = false) -> (TrackTarget) -> Pose {
-        guard let clip, let shown else { return { _ in .rest } }
-        let frame = isOther ? shown.frame(after: frame / Double(clip.framesPerSecond)) : frame
-        return { shown.pose(of: $0, at: frame) }
+    /// Moments that tell how much room everything needs. Every object goes through the whole of its own clip.
+    var moments: [Project.ObjectPose] {
+        let still = still, steps = kind == .picture || clips.isEmpty ? 1 : 12
+        return (0..<steps).map { step in
+            { object in
+                guard let clip = clips[object.id] else { return { _ in .rest } }
+                let frame = steps == 1 ? still.frames[object.id] ?? 0 : Double(step) / Double(steps) * Double(clip.frameCount)
+                return { clip.pose(of: $0, at: frame) }
+            }
+        }
     }
 
-    /// Puts the model and the light where a shot needs them. The light stays with the camera.
+    /// Puts everyone and the light where a shot needs them. The light stays with the camera.
     func apply(_ shot: Shot, to frame: inout SceneFrame) {
         if let bounds = frame.project.sceneBounds { frame.camera.turn(by: shot.turn, around: (bounds.min + bounds.max) / 2) }
         frame.isLit = settings.isLit
         frame.light = SceneLight(yaw: frame.camera.yaw + settings.sunYaw, pitch: settings.sunPitch, castsShadows: settings.hasShadow)
-        guard clip != nil, let moment = shot.frame else { return }
-        frame.apply(pose(clip, at: moment))
-        frame.objectPoses = otherClips.mapValues { pose($0, at: moment, isOther: true) }
+        for (object, moment) in shot.frames {
+            guard let clip = clips[object] else { continue }
+            let pose = { (target: TrackTarget) in clip.pose(of: target, at: moment) }
+            if object == frame.project.activeObjectID { frame.apply(pose) } else { frame.objectPoses[object] = pose }
+        }
     }
 
     // MARK: Sprites

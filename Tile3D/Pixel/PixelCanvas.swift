@@ -153,8 +153,13 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
         if isSame, isMovedByHand {
             // Keeps the same pixels in the middle of the free area.
             place = (CGPoint(x: centerPixel.x - shift.x / scale, y: centerPixel.y - shift.y / scale), scale)
+        } else if !wanted.isInCorner, let known = controller.views[sheet.id, wanted.focus] {
+            // Comes back to where it was before the model, another sheet or another mode.
+            place = (CGPoint(x: known.center.x - (area.midX - bounds.midX) / known.scale, y: known.center.y - (area.midY - bounds.midY) / known.scale), known.scale)
+            isMovedByHand = true
+        } else {
+            isMovedByHand = false
         }
-        isMovedByHand = isSame && isMovedByHand
         let end = (center: place.center, scale: place.scale, dimming: wanted.focus == nil ? CGFloat(0) : 1, repeating: wanted.isRepeating ? CGFloat(1) : 0)
         if isSameSheet, isCalm, !UIAccessibility.isReduceMotionEnabled, window != nil {
             flight = Flight(from: (centerPixel, scale, dimming, repeating), to: end)
@@ -266,6 +271,10 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
         let width = CGFloat(sheet.width) * scale, height = CGFloat(sheet.height) * scale, margin: CGFloat = 80
         offset.x = min(max(offset.x, margin - width), bounds.width - margin)
         offset.y = min(max(offset.y, margin - height), bounds.height - margin)
+        if cornerScale == nil {
+            let area = clearArea
+            controller.views[sheet.id, focus] = SheetViews.View(center: CGPoint(x: (area.midX - offset.x) / scale, y: (area.midY - offset.y) / scale), scale: scale)
+        }
         setNeedsDisplay()
     }
 
@@ -273,7 +282,10 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
     func leaveFocusIfSmall() {
         guard focus != nil, let sheet = controller.sheet else { return }
         let area = clearArea
-        if CGFloat(sheet.tileSize) * scale < min(area.width, area.height) * 0.3 { controller.leaveFocus() }
+        guard CGFloat(sheet.tileSize) * scale < min(area.width, area.height) * 0.3 else { return }
+        // Whoever zooms out wants to see everything, not the place from before.
+        controller.views[sheet.id, nil] = nil
+        controller.leaveFocus()
     }
 
     // MARK: Converting
