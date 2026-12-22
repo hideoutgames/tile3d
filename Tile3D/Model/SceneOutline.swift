@@ -42,6 +42,13 @@ nonisolated extension Project {
         return result
     }
 
+    /// Only the active object, right where it is.
+    var solo: Project {
+        var result = self
+        result.objects.removeAll { $0.id != activeObjectID }
+        return result
+    }
+
     /// Changes an object that is not the active one, with everything that works on the active one.
     mutating func within(_ object: UUID, _ change: (inout Project) -> Void) {
         let active = activeObjectID

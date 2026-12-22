@@ -126,7 +126,7 @@ private final class MotionPreviews {
         pictures = [:]
         guard editor.project.hasRig else { return }
         while editor.rigging.isWeighting { try? await Task.sleep(for: .milliseconds(30)) }
-        let project = editor.project, meshes = project.layers.map(\.mesh)
+        let project = editor.project.solo, meshes = project.layers.map(\.mesh)
         guard let bounds = project.bounds else { return }
         let width = Int(MotionCard.size.width) * 2, height = Int(MotionCard.size.height) * 2
         for motion in Motion.all(for: project.skeleton.withRoles.kind) {

@@ -38,12 +38,24 @@ struct BrushRing {
     var reached: [SIMD3<Float>] = []
 }
 
-/// Everything that automatic weights depend on, except for the shape of the model.
-struct SolvedWeights: Equatable {
-    var bones: [Bone]
-    var style: WeightStyle?
+/// The bones that weights were worked out for.
+struct SolvedWeights {
+    private let skeleton: Skeleton
 
-    init(_ project: Project) { (bones, style) = (project.skeleton.bones, project.skeleton.weightStyle) }
+    init(_ project: Project) { skeleton = project.skeleton }
+
+    /// Whether the weights still fit. Moving, turning or resizing a whole object does not change them.
+    func fit(_ other: Skeleton) -> Bool {
+        guard skeleton.weightStyle == other.weightStyle, skeleton.bones.map(\.id) == other.bones.map(\.id),
+              skeleton.bones.map(\.parent) == other.bones.map(\.parent) else { return false }
+        let old = skeleton.bones.flatMap { [$0.head, $0.tail] }, new = other.bones.flatMap { [$0.head, $0.tail] }
+        let size = skeleton.size, scale = size > 0 ? other.size / size : 1
+        return old.indices.allSatisfy { index in
+            [0, max(index - 1, 0), old.count - 1].allSatisfy { mark in
+                abs(simd_distance(old[index], old[mark]) * scale - simd_distance(new[index], new[mark])) < other.size * 2e-3
+            }
+        }
+    }
 }
 
 /// How the model follows its bones.

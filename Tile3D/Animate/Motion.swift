@@ -45,9 +45,17 @@ nonisolated enum Motion: String, CaseIterable, Identifiable, Sendable {
 
     /// The motion for a model, or nil when its bones do not fit.
     func clip(named name: String, skeleton: Skeleton, meshes: [Mesh]) -> Clip? {
-        var puppet = Puppet(skeleton: skeleton, meshes: meshes)
+        guard !skeleton.isEmpty else { return nil }
+        // Whatever stands differently is set upright first, and its motion is turned back in the end.
+        let turn = skeleton.facing.turn, isUpright = skeleton.facing == .front
+        var skeleton = skeleton, places = meshes.flatMap { $0.vertices.map(\.position) }
+        if !isUpright {
+            skeleton.transform(by: simd_float4x4(turn.inverse))
+            places = places.map(turn.inverse.act)
+        }
+        var puppet = Puppet(skeleton: skeleton, places: places)
         let kind = puppet.skeleton.kind
-        guard Motion.all(for: kind).contains(self), !skeleton.isEmpty else { return nil }
+        guard Motion.all(for: kind).contains(self) else { return nil }
         let count = length(for: kind)
         var poses: [Int: [Pose]] = [:]
         for frame in 0...count {
@@ -65,6 +73,7 @@ nonisolated enum Motion: String, CaseIterable, Identifiable, Sendable {
                 poses: all, loops: clip.loops, step: isOnce ? 1 : 2, turn: isFast ? 4.5 : 2.2, distance: puppet.height * (isFast ? 0.012 : 0.005))
             clip.updateTrack(.bone(bone.id)) { track in finder.keys().forEach { track.setKey($0) } }
         }
+        if !isUpright { clip.transform(by: simd_float4x4(turn)) }
         return clip
     }
 

@@ -8,13 +8,6 @@ nonisolated struct KeyID: Hashable, Sendable {
 }
 
 nonisolated extension Pose {
-    /// The same pose seen in a mirror across an axis: 0 for x, 2 for z.
-    func mirrored(across axis: Int) -> Pose {
-        var flip = SIMD3<Float>.one
-        flip[axis] = -1
-        return Pose(translation: translation * flip, rotation: simd_quatf(vector: SIMD4(rotation.imag * -flip, rotation.real)), scale: scale)
-    }
-
     /// Whether two poses look the same. A rotation and its negative are equal.
     func matches(_ other: Pose) -> Bool {
         simd_distance(translation, other.translation) < 1e-5 && simd_distance(scale, other.scale) < 1e-5
@@ -42,6 +35,13 @@ nonisolated extension Clip {
     static let speeds = [4, 6, 8, 10, 12, 15, 24, 30, 60]
 
     var hasKeys: Bool { !tracks.isEmpty }
+
+    /// The frame that shows after some time. Everything starts over at its end, also what would only play once.
+    func frame(after seconds: Double) -> Double {
+        let frame = max(seconds, 0) * Double(framesPerSecond), end = Double(max(frameCount, 1))
+        return frame <= end ? frame : frame.truncatingRemainder(dividingBy: end)
+    }
+
     var allKeys: Set<KeyID> { Set(tracks.flatMap { track in track.keys.map { KeyID(target: track.target, frame: $0.frame) } }) }
 
     /// Every frame that has a key in some track.
@@ -231,7 +231,7 @@ nonisolated extension Project {
     /// Swaps the left and right side of a pose. Parts in the middle are mirrored in place.
     func mirrored(_ poses: [TrackTarget: Pose]) -> [TrackTarget: Pose] {
         var result: [TrackTarget: Pose] = [:]
-        for (target, pose) in poses { result[counterpart(of: target) ?? target] = pose.mirrored(across: skeleton.facing.mirrorAxis) }
+        for (target, pose) in poses { result[counterpart(of: target) ?? target] = pose.mirrored(across: skeleton.facing.side) }
         return result
     }
 
@@ -241,7 +241,7 @@ nonisolated extension Project {
         result.tracks = clip.tracks.map { track in
             var out = Track(target: counterpart(of: track.target) ?? track.target)
             for var key in track.keys {
-                key.pose = key.pose.mirrored(across: skeleton.facing.mirrorAxis)
+                key.pose = key.pose.mirrored(across: skeleton.facing.side)
                 out.setKey(key)
             }
             return out

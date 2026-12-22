@@ -95,7 +95,7 @@ struct ClipEditingTests {
         #expect(walk.keyFrames == [0, 6, 12, 18, 24])
         for track in walk.tracks { #expect(track.pose(at: 0).matches(track.pose(at: 24))) }
         let leg = Humanoid.bone("Thigh.L", in: project), other = Humanoid.bone("Thigh.R", in: project)
-        #expect(walk.pose(of: leg, at: 0).matches(walk.pose(of: other, at: 12).mirrored(across: 0)))
+        #expect(walk.pose(of: leg, at: 0).matches(walk.pose(of: other, at: 12).mirrored(across: .right)))
     }
 
     @Test func removingTheLastKeyRemovesTheTrack() {
@@ -222,7 +222,7 @@ struct RetimingTests {
     @Test func swappingSidesTwiceChangesNothing() {
         let project = Humanoid.project(), walk = Humanoid.walk(in: project), other = project.mirrored(walk)
         let leg = Humanoid.bone("Thigh.L", in: project), twin = Humanoid.bone("Thigh.R", in: project)
-        #expect(other.pose(of: twin, at: 3).matches(walk.pose(of: leg, at: 3).mirrored(across: 0)))
+        #expect(other.pose(of: twin, at: 3).matches(walk.pose(of: leg, at: 3).mirrored(across: .right)))
         #expect(project.mirrored(other).pose(of: leg, at: 3).matches(walk.pose(of: leg, at: 3)))
     }
 }
@@ -238,9 +238,9 @@ struct MirrorTests {
         let pose = Pose(translation: SIMD3(1, 2, 3), rotation: simd_quatf(angle: 0.7, axis: simd_normalize(SIMD3(1, 2, 0.5))), scale: SIMD3(1, 2, 1))
         let flip = SIMD3<Float>(-1, 1, 1), point = SIMD3<Float>(0.3, -0.8, 0.6)
         let a = pose.rotation.act(point * pose.scale) + pose.translation
-        let b = pose.mirrored(across: 0).rotation.act(point * flip * pose.mirrored(across: 0).scale) + pose.mirrored(across: 0).translation
+        let b = pose.mirrored(across: .right).rotation.act(point * flip * pose.mirrored(across: .right).scale) + pose.mirrored(across: .right).translation
         #expect(simd_distance(a * flip, b) < 1e-5)
-        #expect(pose.mirrored(across: 0).mirrored(across: 0).matches(pose))
+        #expect(pose.mirrored(across: .right).mirrored(across: .right).matches(pose))
     }
 
     @Test func sidesSwap() {
@@ -506,7 +506,7 @@ struct AnimationControllerTests {
         #expect(animation.canMirrorSelection)
         step(editor) { animation.mirrorSelection() }
         let clip = animation.shownClip
-        #expect(clip.pose(of: other, at: 0).matches(clip.pose(of: arm, at: 0).mirrored(across: 0)))
+        #expect(clip.pose(of: other, at: 0).matches(clip.pose(of: arm, at: 0).mirrored(across: .right)))
         #expect(!clip.pose(of: other, at: 0).isRest)
     }
 

@@ -26,42 +26,6 @@ nonisolated enum BoneRole: String, Codable, Sendable {
     case link
 }
 
-/// Where the front of a model is.
-nonisolated enum Facing: String, Codable, CaseIterable, Sendable {
-    /// Along positive z, which is where models face unless something else is known.
-    case front
-    /// Along positive x, then negative z, then negative x.
-    case right, back, left
-
-    var forward: SIMD3<Float> {
-        switch self {
-        case .front: .forward
-        case .right: .right
-        case .back: -.forward
-        case .left: -.right
-        }
-    }
-
-    /// Toward the model's own left side.
-    var side: SIMD3<Float> { cross(.up, forward) }
-
-    /// 0 when left and right differ along x, 2 when they differ along z.
-    var mirrorAxis: Int { self == .front || self == .back ? 0 : 2 }
-
-    /// Turns something that faces positive z so that it faces this way.
-    var turn: simd_quatf {
-        let quarters: Float = switch self {
-        case .front: 0
-        case .right: 1
-        case .back: 2
-        case .left: 3
-        }
-        return simd_quatf(angle: quarters * .pi / 2, axis: .up)
-    }
-
-    var next: Facing { Self.allCases[(Self.allCases.firstIndex(of: self)! + 1) % 4] }
-}
-
 /// How the model follows its bones.
 nonisolated enum WeightStyle: String, Codable, Sendable {
     /// Every tile follows a single bone and keeps its shape.
@@ -71,12 +35,12 @@ nonisolated enum WeightStyle: String, Codable, Sendable {
 }
 
 /// Bones ordered so that a parent always comes before its children.
-nonisolated struct Skeleton: Codable, Sendable, Equatable {
+nonisolated struct Skeleton: Sendable, Equatable {
     private(set) var bones: [Bone] = []
     private var nextID = 0
-    /// Nil in files from before this was stored.
-    private var direction: Facing?
-    /// Where the plane between left and right stands, along the axis across the model. Nil when nobody has looked yet.
+    var facing = Facing.front
+    /// How far the plane between left and right is away from the middle of the scene, toward the left side of the model.
+    /// Nil when nobody has looked yet.
     var center: Float?
     var weightStyle: WeightStyle?
     /// Weights that were painted by hand stay as they are when bones change.
@@ -92,11 +56,6 @@ nonisolated struct Skeleton: Codable, Sendable, Equatable {
             bone.parent = bone.parent.map { $0 + offset }
             return bone
         }
-    }
-
-    var facing: Facing {
-        get { direction ?? .front }
-        set { direction = newValue }
     }
 
     func index(of id: Int?) -> Int? { bones.firstIndex { $0.id == id } }
@@ -160,5 +119,34 @@ nonisolated struct Skeleton: Codable, Sendable, Equatable {
         }
         visit(nil)
         bones = sorted
+    }
+}
+
+nonisolated extension Skeleton: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case bones, nextID, direction, middle, weightStyle, isPainted
+        /// The middle along an axis of the scene, from when models only had four directions.
+        case center
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        bones = try container.decode([Bone].self, forKey: .bones)
+        nextID = try container.decode(Int.self, forKey: .nextID)
+        facing = try container.decodeIfPresent(Facing.self, forKey: .direction) ?? .front
+        center = try container.decodeIfPresent(Float.self, forKey: .middle)
+        if center == nil, let old = try container.decodeIfPresent(Float.self, forKey: .center) { center = old * facing.side.sum() }
+        weightStyle = try container.decodeIfPresent(WeightStyle.self, forKey: .weightStyle)
+        isPainted = try container.decodeIfPresent(Bool.self, forKey: .isPainted)
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(bones, forKey: .bones)
+        try container.encode(nextID, forKey: .nextID)
+        try container.encode(facing, forKey: .direction)
+        try container.encodeIfPresent(center, forKey: .middle)
+        try container.encodeIfPresent(weightStyle, forKey: .weightStyle)
+        try container.encodeIfPresent(isPainted, forKey: .isPainted)
     }
 }
