@@ -9,7 +9,7 @@ struct SheetUniforms {
     float4 size;
     /// The tile that is being worked on.
     float4 focus;
-    /// How much everything else is dimmed, how much the tile repeats, and whether tile borders show.
+    /// How much everything else is dimmed, how much the tile repeats, and the height of the bar at the top.
     float4 look;
     float4 background;
     float4 lightSquare;
@@ -108,5 +108,7 @@ fragment float4 sheetFragment(SheetVaryings in [[stage_in]],
         float corners = step(max(toCorner.x, toCorner.y), 0.14);
         color = mix(color, view.frame.rgb, coverage * view.look.x * mix(1.0, corners, view.look.y) * 0.85);
     }
+    // Fades out below the title, which has to stay readable on any drawing.
+    color = mix(color, view.background.rgb, 0.85 * (1.0 - smoothstep(0.45, 1.15, in.position.y / max(view.look.z, 1.0))));
     return float4(color, 1);
 }

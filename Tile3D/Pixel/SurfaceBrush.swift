@@ -134,25 +134,28 @@ nonisolated struct SurfaceSpot: Equatable, Sendable {
 nonisolated struct Surface: Sendable {
     private(set) var trees: [UUID: FaceTree] = [:]
     private var revisions: [UUID: Revision] = [:]
+    /// The visible layers in the order in which they are drawn.
+    private var order: [UUID] = []
 
     /// Only builds again what has changed.
     mutating func update(_ project: Project) {
         let visible = project.layers.filter { $0.isVisible && !$0.mesh.isEmpty }
+        order = visible.map(\.id)
         for layer in visible where revisions[layer.id] != layer.mesh.revision {
             trees[layer.id] = FaceTree(layer.mesh)
             revisions[layer.id] = layer.mesh.revision
         }
         if trees.count > visible.count {
-            let ids = Set(visible.map(\.id))
-            trees = trees.filter { ids.contains($0.key) }
-            revisions = revisions.filter { ids.contains($0.key) }
+            trees = trees.filter { order.contains($0.key) }
+            revisions = revisions.filter { order.contains($0.key) }
         }
     }
 
     func spot(_ ray: Ray) -> SurfaceSpot? {
         var best: (layer: UUID, tree: FaceTree, face: Int, distance: Float)?
-        for (layer, tree) in trees {
-            if let hit = tree.hit(ray), hit.distance < best?.distance ?? .infinity { best = (layer, tree, hit.face, hit.distance) }
+        for layer in order {
+            guard let tree = trees[layer], let hit = tree.hit(ray), hit.distance < (best?.distance ?? .infinity) + FaceTree.tieDistance else { continue }
+            best = (layer, tree, hit.face, hit.distance)
         }
         guard let best else { return nil }
         let position = ray.point(at: best.distance), face = best.tree.mesh.faces[best.face]
@@ -162,10 +165,17 @@ nonisolated struct Surface: Sendable {
         return SurfaceSpot(layer: best.layer, sheet: face.sheet, at: FacePixel(face: best.face, pixel: pixel), position: position)
     }
 
+    /// The same place on the other half of the model, if there is one.
+    func reflection(_ ray: Ray) -> SurfaceSpot? {
+        guard let original = spot(ray), let other = spot(ray.mirrored),
+              simd_distance(other.position, original.position * SIMD3(-1, 1, 1)) < 0.1 else { return nil }
+        return other
+    }
+
     /// The spots below a straight line on screen, without gaps. Nil stands for places next to the model.
     ///
     /// On one face, a straight line stays straight on the sheet. Only where faces change it has to look closer.
-    func path(from a: (point: CGPoint, spot: SurfaceSpot?), to b: CGPoint, ray: (CGPoint) -> Ray) -> [SurfaceSpot?] {
+    func path(from a: (point: CGPoint, spot: SurfaceSpot?), to b: CGPoint, spot: (CGPoint) -> SurfaceSpot?) -> [SurfaceSpot?] {
         var result: [SurfaceSpot?] = []
         func follow(_ a: (point: CGPoint, spot: SurfaceSpot?), _ b: (point: CGPoint, spot: SurfaceSpot?)) {
             if let from = a.spot, let to = b.spot, from.face == to.face {
@@ -178,14 +188,14 @@ nonisolated struct Surface: Sendable {
                 result.append(b.spot)
             } else if a.spot != nil || b.spot != nil || hypot(a.point.x - b.point.x, a.point.y - b.point.y) > 6 {
                 let point = CGPoint(x: (a.point.x + b.point.x) / 2, y: (a.point.y + b.point.y) / 2)
-                let middle = (point: point, spot: spot(ray(point)))
+                let middle = (point: point, spot: spot(point))
                 follow(a, middle)
                 follow(middle, b)
             } else {
                 result.append(nil)
             }
         }
-        follow(a, (b, spot(ray(b))))
+        follow(a, (b, spot(b)))
         return result
     }
 }

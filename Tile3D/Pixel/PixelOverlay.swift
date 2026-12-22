@@ -21,6 +21,14 @@ final class PixelOverlay {
     private var usedTiles: (key: [AnyHashable], tiles: Set<PixelPoint>)?
 
     func install(in view: UIView) {
+        // The view itself cannot be an accessibility element, because that would hide the buttons on top of it.
+        let canvas = UIView(frame: view.bounds)
+        canvas.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+        canvas.isUserInteractionEnabled = false
+        canvas.isAccessibilityElement = true
+        canvas.accessibilityLabel = String(localized: "Tile Sheet")
+        canvas.accessibilityTraits = .allowsDirectInteraction
+        view.addSubview(canvas)
         for layer in [used, swapLayer, selectionBack, selectionFront, lasso, hover, handles] {
             // Everything follows the fingers directly, so nothing may animate on its own.
             layer.actions = Dictionary(uniqueKeysWithValues: ["path", "hidden", "lineWidth", "fillColor", "strokeColor", "bounds", "position"].map { ($0, NSNull()) })
@@ -160,7 +168,8 @@ final class PixelOverlay {
     // MARK: Neighbors
 
     private func placeSteps(_ sheet: Sheet, in view: PixelCanvasView) {
-        let controller = view.controller, isBusy = view.touch.action != .idle
+        // A selection has its own handles in the same places.
+        let controller = view.controller, isBusy = view.touch.action != .idle || controller.selection != nil
         let frame = controller.focus.map { view.rect(sheet.area(ofTile: $0)) } ?? .zero, area = view.clearArea.insetBy(dx: -34, dy: -34)
         for (x, y, button) in steps {
             let place = CGPoint(
@@ -183,7 +192,7 @@ final class PixelOverlay {
         if isBrush, controller.symmetry.isActive {
             pixels = controller.symmetry.copies(of: point, brushSize: tip.size).flatMap { copy in tip.offsets.map { PixelPoint(x: copy.x + $0.x, y: copy.y + $0.y) } }
         }
-        let places = Set(pixels.compactMap { region.place($0.x, $0.y) })
+        let places = Set(pixels.compactMap { region.place($0.x, $0.y) }.filter(controller.isInked))
         guard let first = places.first else { return hideHover() }
         let area = places.reduce(PixelRect(x: first.x, y: first.y, width: 1, height: 1)) { $0.union(PixelRect(x: $1.x, y: $1.y, width: 1, height: 1)) }
         let bits = (area.y..<area.maxY).flatMap { y in (area.x..<area.maxX).map { places.contains(PixelPoint(x: $0, y: y)) } }

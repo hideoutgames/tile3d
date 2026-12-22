@@ -72,7 +72,10 @@ nonisolated final class FaceTree: Sendable {
         fanFaces = faces
     }
 
-    /// The closest face that a ray hits.
+    /// Faces closer together than this count as lying on top of each other.
+    static let tieDistance: Float = 1e-4
+
+    /// The closest face that a ray hits. Of faces in the same place it is the one drawn last, because that one shows.
     func hit(_ ray: Ray) -> (face: Int, distance: Float)? {
         guard !nodes.isEmpty else { return nil }
         // A direction of exactly zero would turn a ray along the side of a box into a miss.
@@ -83,7 +86,7 @@ nonisolated final class FaceTree: Sendable {
             let a = (node.low - ray.origin) * inverse, b = (node.high - ray.origin) * inverse
             let near = simd_min(a, b).max(), far = simd_max(a, b).min()
             // Flat boxes need some tolerance.
-            return near <= far + 1e-4 * max(abs(far), 1) && far >= 0 && near < best?.distance ?? .infinity ? near : nil
+            return near <= far + 1e-4 * max(abs(far), 1) && far >= 0 && near <= (best?.distance ?? .infinity) + Self.tieDistance ? near : nil
         }
 
         var stack = [0]
@@ -102,7 +105,9 @@ nonisolated final class FaceTree: Sendable {
                 let a = mesh.position(face[0]), c = mesh.position(face[2])
                 var distance = ray.distance(toTriangle: a, mesh.position(face[1]), c)
                 if distance == nil, face.count == 4 { distance = ray.distance(toTriangle: a, c, mesh.position(face[3])) }
-                if let distance, distance < best?.distance ?? .infinity { best = (index, distance) }
+                guard let distance else { continue }
+                if let known = best, abs(distance - known.distance) < Self.tieDistance ? index < known.face : distance > known.distance { continue }
+                best = (index, distance)
             }
         }
         return best

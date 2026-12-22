@@ -8,7 +8,7 @@ struct SheetMenu: View {
 
     var body: some View {
         Menu {
-            Picker("Sheets", selection: Binding { editor.activeSheet?.id } set: { editor.activeSheetID = $0 }) {
+            Picker("Sheets", selection: Binding { editor.activeSheet?.id } set: { editor.showSheet($0) }) {
                 ForEach(editor.project.sheets) { Text($0.name).tag(Optional($0.id)) }
             }
             .pickerStyle(.inline)
@@ -55,6 +55,12 @@ struct SheetMenu: View {
 }
 
 extension Editor {
+    /// Goes to another sheet. A tile that was in focus on the last one means nothing there.
+    func showSheet(_ id: UUID?) {
+        activeSheetID = id
+        pixels.leaveFocus()
+    }
+
     /// Shows the active sheet on the model instead of whatever sheet it used before.
     func useActiveSheet(forWholeModel: Bool) {
         guard let sheet = activeSheet else { return }
@@ -64,7 +70,7 @@ extension Editor {
 
     func add(_ sheet: Sheet) {
         change { $0.sheets.append(sheet) }
-        activeSheetID = sheet.id
+        showSheet(sheet.id)
         modeling.brush = TileBrush()
     }
 
@@ -91,6 +97,6 @@ extension Editor {
             project.swapSheet(removed, for: next, inLayers: Set(project.layers.map(\.id)))
             project.sheets.remove(at: index)
         }
-        activeSheetID = next
+        showSheet(next)
     }
 }

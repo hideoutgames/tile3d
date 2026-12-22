@@ -1,4 +1,5 @@
 import UIKit
+import UniformTypeIdentifiers
 
 /// The fingers on the flat canvas and what they are doing.
 struct PixelTouch {
@@ -144,6 +145,7 @@ extension PixelCanvasView {
         let (pending, place) = (touch.pendingTap, touch.tapLocation)
         touch = PixelTouch()
         (touch.pendingTap, touch.tapLocation) = (pending, place)
+        setNeedsDisplay()
     }
 
     // MARK: Drawing
@@ -267,6 +269,7 @@ extension PixelCanvasView {
         let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinch))
         pinch.allowedTouchTypes = [UITouch.TouchType.indirectPointer.rawValue as NSNumber]
         addGestureRecognizer(pinch)
+        addInteraction(UIDropInteraction(delegate: self))
     }
 
     @objc private func hover(_ recognizer: UIHoverGestureRecognizer) {
@@ -305,4 +308,29 @@ extension PixelCanvasView {
     override func cut(_ sender: Any?) { controller.cutSelection() }
     override func paste(_ sender: Any?) { controller.paste() }
     override func selectAll(_ sender: Any?) { controller.selectAll() }
+}
+
+// MARK: Dropping pictures
+
+/// Pictures dragged in from other apps land where they are dropped, ready to be moved.
+extension PixelCanvasView: UIDropInteractionDelegate {
+    func dropInteraction(_ interaction: UIDropInteraction, canHandle session: any UIDropSession) -> Bool {
+        session.hasItemsConforming(toTypeIdentifiers: [UTType.image.identifier])
+    }
+
+    func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: any UIDropSession) -> UIDropProposal {
+        UIDropProposal(operation: controller.isDrawable ? .copy : .forbidden)
+    }
+
+    func dropInteraction(_ interaction: UIDropInteraction, performDrop session: any UIDropSession) {
+        guard let provider = session.items.first?.itemProvider, let sheet = controller.sheet else { return }
+        let tile = sheet.tile(at: pixel(at: session.location(in: self)))
+        _ = provider.loadDataRepresentation(for: .image) { data, _ in
+            guard let image = data.flatMap(PixelImage.init(data:)) else { return }
+            Task { @MainActor [weak self] in
+                guard let self, let sheet = controller.sheet else { return }
+                controller.place(image, on: sheet.contains(tile: tile) ? tile : nil)
+            }
+        }
+    }
 }

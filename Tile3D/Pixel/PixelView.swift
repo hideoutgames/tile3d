@@ -18,8 +18,8 @@ struct PixelView: View {
         }
     }
 
-    /// Room for the preview below the color panel, and in portrait for the bar below the preview.
-    private var barSpace: CGFloat { isNarrow ? 62 : 0 }
+    /// Room at the bottom of the trailing edge: for the view compass, or in portrait for the bar below the preview.
+    private var trailingSpace: CGFloat { pixels.paintsOnModel ? 100 : isNarrow ? 62 : 0 }
 
     var body: some View {
         ZStack {
@@ -32,9 +32,9 @@ struct PixelView: View {
             VStack(alignment: .trailing, spacing: 12) {
                 ColorPanel(editor: editor, pixels: pixels)
                     .frame(maxHeight: .infinity, alignment: .top)
-                if !pixels.paintsOnModel { ModelPreview(editor: editor, pixels: pixels) }
+                if !pixels.paintsOnModel, !editor.project.isEmpty { ModelPreview(editor: editor, pixels: pixels) }
             }
-            .padding(.bottom, pixels.paintsOnModel ? 0 : barSpace)
+            .padding(.bottom, trailingSpace)
             .frame(maxWidth: .infinity, alignment: .trailing)
 
             PixelBar(editor: editor, pixels: pixels)
@@ -63,6 +63,7 @@ private struct SurfaceBar: View {
                     Text("Model").tag(true)
                 }
                 .pickerStyle(.segmented)
+                .disabled(editor.project.isEmpty && !pixels.paintsOnModel)
                 .frame(width: 168)
                 .padding(.horizontal, 6)
                 .glassBar()

@@ -153,22 +153,24 @@ private struct RecentColors: View {
     @Binding var selection: RGBA
 
     var body: some View {
-        HStack(spacing: 5) {
+        HStack(spacing: 0) {
             ForEach(colors, id: \.self) { color in
                 Button { selection = color } label: {
                     Circle()
                         .fill(color.color)
                         .strokeBorder(.primary.opacity(0.15))
-                        .frame(maxWidth: 22)
+                        .frame(width: 21, height: 21)
                         .overlay { if color == selection { Circle().strokeBorder(.tint, lineWidth: 2).padding(-3) } }
-                        .frame(maxWidth: .infinity, minHeight: 28)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
                         .contentShape(.rect)
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel(Text(color.hex))
             }
-            ForEach(colors.count..<max(PixelController.recentLimit, colors.count), id: \.self) { _ in Color.clear.frame(maxWidth: .infinity, maxHeight: 22) }
+            // Keeps the first colors at the leading edge until the row is full.
+            ForEach(colors.count..<max(PixelController.recentLimit, colors.count), id: \.self) { _ in Color.clear }
         }
+        .frame(height: 28)
         .accessibilityElement(children: .contain)
         .accessibilityLabel("Recent Colors")
     }

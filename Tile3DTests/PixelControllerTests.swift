@@ -158,6 +158,15 @@ struct PixelControllerTests {
         #expect(image(editor).pixels == before.pixels)
     }
 
+    @Test func deletingFloatingPixelsUncoversWhatWasBelow() {
+        let editor = makeSketch(), pixels = editor.pixels!
+        pixels.tool = .select
+        drag(editor, [(2, 2), (5, 5)])
+        drag(editor, [(3, 3), (20, 3)])
+        pixels.deleteSelection()
+        #expect(image(editor)[20, 3] == .black && image(editor)[19, 3] == .clear && image(editor)[3, 3] == .clear)
+    }
+
     @Test func scalingBackAndForthKeepsTheDetail() {
         let editor = makeSketch(), pixels = editor.pixels!, before = image(editor)
         pixels.tool = .select
@@ -238,7 +247,11 @@ struct PixelControllerTests {
         pixels.adjustment?.brightness = -1
         pixels.adjustment?.brightness = 0
         pixels.adjustment?.hue = 0.5
+        // A touch on the canvas must not throw the adjustment away.
+        pixels.tool = .pencil
+        drag(editor, [(30, 30), (40, 40)])
         pixels.finishAdjusting(keeping: true)
+        #expect(image(editor)[35, 35] == .clear)
         #expect(image(editor)[3, 3] == ColorAdjustment(hue: 0.5).apply(to: before[3, 3]))
         #expect(pixels.adjustment == nil && pixels.live == nil)
     }
@@ -346,6 +359,30 @@ struct PixelControllerTests {
         #expect(pixels.color == before[8, 8])
         #expect(!pixels.isPicking && pixels.loupe == nil)
         #expect(image(editor).revision == before.revision)
+    }
+
+    @Test func aSlowTapIsStillATap() {
+        let editor = makeBlocks(), pixels = editor.pixels!
+        let place = touch(SIMD3(0.5, 0.5, 1), editor)
+        // What the canvas does when a finger rests for a moment and lifts without moving.
+        pixels.beginStroke(place)
+        pixels.cancelStroke()
+        #expect(pixels.menu(place) == nil)
+        #expect(image(editor).pixels.count { $0 == red } == 1)
+    }
+
+    @Test func strokesMayStartNextToTheModel() {
+        let editor = makeBlocks(), pixels = editor.pixels!
+        var start = touch(SIMD3(3, 0.5, 1), editor), end = touch(SIMD3(0.2, 0.5, 1), editor)
+        (start.isPencil, end.isPencil) = (true, true)
+        pixels.beginStroke(start)
+        for step in 0...10 {
+            var next = start
+            next.location.x += (end.location.x - start.location.x) * Double(step) / 10
+            pixels.moveStroke(next)
+        }
+        pixels.endStroke()
+        #expect(image(editor).pixels.count { $0 == red } > 6)
     }
 
     @Test func fillingAFaceStaysOnItsTile() {

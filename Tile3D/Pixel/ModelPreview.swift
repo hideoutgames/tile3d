@@ -24,7 +24,7 @@ struct ModelPreview: View {
                     BarButton(title: "Hide Preview", symbol: "xmark") { withAnimation(.snappy) { pixels.showsPreview = false } }
                         .padding(6)
                 }
-                .onChange(of: pixels.focus) { pixels.turnPreviewToFocus() }
+                .onChange(of: pixels.lastTile) { pixels.turnPreview() }
         } else {
             BarButton(title: "Show Preview", symbol: "cube") { withAnimation(.snappy) { pixels.showsPreview = true } }
                 .frame(width: 50, height: 50)
@@ -58,11 +58,11 @@ extension PixelController {
         }
     }
 
-    /// Turns the preview until a face with the tile in focus is in sight.
-    func turnPreviewToFocus() {
-        guard let sheet, let focus else { return }
+    /// Turns the preview until a face with the tile that is being drawn is in sight.
+    func turnPreview() {
+        guard let sheet else { return }
         let project = editor.project, back = editor.previewCamera.back
-        let normals = project.faces(showing: sheet.area(ofTile: focus), of: sheet.id, limit: 300).compactMap { id in
+        let normals = project.faces(showing: sheet.area(ofTile: lastTile), of: sheet.id, limit: 300).compactMap { id in
             project.layerIndex(id.layer).map { project.layers[$0].mesh.normal(of: id.face) }
         }
         guard let best = normals.max(by: { dot($0, back) < dot($1, back) }), dot(best, back) < 0.35 else { return }

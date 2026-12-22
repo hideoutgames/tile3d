@@ -17,6 +17,7 @@ struct PixelLayersView: View {
             List {
                 ForEach(layers.reversed()) { layer in
                     PixelLayerRow(layer: layer, isActive: layer.id == pixels.layer?.id) { update(layer.id) { $0.isVisible.toggle() } }
+                        .equatable()
                         .contentShape(.rect)
                         .onTapGesture { pixels.activeLayerID = layer.id }
                         .contextMenu { menu(for: layer, count: layers.count) }
@@ -131,14 +132,20 @@ struct PixelLayersView: View {
     }
 }
 
-private struct PixelLayerRow: View {
+private struct PixelLayerRow: View, Equatable {
     let layer: PixelLayer
     let isActive: Bool
     let toggleVisibility: () -> Void
 
+    /// Moving the opacity slider must not draw every thumbnail again.
+    static func == (a: PixelLayerRow, b: PixelLayerRow) -> Bool {
+        a.isActive == b.isActive && a.layer.image.revision == b.layer.image.revision && a.layer.name == b.layer.name
+            && a.layer.isVisible == b.layer.isVisible && a.layer.isLocked == b.layer.isLocked
+    }
+
     var body: some View {
         HStack(spacing: 12) {
-            Image(decorative: layer.image.cgImage, scale: 1)
+            Image(decorative: layer.image.thumbnail(size: 120).cgImage, scale: 1)
                 .interpolation(.none)
                 .resizable()
                 .aspectRatio(contentMode: .fit)

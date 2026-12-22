@@ -31,7 +31,7 @@ extension PixelController {
     }
 
     func beginScaling(_ handle: SelectionHandle) {
-        guard let selection, let image = layer?.image, isDrawable else { return }
+        guard adjustment == nil, let selection, let image = layer?.image, isDrawable else { return }
         action = .scale(floating(selection, in: image), handle)
     }
 
@@ -134,9 +134,10 @@ extension PixelController {
 
     func deselect() { selection = nil }
 
+    /// Pixels that float are taken away without harming what is below them.
     func deleteSelection() {
         if let selection {
-            editImage { $0.clear(selection) }
+            editImage { $0 = floating(selection, in: $0).base }
         } else if focus != nil {
             clearTile()
         }
@@ -166,9 +167,11 @@ extension PixelController {
         place(image)
     }
 
-    func place(_ image: PixelImage) {
+    /// Lands on the given tile, or else on the one in focus, at the selection or in the middle of the view.
+    func place(_ image: PixelImage, on target: PixelPoint? = nil) {
         guard let sheet, let base = layer?.image, isDrawable else { return }
-        let tile = focus ?? selection.map { sheet.tile(at: PixelPoint(x: $0.bounds.x, y: $0.bounds.y)) } ?? visibleTile
+        if target != nil, focus == nil { selection = nil }
+        let tile = focus ?? target ?? selection.map { sheet.tile(at: PixelPoint(x: $0.bounds.x, y: $0.bounds.y)) } ?? visibleTile
         let corner = focus == nil ? selection.map { PixelPoint(x: $0.bounds.x, y: $0.bounds.y) } : nil
         let area = sheet.area(ofTile: tile), origin = corner ?? PixelPoint(x: area.x, y: area.y)
         tool = .select

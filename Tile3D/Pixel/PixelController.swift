@@ -91,7 +91,7 @@ final class PixelController: CanvasController {
     @ObservationIgnored var surface = Surface()
     @ObservationIgnored var modelTouch = ModelTouch()
     /// How often the offer for a tile was passed over.
-    @ObservationIgnored var passedOffers: [PixelRect: Int] = [:]
+    @ObservationIgnored var passedOffers: [TileArea: Int] = [:]
 
     init(editor: Editor) {
         self.editor = editor

@@ -26,6 +26,8 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
     private var brightArea: PixelRect?
     private var fitted: Fitted?
     private var fittedArea = CGRect.zero
+    private var fittedInsets = UIEdgeInsets.zero
+    private var fittedSize = CGSize.zero
     /// The view has been moved since it was arranged, so it must not jump back on its own.
     private var isMovedByHand = false
     private var flight: Flight?
@@ -64,7 +66,6 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
         overlay.install(in: self)
         overlay.onStep = { [weak self] x, y in self?.controller.step(x: x, y: y) }
         addGestures()
-        isAccessibilityElement = false
         accessibilityIdentifier = "pixels"
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: PixelCanvasView, _) in view.setNeedsDisplay() }
     }
@@ -91,8 +92,11 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
             arrange(sheet)
             if let focus = controller.focus { brightArea = sheet.area(ofTile: focus) } else if dimming == 0 { brightArea = nil }
             renderer?.draw(SheetScene(
-                sheet: sheet, offset: offset, scale: scale, focus: brightArea, dimming: dimming, repeating: repeating, traits: traitCollection), in: self)
+                sheet: sheet, offset: offset, scale: scale, focus: brightArea, dimming: dimming, repeating: repeating,
+                barHeight: safeAreaInsets.top, traits: traitCollection), in: self)
             overlay.update(for: self, sheet: sheet)
+            let area = clearArea, middle = sheet.tile(at: pixel(at: CGPoint(x: area.midX, y: area.midY)))
+            controller.visibleTile = PixelPoint(x: min(max(middle.x, 0), sheet.columns - 1), y: min(max(middle.y, 0), sheet.rows - 1))
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in self?.setNeedsDisplay() }
         }
@@ -111,25 +115,23 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
     private func arrange(_ sheet: Sheet) {
         let wanted = Fitted(sheet: sheet.id, width: sheet.width, height: sheet.height, focus: controller.focus, isRepeating: controller.isRepeating && controller.focus != nil)
         let area = clearArea
-        if wanted == fitted {
-            guard area != fittedArea else { return }
-            defer { fittedArea = area }
-            if isMovedByHand {
-                // Turning the iPad or folding a panel keeps the same pixels in the middle.
-                offset.x += area.midX - fittedArea.midX
-                offset.y += area.midY - fittedArea.midY
-                return
-            }
-        }
+        guard wanted != fitted || area != fittedArea else { return }
+        // Turning the iPad needs a new place at once, while folding a panel or choosing a tile leaves time to follow.
+        let isCalm = fittedSize == bounds.size && fittedInsets == safeAreaInsets, isSame = wanted == fitted
         let isSameSheet = fitted?.sheet == wanted.sheet && fitted?.width == wanted.width
         let isGrown = isSameSheet && fitted?.height != wanted.height && fitted?.focus == wanted.focus
-        (fitted, fittedArea) = (wanted, area)
+        let shift = CGPoint(x: area.midX - fittedArea.midX, y: area.midY - fittedArea.midY)
+        (fitted, fittedArea, fittedInsets, fittedSize) = (wanted, area, safeAreaInsets, bounds.size)
         // A sheet that got a few more rows stays where it is.
         if isGrown, wanted.focus != nil { return }
-        isMovedByHand = false
-        let place = place(for: wanted, in: sheet)
+        var place = place(for: wanted, in: sheet)
+        if isSame, isMovedByHand {
+            // Keeps the same pixels in the middle of the free area.
+            place = (CGPoint(x: centerPixel.x - shift.x / scale, y: centerPixel.y - shift.y / scale), scale)
+        }
+        isMovedByHand = isSame && isMovedByHand
         let end = (center: place.center, scale: place.scale, dimming: wanted.focus == nil ? CGFloat(0) : 1, repeating: wanted.isRepeating ? CGFloat(1) : 0)
-        if isSameSheet, flight != nil || dimming != end.dimming || wanted.focus != nil, !UIAccessibility.isReduceMotionEnabled, window != nil {
+        if isSameSheet, isCalm, !UIAccessibility.isReduceMotionEnabled, window != nil {
             flight = Flight(from: (centerPixel, scale, dimming, repeating), to: end)
             startLink()
         } else {

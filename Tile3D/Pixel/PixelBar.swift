@@ -190,7 +190,7 @@ private struct OfferBar: View {
 
     var body: some View {
         HStack(spacing: 14) {
-            Text("Changed \(count) more tiles").font(.callout)
+            Text("Changed ^[\(count) more tile](inflect: true)").font(.callout)
             Button("Make Unique", action: accept)
                 .font(.callout.weight(.semibold))
                 .buttonStyle(.glassProminent)
@@ -241,7 +241,7 @@ private struct TipSwatch: View {
     var body: some View {
         Canvas { context, size in
             // Small brushes stay small, so that the picture grows along with the slider.
-            let pixel = min(size.width / CGFloat(max(tip.size, 1)), 4), start = (size.width - pixel * CGFloat(tip.size)) / 2
+            let pixel = min(size.width / CGFloat(max(tip.size, 1)), 6), start = (size.width - pixel * CGFloat(tip.size)) / 2
             var path = Path()
             for offset in tip.offsets {
                 path.addRect(CGRect(x: start + CGFloat(offset.x + tip.reach) * pixel, y: start + CGFloat(offset.y + tip.reach) * pixel, width: pixel, height: pixel))

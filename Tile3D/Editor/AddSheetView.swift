@@ -24,19 +24,18 @@ struct AddSheetView: View {
             Form {
                 Section {
                     SheetPreview(image: image ?? PixelImage(width: columns * grid.tileSize, height: rows * grid.tileSize), grid: grid)
-                        .frame(height: 260)
+                        .frame(height: 240)
                         .listRowInsets(EdgeInsets())
-                } footer: {
-                    HStack(spacing: 10) {
-                        PhotosPicker(selection: $photo, matching: .images, preferredItemEncoding: .current) { SourceLabel(title: "Photos", symbol: "photo.on.rectangle") }
-                        Button { isImportingFile = true } label: { SourceLabel(title: "Files", symbol: "folder") }
-                        Button(action: paste) { SourceLabel(title: "Paste", symbol: "doc.on.clipboard") }
-                        if image != nil { Button { image = nil } label: { SourceLabel(title: "Blank", symbol: "square.dashed") } }
-                    }
-                    .buttonStyle(.plain)
-                    .padding(.top, 10)
-                    .textCase(nil)
                 }
+                HStack(spacing: 10) {
+                    PhotosPicker(selection: $photo, matching: .images, preferredItemEncoding: .current) { SourceLabel(title: "Photos", symbol: "photo.on.rectangle") }
+                    Button { isImportingFile = true } label: { SourceLabel(title: "Files", symbol: "folder") }
+                    Button(action: paste) { SourceLabel(title: "Paste", symbol: "doc.on.clipboard") }
+                    if image != nil { Button { image = nil } label: { SourceLabel(title: "Blank", symbol: "square.dashed") } }
+                }
+                .buttonStyle(.plain)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
                 Section {
                     LabeledContent("Name") { TextField("Name", text: $name).multilineTextAlignment(.trailing) }
                     PixelStepper(title: "Tile Size", value: $grid.tileSize, range: 4...256, unit: "px")
@@ -49,8 +48,10 @@ struct AddSheetView: View {
                     }
                 }
             }
+            .listSectionSpacing(16)
             .navigationTitle("Add Sheet")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationBarBackButtonHidden()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button(role: .confirm, action: add) }
@@ -99,8 +100,8 @@ private struct SourceLabel: View {
         Label(title, systemImage: symbol)
             .font(.callout.weight(.medium))
             .foregroundStyle(.primary)
-            .frame(maxWidth: .infinity, minHeight: 44)
-            .background(.quaternary.opacity(0.7), in: .capsule)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: .capsule)
             .contentShape(.capsule)
             .hoverEffect(.highlight)
     }
@@ -211,7 +212,7 @@ struct EditSheetView: View {
                     SheetPreview(
                         image: sheet.composite, grid: SheetGrid(tileSize: tileSize), kept: PixelSize(width: columns * tileSize, height: rows * tileSize),
                         usedTiles: tileSize == sheet.tileSize ? usedTiles : [])
-                        .frame(height: 260)
+                        .frame(height: 240)
                         .listRowInsets(EdgeInsets())
                 } footer: {
                     if cutsUsedTiles { Label("The model uses tiles that would be cut off.", systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
@@ -229,8 +230,10 @@ struct EditSheetView: View {
                 columns = max(1, sheet.width / size)
                 rows = max(1, sheet.height / size)
             }
+            .listSectionSpacing(16)
             .navigationTitle("Edit Sheet")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationBarBackButtonHidden()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {

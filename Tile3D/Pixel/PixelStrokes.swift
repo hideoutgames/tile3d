@@ -26,6 +26,9 @@ extension PixelController {
         return Ink(effect: effect, locksAlpha: layer?.locksAlpha ?? false)
     }
 
+    /// Whether the tool changes a pixel at all. The dither tool leaves gaps.
+    func isInked(_ point: PixelPoint) -> Bool { tool != .dither || isPicking || Ink.isDithered(point.x, point.y, level: ditherLevel) }
+
     func tip(pressure: Float = 1) -> BrushTip {
         let size = usesPressure ? max(1, Int((Float(brushSize) * pressure).rounded())) : brushSize
         return BrushTip(size: size, isRound: isRound)
@@ -42,7 +45,8 @@ extension PixelController {
     }
 
     func begin(at point: PixelPoint, pressure: Float = 1) {
-        guard let image = layer?.image, let sheet else { return }
+        // Colors that are being adjusted have to be kept or dropped first.
+        guard adjustment == nil, let image = layer?.image, let sheet else { return }
         if tool.selects { return beginSelecting(at: point) }
         guard isDrawable else { return }
         let region = region(from: point)
@@ -166,6 +170,6 @@ extension PixelController {
     var editedArea: PixelMask? {
         guard let sheet else { return nil }
         if let selection { return selection.intersection(sheet.bounds) }
-        return PixelMask(focus.map(sheet.area(ofTile:)) ?? sheet.bounds)
+        return PixelMask(paintsOnModel ? sheet.bounds : focus.map(sheet.area(ofTile:)) ?? sheet.bounds)
     }
 }

@@ -284,6 +284,13 @@ nonisolated extension PixelImage {
         })
     }
 
+    /// A smaller copy whose longer side has at most this many pixels.
+    func thumbnail(size: Int) -> PixelImage {
+        let longer = max(width, height)
+        guard longer > size else { return self }
+        return scaled(width: max(1, width * size / longer), height: max(1, height * size / longer))
+    }
+
     /// Moves everything inside of an area. What leaves on one side comes back on the other.
     mutating func shift(_ area: PixelRect, x dx: Int, y dy: Int) {
         let area = area.intersection(bounds)

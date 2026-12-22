@@ -69,6 +69,23 @@ struct SurfaceTests {
         }
     }
 
+    @Test func ofFacesInTheSamePlaceTheVisibleOneIsFound() {
+        var project = wall(columns: 2)
+        let first = project.layers[0]
+        project.layers += (1...3).map { index in
+            var copy = first
+            (copy.id, copy.name) = (UUID(), "\(index)")
+            return copy
+        }
+        #expect(surface(project).spot(ray(CGPoint(x: 50, y: 50)))?.layer == project.layers[3].id)
+        project.layers[3].isVisible = false
+        #expect(surface(project).spot(ray(CGPoint(x: 50, y: 50)))?.layer == project.layers[2].id)
+        // The same within one mesh, where the later face covers the earlier one.
+        var doubled = Mesh(vertices: first.mesh.vertices, faces: first.mesh.faces + first.mesh.faces)
+        doubled.setPosition(doubled.position(0), of: 0)
+        #expect(FaceTree(doubled).hit(ray(CGPoint(x: 50, y: 50)))?.face == 2)
+    }
+
     // MARK: Brush
 
     @Test func aBrushOnABorderReachesTheNextFace() {
@@ -124,7 +141,7 @@ struct SurfaceTests {
         let project = wall(columns: 6)
         let surface = surface(project)
         let start = CGPoint(x: 40, y: 30), end = CGPoint(x: 560, y: 70)
-        let path = surface.path(from: (start, surface.spot(ray(start))), to: end, ray: ray)
+        let path = surface.path(from: (start, surface.spot(ray(start))), to: end) { surface.spot(ray($0)) }
         #expect(path.allSatisfy { $0 != nil })
         // Every column of pixels between both ends appears, on all faces that were crossed.
         let columns = Set(path.compactMap { $0.map { $0.at.face * 16 + $0.at.pixel.x } })
@@ -134,9 +151,17 @@ struct SurfaceTests {
     @Test func pathsLeaveAndComeBack() {
         let project = wall(columns: 1)
         let surface = surface(project)
-        let path = surface.path(from: (CGPoint(x: -200, y: 50), nil), to: CGPoint(x: 300, y: 50), ray: ray)
+        let path = surface.path(from: (CGPoint(x: -200, y: 50), nil), to: CGPoint(x: 300, y: 50)) { surface.spot(ray($0)) }
         #expect(Set(path.compactMap { $0?.at.pixel.x }).count == 16)
         #expect(path.first == .some(nil) && path.last == .some(nil))
+    }
+
+    @Test func reflectionsNeedACounterpart() {
+        var project = wall(columns: 2)
+        #expect(surface(project).reflection(ray(CGPoint(x: 50, y: 50))) == nil)
+        project.layers[0].mesh.updateVertices(project.layers[0].mesh.vertices.indices) { $1.position.x -= 1 }
+        let other = surface(project).reflection(ray(CGPoint(x: 25, y: 50)))
+        #expect(other?.at.face == 0 && other?.at.pixel.x == 12)
     }
 
     // MARK: Unique tiles
@@ -189,7 +214,7 @@ struct SurfaceTests {
         let project = wall(columns: 4)
         let surface = surface(project)
         var direct = stroke(project, size: 3, makesUnique: true), later = stroke(project, size: 3)
-        let start = CGPoint(x: 60, y: 40), path = surface.path(from: (start, surface.spot(ray(start))), to: CGPoint(x: 330, y: 60), ray: ray)
+        let start = CGPoint(x: 60, y: 40), path = surface.path(from: (start, surface.spot(ray(start))), to: CGPoint(x: 330, y: 60)) { surface.spot(ray($0)) }
         direct.add(path, on: surface)
         later.add(path, on: surface)
         let a = direct.project, b = later.withUniqueTiles()

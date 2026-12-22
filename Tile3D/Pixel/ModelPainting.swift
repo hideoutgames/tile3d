@@ -22,6 +22,14 @@ struct UniqueOffer {
     var key: [AnyHashable]
 }
 
+/// The part of a sheet that a face shows.
+nonisolated struct TileArea: Hashable {
+    var sheet: UUID
+    var area: PixelRect
+
+    init(_ face: Face) { (sheet, area) = (face.sheet, face.pixelArea) }
+}
+
 /// Drawing right on the model.
 extension PixelController {
     private static let holdDelay = Duration.milliseconds(180)
@@ -58,12 +66,13 @@ extension PixelController {
     func moveStroke(_ touch: CanvasTouch) {
         if isPicking { return pickOnModel(touch) }
         if let start = modelTouch.waiting { startPainting(start) }
-        guard surfaceStroke != nil else { return }
+        // A stroke that began next to the model starts as soon as it gets there.
+        guard surfaceStroke != nil else { return startPainting(touch) }
         if !tool.isFreehand { return fillOnModel(touch) }
         surfaceStroke?.tip = tip(pressure: touch.pressure)
         let start = modelTouch.location
         for hand in hands {
-            let path = surface.path(from: (start, modelTouch.spots[hand]), to: touch.location) { point in ray(at: point, touch, hand: hand) }
+            let path = surface.path(from: (start, modelTouch.spots[hand]), to: touch.location) { find($0, touch, hand: hand) }
             surfaceStroke?.add(path, on: surface, hand: hand)
             if let last = path.last { modelTouch.spots[hand] = last }
         }
@@ -88,9 +97,9 @@ extension PixelController {
         endPicking(keeping: false)
     }
 
-    /// Resting a finger on the model picks the color below it instead of showing a menu.
+    /// Resting a finger on the model picks the color below it instead of showing a menu. A shorter rest is just a slow tap.
     func menu(_ touch: CanvasTouch) -> UIMenu? {
-        if let picked = modelTouch.pickedColor { color = picked }
+        if let picked = modelTouch.pickedColor { color = picked } else { tap(touch) }
         modelTouch.pickedColor = nil
         return nil
     }
@@ -100,9 +109,9 @@ extension PixelController {
     /// One hand, or two when everything is repeated on the other side of the model.
     private var hands: Range<Int> { 0..<(mirrorsHorizontally ? 2 : 1) }
 
-    private func ray(at point: CGPoint, _ touch: CanvasTouch, hand: Int) -> Ray {
+    private func find(_ point: CGPoint, _ touch: CanvasTouch, hand: Int) -> SurfaceSpot? {
         let ray = touch.camera.ray(through: point, in: touch.size)
-        return hand == 0 ? ray : ray.mirrored
+        return hand == 0 ? surface.spot(ray) : surface.reflection(ray)
     }
 
     private func startPainting(_ touch: CanvasTouch) {
@@ -111,7 +120,7 @@ extension PixelController {
         offer = nil
         hovered = [:]
         surface.update(editor.project)
-        guard let spot = surface.spot(touch.ray) else { return }
+        guard adjustment == nil, let spot = surface.spot(touch.ray) else { return }
         if editor.activeSheet?.id != spot.sheet { editor.activeSheetID = spot.sheet }
         let project = editor.project
         let layers = project.sheets.compactMap { sheet in
@@ -123,7 +132,7 @@ extension PixelController {
         if !tool.isFreehand { return fillOnModel(touch) }
         modelTouch.location = touch.location
         for hand in hands {
-            modelTouch.spots[hand] = surface.spot(ray(at: touch.location, touch, hand: hand))
+            modelTouch.spots[hand] = find(touch.location, touch, hand: hand)
             surfaceStroke?.add([modelTouch.spots[hand]], on: surface, hand: hand)
         }
     }
@@ -131,7 +140,7 @@ extension PixelController {
     /// Fills the connected pixels of the face below the finger.
     private func fillOnModel(_ touch: CanvasTouch) {
         for hand in hands {
-            guard let spot = surface.spot(ray(at: touch.location, touch, hand: hand)), let stroke = surfaceStroke,
+            guard let spot = find(touch.location, touch, hand: hand), let stroke = surfaceStroke,
                   stroke.marks[spot.face]?.contains(spot.at.pixel) != true,
                   let face = stroke.start.face(spot.face), let sheet = stroke.start.sheet(face.sheet),
                   let image = sheet.layerIndex(stroke.pixelLayers[sheet.id]).map({ sheet.layers[$0].image }) else { continue }
@@ -156,7 +165,7 @@ extension PixelController {
     private func offerUniqueTiles(after stroke: SurfaceStroke) {
         let bystanders = stroke.bystanders(limit: 400)
         guard !bystanders.isEmpty else { return }
-        let tiles = Set(stroke.marks.keys.compactMap { stroke.start.face($0)?.pixelArea })
+        let tiles = Set(stroke.marks.keys.compactMap { stroke.start.face($0).map(TileArea.init) })
         guard tiles.contains(where: { passedOffers[$0, default: 0] < Self.patience }) else { return }
         for tile in tiles { passedOffers[tile, default: 0] += 1 }
         offer = UniqueOffer(stroke: stroke, bystanders: bystanders, key: editor.project.pictureKey)
@@ -168,7 +177,7 @@ extension PixelController {
         self.offer = nil
         guard offer.key == editor.project.pictureKey else { return }
         for face in offer.stroke.marks.keys {
-            if let tile = offer.stroke.start.face(face)?.pixelArea { passedOffers[tile] = nil }
+            if let tile = offer.stroke.start.face(face).map(TileArea.init) { passedOffers[tile] = nil }
         }
         editor.change { $0.takePictures(from: offer.stroke.withUniqueTiles()) }
     }
@@ -183,9 +192,9 @@ extension PixelController {
         surface.update(editor.project)
         var result: [FaceID: [PixelPoint]] = [:]
         for hand in hands {
-            guard let spot = surface.spot(ray(at: touch.location, touch, hand: hand)), let tree = surface.trees[spot.layer] else { continue }
+            guard let spot = find(touch.location, touch, hand: hand), let tree = surface.trees[spot.layer] else { continue }
             let tip = tool.isFreehand && !isPicking ? BrushTip(size: brushSize, isRound: isRound) : BrushTip()
-            for found in tree.pixels(under: tip, at: spot.at) { result[FaceID(layer: spot.layer, face: found.face), default: []].append(found.pixel) }
+            for found in tree.pixels(under: tip, at: spot.at) where isInked(found.pixel) { result[FaceID(layer: spot.layer, face: found.face), default: []].append(found.pixel) }
         }
         if result != hovered { hovered = result }
     }
