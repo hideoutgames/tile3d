@@ -1,5 +1,25 @@
+import CoreGraphics
 import MetalKit
 import simd
+
+/// A cut out part of a larger view, in the coordinates that the graphics chip uses.
+nonisolated struct SceneWindow {
+    /// Width divided by height of the whole view.
+    let viewAspect: Float
+    let center: SIMD2<Float>
+    let scale: SIMD2<Float>
+
+    init(area: CGRect, in size: CGSize) {
+        viewAspect = Float(size.width / max(size.height, 1))
+        center = SIMD2(Float(area.midX / max(size.width, 1)) * 2 - 1, 1 - Float(area.midY / max(size.height, 1)) * 2)
+        scale = SIMD2(Float(size.width / max(area.width, 1)), Float(size.height / max(area.height, 1)))
+    }
+
+    /// Moves and enlarges the cut out part until it fills the image.
+    var matrix: simd_float4x4 {
+        simd_float4x4(scale: SIMD3(scale, 1)) * simd_float4x4(translation: SIMD3(-center, 0))
+    }
+}
 
 /// One image of the scene, described by values only.
 struct SceneFrame {
@@ -17,6 +37,8 @@ struct SceneFrame {
     var edgeOpacity: Float = 0
     var tileLength: Float = 1
     var snapStep: Float = 0
+    /// Draws only a part of the view.
+    var window: SceneWindow?
     var colors: CanvasColors
 }
 
@@ -155,10 +177,10 @@ final class Renderer {
     func makeCommandBuffer() -> MTLCommandBuffer? { queue.makeCommandBuffer() }
 
     func encode(_ frame: SceneFrame, size: CGSize, scale: Float, into encoder: MTLRenderCommandEncoder) {
-        let aspect = Float(size.width / max(size.height, 1))
+        let aspect = frame.window?.viewAspect ?? Float(size.width / max(size.height, 1))
         let camera = frame.camera
         var uniforms = Uniforms(
-            viewProjection: camera.projectionMatrix(aspect: aspect) * camera.viewMatrix,
+            viewProjection: (frame.window?.matrix ?? .identity) * camera.projectionMatrix(aspect: aspect) * camera.viewMatrix,
             cameraPosition: SIMD4(camera.position, 1),
             // The light follows the viewer a little, so no side is ever fully dark.
             lightDirection: SIMD4(simd_normalize(SIMD3<Float>(0.35, 0.8, 0.45) + camera.back * 0.5), 0),
@@ -289,7 +311,7 @@ final class Renderer {
         }
         if let cached = meshes[layer.id]?.edges { return cached }
         let mesh = layer.mesh
-        let lines = Set(mesh.faces.flatMap(\.edges)).map {
+        let lines = mesh.uniqueEdges.map {
             LineInstance(start: mesh.position($0.a), end: mesh.position($0.b), color: color, width: 1)
         }
         guard let buffer = buffer(lines) else { return nil }
@@ -297,30 +319,59 @@ final class Renderer {
         return (buffer, lines.count)
     }
 
+    /// Runs after every edit, so it writes straight into the buffers and allocates nothing per face.
     private func makeBatches(_ mesh: Mesh, joints: [Int32: UInt16], project: Project) -> [Batch] {
-        var vertices: [UUID: [MeshVertex]] = [:]
-        var sizes: [UUID: SIMD2<Float>] = [:]
-        for sheet in project.sheets { sizes[sheet.id] = SIMD2(Float(sheet.width), Float(sheet.height)) }
+        let sheets = project.sheets
+        var counts = [Int](repeating: 0, count: sheets.count)
+        var owners = [Int](repeating: -1, count: mesh.faces.count)
+        // Neighbors usually share a sheet, so the last answer is tried first.
+        var last = 0
         for (index, face) in mesh.faces.enumerated() {
-            guard let size = sizes[face.sheet] else { continue }
-            let normal = mesh.normal(of: index)
-            for triangle in face.triangles {
-                for corner in [triangle.0, triangle.1, triangle.2] {
-                    let vertex = mesh.vertices[face[corner]]
-                    var out = MeshVertex(
-                        position: vertex.position, normal: normal, uv: face.uv(at: corner) / size, joints: .zero, weights: .zero)
-                    for slot in 0..<4 {
-                        guard vertex.weights[slot] > 0, let joint = joints[vertex.bones[slot]] else { continue }
-                        out.joints[slot] = joint
-                        out.weights[slot] = vertex.weights[slot]
+            if last >= sheets.count || sheets[last].id != face.sheet {
+                guard let found = sheets.firstIndex(where: { $0.id == face.sheet }) else { continue }
+                last = found
+            }
+            owners[index] = last
+            counts[last] += face.count == 4 ? 6 : 3
+        }
+        let buffers = counts.map { $0 > 0 ? device.makeBuffer(length: $0 * MemoryLayout<MeshVertex>.stride) : nil }
+        var cursors = buffers.map { $0?.contents().assumingMemoryBound(to: MeshVertex.self) }
+
+        mesh.vertices.withUnsafeBufferPointer { vertices in
+            for (index, face) in mesh.faces.enumerated() where owners[index] >= 0 {
+                let owner = owners[index], isQuad = face.corners.w >= 0
+                guard let cursor = cursors[owner] else { continue }
+                let size = SIMD2(Float(sheets[owner].width), Float(sheets[owner].height))
+                let a = vertices[Int(face.corners.x)].position, b = vertices[Int(face.corners.y)].position
+                let c = vertices[Int(face.corners.z)].position
+                let across = isQuad ? cross(c - a, vertices[Int(face.corners.w)].position - b) : cross(b - a, c - a)
+                let normal = across.normalizedOrZero
+
+                func write(_ corner: Int, at slot: Int) {
+                    let vertex = vertices[Int(face.corners[corner])]
+                    var out = MeshVertex(position: vertex.position, normal: normal, uv: face.uv(at: corner) / size, joints: .zero, weights: .zero)
+                    if !joints.isEmpty, vertex.isWeighted {
+                        for influence in 0..<4 {
+                            guard vertex.weights[influence] > 0, let joint = joints[vertex.bones[influence]] else { continue }
+                            out.joints[influence] = joint
+                            out.weights[influence] = vertex.weights[influence]
+                        }
                     }
-                    vertices[face.sheet, default: []].append(out)
+                    cursor[slot] = out
                 }
+                write(0, at: 0)
+                write(1, at: 1)
+                write(2, at: 2)
+                if isQuad {
+                    write(0, at: 3)
+                    write(2, at: 4)
+                    write(3, at: 5)
+                }
+                cursors[owner] = cursor + (isQuad ? 6 : 3)
             }
         }
-        return project.sheets.compactMap { sheet in
-            guard let list = vertices[sheet.id], let buffer = buffer(list) else { return nil }
-            return Batch(sheet: sheet.id, buffer: buffer, count: list.count)
+        return sheets.indices.compactMap { index in
+            buffers[index].map { Batch(sheet: sheets[index].id, buffer: $0, count: counts[index]) }
         }
     }
 

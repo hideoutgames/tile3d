@@ -32,8 +32,8 @@ struct ModelingView: View {
 
     @ViewBuilder private var bottomBar: some View {
         switch modeling.tool {
-        case .select: SelectionBar(modeling: modeling)
-        case .tile: PlaneBar(modeling: modeling)
+        case .select: SelectionBar(editor: editor, modeling: modeling)
+        case .tile: PlaneBar(editor: editor, modeling: modeling)
         default: EmptyView()
         }
     }
@@ -97,9 +97,19 @@ struct BrushPreview: View {
 
 /// Which way new tiles face.
 struct PlaneBar: View {
+    let editor: Editor
     @Bindable var modeling: ModelingController
 
     var body: some View {
+        GlassEffectContainer(spacing: 12) {
+            HStack(spacing: 12) {
+                directions
+                SnapMenu(editor: editor)
+            }
+        }
+    }
+
+    private var directions: some View {
         Picker("Direction", selection: Binding { modeling.plane.orientation } set: { modeling.setPlane($0) }) {
             Text("Auto").tag(WorkPlane.Orientation.automatic)
             Text("Floor").tag(WorkPlane.Orientation.floor)
@@ -113,8 +123,44 @@ struct PlaneBar: View {
     }
 }
 
+/// How finely things line up with the pixels of the sheet.
+struct SnapMenu: View {
+    let editor: Editor
+    @Bindable private var settings = CanvasSettings.shared
+
+    /// Halves of a tile, down to single pixels.
+    private var steps: [Int] {
+        let tile = editor.activeSheet?.tileSize ?? editor.project.pixelsPerUnit
+        let halves = sequence(first: tile) { $0 % 2 == 0 ? $0 / 2 : nil }.filter { $0 > 1 }
+        return Set([1] + halves + (settings.snapPixels > 0 ? [settings.snapPixels] : [])).sorted()
+    }
+
+    var body: some View {
+        Menu {
+            Picker("Snap", selection: $settings.snapPixels) {
+                Text("Off").tag(0)
+                ForEach(steps, id: \.self) { Text("\($0) px").tag($0) }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Image(systemName: "grid")
+                Text(settings.snapPixels > 0 ? "\(settings.snapPixels) px" : "Off").monospacedDigit()
+            }
+            .font(.callout.weight(.medium))
+            .foregroundStyle(settings.snapPixels > 0 ? .primary : .secondary)
+            .padding(.horizontal, 12)
+            .frame(height: 50)
+            .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .accessibilityLabel("Snap")
+    }
+}
+
 /// What to select and what to do with it.
 struct SelectionBar: View {
+    let editor: Editor
     @Bindable var modeling: ModelingController
 
     var body: some View {
@@ -127,6 +173,8 @@ struct SelectionBar: View {
                 .frame(width: 220)
                 .padding(.horizontal, 6)
                 .glassBar()
+
+                SnapMenu(editor: editor)
 
                 if !modeling.selection.isEmpty {
                     HStack(spacing: 2) {

@@ -6,8 +6,12 @@ extension Renderer {
     /// Draws pictures that are not shown on screen.
     static let pictures = Renderer()
 
-    /// Draws a scene into an image. Places with nothing in them stay transparent unless a background is given.
-    func picture(of frame: SceneFrame, width: Int, height: Int, background: RGBA? = nil, lineScale: Float = 2) -> PixelImage? {
+    func picture(of frame: SceneFrame, width: Int, height: Int, background: RGBA? = nil) -> PixelImage? {
+        texture(of: frame, width: width, height: height, background: background).map(Self.image)
+    }
+
+    /// Draws a scene off screen. Places with nothing in them stay transparent unless a background is given.
+    func texture(of frame: SceneFrame, width: Int, height: Int, background: RGBA? = nil) -> (any MTLTexture)? {
         let limit = 16384
         guard width > 0, height > 0, width <= limit, height <= limit, let commands = makeCommandBuffer() else { return nil }
 
@@ -39,15 +43,20 @@ extension Renderer {
         pass.depthAttachment.storeAction = .dontCare
         pass.depthAttachment.clearDepth = 1
         guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return nil }
-        encode(frame, size: CGSize(width: width, height: height), scale: lineScale, into: encoder)
+        encode(frame, size: CGSize(width: width, height: height), scale: 2, into: encoder)
         encoder.endEncoding()
         commands.commit()
         commands.waitUntilCompleted()
-        guard commands.status == .completed else { return nil }
+        return commands.status == .completed ? resolved : nil
+    }
 
+    @concurrent nonisolated static func pngData(from texture: sending any MTLTexture) async -> Data { image(from: texture).pngData }
+
+    private nonisolated static func image(from texture: any MTLTexture) -> PixelImage {
+        let width = texture.width, height = texture.height
         var pixels = [RGBA](repeating: .clear, count: width * height)
         pixels.withUnsafeMutableBytes {
-            resolved.getBytes($0.baseAddress!, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
+            texture.getBytes($0.baseAddress!, bytesPerRow: width * 4, from: MTLRegionMake2D(0, 0, width, height), mipmapLevel: 0)
         }
         // Metal gives blue first, and colors that are already multiplied with their alpha.
         for index in pixels.indices {

@@ -52,6 +52,15 @@ nonisolated struct Project: Codable, Sendable {
     /// Only the sheets that some layer uses.
     var usedSheets: Set<UUID> { Set(layers.flatMap { $0.mesh.faces.map(\.sheet) }) }
 
+    /// The sheet that most of the model shows, or the first one.
+    var mostUsedSheet: UUID? {
+        var counts: [UUID: Int] = [:]
+        for layer in layers {
+            for face in layer.mesh.faces { counts[face.sheet, default: 0] += 1 }
+        }
+        return sheets.max { counts[$0.id, default: 0] < counts[$1.id, default: 0] }.flatMap { counts[$0.id] == nil ? nil : $0.id } ?? sheets.first?.id
+    }
+
     static func starter() -> Project {
         let palette = Palette.standard
         return Project(layers: [ModelLayer(name: String(localized: "Layer 1"))], sheets: [.starter(palette: palette)], palette: palette)

@@ -2,6 +2,7 @@ import Foundation
 import ImageIO
 import simd
 import Testing
+import UIKit
 @testable import Tile3D
 
 struct MeshTests {
@@ -28,6 +29,8 @@ struct MeshTests {
         block(at: SIMD3(1, 0, 0), in: &mesh)
         #expect(mesh.faces.count == 10)
         #expect(mesh.vertices.count == 12)
+        #expect(mesh.uniqueEdges.count == 20)
+        #expect(Set(mesh.uniqueEdges) == Set(mesh.faces.flatMap(\.edges)))
     }
 
     @Test func placingATileTwiceReplacesIt() {
@@ -160,6 +163,22 @@ struct ProjectTests {
         #expect(picture[0, 0] == .clear)
         #expect(picture[128, 128].a == 255)
         #expect(picture[128, 128].b > picture[128, 128].r)
+    }
+
+    @Test @MainActor func cutOutPicturesMatchTheView() throws {
+        var project = Project.starter()
+        let sheet = project.sheets[0]
+        project.layers[0].mesh.addBlock(at: .zero, size: 1, uv: { _ in [SIMD2(0, 32), SIMD2(32, 32), SIMD2(32, 0), .zero] }, sheet: sheet.id)
+        var camera = OrbitCamera()
+        camera.frame(project.bounds!)
+        var frame = SceneFrame(project: project, camera: camera, plane: WorkPlane(), colors: CanvasColors(.current))
+        let whole = try #require(Renderer.pictures?.picture(of: frame, width: 800, height: 600))
+        frame.window = SceneWindow(area: CGRect(x: 250, y: 100, width: 400, height: 300), in: CGSize(width: 800, height: 600))
+        let part = try #require(Renderer.pictures?.picture(of: frame, width: 400, height: 300))
+        let expected = whole.cropped(to: PixelRect(x: 250, y: 100, width: 400, height: 300))
+        let different = zip(part.pixels, expected.pixels).filter { abs(Int($0.r) - Int($1.r)) > 8 || abs(Int($0.a) - Int($1.a)) > 8 }.count
+        #expect(part.pixels.contains { $0.a == 255 })
+        #expect(different < 400)
     }
 
     @Test func swappingSheetsKeepsTileNumbers() {

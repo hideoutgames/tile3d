@@ -168,7 +168,7 @@ nonisolated struct Gizmo: Sendable {
             change.scale[index] = max(b / a, 0.01)
         case (.scale, .center):
             guard let delta = delta(onPlane: camera.back, from: start, to: current) else { return change }
-            let amount = dot(delta, camera.right + camera.up) / (camera.visibleHeight * 0.12)
+            let amount = dot(delta, camera.right + camera.up) / (camera.visibleLength * 0.12)
             change.scale = SIMD3(repeating: max(1 + amount, 0.01))
         default: break
         }

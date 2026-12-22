@@ -41,16 +41,18 @@ final class Editor {
     private(set) var pixels: PixelController!
     private(set) var rigging: RigController!
     private(set) var animation: AnimationController!
+    private(set) var export: ExportController!
     @ObservationIgnored private var openChange: Project?
 
     init(document: ProjectDocument) {
         self.document = document
         activeLayerID = document.project.layers.last?.id
-        activeSheetID = document.project.sheets.first?.id
+        activeSheetID = document.project.mostUsedSheet
         modeling = ModelingController(editor: self)
         pixels = PixelController(editor: self)
         rigging = RigController(editor: self)
         animation = AnimationController(editor: self)
+        export = ExportController(editor: self)
         frameModel()
         previewCamera = camera
     }
@@ -148,7 +150,7 @@ final class Editor {
         case .rig: rigging
         case .animate: animation
         case .pixel: pixels.paintsOnModel ? pixels : nil
-        case .export: nil
+        case .export: export
         }
     }
 

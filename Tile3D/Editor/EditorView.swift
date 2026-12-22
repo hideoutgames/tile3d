@@ -3,6 +3,7 @@ import SwiftUI
 /// The document window: a full screen canvas with floating tools.
 struct EditorView: View {
     @State private var editor: Editor
+    @State private var width: CGFloat = 1200
     @State private var showsLayers = false
     @State private var showsLibrary = false
     @State private var isSavingTemplate = false
@@ -13,6 +14,9 @@ struct EditorView: View {
         _editor = State(initialValue: Editor(document: document))
     }
 
+    /// Without room for everything in one row, the modes get a row of their own.
+    private var isNarrow: Bool { width < 1000 }
+
     var body: some View {
         ZStack {
             if showsFlatSheet {
@@ -20,15 +24,20 @@ struct EditorView: View {
             } else {
                 SceneCanvas(editor: editor).ignoresSafeArea()
             }
+            if editor.mode == .export, editor.export.tab == .render { PictureFrame(export: editor.export) }
             modeView
                 .padding(.horizontal, Metrics.margin)
                 .padding(.bottom, Metrics.margin)
-                .padding(.top, 8)
+                .padding(.top, isNarrow ? 66 : 8)
             if !showsFlatSheet { CanvasNavigator(editor: editor).padding(Metrics.margin) }
         }
         // Naming something must not push the tools around.
         .ignoresSafeArea(.keyboard)
-        .overlay(alignment: .top) { DragLabel(text: editor.canvasController?.dragLabel) }
+        .overlay(alignment: .top) {
+            if isNarrow { modePicker.padding(.horizontal, 6).glassBar().padding(.top, 8) }
+        }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .overlay(alignment: .top) { DragLabel(text: editor.canvasController?.dragLabel).padding(.top, isNarrow ? 70 : 12) }
         .toolbar { toolbar }
         .toolbarRole(.editor)
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
@@ -58,14 +67,18 @@ struct EditorView: View {
         }
     }
 
+    private var modePicker: some View {
+        Picker("Mode", selection: Bindable(editor).mode.animation(.snappy(duration: 0.25))) {
+            ForEach(EditorMode.allCases) { Text($0.title).tag($0) }
+        }
+        .pickerStyle(.segmented)
+        .frame(width: 400)
+    }
+
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        // The principal place belongs to the document title and its menu.
-        ToolbarItem(placement: .secondaryAction) {
-            Picker("Mode", selection: Bindable(editor).mode.animation(.snappy(duration: 0.25))) {
-                ForEach(EditorMode.allCases) { Text($0.title).tag($0) }
-            }
-            .pickerStyle(.segmented)
-            .frame(width: 400)
+        if !isNarrow {
+            // The principal place belongs to the document title and its menu.
+            ToolbarItem(placement: .secondaryAction) { modePicker }
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
             UndoButtons(editor: editor)
@@ -119,7 +132,7 @@ private struct CanvasMenu: View {
                         Toggle("Joystick", isOn: $settings.showsJoystick)
                     }
                 }
-                .frame(width: 330, height: 484)
+                .frame(width: 330, height: 640)
                 .scrollBounceBehavior(.basedOnSize)
             }
     }
@@ -154,7 +167,6 @@ private struct DragLabel: View {
                     .transition(.opacity)
             }
         }
-        .padding(.top, 12)
         .animation(.easeOut(duration: 0.15), value: text == nil)
         .allowsHitTesting(false)
     }

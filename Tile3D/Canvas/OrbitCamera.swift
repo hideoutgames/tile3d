@@ -18,8 +18,13 @@ nonisolated struct OrbitCamera: Sendable, Equatable {
     var up: SIMD3<Float> { cross(back, right) }
     var position: SIMD3<Float> { target + back * distance }
 
-    /// World units covered by the height of the view at the target.
-    var visibleHeight: Float { 2 * distance * tan(Self.fieldOfView / 2) }
+    /// World units covered by the shorter side of the view at the target.
+    var visibleLength: Float { 2 * distance * tan(Self.fieldOfView / 2) }
+
+    /// The field of view belongs to the shorter side, so turning the iPad never cuts off the model.
+    private func visibleHeight(aspect: Float) -> Float { visibleLength / min(aspect, 1) }
+
+    private func visibleHeight(in size: CGSize) -> Float { visibleHeight(aspect: Float(max(size.width, 1) / max(size.height, 1))) }
 
     // MARK: Moving
 
@@ -29,8 +34,8 @@ nonisolated struct OrbitCamera: Sendable, Equatable {
     }
 
     /// Moves the camera so that content follows the fingers.
-    mutating func pan(by delta: CGPoint, viewHeight: CGFloat) {
-        let scale = visibleHeight / Float(max(viewHeight, 1))
+    mutating func pan(by delta: CGPoint, in size: CGSize) {
+        let scale = visibleHeight(in: size) / Float(max(size.height, 1))
         target += (right * -Float(delta.x) + up * Float(delta.y)) * scale
     }
 
@@ -58,14 +63,15 @@ nonisolated struct OrbitCamera: Sendable, Equatable {
 
     func projectionMatrix(aspect: Float) -> simd_float4x4 {
         let far = distance * 4 + 400
-        if isOrthographic { return .orthographic(height: visibleHeight, aspect: aspect, near: -far, far: far) }
-        return .perspective(fovY: Self.fieldOfView, aspect: aspect, near: max(0.02, distance * 0.01), far: far)
+        if isOrthographic { return .orthographic(height: visibleHeight(aspect: aspect), aspect: aspect, near: -far, far: far) }
+        let fieldOfView = 2 * atan(tan(Self.fieldOfView / 2) / min(aspect, 1))
+        return .perspective(fovY: fieldOfView, aspect: aspect, near: max(0.02, distance * 0.01), far: far)
     }
 
     func ray(through point: CGPoint, in size: CGSize) -> Ray {
         let x = Float(point.x / max(size.width, 1)) * 2 - 1
         let y = 1 - Float(point.y / max(size.height, 1)) * 2
-        let halfHeight = visibleHeight / 2
+        let halfHeight = visibleHeight(in: size) / 2
         let halfWidth = halfHeight * Float(size.width / max(size.height, 1))
         let onPlane = target + right * (x * halfWidth) + up * (y * halfHeight)
         if isOrthographic { return Ray(origin: onPlane + back * (distance * 2 + 200), direction: -back) }
@@ -82,7 +88,7 @@ nonisolated struct OrbitCamera: Sendable, Equatable {
         let local = point - position
         let depth = -dot(local, back)
         guard isOrthographic || depth > 0.01 else { return nil }
-        let halfHeight = visibleHeight / 2 * (isOrthographic ? 1 : depth / distance)
+        let halfHeight = visibleHeight(in: size) / 2 * (isOrthographic ? 1 : depth / distance)
         let halfWidth = halfHeight * Float(size.width / max(size.height, 1))
         return CGPoint(
             x: CGFloat(dot(local, right) / halfWidth + 1) / 2 * size.width,
@@ -92,7 +98,7 @@ nonisolated struct OrbitCamera: Sendable, Equatable {
     /// World units per point on screen at a place in the scene.
     func unitsPerPoint(at point: SIMD3<Float>, in size: CGSize) -> Float {
         let depth = isOrthographic ? distance : max(-dot(point - position, back), 0.01)
-        return visibleHeight / Float(max(size.height, 1)) * depth / distance
+        return visibleHeight(in: size) / Float(max(size.height, 1)) * depth / distance
     }
 
     /// Direction that points from a place toward the viewer.

@@ -44,9 +44,10 @@ struct LayersView: View {
                 .onMove { source, destination in editor.moveLayers(from: source, to: destination) }
             }
             .listStyle(.plain)
+            .environment(\.defaultMinListRowHeight, LayerRow.height)
             .scrollBounceBehavior(.basedOnSize)
         }
-        .frame(width: 300, height: min(CGFloat(editor.project.layers.count) * 52 + 76, 460))
+        .frame(width: 300, height: min(CGFloat(editor.project.layers.count) * (LayerRow.height + 1) + 70, 460))
         .alert("Rename Layer", isPresented: Binding { renaming != nil } set: { if !$0 { renaming = nil } }) {
             TextField("Name", text: $name)
             Button("Cancel", role: .cancel) {}
@@ -60,6 +61,8 @@ struct LayersView: View {
 
 /// One layer in a list, used for model layers and pixel layers.
 struct LayerRow: View {
+    static let height: CGFloat = 46
+
     let name: String
     let isActive: Bool
     let isVisible: Bool
@@ -85,6 +88,8 @@ struct LayerRow: View {
             .buttonStyle(.plain)
             .accessibilityLabel(isVisible ? "Hide" : "Show")
         }
+        .frame(height: LayerRow.height)
+        .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 14))
         .accessibilityElement(children: .contain)
         .accessibilityAddTraits(isActive ? .isSelected : [])
     }

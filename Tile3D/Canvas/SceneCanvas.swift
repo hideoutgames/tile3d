@@ -232,7 +232,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
             let delta = CGPoint(x: location.x - touches.last.x, y: location.y - touches.last.y)
             if touches.hasMoved || hypot(delta.x, delta.y) > 6 {
                 touches.hasMoved = true
-                camera.pan(by: delta, viewHeight: bounds.height)
+                camera.pan(by: delta, in: bounds.size)
                 touches.last = location
             }
         case .stroke:
@@ -366,7 +366,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
     }
 
     @objc private func scroll(_ recognizer: UIPanGestureRecognizer) {
-        camera.pan(by: recognizer.translation(in: self), viewHeight: bounds.height)
+        camera.pan(by: recognizer.translation(in: self), in: bounds.size)
         recognizer.setTranslation(.zero, in: self)
     }
 

@@ -279,12 +279,16 @@ struct PixelLayersView: View {
                             if editing { editor.beginChange() } else { editor.endChange() }
                         }
                     }
+                    .frame(height: LayerRow.height)
+                    .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 20))
+                    .listRowSeparator(.hidden, edges: .bottom)
                 }
             }
             .listStyle(.plain)
+            .environment(\.defaultMinListRowHeight, LayerRow.height)
             .scrollBounceBehavior(.basedOnSize)
         }
-        .frame(width: 300, height: min(CGFloat((sheet?.layers.count ?? 1) + 1) * 52 + 76, 460))
+        .frame(width: 300, height: min(CGFloat((sheet?.layers.count ?? 1) + 1) * (LayerRow.height + 1) + 74, 460))
         .alert("Rename Layer", isPresented: Binding { renaming != nil } set: { if !$0 { renaming = nil } }) {
             TextField("Name", text: $name)
             Button("Cancel", role: .cancel) {}

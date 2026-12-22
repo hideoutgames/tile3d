@@ -165,6 +165,28 @@ nonisolated struct Mesh: Sendable {
         return (low, high)
     }
 
+    /// Every edge once. Sorting numbers is much faster than hashing thousands of edges.
+    var uniqueEdges: [Edge] {
+        var keys: [UInt64] = []
+        keys.reserveCapacity(faces.count * 4)
+        for face in faces {
+            let count = face.count
+            for corner in 0..<count {
+                let a = UInt64(face.corners[corner]), b = UInt64(face.corners[(corner + 1) % count])
+                keys.append(min(a, b) << 32 | max(a, b))
+            }
+        }
+        keys.sort()
+        var result: [Edge] = []
+        result.reserveCapacity(keys.count / 2)
+        var last = UInt64.max
+        for key in keys where key != last {
+            result.append(Edge(Int(key >> 32), Int(key & 0xFFFF_FFFF)))
+            last = key
+        }
+        return result
+    }
+
     func vertices(of faces: some Sequence<Int>) -> Set<Int> {
         var result: Set<Int> = []
         for face in faces where self.faces.indices.contains(face) { result.formUnion(self.faces[face].indices) }

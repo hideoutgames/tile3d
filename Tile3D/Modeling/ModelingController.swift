@@ -151,7 +151,7 @@ final class ModelingController: CanvasController {
         selection.faces = selection.faces.filter { $0 < mesh.faces.count }
         selection.points = selection.points.filter { $0 < mesh.vertices.count }
         if !selection.edges.isEmpty {
-            let all = Set(mesh.faces.flatMap(\.edges))
+            let all = Set(mesh.uniqueEdges)
             selection.edges.formIntersection(all)
         }
     }
@@ -161,7 +161,7 @@ final class ModelingController: CanvasController {
         tool = .select
         switch elementKind {
         case .face: selection.faces = Set(mesh.faces.indices)
-        case .edge: selection.edges = Set(mesh.faces.flatMap(\.edges))
+        case .edge: selection.edges = Set(mesh.uniqueEdges)
         case .point: selection.points = Set(mesh.vertices.indices)
         }
     }
@@ -172,7 +172,7 @@ final class ModelingController: CanvasController {
         selection = ModelSelection()
         switch elementKind {
         case .point: selection.points = points
-        case .edge: selection.edges = Set(mesh.faces.flatMap(\.edges).filter { points.contains($0.a) && points.contains($0.b) })
+        case .edge: selection.edges = Set(mesh.uniqueEdges.filter { points.contains($0.a) && points.contains($0.b) })
         case .face: selection.faces = Set(mesh.faces.indices.filter { mesh.faces[$0].indices.allSatisfy(points.contains) })
         }
     }
@@ -346,7 +346,7 @@ final class ModelingController: CanvasController {
         guard let mesh = editor.activeLayer?.mesh else { return nil }
         let blocked = hit(touch)?.distance ?? .infinity
         var best: (edge: Edge, score: CGFloat)?
-        for edge in Set(mesh.faces.flatMap(\.edges)) {
+        for edge in mesh.uniqueEdges {
             guard let a = touch.camera.project(mesh.position(edge.a), in: touch.size),
                   let b = touch.camera.project(mesh.position(edge.b), in: touch.size) else { continue }
             let along = CGPoint(x: b.x - a.x, y: b.y - a.y)
@@ -652,7 +652,7 @@ final class ModelingController: CanvasController {
         case .face: next.faces.formUnion(mesh.faces.indices.filter { isInside(mesh.center(of: $0)) })
         case .point: next.points.formUnion(mesh.vertices.indices.filter { isInside(mesh.position($0)) })
         case .edge:
-            next.edges.formUnion(mesh.faces.flatMap(\.edges).filter { isInside((mesh.position($0.a) + mesh.position($0.b)) / 2) })
+            next.edges.formUnion(mesh.uniqueEdges.filter { isInside((mesh.position($0.a) + mesh.position($0.b)) / 2) })
         }
         selection = next
     }
