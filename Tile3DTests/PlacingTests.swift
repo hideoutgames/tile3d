@@ -34,7 +34,7 @@ struct PlacingTests {
     }
 
     @Test func anotherPixelDensityKeepsThePixels() throws {
-        let sheet = BuiltInTemplate.blocks.project
+        let sheet = Project.blocks()
         var project = sheet
         project.layers[0].mesh.setFace([SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(1, 1, 0), SIMD3(0, 1, 0)], uv: [.zero, .zero, .zero, .zero], sheet: sheet.sheets[0].id)
         // One tile of 18 pixels is a little longer than one unit of 16 pixels.

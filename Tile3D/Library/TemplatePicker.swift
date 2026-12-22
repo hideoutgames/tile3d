@@ -9,12 +9,13 @@ struct NewProject {
     var picture: UIImage?
 }
 
-/// Lets people start from an empty project, a picture of tiles, a finished scene or something they saved themselves.
+/// Lets people start from an empty project, a finished scene, a picture of tiles or something they saved themselves.
 struct TemplatePicker: View {
     /// Called with the choice, right before the picker closes itself. Closing it without a choice calls nothing.
     let choose: (NewProject) -> Void
     @State private var shelf = Shelf.templates
     @State private var path: [SheetPicture]
+    @State private var layout = PickerLayout()
     @State private var failed = false
     @Environment(\.dismiss) private var dismiss
 
@@ -27,37 +28,36 @@ struct TemplatePicker: View {
     var body: some View {
         NavigationStack(path: $path) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 34) {
-                    section("Basic", minimum: 132) {
-                        ForEach(BuiltInTemplate.allCases) { template in
-                            card(String(localized: template.title)) {
-                                ModelPictureView(key: "template.\(template.rawValue)") { template.sample }
-                            } action: { finish(template.project, name: template == .empty ? String(localized: "Untitled") : String(localized: template.title)) }
-                        }
-                        ImageCard { path = [$0] }
-                    }
-                    section("Models", minimum: 190) {
+                VStack(alignment: .leading, spacing: 32) {
+                    grid {
+                        card(String(localized: "Empty")) { EmptyFloor().padding(28) } action: { finish(.tileSet(), name: String(localized: "Untitled")) }
                         ForEach(StarterScene.allCases) { scene in
                             card(String(localized: scene.title)) {
-                                ModelPictureView(key: "scene.\(scene.rawValue)") { scene.open() }
-                            } action: { finish(scene.open(), name: String(localized: scene.title), picture: ModelPicture.known("scene.\(scene.rawValue)")) }
+                                ModelPictureView(key: scene.pictureKey) { scene.open() }
+                            } action: { finish(scene.open(), name: String(localized: scene.title), picture: ModelPicture.known(scene.pictureKey)) }
                         }
                     }
                     if !shelf.items.isEmpty {
-                        section("My Templates", minimum: 190) {
-                            ForEach(shelf.items) { item in
-                                card(item.name) { SavedPicture(image: shelf.preview(of: item)) } action: { finish(try? shelf.open(item), name: item.name, picture: shelf.preview(of: item)) }
-                                    .shelfMenu(item, in: shelf)
+                        VStack(alignment: .leading, spacing: 14) {
+                            Text("My Templates").font(.title3.bold()).accessibilityAddTraits(.isHeader)
+                            grid {
+                                ForEach(shelf.items) { item in
+                                    card(item.name) { SavedPicture(image: shelf.preview(of: item)) } action: { finish(try? shelf.open(item), name: item.name, picture: shelf.preview(of: item)) }
+                                        .shelfMenu(item, in: shelf)
+                                }
                             }
                         }
                     }
                 }
-                .padding(28)
+                .padding(.horizontal, layout.margin)
+                .padding(.vertical, PickerLayout.edge)
             }
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { layout = PickerLayout(size: $0) }
             .navigationTitle("New Project")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
+                ToolbarItem(placement: .primaryAction) { ImageMenu { path = [$0] } }
             }
             .navigationDestination(for: SheetPicture.self) { picture in
                 SheetSetup(picture: picture) { finish($0.project(), name: $0.name) }
@@ -68,17 +68,12 @@ struct TemplatePicker: View {
         .onAppear { shelf.reload() }
     }
 
-    private func section(_ title: LocalizedStringKey, minimum: CGFloat, @ViewBuilder content: () -> some View) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            Text(title).font(.title3.bold()).accessibilityAddTraits(.isHeader)
-            LazyVGrid(columns: [GridItem(.adaptive(minimum: minimum, maximum: minimum * 1.6), spacing: 20)], alignment: .leading, spacing: 24) {
-                content()
-            }
-        }
+    private func grid(@ViewBuilder content: () -> some View) -> some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: PickerLayout.gap), count: layout.columns), alignment: .leading, spacing: PickerLayout.gap) { content() }
     }
 
     private func card(_ name: String, @ViewBuilder picture: () -> some View, action: @escaping () -> Void) -> some View {
-        Button(action: action) { ModelCard(title: Text(name)) { picture() } }
+        Button(action: action) { ModelCard(title: Text(name), shape: layout.shape) { picture() } }
             .buttonStyle(CardButtonStyle())
             .accessibilityLabel(name)
     }
@@ -87,6 +82,30 @@ struct TemplatePicker: View {
         guard let project else { return failed = true }
         choose(NewProject(project: project, name: name, picture: picture))
         dismiss()
+    }
+}
+
+/// Makes the cards as large as the sheet allows while all of them can be seen at once.
+nonisolated struct PickerLayout: Equatable {
+    static let gap: CGFloat = 20, edge: CGFloat = 24
+    /// The name below a picture.
+    private static let title: CGFloat = 30
+
+    var columns = 3
+    var margin: CGFloat = 28
+    /// The width of a picture for a height of one.
+    var shape: CGFloat = 1
+
+    init() {}
+
+    init(size: CGSize) {
+        guard size.width > 0, size.height > 0 else { return }
+        columns = size.width > size.height ? 3 : 2
+        margin = size.width < 500 ? 18 : 28
+        let rows = CGFloat((StarterScene.allCases.count + columns) / columns)
+        let width = (size.width - margin * 2 - Self.gap * CGFloat(columns - 1)) / CGFloat(columns)
+        let height = (size.height - Self.edge * 2 - Self.gap * (rows - 1)) / rows - Self.title
+        shape = width / min(max(height, width * 0.75), width * 1.05)
     }
 }
 
@@ -108,7 +127,7 @@ struct SavedPicture: View {
 }
 
 /// Starts a model with a picture from Photos or Files.
-private struct ImageCard: View {
+private struct ImageMenu: View {
     let use: (SheetPicture) -> Void
     @State private var isChoosingPhoto = false
     @State private var isChoosingFile = false
@@ -116,19 +135,11 @@ private struct ImageCard: View {
     @State private var failed = false
 
     var body: some View {
-        Menu {
+        Menu("From Image", systemImage: "photo.badge.plus") {
             Button("Photos", systemImage: "photo.on.rectangle") { isChoosingPhoto = true }
             Button("Files", systemImage: "folder") { isChoosingFile = true }
-        } label: {
-            ModelCard(title: Text("From Image")) {
-                Image(systemName: "photo.badge.plus")
-                    .font(.system(size: 40, weight: .regular))
-                    .symbolRenderingMode(.hierarchical)
-                    .foregroundStyle(.tint)
-            }
         }
-        .buttonStyle(CardButtonStyle())
-        .accessibilityLabel("From Image")
+        .labelStyle(.titleAndIcon)
         .photosPicker(isPresented: $isChoosingPhoto, selection: $photo, matching: .images, preferredItemEncoding: .current)
         .fileImporter(isPresented: $isChoosingFile, allowedContentTypes: [.image]) { result in
             guard let url = try? result.get() else { return }

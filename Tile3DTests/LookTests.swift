@@ -68,7 +68,7 @@ enum Look {
 
     /// A small tower on an island, from textured blocks.
     static func castle() -> Project {
-        var project = BuiltInTemplate.blocks.project
+        var project = Project.blocks()
         let stone = project.sheets[0].id, sand = project.sheets[1].id
         func block(_ x: Int, _ y: Int, _ z: Int, _ column: Int, _ row: Int, _ sheet: UUID) {
             project.layers[0].mesh.addBlock(at: SIMD3(Float(x), Float(y), Float(z)), size: 1, uv: { _ in tile(column, row, size: 18) }, sheet: sheet)
@@ -137,7 +137,7 @@ enum Look {
 
     /// Rolling ground with as many tiles as asked for.
     static func hills(tiles: Int) -> Project {
-        var project = BuiltInTemplate.blocks.project
+        var project = Project.blocks()
         let sheet = project.sheets[0].id, side = Int(Double(tiles).squareRoot())
         var vertices: [Vertex] = [], faces: [Face] = []
         func height(_ x: Int, _ z: Int) -> Float { (sin(Float(x) * 0.21) * cos(Float(z) * 0.17) * 3).rounded() + 4 }

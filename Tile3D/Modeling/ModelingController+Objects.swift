@@ -265,10 +265,14 @@ extension ModelingController {
 
     func pasteObjects() {
         let pasted = editor.pasteObjects()
-        guard !pasted.isEmpty else { return }
+        if !pasted.isEmpty { select(objects: pasted) }
+    }
+
+    /// Selects whole objects, whatever tool was active before.
+    func select(objects: Set<UUID>) {
         tool = .select
         elementKind = .object
-        selection = ModelSelection(objects: pasted)
+        selection = ModelSelection(objects: objects)
     }
 
     func deleteObjects() {
