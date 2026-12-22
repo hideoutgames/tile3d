@@ -124,6 +124,7 @@ final class Renderer {
 
     private struct CachedTexture {
         var key: [AnyHashable]
+        var revision: Revision
         var texture: MTLTexture
     }
 
@@ -402,12 +403,9 @@ final class Renderer {
             texture = device.makeTexture(descriptor: descriptor)
         }
         guard let texture else { return nil }
-        sheet.composite.pixels.withUnsafeBytes {
-            texture.replace(
-                region: MTLRegionMake2D(0, 0, sheet.width, sheet.height), mipmapLevel: 0,
-                withBytes: $0.baseAddress!, bytesPerRow: sheet.width * 4)
-        }
-        textures[sheet.id] = CachedTexture(key: key, texture: texture)
+        let image = sheet.composite
+        image.upload(to: texture, since: texture === cached?.texture ? cached?.revision : nil)
+        textures[sheet.id] = CachedTexture(key: key, revision: image.revision, texture: texture)
         return texture
     }
 

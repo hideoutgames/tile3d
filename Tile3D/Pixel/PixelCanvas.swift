@@ -1,206 +1,203 @@
+import MetalKit
 import SwiftUI
-import UIKit
 
-/// The flat sheet, ready to be drawn on.
-struct PixelCanvas: UIViewRepresentable {
+/// The flat sheet, ready to be drawn on. It watches the editor on its own, so drawing does not update any other view.
+struct PixelCanvasHost: UIViewRepresentable {
     let editor: Editor
-    let sheet: Sheet
-    let selection: PixelRect?
-    let picked: PixelPoint?
-    let color: RGBA
 
     func makeUIView(context: Context) -> PixelCanvasView { PixelCanvasView(editor: editor) }
-
-    func updateUIView(_ view: PixelCanvasView, context: Context) {
-        view.show(sheet, selection: selection, picked: picked, color: color)
-    }
+    func updateUIView(_ view: PixelCanvasView, context: Context) {}
 }
 
 /// One finger or the Pencil draws, two fingers move and zoom. Once a Pencil has been used, one finger moves the canvas too.
-final class PixelCanvasView: UIView {
-    private let editor: Editor
-    private var controller: PixelController { editor.pixels }
+final class PixelCanvasView: MTKView, MTKViewDelegate {
+    let editor: Editor
+    var controller: PixelController { editor.pixels }
+    private let renderer = SheetRenderer()
+    let overlay = PixelOverlay()
 
-    private let backdrop = CALayer()
-    private let imageLayer = CALayer()
-    private let pixelGrid = CAShapeLayer()
-    private let tileGrid = CAShapeLayer()
-    private let frameLayer = CAShapeLayer()
-    private let selectionBack = CAShapeLayer()
-    private let selectionFront = CAShapeLayer()
-    private let hoverLayer = CAShapeLayer()
-    private let loupe = CAShapeLayer()
+    // MARK: Place of the sheet
 
-    private var sheet: Sheet?
-    private var imageKey: [AnyHashable] = []
-    private var scale: CGFloat = 1
-    private var offset = CGPoint.zero
-    private var fittedSheet: (id: UUID, width: Int, height: Int)?
-    private var selection: PixelRect?
+    private(set) var scale: CGFloat = 1
+    private(set) var offset = CGPoint.zero
+    private var dimming: CGFloat = 0
+    private var repeating: CGFloat = 0
+    /// The tile that is not dimmed. Stays known while it fades back into the sheet.
+    private var brightArea: PixelRect?
+    private var fitted: Fitted?
+    private var fittedArea = CGRect.zero
+    /// The view has been moved since it was arranged, so it must not jump back on its own.
+    private var isMovedByHand = false
+    private var flight: Flight?
+    private var link: CADisplayLink?
 
-    private enum Action { case idle, waiting, draw, navigate }
-    private var action = Action.idle
-    private var active: [UITouch] = []
-    private var mostFingers = 0
-    private var hasMoved = false
-    private var start = CGPoint.zero
-    private var startTime: TimeInterval = 0
-    private var lastMiddle = CGPoint.zero
-    private var lastSpread: CGFloat = 0
-    private var holdTimer: Task<Void, Never>?
-    private var toolBeforeHold: PixelTool?
-    private static var hasUsedPencil = false
+    /// What the view was last arranged for. Anything else needs a new place.
+    private struct Fitted: Equatable {
+        var sheet: UUID
+        var width: Int
+        var height: Int
+        var focus: PixelPoint?
+        var isRepeating: Bool
+    }
+
+    /// A move of the view in progress, described by the sheet pixel in its middle.
+    private struct Flight {
+        var from: (center: CGPoint, scale: CGFloat, dimming: CGFloat, repeating: CGFloat)
+        var to: (center: CGPoint, scale: CGFloat, dimming: CGFloat, repeating: CGFloat)
+        var start = CACurrentMediaTime()
+        static let duration = 0.36
+    }
+
+    var touch = PixelTouch()
 
     init(editor: Editor) {
         self.editor = editor
-        super.init(frame: .zero)
+        super.init(frame: .zero, device: renderer?.device)
+        delegate = self
+        isPaused = true
+        enableSetNeedsDisplay = true
+        presentsWithTransaction = true
+        colorPixelFormat = SheetRenderer.colorFormat
+        (layer as? CAMetalLayer)?.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         isMultipleTouchEnabled = true
         clipsToBounds = true
-        imageLayer.magnificationFilter = .nearest
-        imageLayer.minificationFilter = .linear
-        for layer in [backdrop, imageLayer, pixelGrid, tileGrid, frameLayer, selectionBack, selectionFront, hoverLayer, loupe] {
-            // Everything follows the fingers directly, so nothing may animate on its own.
-            layer.actions = Dictionary(uniqueKeysWithValues: ["contents", "bounds", "position", "path", "hidden", "lineWidth", "fillColor", "strokeColor", "backgroundColor"].map { ($0, NSNull()) })
-            self.layer.addSublayer(layer)
-        }
-        for layer in [pixelGrid, tileGrid, frameLayer, selectionBack, selectionFront, hoverLayer] { layer.fillColor = nil }
+        overlay.install(in: self)
+        overlay.onStep = { [weak self] x, y in self?.controller.step(x: x, y: y) }
         addGestures()
-        isAccessibilityElement = true
-        accessibilityLabel = String(localized: "Tile Sheet")
+        isAccessibilityElement = false
         accessibilityIdentifier = "pixels"
-        accessibilityTraits = .allowsDirectInteraction
-        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: PixelCanvasView, _) in view.updateColors() }
-        updateColors()
+        registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: PixelCanvasView, _) in view.setNeedsDisplay() }
     }
 
     @available(*, unavailable)
-    required init?(coder: NSCoder) { fatalError() }
+    required init(coder: NSCoder) { fatalError() }
 
     override var editingInteractionConfiguration: UIEditingInteractionConfiguration { .none }
 
-    // MARK: Showing
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil { stopFlight() }
+        setNeedsDisplay()
+    }
 
-    func show(_ sheet: Sheet, selection: PixelRect?, picked: PixelPoint?, color: RGBA) {
-        self.sheet = sheet
-        self.selection = selection
-        let key = sheet.contentKey
-        if key != imageKey {
-            imageKey = key
-            imageLayer.contents = sheet.composite.cgImage
+    // MARK: Drawing
+
+    func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { setNeedsDisplay() }
+
+    func draw(in view: MTKView) {
+        guard bounds.width > 0 else { return }
+        withObservationTracking {
+            guard let sheet = controller.shownSheet else { return }
+            arrange(sheet)
+            if let focus = controller.focus { brightArea = sheet.area(ofTile: focus) } else if dimming == 0 { brightArea = nil }
+            renderer?.draw(SheetScene(
+                sheet: sheet, offset: offset, scale: scale, focus: brightArea, dimming: dimming, repeating: repeating, traits: traitCollection), in: self)
+            overlay.update(for: self, sheet: sheet)
+        } onChange: { [weak self] in
+            Task { @MainActor [weak self] in self?.setNeedsDisplay() }
         }
-        if fittedSheet == nil || fittedSheet! != (sheet.id, sheet.width, sheet.height) { fit() } else { updateLayers() }
-        loupe.isHidden = picked == nil
-        if let picked {
-            let place = CGPoint(x: offset.x + (CGFloat(picked.x) + 0.5) * scale, y: offset.y + (CGFloat(picked.y) + 0.5) * scale - 64)
-            loupe.path = UIBezierPath(ovalIn: CGRect(x: place.x - 24, y: place.y - 24, width: 48, height: 48)).cgPath
-            loupe.fillColor = color.cgColor
-        }
     }
 
-    override func layoutSubviews() {
-        super.layoutSubviews()
-        if fittedSheet == nil { fit() } else { updateLayers() }
+    // MARK: Moving the view
+
+    /// Room that floating controls leave for the drawing.
+    var clearArea: CGRect {
+        let isNarrow = bounds.width < 1000
+        let right = CanvasSettings.shared.foldsPanels ? 90 : Metrics.panelWidth + 40
+        return bounds.inset(by: safeAreaInsets).inset(by: UIEdgeInsets(top: isNarrow ? 128 : 66, left: 92, bottom: 86, right: right))
     }
 
-    private func updateColors() {
-        let traits = traitCollection
-        backgroundColor = UIColor(dynamicProvider: { UIColor(white: $0.userInterfaceStyle == .dark ? 0.11 : 0.93, alpha: 1) })
-        backdrop.backgroundColor = UIColor(patternImage: Checkerboard.image).resolvedColor(with: traits).cgColor
-        let line = UIColor.black.resolvedColor(with: traits)
-        pixelGrid.strokeColor = line.withAlphaComponent(0.13).cgColor
-        tileGrid.strokeColor = line.withAlphaComponent(0.42).cgColor
-        frameLayer.strokeColor = UIColor.separator.resolvedColor(with: traits).cgColor
-        pixelGrid.lineWidth = 0.5
-        tileGrid.lineWidth = 1
-        frameLayer.lineWidth = 1
-        selectionBack.strokeColor = UIColor.black.cgColor
-        selectionFront.strokeColor = UIColor.white.cgColor
-        selectionBack.lineWidth = 2
-        selectionFront.lineWidth = 2
-        selectionFront.lineDashPattern = [6, 6]
-        hoverLayer.strokeColor = UIColor.white.cgColor
-        hoverLayer.lineWidth = 1.5
-        hoverLayer.shadowOpacity = 0.6
-        hoverLayer.shadowRadius = 1
-        hoverLayer.shadowOffset = .zero
-        loupe.strokeColor = UIColor.white.cgColor
-        loupe.lineWidth = 4
-        loupe.shadowOpacity = 0.3
-        loupe.shadowRadius = 6
-        loupe.shadowOffset = CGSize(width: 0, height: 2)
-    }
-
-    /// Room that floating controls take up around the drawing.
-    private var clearArea: CGRect { bounds.inset(by: safeAreaInsets).inset(by: UIEdgeInsets(top: 16, left: 92, bottom: 86, right: Metrics.panelWidth + 40)) }
-
-    private func fit() {
-        guard let sheet, bounds.width > 0 else { return }
-        fittedSheet = (sheet.id, sheet.width, sheet.height)
+    /// Shows a new sheet at once and flies to a new tile.
+    private func arrange(_ sheet: Sheet) {
+        let wanted = Fitted(sheet: sheet.id, width: sheet.width, height: sheet.height, focus: controller.focus, isRepeating: controller.isRepeating && controller.focus != nil)
         let area = clearArea
-        scale = max(min(area.width / CGFloat(sheet.width), area.height / CGFloat(sheet.height)), 0.1)
-        offset = CGPoint(x: area.midX - CGFloat(sheet.width) * scale / 2, y: area.midY - CGFloat(sheet.height) * scale / 2)
-        updateLayers()
-    }
-
-    private func updateLayers() {
-        guard let sheet else { return }
-        let frame = CGRect(x: offset.x, y: offset.y, width: CGFloat(sheet.width) * scale, height: CGFloat(sheet.height) * scale)
-        backdrop.frame = frame
-        imageLayer.frame = frame
-        frameLayer.path = CGPath(rect: frame, transform: nil)
-
-        let visible = frame.intersection(bounds)
-        pixelGrid.isHidden = scale < 10
-        if !pixelGrid.isHidden { pixelGrid.path = lines(every: 1, in: frame, visible: visible) }
-        tileGrid.isHidden = CGFloat(sheet.tileSize) * scale < 6
-        if !tileGrid.isHidden { tileGrid.path = lines(every: sheet.tileSize, in: frame, visible: visible) }
-
-        for layer in [selectionBack, selectionFront] {
-            layer.isHidden = selection == nil
-            if let selection { layer.path = CGPath(rect: rect(selection), transform: nil) }
+        if wanted == fitted {
+            guard area != fittedArea else { return }
+            defer { fittedArea = area }
+            if isMovedByHand {
+                // Turning the iPad or folding a panel keeps the same pixels in the middle.
+                offset.x += area.midX - fittedArea.midX
+                offset.y += area.midY - fittedArea.midY
+                return
+            }
         }
-        updateMarching()
-    }
-
-    private func updateMarching() {
-        guard selection != nil, !UIAccessibility.isReduceMotionEnabled else { return selectionFront.removeAllAnimations() }
-        guard selectionFront.animation(forKey: "march") == nil else { return }
-        let march = CABasicAnimation(keyPath: "lineDashPhase")
-        march.fromValue = 0
-        march.toValue = -12
-        march.duration = 0.7
-        march.repeatCount = .infinity
-        selectionFront.add(march, forKey: "march")
-    }
-
-    private func lines(every step: Int, in frame: CGRect, visible: CGRect) -> CGPath {
-        let path = CGMutablePath(), size = CGFloat(step) * scale
-        guard !visible.isNull, size > 0 else { return path }
-        var x = frame.minX + max(1, ((visible.minX - frame.minX) / size).rounded(.up)) * size
-        while x < min(visible.maxX, frame.maxX - 0.5) {
-            path.move(to: CGPoint(x: x, y: visible.minY))
-            path.addLine(to: CGPoint(x: x, y: visible.maxY))
-            x += size
+        let isSameSheet = fitted?.sheet == wanted.sheet && fitted?.width == wanted.width
+        let isGrown = isSameSheet && fitted?.height != wanted.height && fitted?.focus == wanted.focus
+        (fitted, fittedArea) = (wanted, area)
+        // A sheet that got a few more rows stays where it is.
+        if isGrown, wanted.focus != nil { return }
+        isMovedByHand = false
+        let place = place(for: wanted, in: sheet)
+        let end = (center: place.center, scale: place.scale, dimming: wanted.focus == nil ? CGFloat(0) : 1, repeating: wanted.isRepeating ? CGFloat(1) : 0)
+        if isSameSheet, flight != nil || dimming != end.dimming || wanted.focus != nil, !UIAccessibility.isReduceMotionEnabled, window != nil {
+            flight = Flight(from: (centerPixel, scale, dimming, repeating), to: end)
+            startLink()
+        } else {
+            stopFlight()
+            show(end)
         }
-        var y = frame.minY + max(1, ((visible.minY - frame.minY) / size).rounded(.up)) * size
-        while y < min(visible.maxY, frame.maxY - 0.5) {
-            path.move(to: CGPoint(x: visible.minX, y: y))
-            path.addLine(to: CGPoint(x: visible.maxX, y: y))
-            y += size
+    }
+
+    private func place(for wanted: Fitted, in sheet: Sheet) -> (center: CGPoint, scale: CGFloat) {
+        let area = clearArea
+        var target = CGRect(x: 0, y: 0, width: sheet.width, height: sheet.height)
+        if let focus = wanted.focus {
+            target = sheet.area(ofTile: focus).cgRect
+            // Some of the surroundings stay visible: the neighbors to tap on, or the repeats to compare with.
+            target = target.insetBy(dx: -target.width * (wanted.isRepeating ? 0.42 : 0.14), dy: -target.height * (wanted.isRepeating ? 0.42 : 0.14))
         }
-        return path
+        let scale = max(min(area.width / target.width, area.height / target.height), 0.05)
+        // The middle of the free area is not the middle of the view.
+        let shift = CGPoint(x: (area.midX - bounds.midX) / scale, y: (area.midY - bounds.midY) / scale)
+        return (CGPoint(x: target.midX - shift.x, y: target.midY - shift.y), scale)
     }
 
-    private func rect(_ area: PixelRect) -> CGRect {
-        CGRect(x: offset.x + CGFloat(area.x) * scale, y: offset.y + CGFloat(area.y) * scale, width: CGFloat(area.width) * scale, height: CGFloat(area.height) * scale)
+    /// The sheet pixel in the middle of the view.
+    private var centerPixel: CGPoint { CGPoint(x: (bounds.midX - offset.x) / scale, y: (bounds.midY - offset.y) / scale) }
+
+    private func show(_ state: (center: CGPoint, scale: CGFloat, dimming: CGFloat, repeating: CGFloat)) {
+        scale = state.scale
+        offset = CGPoint(x: bounds.midX - state.center.x * scale, y: bounds.midY - state.center.y * scale)
+        (dimming, repeating) = (state.dimming, state.repeating)
     }
 
-    private func pixel(at point: CGPoint) -> PixelPoint {
-        PixelPoint(x: Int(((point.x - offset.x) / scale).rounded(.down)), y: Int(((point.y - offset.y) / scale).rounded(.down)))
+    private func startLink() {
+        guard link == nil else { return }
+        let link = CADisplayLink(target: self, selector: #selector(stepFlight))
+        link.add(to: .main, forMode: .common)
+        self.link = link
     }
 
-    private func zoom(by factor: CGFloat, at point: CGPoint) {
-        guard let sheet else { return }
+    private func stopFlight() {
+        link?.invalidate()
+        link = nil
+        flight = nil
+    }
+
+    /// Ends a flight early when a finger takes over. Whatever fades keeps its final look.
+    private func landFlight() {
+        guard let flight else { return }
+        (dimming, repeating) = (flight.to.dimming, flight.to.repeating)
+        stopFlight()
+    }
+
+    @objc private func stepFlight() {
+        guard let flight else { return stopFlight() }
+        let time = min((CACurrentMediaTime() - flight.start) / Flight.duration, 1), t = CGFloat(1 - pow(1 - time, 3))
+        let scale = flight.from.scale * pow(flight.to.scale / flight.from.scale, t)
+        // Zooming in, the target has to arrive in the middle at the same pace as it grows.
+        let way = abs(flight.to.scale - flight.from.scale) < 0.001 ? t : (1 / flight.from.scale - 1 / scale) / (1 / flight.from.scale - 1 / flight.to.scale)
+        func mix(_ a: CGFloat, _ b: CGFloat, _ t: CGFloat) -> CGFloat { a + (b - a) * t }
+        show((
+            center: CGPoint(x: mix(flight.from.center.x, flight.to.center.x, way), y: mix(flight.from.center.y, flight.to.center.y, way)), scale: scale,
+            dimming: mix(flight.from.dimming, flight.to.dimming, t), repeating: mix(flight.from.repeating, flight.to.repeating, t)))
+        if time >= 1 { stopFlight() }
+        setNeedsDisplay()
+    }
+
+    func zoom(by factor: CGFloat, at point: CGPoint) {
+        guard let sheet = controller.sheet else { return }
+        landFlight()
         let smallest = min(24 / CGFloat(max(sheet.width, sheet.height)), 1)
         let next = min(max(scale * factor, max(smallest, 0.05)), 120)
         offset = CGPoint(x: point.x - (point.x - offset.x) * next / scale, y: point.y - (point.y - offset.y) * next / scale)
@@ -208,177 +205,44 @@ final class PixelCanvasView: UIView {
         keepInReach()
     }
 
-    /// Stops the sheet from getting lost outside of the view.
-    private func keepInReach() {
-        guard let sheet else { return }
-        let width = CGFloat(sheet.width) * scale, height = CGFloat(sheet.height) * scale, margin: CGFloat = 80
-        offset.x = min(max(offset.x, margin - width), bounds.width - margin)
-        offset.y = min(max(offset.y, margin - height), bounds.height - margin)
-        updateLayers()
-    }
-
-    // MARK: Touches
-
-    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
-        let isPencilDown = active.contains { $0.type == .pencil }
-        for touch in touches {
-            if isPencilDown, touch.type != .pencil { continue }
-            if touch.type == .pencil {
-                Self.hasUsedPencil = true
-                if !active.isEmpty { reset(cancelling: true) }
-            }
-            active.append(touch)
-        }
-        guard let first = active.first else { return }
-        mostFingers = max(mostFingers, active.count)
-        hoverLayer.isHidden = true
-        if active.count == 1 {
-            start = first.location(in: self)
-            startTime = first.timestamp
-            lastMiddle = start
-            action = .waiting
-            if first.type == .pencil {
-                action = .draw
-                controller.begin(at: pixel(at: first.preciseLocation(in: self)))
-            } else {
-                startHoldTimer()
-            }
-        } else if action != .draw || first.timestamp - startTime < 0.2 && !hasMoved {
-            if action == .draw { controller.cancel() }
-            holdTimer?.cancel()
-            action = .navigate
-            lastMiddle = middle
-            lastSpread = spread
-        }
-    }
-
-    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) {
-        guard let first = active.first else { return }
-        switch action {
-        case .idle: break
-        case .waiting:
-            let place = first.location(in: self)
-            guard hypot(place.x - start.x, place.y - start.y) > 6 else { return }
-            holdTimer?.cancel()
-            hasMoved = true
-            if Self.hasUsedPencil {
-                action = .navigate
-                lastMiddle = place
-            } else {
-                action = .draw
-                controller.begin(at: pixel(at: start))
-                controller.move(to: pixel(at: place))
-            }
-        case .draw:
-            hasMoved = true
-            for touch in event?.coalescedTouches(for: first) ?? [first] { controller.move(to: pixel(at: touch.preciseLocation(in: self))) }
-        case .navigate:
-            let place = middle, gap = spread
-            if !hasMoved, hypot(place.x - lastMiddle.x, place.y - lastMiddle.y) < 5, abs(gap - lastSpread) < 6 { return }
-            if !hasMoved {
-                hasMoved = true
-                lastMiddle = place
-                lastSpread = gap
-                return
-            }
-            offset.x += place.x - lastMiddle.x
-            offset.y += place.y - lastMiddle.y
-            if active.count >= 2, lastSpread > 1 { zoom(by: gap / lastSpread, at: place) } else { keepInReach() }
-            lastMiddle = place
-            lastSpread = gap
-        }
-    }
-
-    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) {
-        let first = active.first
-        active.removeAll { touches.contains($0) }
-        guard active.isEmpty, let first else {
-            lastMiddle = middle
-            lastSpread = spread
-            return
-        }
-        let isTap = !hasMoved && first.timestamp - startTime < 0.35
-        switch action {
-        case .waiting:
-            controller.begin(at: pixel(at: start))
-            controller.end()
-        case .draw: controller.end()
-        case .navigate where isTap && mostFingers == 2: editor.undo()
-        case .navigate where isTap && mostFingers >= 3: editor.redo()
-        default: break
-        }
-        reset(cancelling: false)
-    }
-
-    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { reset(cancelling: true) }
-
-    private func reset(cancelling: Bool) {
-        holdTimer?.cancel()
-        if cancelling, action == .draw { controller.cancel() }
-        if let toolBeforeHold { controller.tool = toolBeforeHold }
-        toolBeforeHold = nil
-        active = []
-        action = .idle
-        mostFingers = 0
-        hasMoved = false
-    }
-
-    /// Resting a finger picks the color below it.
-    private func startHoldTimer() {
-        holdTimer = Task { [weak self] in
-            try? await Task.sleep(for: .milliseconds(420))
-            guard !Task.isCancelled, let self, action == .waiting, controller.tool != .select else { return }
-            toolBeforeHold = controller.tool
-            controller.tool = .picker
-            action = .draw
-            controller.begin(at: pixel(at: start))
-        }
-    }
-
-    private var middle: CGPoint {
-        let points = active.map { $0.location(in: self) }, count = CGFloat(max(points.count, 1))
-        return CGPoint(x: points.reduce(0) { $0 + $1.x } / count, y: points.reduce(0) { $0 + $1.y } / count)
-    }
-
-    private var spread: CGFloat {
-        guard active.count >= 2 else { return 0 }
-        let a = active[0].location(in: self), b = active[1].location(in: self)
-        return hypot(a.x - b.x, a.y - b.y)
-    }
-
-    // MARK: Pointer and Pencil hover
-
-    private func addGestures() {
-        addGestureRecognizer(UIHoverGestureRecognizer(target: self, action: #selector(hover)))
-        let scroll = UIPanGestureRecognizer(target: self, action: #selector(scroll))
-        scroll.allowedScrollTypesMask = .all
-        scroll.allowedTouchTypes = []
-        addGestureRecognizer(scroll)
-        let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinch))
-        pinch.allowedTouchTypes = [UITouch.TouchType.indirectPointer.rawValue as NSNumber]
-        addGestureRecognizer(pinch)
-    }
-
-    @objc private func hover(_ recognizer: UIHoverGestureRecognizer) {
-        let isActive = recognizer.state == .began || recognizer.state == .changed
-        hoverLayer.isHidden = !isActive
-        guard isActive else { return }
-        let point = pixel(at: recognizer.location(in: self))
-        let size = controller.tool == .pencil || controller.tool == .eraser ? controller.brushSize : 1
-        let area = PixelRect(x: point.x - (size - 1) / 2, y: point.y - (size - 1) / 2, width: size, height: size)
-        hoverLayer.path = CGPath(rect: rect(area), transform: nil)
-    }
-
-    @objc private func scroll(_ recognizer: UIPanGestureRecognizer) {
-        let move = recognizer.translation(in: self)
+    func pan(by move: CGPoint) {
+        landFlight()
         offset.x += move.x
         offset.y += move.y
-        recognizer.setTranslation(.zero, in: self)
         keepInReach()
     }
 
-    @objc private func pinch(_ recognizer: UIPinchGestureRecognizer) {
-        zoom(by: recognizer.scale, at: recognizer.location(in: self))
-        recognizer.scale = 1
+    /// Stops the sheet from getting lost outside of the view.
+    private func keepInReach() {
+        guard let sheet = controller.sheet else { return }
+        isMovedByHand = true
+        let width = CGFloat(sheet.width) * scale, height = CGFloat(sheet.height) * scale, margin: CGFloat = 80
+        offset.x = min(max(offset.x, margin - width), bounds.width - margin)
+        offset.y = min(max(offset.y, margin - height), bounds.height - margin)
+        setNeedsDisplay()
     }
+
+    /// Zooming far out from a tile goes back to the whole sheet.
+    func leaveFocusIfSmall() {
+        guard controller.focus != nil, let sheet = controller.sheet else { return }
+        let area = clearArea
+        if CGFloat(sheet.tileSize) * scale < min(area.width, area.height) * 0.3 { controller.leaveFocus() }
+    }
+
+    // MARK: Converting
+
+    func pixel(at point: CGPoint) -> PixelPoint {
+        PixelPoint(x: Int(((point.x - offset.x) / scale).rounded(.down)), y: Int(((point.y - offset.y) / scale).rounded(.down)))
+    }
+
+    /// The nearest corner between pixels, for dragging the edge of a selection.
+    func pixelCorner(at point: CGPoint) -> PixelPoint {
+        PixelPoint(x: Int(((point.x - offset.x) / scale).rounded()), y: Int(((point.y - offset.y) / scale).rounded()))
+    }
+
+    func rect(_ area: PixelRect) -> CGRect {
+        CGRect(x: offset.x + CGFloat(area.x) * scale, y: offset.y + CGFloat(area.y) * scale, width: CGFloat(area.width) * scale, height: CGFloat(area.height) * scale)
+    }
+
+    var pixelTransform: CGAffineTransform { CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: offset.x, ty: offset.y) }
 }

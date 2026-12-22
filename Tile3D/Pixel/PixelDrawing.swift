@@ -1,8 +1,169 @@
 import Foundation
 
-nonisolated enum PixelShape: String, CaseIterable, Sendable { case line, rectangle, ellipse }
+nonisolated enum PixelShape: Sendable { case line, rectangle, ellipse }
 
-/// Drawing operations on a bitmap. Every one of them stays inside `area`.
+/// The part of a picture that drawing may change.
+nonisolated struct PixelRegion: Sendable {
+    var area: PixelRect
+    /// The selection, when there is one.
+    var mask: PixelMask?
+    /// Lines that leave the area come back in on the opposite side.
+    var wraps = false
+
+    /// Where a pixel ends up, or nil when it must not be drawn.
+    func place(_ x: Int, _ y: Int) -> PixelPoint? {
+        var x = x, y = y
+        if wraps, !area.isEmpty {
+            x = area.x + (x - area.x).wrapped(area.width)
+            y = area.y + (y - area.y).wrapped(area.height)
+        }
+        guard area.contains(x, y), mask?.contains(x, y) ?? true else { return nil }
+        return PixelPoint(x: x, y: y)
+    }
+}
+
+nonisolated extension Int {
+    /// The remainder that is never negative.
+    func wrapped(_ size: Int) -> Int {
+        let rest = self % size
+        return rest < 0 ? rest + size : rest
+    }
+}
+
+/// The dot that a brush leaves behind.
+nonisolated struct BrushTip: Hashable, Sendable {
+    var size = 1
+    var isRound = false
+
+    /// How far the dot reaches to the left of and above the pixel it is drawn at.
+    var reach: Int { (size - 1) / 2 }
+
+    func covers(_ x: Int, _ y: Int) -> Bool {
+        guard x >= 0, y >= 0, x < size, y < size else { return false }
+        guard isRound, size > 2 else { return true }
+        let middle = Double(size) / 2, dx = Double(x) + 0.5 - middle, dy = Double(y) + 0.5 - middle
+        return dx * dx + dy * dy <= middle * middle - 0.3
+    }
+
+    /// The covered pixels, relative to the pixel it is drawn at.
+    var offsets: [PixelPoint] {
+        (0..<size).flatMap { y in (0..<size).compactMap { x in covers(x, y) ? PixelPoint(x: x - reach, y: y - reach) : nil } }
+    }
+}
+
+/// What drawing does to a pixel. The result only depends on how the pixel looked before the stroke,
+/// so a stroke that crosses itself changes nothing twice.
+nonisolated struct Ink {
+    enum Effect {
+        case color(RGBA)
+        case erase
+        /// Leaves gaps in a regular pattern. The level counts how many of four pixels are drawn.
+        case dither(RGBA, level: Int)
+        case shade(PaletteSteps, lighter: Bool)
+    }
+
+    var effect: Effect
+    var locksAlpha = false
+
+    func result(over old: RGBA, x: Int, y: Int) -> RGBA {
+        if locksAlpha, old.a == 0 { return old }
+        var new = switch effect {
+        case .color(let color): color.over(old)
+        case .erase: RGBA.clear
+        case .dither(let color, let level): Self.isDithered(x, y, level: level) ? color.over(old) : old
+        case .shade(let steps, let lighter): steps.step(from: old, lighter: lighter)
+        }
+        if locksAlpha {
+            guard new.a > 0 else { return old }
+            new.a = old.a
+        }
+        return new
+    }
+
+    static func isDithered(_ x: Int, _ y: Int, level: Int) -> Bool {
+        let order = (y & 1 == 0) ? (x & 1 == 0 ? 0 : 2) : (x & 1 == 0 ? 3 : 1)
+        return order < level
+    }
+}
+
+/// Repeats drawing on the other side of the tile.
+nonisolated struct Symmetry: Hashable, Sendable {
+    var isHorizontal = false
+    var isVertical = false
+    var tileSize = 16
+
+    var isActive: Bool { isHorizontal || isVertical }
+
+    /// The point itself and its reflections across the middle of its tile.
+    func copies(of point: PixelPoint, brushSize: Int = 1) -> [PixelPoint] {
+        guard isActive else { return [point] }
+        // Even brushes reach one pixel further right than left.
+        let extra = brushSize % 2 == 0 ? 1 : 0
+        func reflected(_ value: Int) -> Int { value - 2 * value.wrapped(tileSize) + tileSize - 1 - extra }
+        var result = [point]
+        if isHorizontal { result.append(PixelPoint(x: reflected(point.x), y: point.y)) }
+        if isVertical { result += result.map { PixelPoint(x: $0.x, y: reflected($0.y)) } }
+        return result
+    }
+}
+
+/// A freehand stroke that grows while a finger moves. Only the new part is drawn each time.
+nonisolated struct PixelStroke {
+    let base: PixelImage
+    let region: PixelRegion
+    let ink: Ink
+    var tip: BrushTip
+    /// Lines of single pixels lose the corners that make them look thick.
+    let isThin: Bool
+    let symmetry: Symmetry
+
+    /// The last two pixels of a thin line, to notice the corner that a turn leaves behind.
+    private var trail: [PixelPoint] = []
+    /// How often a thin line covers a pixel.
+    private var visits: [PixelPoint: Int] = [:]
+
+    init(base: PixelImage, region: PixelRegion, ink: Ink, tip: BrushTip = BrushTip(), isThin: Bool = true, symmetry: Symmetry = Symmetry()) {
+        (self.base, self.region, self.ink, self.tip, self.isThin, self.symmetry) = (base, region, ink, tip, isThin, symmetry)
+    }
+
+    var last: PixelPoint? { trail.last }
+
+    /// Continues the stroke with a straight line to a pixel.
+    mutating func add(_ point: PixelPoint, to image: inout PixelImage) {
+        let line = trail.last.map { Array(PixelImage.line(from: $0, to: point).dropFirst()) } ?? [point]
+        guard !line.isEmpty else { return }
+        if isThin {
+            for next in line { addThin(next, to: &image) }
+        } else {
+            image.stamp(line, tip: tip, ink: ink, symmetry: symmetry, over: base, in: region)
+            trail = [point]
+        }
+    }
+
+    private mutating func addThin(_ point: PixelPoint, to image: inout PixelImage) {
+        if trail.count == 2, Self.isCorner(trail[0], trail[1], point) {
+            for copy in symmetry.copies(of: trail[1]) {
+                guard let place = region.place(copy.x, copy.y), let count = visits[place] else { continue }
+                visits[place] = count > 1 ? count - 1 : nil
+                if count == 1 { image[place.x, place.y] = base[place.x, place.y] }
+            }
+            trail.removeLast()
+        }
+        for copy in symmetry.copies(of: point) {
+            guard let place = region.place(copy.x, copy.y) else { continue }
+            visits[place, default: 0] += 1
+            image[place.x, place.y] = ink.result(over: base[place.x, place.y], x: place.x, y: place.y)
+        }
+        trail = trail.suffix(1) + [point]
+    }
+
+    /// Whether the middle pixel only fills the corner of a diagonal step.
+    static func isCorner(_ before: PixelPoint, _ middle: PixelPoint, _ after: PixelPoint) -> Bool {
+        (before.x == middle.x || before.y == middle.y) && (after.x == middle.x || after.y == middle.y)
+            && before.x != after.x && before.y != after.y
+    }
+}
+
 nonisolated extension PixelImage {
     /// All pixels on a straight line, both ends included.
     static func line(from a: PixelPoint, to b: PixelPoint) -> [PixelPoint] {
@@ -18,21 +179,6 @@ nonisolated extension PixelImage {
             if double >= dy { error += dy; x += sx }
             if double <= dx { error += dx; y += sy }
         }
-    }
-
-    /// Removes the corner pixels that make a thin freehand line look thick.
-    static func withoutCorners(_ points: [PixelPoint]) -> [PixelPoint] {
-        var result: [PixelPoint] = []
-        for point in points where result.last != point {
-            if result.count >= 2 {
-                let before = result[result.count - 2], corner = result[result.count - 1]
-                let isCorner = (before.x == corner.x || before.y == corner.y) && (point.x == corner.x || point.y == corner.y)
-                    && before.x != point.x && before.y != point.y
-                if isCorner { result.removeLast() }
-            }
-            result.append(point)
-        }
-        return result
     }
 
     static func outline(of shape: PixelShape, from a: PixelPoint, to b: PixelPoint, filled: Bool) -> [PixelPoint] {
@@ -55,67 +201,108 @@ nonisolated extension PixelImage {
         }
     }
 
+    /// The end of a line or shape when it should look regular: even steps for lines, equal sides for the others.
+    static func regularEnd(of shape: PixelShape, from a: PixelPoint, to b: PixelPoint) -> PixelPoint {
+        let dx = b.x - a.x, dy = b.y - a.y, long = max(abs(dx), abs(dy))
+        guard long > 0 else { return b }
+        if shape != .line { return PixelPoint(x: a.x + (dx < 0 ? -long : long), y: a.y + (dy < 0 ? -long : long)) }
+        // Slopes of 0, a half and 1 are made of steps that all have the same length.
+        let slope = Double(min(abs(dx), abs(dy))) / Double(long)
+        let short = slope < 0.25 ? 0 : slope < 0.75 ? (long + 1) / 2 - 1 : long
+        let width = abs(dx) >= abs(dy) ? long : short, height = abs(dx) >= abs(dy) ? short : long
+        return PixelPoint(x: a.x + (dx < 0 ? -width : width), y: a.y + (dy < 0 ? -height : height))
+    }
+
     private static func points(in rect: PixelRect, where isIncluded: (Int, Int) -> Bool) -> [PixelPoint] {
         (rect.y..<rect.maxY).flatMap { y in (rect.x..<rect.maxX).compactMap { isIncluded($0, y) ? PixelPoint(x: $0, y: y) : nil } }
     }
 
-    /// Draws square dots over what `base` shows, so that crossing a translucent stroke does not make it darker.
-    mutating func draw(_ points: [PixelPoint], size: Int, color: RGBA?, over base: PixelImage, in area: PixelRect) {
-        let area = area.intersection(bounds), width = width
-        guard !area.isEmpty else { return }
-        edit { out in
-            for point in points {
-                let left = point.x - (size - 1) / 2, top = point.y - (size - 1) / 2
-                for y in max(top, area.y)..<max(min(top + size, area.maxY), max(top, area.y)) {
-                    for x in max(left, area.x)..<max(min(left + size, area.maxX), max(left, area.x)) {
+    /// Draws a dot at every point, always over what `base` shows. Returns the part that may have changed.
+    @discardableResult
+    mutating func stamp(_ points: [PixelPoint], tip: BrushTip, ink: Ink, symmetry: Symmetry = Symmetry(), over base: PixelImage, in region: PixelRegion) -> PixelRect {
+        let points = symmetry.isActive ? points.flatMap { symmetry.copies(of: $0, brushSize: tip.size) } : points
+        guard let first = points.first else { return PixelRect(x: 0, y: 0, width: 0, height: 0) }
+        var low = first, high = first
+        for point in points {
+            low = PixelPoint(x: min(low.x, point.x), y: min(low.y, point.y))
+            high = PixelPoint(x: max(high.x, point.x), y: max(high.y, point.y))
+        }
+        let touched = PixelRect(from: low, to: high).expanded(by: tip.size / 2)
+        let area = (region.wraps ? region.area : touched.intersection(region.area)).intersection(bounds)
+        let offsets = tip.offsets, width = width, isInside = !region.wraps && region.mask == nil && touched.intersection(area) == touched
+        edit(in: area) { out in
+            base.pixels.withUnsafeBufferPointer { source in
+                for point in points {
+                    for offset in offsets {
+                        var x = point.x + offset.x, y = point.y + offset.y
+                        if !isInside {
+                            guard let place = region.place(x, y), area.contains(place.x, place.y) else { continue }
+                            (x, y) = (place.x, place.y)
+                        }
                         let index = y * width + x
-                        out[index] = color.map { $0.over(base.pixels[index]) } ?? .clear
+                        out[index] = ink.result(over: source[index], x: x, y: y)
                     }
                 }
             }
         }
+        return area
     }
 
-    /// Recolors the connected pixels that look the same as the one at the start.
-    mutating func fill(from start: PixelPoint, with color: RGBA, in area: PixelRect) {
-        let area = area.intersection(bounds), width = width
-        guard area.contains(start.x, start.y) else { return }
-        let old = self[start.x, start.y], new = color.over(old)
-        guard old != new else { return }
-        edit { out in
-            var stack = [start]
-            while let point = stack.popLast() {
-                guard area.contains(point.x, point.y), out[point.y * width + point.x] == old else { continue }
-                out[point.y * width + point.x] = new
-                stack.append(PixelPoint(x: point.x + 1, y: point.y))
-                stack.append(PixelPoint(x: point.x - 1, y: point.y))
-                stack.append(PixelPoint(x: point.x, y: point.y + 1))
-                stack.append(PixelPoint(x: point.x, y: point.y - 1))
-            }
-        }
-    }
+    // MARK: Turning and scaling
 
     func flipped(horizontally: Bool) -> PixelImage {
-        var out = pixels
-        for y in 0..<height {
-            for x in 0..<width { out[y * width + x] = self[horizontally ? width - 1 - x : x, horizontally ? y : height - 1 - y] }
-        }
-        return PixelImage(width: width, height: height, pixels: out)
+        let size = PixelSize(width: width, height: height)
+        return PixelImage(width: width, height: height, pixels: pixels.rearranged(size, to: size) {
+            PixelPoint(x: horizontally ? width - 1 - $0 : $0, y: horizontally ? $1 : height - 1 - $1)
+        })
     }
 
     /// Turned a quarter clockwise.
     var turned: PixelImage {
-        var out = [RGBA](repeating: .clear, count: pixels.count)
-        for y in 0..<width {
-            for x in 0..<height { out[y * height + x] = self[y, height - 1 - x] }
-        }
-        return PixelImage(width: height, height: width, pixels: out)
+        PixelImage(width: height, height: width, pixels: pixels.rearranged(PixelSize(width: width, height: height), to: PixelSize(width: height, height: width)) {
+            PixelPoint(x: $1, y: height - 1 - $0)
+        })
     }
 
-    /// The most used colors, most frequent first.
-    func dominantColors(limit: Int) -> [RGBA] {
-        var counts: [RGBA: Int] = [:]
-        for pixel in pixels where pixel.a > 0 { counts[pixel, default: 0] += 1 }
-        return counts.sorted { ($0.value, $1.key.r) > ($1.value, $0.key.r) }.prefix(limit).map(\.key)
+    /// Scaled without any smoothing.
+    func scaled(width newWidth: Int, height newHeight: Int) -> PixelImage {
+        guard newWidth != width || newHeight != height else { return self }
+        return PixelImage(width: newWidth, height: newHeight, pixels: pixels.rearranged(PixelSize(width: width, height: height), to: PixelSize(width: newWidth, height: newHeight)) {
+            PixelPoint(x: ($0 * 2 + 1) * width / (newWidth * 2), y: ($1 * 2 + 1) * height / (newHeight * 2))
+        })
+    }
+
+    /// Moves everything inside of an area. What leaves on one side comes back on the other.
+    mutating func shift(_ area: PixelRect, x dx: Int, y dy: Int) {
+        let area = area.intersection(bounds)
+        guard !area.isEmpty else { return }
+        let old = cropped(to: area), width = width
+        edit(in: area) { out in
+            for y in 0..<area.height {
+                for x in 0..<area.width {
+                    out[(area.y + (y + dy).wrapped(area.height)) * width + area.x + (x + dx).wrapped(area.width)] = old.pixels[y * area.width + x]
+                }
+            }
+        }
+    }
+}
+
+nonisolated struct PixelSize: Hashable, Sendable {
+    var width: Int
+    var height: Int
+}
+
+nonisolated extension Array {
+    /// Builds a grid from another one. `source` tells which old place a new place shows.
+    func rearranged(_ old: PixelSize, to new: PixelSize, source: (Int, Int) -> PixelPoint) -> [Element] {
+        var out: [Element] = []
+        out.reserveCapacity(new.width * new.height)
+        for y in 0..<new.height {
+            for x in 0..<new.width {
+                let place = source(x, y)
+                out.append(self[place.y * old.width + place.x])
+            }
+        }
+        return out
     }
 }

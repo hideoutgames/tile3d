@@ -15,6 +15,10 @@ struct SheetMenu: View {
             Section {
                 Button("Add Sheet", systemImage: "plus") { isAdding = true }
                 Button("Edit Sheet", systemImage: "pencil") { isEditing = true }
+                if editor.mode == .pixel {
+                    Button("Adjust Colors", systemImage: "slider.horizontal.3") { editor.pixels.beginAdjusting() }
+                    Toggle("Show Used Tiles", systemImage: "cube", isOn: Bindable(editor.pixels).showsUsedTiles)
+                }
             }
             Section {
                 Button("Apply to Layer", systemImage: "square.3.layers.3d.middle.filled") { editor.useActiveSheet(forWholeModel: false) }
@@ -42,6 +46,7 @@ struct SheetMenu: View {
         .buttonStyle(.plain)
         .accessibilityLabel(Text("Tile Sheet"))
         .accessibilityValue(editor.activeSheet?.name ?? "")
+        .menuOrder(.fixed)
         .sheet(isPresented: $isAdding) { AddSheetView(editor: editor) }
         .sheet(isPresented: $isEditing) {
             if let sheet = editor.activeSheet { EditSheetView(editor: editor, sheet: sheet) }

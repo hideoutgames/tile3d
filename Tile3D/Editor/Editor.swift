@@ -95,9 +95,10 @@ final class Editor {
     var projectBeforeChange: Project { openChange ?? document.project }
 
     private func registerUndo(_ before: Project) {
+        let memory = ProjectMemory(before, comparedTo: document.project)
         undoManager?.registerUndo(withTarget: self) { editor in
             let current = editor.document.project
-            editor.document.project = before
+            editor.document.project = memory.restored(from: current)
             editor.registerUndo(current)
             editor.validate()
         }
@@ -155,7 +156,9 @@ final class Editor {
     }
 
     func sceneFrame(camera: OrbitCamera, colors: CanvasColors, size: CGSize, isPreview: Bool) -> SceneFrame {
-        var frame = SceneFrame(project: project, camera: camera, plane: modeling.plane, isLit: CanvasSettings.shared.isLit, colors: colors)
+        let shown = mode == .pixel ? pixels.shownProject : project
+        var frame = SceneFrame(project: shown, camera: camera, plane: modeling.plane, isLit: CanvasSettings.shared.isLit, colors: colors)
+        if isPreview { pixels.decoratePreview(&frame) }
         if !isPreview { canvasController?.decorate(&frame, size: size) }
         return frame
     }
@@ -172,12 +175,12 @@ final class Editor {
     @ObservationIgnored private var cameraTask: Task<Void, Never>?
 
     /// Eases the camera to a new place.
-    func withCameraAnimation(_ change: (inout OrbitCamera) -> Void) {
-        let start = camera
+    func withCameraAnimation(_ camera: ReferenceWritableKeyPath<Editor, OrbitCamera> = \.camera, _ change: (inout OrbitCamera) -> Void) {
+        let start = self[keyPath: camera]
         var end = start
         change(&end)
         cameraTask?.cancel()
-        guard !UIAccessibility.isReduceMotionEnabled else { return camera = end }
+        guard !UIAccessibility.isReduceMotionEnabled else { return self[keyPath: camera] = end }
         let turn = remainder(end.yaw - start.yaw, 2 * .pi)
         cameraTask = Task {
             let began = ContinuousClock.now
@@ -190,7 +193,7 @@ final class Editor {
                 next.distance = start.distance + (end.distance - start.distance) * eased
                 next.target = simd_mix(start.target, end.target, SIMD3(repeating: eased))
                 next.coveredHeight = start.coveredHeight + (end.coveredHeight - start.coveredHeight) * eased
-                camera = next
+                self[keyPath: camera] = next
                 if t >= 1 { break }
                 try? await Task.sleep(for: .milliseconds(8))
             }

@@ -1,0 +1,203 @@
+import SwiftUI
+import UIKit
+
+/// Everything that floats on the flat sheet: selections with their handles, the brush below a pointer,
+/// marks on used tiles, and buttons for the neighbors of a tile.
+final class PixelOverlay {
+    var onStep: ((Int, Int) -> Void)?
+
+    private let used = CAShapeLayer()
+    private let swapLayer = CAShapeLayer()
+    private let selectionBack = CAShapeLayer()
+    private let selectionFront = CAShapeLayer()
+    private let lasso = CAShapeLayer()
+    private let handles = CAShapeLayer()
+    private let hover = CAShapeLayer()
+    private var steps: [(x: Int, y: Int, button: UIButton)] = []
+
+    /// Where the handles are on screen, with the corner of the selection that each one moves.
+    private var handlePlaces: [(handle: SelectionHandle, place: CGPoint, corner: CGPoint)] = []
+    private var outline: (mask: PixelMask, path: CGPath)?
+    private var usedTiles: (key: [AnyHashable], tiles: Set<PixelPoint>)?
+
+    func install(in view: UIView) {
+        for layer in [used, swapLayer, selectionBack, selectionFront, lasso, hover, handles] {
+            // Everything follows the fingers directly, so nothing may animate on its own.
+            layer.actions = Dictionary(uniqueKeysWithValues: ["path", "hidden", "lineWidth", "fillColor", "strokeColor", "bounds", "position"].map { ($0, NSNull()) })
+            layer.fillColor = nil
+            layer.lineJoin = .round
+            view.layer.addSublayer(layer)
+        }
+        for (layer, color, width) in [(selectionBack, UIColor.black, 2), (selectionFront, .white, 2), (hover, .white, 1.5)] as [(CAShapeLayer, UIColor, CGFloat)] {
+            layer.strokeColor = color.cgColor
+            layer.lineWidth = width
+        }
+        selectionFront.lineDashPattern = [6, 6]
+        for layer in [hover, handles] {
+            layer.shadowOpacity = 0.5
+            layer.shadowRadius = 1.5
+            layer.shadowOffset = .zero
+        }
+        handles.fillColor = UIColor.white.cgColor
+        handles.lineWidth = 2
+        lasso.lineWidth = 2
+        swapLayer.lineWidth = 3
+        for (x, y, symbol, name) in [(-1, 0, "chevron.left", "Tile to the Left"), (1, 0, "chevron.right", "Tile to the Right"), (0, -1, "chevron.up", "Tile Above"), (0, 1, "chevron.down", "Tile Below")] as [(Int, Int, String, LocalizedStringResource)] {
+            var configuration = UIButton.Configuration.glass()
+            configuration.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold))
+            configuration.baseForegroundColor = .label
+            configuration.cornerStyle = .capsule
+            let button = UIButton(configuration: configuration, primaryAction: UIAction { [weak self] _ in self?.onStep?(x, y) })
+            button.accessibilityLabel = String(localized: name)
+            button.bounds = CGRect(x: 0, y: 0, width: 44, height: 44)
+            button.isHidden = true
+            view.addSubview(button)
+            steps.append((x, y, button))
+        }
+    }
+
+    // MARK: Updating
+
+    func update(for view: PixelCanvasView, sheet: Sheet) {
+        let controller = view.controller, accent = view.tintColor.cgColor
+        let transform = view.pixelTransform
+
+        showUsedTiles(controller.showsUsedTiles ? sheet : nil, in: view)
+
+        swapLayer.isHidden = controller.swapSource == nil
+        if let tile = controller.swapSource {
+            swapLayer.strokeColor = accent
+            swapLayer.path = CGPath(rect: view.rect(sheet.area(ofTile: tile)), transform: nil)
+        }
+
+        let selection = controller.selection
+        for layer in [selectionBack, selectionFront] { layer.isHidden = selection == nil }
+        if let selection {
+            if outline?.mask != selection { outline = (selection, selection.outline) }
+            let path = outline?.path.transformed(by: transform)
+            selectionBack.path = path
+            selectionFront.path = path
+        } else {
+            outline = nil
+        }
+        march(selection != nil)
+
+        lasso.isHidden = controller.lassoPath.isEmpty
+        if let first = controller.lassoPath.first {
+            let path = CGMutablePath()
+            func middle(_ point: PixelPoint) -> CGPoint { CGPoint(x: CGFloat(point.x) + 0.5, y: CGFloat(point.y) + 0.5).applying(transform) }
+            path.move(to: middle(first))
+            for point in controller.lassoPath.dropFirst() { path.addLine(to: middle(point)) }
+            lasso.path = path
+            lasso.strokeColor = accent
+        }
+
+        placeHandles(around: controller.tool.selects && controller.isDrawable && controller.lassoPath.isEmpty ? selection : nil, in: view, accent: accent)
+        placeSteps(sheet, in: view)
+    }
+
+    private func march(_ isActive: Bool) {
+        guard isActive, !UIAccessibility.isReduceMotionEnabled else { return selectionFront.removeAllAnimations() }
+        guard selectionFront.animation(forKey: "march") == nil else { return }
+        let march = CABasicAnimation(keyPath: "lineDashPhase")
+        march.fromValue = 0
+        march.toValue = -12
+        march.duration = 0.7
+        march.repeatCount = .infinity
+        selectionFront.add(march, forKey: "march")
+    }
+
+    // MARK: Used tiles
+
+    /// A small corner on every tile that the model shows.
+    private func showUsedTiles(_ sheet: Sheet?, in view: PixelCanvasView) {
+        used.isHidden = sheet == nil
+        guard let sheet else { return }
+        let project = view.editor.project
+        let key = project.layers.map { AnyHashable($0.mesh.revision) } + [sheet.id, sheet.tileSize, sheet.width, sheet.height]
+        if usedTiles?.key != key { usedTiles = (key, project.usedTiles(of: sheet)) }
+        let path = CGMutablePath(), side = min(CGFloat(sheet.tileSize) * view.scale * 0.3, 14)
+        for tile in usedTiles?.tiles ?? [] {
+            let frame = view.rect(sheet.area(ofTile: tile))
+            guard frame.intersects(view.bounds) else { continue }
+            path.addLines(between: [CGPoint(x: frame.minX, y: frame.minY), CGPoint(x: frame.minX + side, y: frame.minY), CGPoint(x: frame.minX, y: frame.minY + side)])
+            path.closeSubpath()
+        }
+        used.path = path
+        used.fillColor = view.tintColor.cgColor
+        used.strokeColor = UIColor.white.cgColor
+        used.lineWidth = side > 8 ? 1 : 0
+    }
+
+    // MARK: Handles
+
+    private func placeHandles(around selection: PixelMask?, in view: PixelCanvasView, accent: CGColor) {
+        handles.isHidden = selection == nil
+        guard let selection else { return handlePlaces = [] }
+        let frame = view.rect(selection.bounds)
+        // They sit a little outside, so that a small selection can still be grabbed in the middle.
+        let place = frame.insetBy(dx: -9, dy: -9)
+        let allowed = SelectionHandle.all.filter { handle in
+            let isCorner = handle.x != 0 && handle.y != 0
+            if min(frame.width, frame.height) < 32 { return handle == SelectionHandle(x: 1, y: 1) }
+            return isCorner || (handle.x == 0 ? frame.width : frame.height) > 90
+        }
+        func point(_ handle: SelectionHandle, on rect: CGRect) -> CGPoint {
+            CGPoint(x: rect.midX + CGFloat(handle.x) * rect.width / 2, y: rect.midY + CGFloat(handle.y) * rect.height / 2)
+        }
+        handlePlaces = allowed.map { ($0, point($0, on: place), point($0, on: frame)) }
+        let path = CGMutablePath()
+        for (_, place, _) in handlePlaces { path.addEllipse(in: CGRect(x: place.x - 6, y: place.y - 6, width: 12, height: 12)) }
+        handles.path = path
+        handles.strokeColor = accent
+    }
+
+    func handle(at point: CGPoint) -> (handle: SelectionHandle, corner: CGPoint)? {
+        handlePlaces.map { ($0, hypot($0.place.x - point.x, $0.place.y - point.y)) }.filter { $0.1 < 22 }
+            .min { $0.1 < $1.1 }.map { ($0.0.handle, $0.0.corner) }
+    }
+
+    // MARK: Neighbors
+
+    private func placeSteps(_ sheet: Sheet, in view: PixelCanvasView) {
+        let controller = view.controller, isBusy = view.touch.action != .idle
+        let frame = controller.focus.map { view.rect(sheet.area(ofTile: $0)) } ?? .zero, area = view.clearArea.insetBy(dx: -34, dy: -34)
+        for (x, y, button) in steps {
+            let place = CGPoint(
+                x: x == 0 ? frame.midX : x < 0 ? frame.minX - 34 : frame.maxX + 34,
+                y: y == 0 ? frame.midY : y < 0 ? frame.minY - 34 : frame.maxY + 34)
+            let isShown = controller.canStep(x: x, y: y) && !isBusy && area.contains(place)
+            if button.isHidden == isShown { button.isHidden = !isShown }
+            button.center = place
+        }
+    }
+
+    // MARK: Hover
+
+    /// Shows exactly the pixels that a touch would change.
+    func showHover(at point: PixelPoint, in view: PixelCanvasView) {
+        let controller = view.controller, region = controller.region(from: point)
+        let isBrush = controller.tool.isFreehand && !controller.isPicking
+        let tip = isBrush ? BrushTip(size: controller.brushSize, isRound: controller.isRound) : BrushTip()
+        var pixels = tip.offsets.map { PixelPoint(x: point.x + $0.x, y: point.y + $0.y) }
+        if isBrush, controller.symmetry.isActive {
+            pixels = controller.symmetry.copies(of: point, brushSize: tip.size).flatMap { copy in tip.offsets.map { PixelPoint(x: copy.x + $0.x, y: copy.y + $0.y) } }
+        }
+        let places = Set(pixels.compactMap { region.place($0.x, $0.y) })
+        guard let first = places.first else { return hideHover() }
+        let area = places.reduce(PixelRect(x: first.x, y: first.y, width: 1, height: 1)) { $0.union(PixelRect(x: $1.x, y: $1.y, width: 1, height: 1)) }
+        let bits = (area.y..<area.maxY).flatMap { y in (area.x..<area.maxX).map { places.contains(PixelPoint(x: $0, y: y)) } }
+        hover.isHidden = false
+        hover.path = PixelMask(area, bits: bits)?.outline.transformed(by: view.pixelTransform)
+        hover.fillColor = isBrush && controller.tool.usesColor ? controller.color.cgColor : nil
+    }
+
+    func hideHover() { hover.isHidden = true }
+}
+
+private extension CGPath {
+    func transformed(by transform: CGAffineTransform) -> CGPath {
+        var transform = transform
+        return copy(using: &transform) ?? self
+    }
+}
