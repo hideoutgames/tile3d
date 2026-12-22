@@ -362,6 +362,37 @@ struct AnimationControllerTests {
         #expect(editor.project.clips.first?.keyFrames == [0, 6])
     }
 
+    @Test func mirroringAPulledHandCopiesTheWholeArm() throws {
+        let editor = editor(), animation = editor.animation!
+        let arm = Humanoid.bone("Upper Arm.L", in: editor.project), other = Humanoid.bone("Upper Arm.R", in: editor.project)
+        guard case .bone(let id) = Humanoid.bone("Forearm.L", in: editor.project) else { return }
+        let hand = try #require(editor.project.skeleton.bone(id)).tail
+        step(editor) {
+            animation.beginStroke(touch(hand, editor))
+            animation.moveStroke(touch(hand, editor, moved: CGPoint(x: 30, y: -90)))
+            animation.endStroke()
+        }
+        #expect(animation.canMirrorSelection)
+        step(editor) { animation.mirrorSelection() }
+        let clip = animation.shownClip
+        #expect(clip.pose(of: other, at: 0).matches(clip.pose(of: arm, at: 0).mirrored))
+        #expect(!clip.pose(of: other, at: 0).isRest)
+    }
+
+    @Test func aCopiedPoseAlsoBringsPartsBackToRest() {
+        let editor = editor(), animation = editor.animation!
+        animation.copyPose()
+        #expect(animation.canPastePose)
+        animation.select(Humanoid.bone("Head", in: editor.project))
+        animation.setTime(4)
+        step(editor) { animation.addKey() }
+        animation.setTime(8)
+        step(editor) { animation.pastePose() }
+        // Only the head has ever moved, so only the head gets a key.
+        #expect(animation.shownClip.tracks.count == 1)
+        #expect(animation.shownClip.keyFrames == [0, 4, 8])
+    }
+
     @Test func draggingKeysIsOneUndoStep() {
         let editor = editor(), animation = editor.animation!
         animation.setTime(6)

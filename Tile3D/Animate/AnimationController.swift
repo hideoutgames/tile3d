@@ -297,12 +297,16 @@ final class AnimationController: CanvasController {
         writeChanged([selection: .rest])
     }
 
-    /// The selected part with everything attached to it, as far as it has another side.
+    /// The whole arm or leg around the selected part, with the same parts on the other side.
     private var mirrorableSelection: [(from: TrackTarget, to: TrackTarget)] {
         guard let selection else { return [] }
+        let project = editor.project
         var targets = [selection]
-        if case .bone(let id) = selection { targets += editor.project.skeleton.descendants(of: id).map { .bone($0) } }
-        return targets.compactMap { target in editor.project.counterpart(of: target).map { (target, $0) } }
+        if case .bone(var top) = selection {
+            while let parent = project.skeleton.bone(top)?.parent, project.counterpart(of: .bone(parent)) != nil { top = parent }
+            targets = ([top] + project.skeleton.descendants(of: top)).map { .bone($0) }
+        }
+        return targets.compactMap { target in project.counterpart(of: target).map { (target, $0) } }
     }
 
     var canMirrorSelection: Bool { !mirrorableSelection.isEmpty }
