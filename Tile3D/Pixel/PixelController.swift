@@ -56,6 +56,8 @@ final class PixelController: CanvasController {
     }
     /// There is not enough room for everything in one row.
     var isNarrow = false
+    /// Where the panels at the trailing edge begin that were switched on, in the window.
+    var sidePanelEdge: CGFloat?
     var activeLayerID: UUID?
     /// The tile being worked on. Everything else is dimmed and protected.
     var focus: PixelPoint? {

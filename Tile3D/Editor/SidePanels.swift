@@ -35,6 +35,7 @@ struct SidePanels: View {
             }
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+        .onChange(of: frames.map(\.minX).min().map { $0 + frame.minX }, initial: true) { editor.pixels.sidePanelEdge = $1 }
         .animation(.snappy(duration: 0.28), value: kinds)
         .animation(.snappy(duration: 0.28), value: modePanel)
         .animation(.snappy(duration: 0.28), value: settings.foldsPanels)
@@ -56,7 +57,7 @@ struct SidePanels: View {
         switch kind {
         case .layers:
             let rows = editor.mode == .pixel ? editor.pixels.sheet?.layers.count ?? 1 : editor.project.layers.count + editor.project.objects.count
-            let ideal = editor.mode == .pixel ? CGFloat(rows) * 57 + 118 : CGFloat(rows) * 44 + 54
+            let ideal = editor.mode == .pixel ? CGFloat(rows) * 44 + 108 : CGFloat(rows) * 44 + 54
             return PanelLayout.Height(least: 170, ideal: min(max(ideal, 170), 420))
         case .library:
             return PanelLayout.Height(least: 230, ideal: 460)

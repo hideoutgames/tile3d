@@ -195,7 +195,7 @@ enum Checkerboard {
     /// No square may look smaller than this many points, or it would flicker while zooming.
     nonisolated static let smallestSide: CGFloat = 6
 
-    nonisolated static func shades(isDark: Bool) -> (light: CGFloat, dark: CGFloat) { isDark ? (0.25, 0.20) : (0.97, 0.88) }
+    nonisolated static func shades(isDark: Bool) -> (light: CGFloat, dark: CGFloat) { isDark ? (0.34, 0.29) : (0.96, 0.89) }
 
     /// How many sheet pixels a square covers. The squares fit evenly into a tile, so all tiles look alike,
     /// and they double in size until they are large enough on screen.

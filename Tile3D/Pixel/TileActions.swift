@@ -85,14 +85,16 @@ nonisolated extension Project {
             sheets[index].layers[layer].image.stamp(one, x: second.x, y: second.y)
         }
         let offset = SIMD2(Float(second.x - first.x), Float(second.y - first.y))
-        for layer in layers.indices {
-            for face in layers[layer].mesh.faces.indices where layers[layer].mesh.faces[face].sheet == sheet.id {
-                let area = layers[layer].mesh.faces[face].pixelArea
-                // Faces that show more than one tile have no other place to go.
-                let move = area.intersection(first) == area ? offset : area.intersection(second) == area ? -offset : nil
-                guard let move else { continue }
-                layers[layer].mesh.update(face: face) { face in
-                    for corner in 0..<face.count { face.setUV(face.uv(at: corner) + move, at: corner) }
+        for object in objects.indices {
+            for layer in objects[object].layers.indices {
+                for (index, face) in objects[object].layers[layer].mesh.faces.enumerated() where face.sheet == sheet.id {
+                    let area = face.pixelArea
+                    // Faces that show more than one tile have no other place to go.
+                    let move = area.intersection(first) == area ? offset : area.intersection(second) == area ? -offset : nil
+                    guard let move else { continue }
+                    objects[object].layers[layer].mesh.update(face: index) { face in
+                        for corner in 0..<face.count { face.setUV(face.uv(at: corner) + move, at: corner) }
+                    }
                 }
             }
         }

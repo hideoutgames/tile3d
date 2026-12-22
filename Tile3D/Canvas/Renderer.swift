@@ -167,7 +167,7 @@ final class Renderer {
         let key = SolidKey(
             parts: scene.parts.map { .init(mesh: project.layers[$0.layer].mesh.revision, matrix: $0.uniforms.transform) },
             joints: scene.parts.contains { $0.mesh.hasJoints } ? joints : [],
-            sheets: project.sheets.map(\.contentKey), light: light)
+            sheets: project.sheets.map { textures[$0.id]?.texture.shape }, light: light)
         shadows.update(for: key, height: bounds.high.y - ground, commands: commands) { drawShape(of: scene, on: $0, tiles: $1, cutouts: $2) }
         var uniforms = uniforms(for: scene, window: mapWindow, width: mapWidth, height: mapHeight, lineScale: 1)
         scene.occlusion.update(

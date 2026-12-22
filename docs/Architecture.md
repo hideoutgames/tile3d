@@ -29,11 +29,13 @@ A `SceneFrame` describes one image with values only, and `Renderer` draws it whe
 
 ## Pixels
 
-`PixelImage` remembers where its latest edits were. The merged layers of a sheet, the textures and the undo history all use this, so a stroke only costs as much as the pixels it touches. `ProjectMemory` is what an undo step keeps: the old project without the pictures, and only the changed part of each picture.
+`PixelImage` remembers where its latest edits were. The merged layers of a sheet, the textures and the undo history all use this, so a stroke only costs as much as the pixels it touches. `ProjectMemory` is what an undo step keeps: the old project, with only the changed parts of its pictures and meshes.
 
-While something is drawn, the result lives in `PixelController`, not in the project. `shownProject` is what the canvas and the model show. The project changes once, when the finger lifts.
+While something is drawn, the result lives in `PixelController`, not in the project. `shownProject` is what the canvas and the model show. The project changes once, when the finger lifts. `tool` is what a finger does, and `drawingTool` is what the Pencil draws with. They differ while the move tool is active, because then fingers never change a pixel.
 
-On the model, `Surface` finds the face below a finger, and the brush unfolds the faces around it into its own plane. `SurfaceStroke` keeps what was painted on each face, so the same stroke can be repeated on tiles that no other face shows.
+`PixelStageView` holds two canvases of the same size, the flat sheet and the model. The one in the corner is only shown smaller, so both can trade places at any time. Both look through the camera of the editor.
+
+On the model, `Surface` finds the face below a finger in any object, and the brush unfolds the faces around it into its own plane. `SurfaceStroke` keeps what was painted on each face, so the same stroke can be repeated on tiles that no other face shows.
 
 `SheetCanvasView` picks tiles. `PixelCanvasView` is for drawing, and one shader draws everything flat.
 

@@ -53,6 +53,33 @@ struct SpeedTests {
         }
     }
 
+    /// Work that happens besides drawing: saving, small pictures, undo and finding what a finger touches.
+    @Test func everythingElse() throws {
+        for (name, project) in Self.models {
+            func measure(_ what: String, _ work: () throws -> Void) rethrows {
+                var times: [Double] = []
+                for _ in 0..<9 {
+                    let start = ContinuousClock.now
+                    try work()
+                    times.append((ContinuousClock.now - start) / .milliseconds(1))
+                }
+                report("\(name), \(what): \(number(times.sorted()[4])) ms")
+            }
+            measure("picture for the main menu") { _ = Renderer.thumbnail(of: project) }
+            measure("picture of a layer") { _ = Renderer.thumbnail(of: project, size: 80) }
+            try measure("writing the file") { _ = try ProjectPackage.write(project) }
+            let editor = Editor(document: ProjectDocument(project: project))
+            editor.undoManager = UndoManager()
+            editor.undoManager?.groupsByEvent = false
+            measure("moving a point as one step") {
+                editor.undoManager?.beginUndoGrouping()
+                editor.changeMesh { $0.updateVertices([0]) { $1.position.y += 0.01 } }
+                editor.undoManager?.endUndoGrouping()
+            }
+            measure("undo") { editor.undo() }
+        }
+    }
+
     /// The whole editor on screen, the way a person sees it.
     @Test func editorOnScreen() async throws {
         let window = try #require(window), before = window.rootViewController, settings = CanvasSettings.shared
