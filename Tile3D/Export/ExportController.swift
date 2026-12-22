@@ -53,6 +53,9 @@ final class ExportController: CanvasController {
     var clipFrame = 0.0
     var turnsClip = false
 
+    /// There is nothing to edit, so fingers only move the view.
+    var editsOnlyWhereGrabbed: Bool { true }
+
     // MARK: Objects
 
     /// Everything that can be exported by itself.
@@ -78,10 +81,12 @@ final class ExportController: CanvasController {
         }
     }
 
-    /// The part of the scene that is exported, right where it is.
+    /// The part of the scene that is exported, right where it is. The animations to choose from are those of its active object.
     var project: Project {
-        guard case .object(let id) = subject else { return editor.project }
-        return editor.project.focusing(on: id).solo
+        let project = editor.project
+        if case .object(let id) = subject { return project.focusing(on: id).solo }
+        guard project.clips.isEmpty, let moving = objects.first(where: { !$0.clips.isEmpty }) else { return project }
+        return project.focusing(on: moving.id)
     }
 
     var exportedObjects: [SceneObject] { project.objects.filter(\.hasVisibleTiles) }
@@ -90,14 +95,20 @@ final class ExportController: CanvasController {
     var isEmpty: Bool { objects.isEmpty }
 
     var plan: RenderPlan {
-        let clip = editor.project.clipIndex(clipID).map { clips[$0] }
-        return RenderPlan(kind: kind, settings: render, clip: clip, clipFrame: clipFrame, turnsClip: turnsClip)
+        let project = project, clip = project.clips.first { $0.id == clipID }
+        var plan = RenderPlan(kind: kind, settings: render, clip: clip, clipFrame: clipFrame, turnsClip: turnsClip)
+        if clip != nil {
+            for object in project.objects where object.id != project.activeObjectID && object.isVisible {
+                plan.otherClips[object.id] = editor.animation.clip(of: object)
+            }
+        }
+        return plan
     }
 
     init(editor: Editor) { self.editor = editor }
 
     func decorate(_ frame: inout SceneFrame, size: CGSize) {
-        if case .object = subject { frame.project = project }
+        frame.project = project
         guard tab == .render else { return }
         frame.overlay = SceneOverlay()
         let plan = plan
@@ -144,6 +155,16 @@ final class ExportController: CanvasController {
         return max(simd_distance(camera.target, fittedCamera.target), abs(camera.distance - fittedCamera.distance)) < camera.distance * 0.001
     }
 
+    /// Changes whenever the view turns or a finger lands or lifts.
+    var turning: [Float] { [editor.camera.yaw, editor.camera.pitch, Float(editor.canvasFingers)] }
+
+    /// After a turn, another side of the model needs a little more or less room. Whoever zooms or moves decides for themselves.
+    func keepFitted() {
+        guard tab == .render, editor.canvasFingers == 0, isFitted, let fittedCamera else { return }
+        let camera = editor.camera
+        if abs(camera.yaw - fittedCamera.yaw) + abs(camera.pitch - fittedCamera.pitch) > 1e-3 { fitPicture() }
+    }
+
     /// Called when the frame on the canvas gets a new place or shape.
     func place(_ area: CGRect, in size: CGSize) {
         guard area != pictureArea || size != canvasSize else { return }
@@ -175,13 +196,14 @@ final class ExportController: CanvasController {
 
     /// Puts the whole model in the middle of the picture, with room for everything it does.
     func fitPicture(from turn: (inout OrbitCamera) -> Void = { _ in }) {
-        guard let bounds = project.bounds, pictureArea.width > 1 else { return }
-        let middle = (bounds.min + bounds.max) / 2, plan = plan, clip = plan.clip
-        var points = project.outerPoints(plan.moments.map { moment in { clip?.pose(of: $0, at: moment) ?? .rest } })
+        let project = project
+        guard let bounds = project.sceneBounds, pictureArea.width > 1 else { return }
+        let middle = (bounds.min + bounds.max) / 2
+        var points = project.outerPoints(at: plan.moments(of: project.activeObjectID))
         if kind != .picture { points = (0..<16).flatMap { step in points.map { middle + ($0 - middle).turned(by: Float(step) / 16 * 2 * .pi) } } }
         editor.withCameraAnimation { camera in
             turn(&camera)
-            camera.fit(points, around: middle, into: pictureArea.insetBy(dx: pictureArea.width * 0.1, dy: pictureArea.height * 0.1), of: canvasSize)
+            camera.compose(points, around: middle, in: pictureArea.insetBy(dx: pictureArea.width * 0.1, dy: pictureArea.height * 0.1), of: canvasSize)
             fittedCamera = camera
         }
         fitEnd = .now + 0.35

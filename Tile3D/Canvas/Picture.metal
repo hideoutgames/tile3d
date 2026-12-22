@@ -127,3 +127,9 @@ fragment float4 checkerFragment(FullscreenVaryings in [[stage_in]], constant flo
     int2 cell = int2(floor((in.position.xy - area.xy) / area.z));
     return colors[(cell.x + cell.y) & 1];
 }
+
+/// Fills the screen with an image that has fewer pixels.
+fragment half4 enlargeFragment(FullscreenVaryings in [[stage_in]], constant float2 &size [[buffer(0)]], texture2d<half> image [[texture(0)]]) {
+    constexpr sampler linearSampler(filter::linear, address::clamp_to_edge);
+    return image.sample(linearSampler, in.position.xy / size);
+}

@@ -35,30 +35,17 @@ enum Look {
     }
 
     /// Prepares everything that the canvas shows.
-    static func encode(_ frame: SceneFrame, width: Int = 1210, height: Int = 834, scale: Int = 2) throws -> (texture: any MTLTexture, commands: any MTLCommandBuffer) {
-        let renderer = try #require(Renderer.pictures)
-        let commands = try #require(renderer.makeCommandBuffer()), pipelines = renderer.pipelines
-        let width = width * scale, height = height * scale
-        let color = try #require(pipelines.texture(Renderer.colorFormat, width: width, height: height, usage: .renderTarget, storage: .memoryless, samples: Renderer.sampleCount))
-        let depth = try #require(pipelines.texture(Renderer.depthFormat, width: width, height: height, usage: .renderTarget, storage: .memoryless, samples: Renderer.sampleCount))
-        let result = try #require(pipelines.texture(Renderer.colorFormat, width: width, height: height, storage: .shared))
-        renderer.draw(frame, size: CGSize(width: width, height: height), scale: Float(scale), commands: commands) {
-            let pass = MTLRenderPassDescriptor()
-            pass.colorAttachments[0].texture = color
-            pass.colorAttachments[0].resolveTexture = result
-            pass.colorAttachments[0].loadAction = .dontCare
-            pass.colorAttachments[0].storeAction = .multisampleResolve
-            pass.depthAttachment.texture = depth
-            pass.depthAttachment.loadAction = .clear
-            pass.depthAttachment.clearDepth = 1
-            pass.depthAttachment.storeAction = .dontCare
-            return pass
-        }
+    static func encode(
+        _ frame: SceneFrame, width: Int = 1210, height: Int = 834, scale: Int = 2, detail: ImageDetail = .full
+    ) throws -> (texture: any MTLTexture, commands: any MTLCommandBuffer) {
+        let renderer = try #require(Renderer.pictures), commands = try #require(renderer.makeCommandBuffer())
+        let result = try #require(renderer.pipelines.texture(Renderer.colorFormat, width: width * scale, height: height * scale, storage: .shared))
+        renderer.draw(frame, size: CGSize(width: width * scale, height: height * scale), scale: Float(scale), detail: detail, commands: commands) { result }
         return (result, commands)
     }
 
-    static func canvas(_ frame: SceneFrame, width: Int = 1210, height: Int = 834, scale: Int = 2) throws -> PixelImage {
-        let (texture, commands) = try encode(frame, width: width, height: height, scale: scale)
+    static func canvas(_ frame: SceneFrame, width: Int = 1210, height: Int = 834, scale: Int = 2, detail: ImageDetail = .full) throws -> PixelImage {
+        let (texture, commands) = try encode(frame, width: width, height: height, scale: scale, detail: detail)
         commands.commit()
         commands.waitUntilCompleted()
         #expect(commands.error == nil)
@@ -234,6 +221,32 @@ struct LookTests {
         #expect(try color(picture, below + away, frame.camera).a > 60)
     }
 
+    /// Bones of different objects have the same numbers, and still each object follows its own.
+    @Test func objectsFollowTheirOwnBones() throws {
+        var project = Look.cube()
+        var bone = 0
+        project.objects[0].skeleton = Skeleton()
+        bone = project.objects[0].skeleton.add(parent: nil, head: .zero, tail: .up)
+        project.objects[0].layers[0].mesh.updateVertices(0..<8) { $1.setWeight(1, of: bone) }
+        var friend = project.objects[0].copied(named: "Friend")
+        friend.transform(by: simd_float4x4(translation: SIMD3(3, 0, 0)))
+        project.objects.append(friend)
+        var frame = Look.frame(project, OrbitCamera(target: SIMD3(1.5, 1.5, 0), yaw: 0, pitch: 0, distance: 14))
+        frame.light.shadesGround = false
+        func isThere(_ x: Float, _ y: Float) throws -> Bool { try color(picture(frame), SIMD3(x, y, 0.5), frame.camera).a > 128 }
+        #expect(try isThere(0, 0.5) && isThere(3, 0.5) && !isThere(3, 2.5))
+
+        frame.apply { _ in .rest }
+        frame.objectPoses[friend.id] = { $0 == .bone(bone) ? Pose(translation: SIMD3(0, 2, 0)) : .rest }
+        #expect(try isThere(0, 0.5) && !isThere(3, 0.5) && isThere(3, 2.5))
+        frame.apply { $0 == .bone(bone) ? Pose(translation: SIMD3(0, 1, 0)) : .rest }
+        #expect(try !isThere(0, 0.2) && isThere(0, 1.5) && isThere(3, 2.5))
+        frame.objectTransforms[friend.id] = simd_float4x4(translation: SIMD3(0, -2, 0))
+        #expect(try isThere(0, 1.5) && isThere(3, 0.5) && !isThere(3, 2.5))
+        frame.project.objects[1].isVisible = false
+        #expect(try isThere(0, 1.5) && !isThere(3, 0.5))
+    }
+
     @Test func neighborsOnTheSheetNeverShowThrough() throws {
         var project = Project.starter()
         for size in [16, 18] {
@@ -284,6 +297,111 @@ struct LookTests {
         }
         let different = zip(pieces.pixels, whole.pixels).count { abs(Int($0.r) - Int($1.r)) > 12 || abs(Int($0.a) - Int($1.a)) > 12 }
         #expect(different < pieces.pixels.count / 200)
+    }
+}
+
+/// What makes the canvas fast must not change what it shows.
+@MainActor
+struct CanvasSpeedTests {
+    /// Everything that the graphics chip reads about a face.
+    private func faces(of mesh: SceneMesh, count: Int) -> [[UInt8]] {
+        let point = 16, corner = 28
+        return (0..<count).map { face in
+            Array(UnsafeRawBufferPointer(start: mesh.points.contents() + face * 4 * point, count: 4 * point))
+                + Array(UnsafeRawBufferPointer(start: mesh.corners.contents() + face * 4 * corner, count: 4 * corner))
+        }
+    }
+
+    /// The faces of every batch, in the order in which they are drawn.
+    private func order(of mesh: SceneMesh) -> [[UInt32]] {
+        let numbers = mesh.order.contents().assumingMemoryBound(to: UInt32.self)
+        return mesh.batches.flatMap { batch in [batch.solid, batch.cutouts].map { range in range.map { numbers[$0] } } }
+    }
+
+    @Test func smallEditsMatchANewMesh() throws {
+        let renderer = try #require(Renderer.pictures), commands = try #require(renderer.makeCommandBuffer())
+        let project = Look.garden()
+        let sheets = try project.sheets.map { ($0.id, try #require(SheetTexture($0, on: renderer.pipelines, commands: commands))) }
+        commands.commit()
+        let memory = FrameMemory(renderer.device)
+        var mesh = project.layers[0].mesh, last = try #require(SceneMesh(mesh, joints: [:], sheets: sheets, memory: memory))
+        let colors = project.sheets[0].id, garden = project.sheets[1].id
+        let edits: [(inout Mesh) -> Void] = [
+            { $0.setPosition(SIMD3(0.2, 3, 0.1), of: 5) },
+            { $0.update(face: 3) { $0.uv += 1 } },
+            { $0.update(face: 4) { $0.sheet = garden } },
+            { $0.update(face: 7) { $0.setTint(RGBA(r: 10, g: 20, b: 30, a: 255), at: 2) } },
+            { $0.setFace([SIMD3(9, 0, 0), SIMD3(10, 0, 0), SIMD3(10, 1, 0)], uv: Array(Look.tile(0, 0).prefix(3)), sheet: garden) },
+            { $0.setFace([SIMD3(9, 0, 2), SIMD3(10, 0, 2), SIMD3(10, 1, 2), SIMD3(9, 1, 2)], uv: Look.tile(2, 3), sheet: colors) },
+            { $0.flip([1, 2]) },
+            { $0.removeFaces([$0.faces.count - 1]) },
+            { $0.removeFaces([0, 20]) }
+        ]
+        for edit in edits {
+            edit(&mesh)
+            let new = try #require(SceneMesh(mesh, joints: [:], sheets: sheets, memory: memory, after: last))
+            let fresh = try #require(SceneMesh(mesh, joints: [:], sheets: sheets, memory: memory))
+            #expect(faces(of: new, count: mesh.faces.count) == faces(of: fresh, count: mesh.faces.count))
+            #expect(order(of: new) == order(of: fresh))
+            #expect(Set(new.glass.map(\.index)) == Set(fresh.glass.map(\.index)))
+            #expect(new.rest == fresh.rest)
+            last = new
+        }
+    }
+
+    @Test func weightsFollowSmallEdits() throws {
+        let renderer = try #require(Renderer.pictures), memory = FrameMemory(renderer.device)
+        var mesh = Look.cube().layers[0].mesh
+        mesh.updateVertices(mesh.vertices.indices) { $1.setWeight(1, of: 3) }
+        let last = try #require(SceneMesh(mesh, joints: [3: 0, 9: 1], sheets: [], memory: memory))
+        mesh.updateVertices([0]) { $1.setWeight(1, of: 9) }
+        let new = try #require(SceneMesh(mesh, joints: [3: 0, 9: 1], sheets: [], memory: memory, after: last))
+        let fresh = try #require(SceneMesh(mesh, joints: [3: 0, 9: 1], sheets: [], memory: memory))
+        func bytes(_ mesh: SceneMesh) throws -> [UInt8] { Array(UnsafeRawBufferPointer(start: try #require(mesh.influences).contents(), count: 6 * 4 * 24)) }
+        #expect(try bytes(new) == bytes(fresh))
+    }
+
+    /// Fewer pixels while the camera moves must not change where things are or how bright they look.
+    @Test func movingImagesMatchThoseAtRest() throws {
+        for project in [Look.castle(), Look.plaster()] {
+            var frame = Look.frame(project, Look.camera(project))
+            frame.overlay.showsGrid = true
+            frame.edgeOpacity = 0.14
+            func blocks(_ detail: ImageDetail) throws -> [Float] {
+                let picture = try Look.canvas(frame, width: 640, height: 480, detail: detail)
+                var sums = [Float](repeating: 0, count: 80 * 60)
+                for (index, pixel) in picture.pixels.enumerated() {
+                    sums[index / 1280 / 16 * 80 + index % 1280 / 16] += (Float(pixel.r) + Float(pixel.g) + Float(pixel.b)) / 3 / 256
+                }
+                return sums
+            }
+            let rest = try blocks(.full)
+            for detail in [ImageDetail(pixels: 0.75), ImageDetail(pixels: 0.6), ImageDetail(shadowSize: 1024)] {
+                let differences = try zip(blocks(detail), rest).map { abs($0 - $1) }
+                #expect(differences.reduce(0, +) / Float(differences.count) < 0.5)
+                #expect(differences.max()! < 12)
+            }
+        }
+    }
+
+    @Test func slowImagesGetLessDetail() {
+        var pace = CanvasPace(), camera = OrbitCamera(), time = 0.0
+        func draw(_ duration: Double, moves: Bool = true, pause: Double = 1 / 60.0) -> ImageDetail {
+            time += pause
+            if moves { camera.yaw += 0.01 }
+            let kind = pace.next(camera, at: time), detail = pace.detail(for: kind)
+            pace.add(duration, of: kind, between: 1 / 60.0)
+            return detail
+        }
+        #expect(draw(0.02) == .full)
+        for _ in 0..<Pace.count { #expect(draw(0.014) == .full) }
+        #expect(draw(0.014).pixels == 0.75)
+        // An image after a short rest has everything, and so does one in which only the model changes.
+        #expect(draw(0.01, pause: 0.12) == .full)
+        #expect(draw(0.003, moves: false).pixels == 1)
+        for _ in 0..<Pace.count * 3 { #expect(draw(0.005).pixels == 0.75) }
+        for _ in 0..<Pace.count { _ = draw(0.001) }
+        #expect(draw(0.001) == .full)
     }
 }
 
