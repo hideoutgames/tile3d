@@ -214,7 +214,7 @@ struct RenderTests {
         export.choose(clip: project.objects[0].clips[0].id)
         export.playsClip = false
         export.clipFrame = 3
-        #expect(Array(export.plan.otherClips.keys) == [friend.id])
+        #expect(Set(export.plan.clips.keys) == [project.objects[0].id, friend.id])
         export.place(area, in: size)
         try await Task.sleep(for: .milliseconds(450))
         let frame = editor.sceneFrame(camera: editor.camera, colors: Look.colors(), size: size, isPreview: false)
@@ -228,7 +228,7 @@ struct RenderTests {
 
         // Alone, only one of them is left.
         export.subject = .object(friend.id)
-        #expect(export.plan.otherClips.isEmpty && export.project.objects.count == 1)
+        #expect(Array(export.plan.clips.keys) == [friend.id] && export.project.objects.count == 1)
     }
 
     @Test func playingMovesTheMoment() {
