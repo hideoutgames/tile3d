@@ -135,7 +135,7 @@ private final class SkyCanvasView: MTKView, MTKViewDelegate {
             turn += (0.11 + spin) * step
         }
         var colors = CanvasColors(traitCollection)
-        colors.background = color
+        (colors.background, colors.sky, colors.ground) = (color, color, color)
         renderer?.draw(scene.frame(of: sky, size: bounds.size, time: isStill ? 0 : now - began, turn: turn, scroll: scroll, colors: colors), in: self)
     }
 }
@@ -143,10 +143,17 @@ private final class SkyCanvasView: MTKView, MTKViewDelegate {
 /// Arranges worlds and clouds in space so that they appear at their places on the screen.
 @MainActor
 final class SkyScene {
-    var isDark = false { didSet { if isDark != oldValue { clouds = [] } } }
+    var isDark = false {
+        didSet {
+            guard isDark != oldValue else { return }
+            cloud = nil
+            faces = []
+        }
+    }
 
-    /// A model with the camera that lets it fill a square view.
+    /// A model with a camera that shows it about as large as it will be on screen. From closer up, perspective would change its size.
     private struct Model {
+        static let share: CGFloat = 0.16
         var layers: [ModelLayer]
         var camera: OrbitCamera
 
@@ -154,11 +161,11 @@ final class SkyScene {
             guard let project else { return nil }
             layers = project.layers
             camera = SkyScene.view
-            camera.fit(project, space: 1)
+            let view = CGRect(x: 0, y: 0, width: 1000, height: 1000), border = view.width * (1 - Self.share) / 2
+            camera.fit(project.outerPoints([{ _ in .rest }]), into: view.insetBy(dx: border, dy: border), of: view.size)
         }
     }
 
-    private static let distance: Float = 40
     private static var view: OrbitCamera {
         var camera = OrbitCamera()
         camera.yaw = 0.55
@@ -167,70 +174,84 @@ final class SkyScene {
     }
 
     private var worlds: [StarterScene: Model] = [:]
-    private var clouds: [Model] = []
+    private var cloud: Model?
+    private var faces: [Face] = []
 
     func frame(of sky: Sky, size: CGSize, time: Double, turn: Float, scroll: CGFloat = 0, colors: CanvasColors) -> SceneFrame {
-        load(sky)
+        for world in sky.worlds where worlds[world.scene] == nil { worlds[world.scene] = Model(world.scene.open()) }
+        cloud = cloud ?? Model(Self.cloud(isDark: isDark))
+
         // Looking through a part of a much larger view keeps things near the edges from being distorted.
         let side = max(size.width, size.height) * 1.6
         let full = CGSize(width: side, height: side)
         let area = CGRect(x: (side - size.width) / 2, y: (side - size.height) / 2, width: size.width, height: size.height)
+        // The first world keeps its real size, because light and shadows are made for that.
+        let first = sky.worlds.first, distance = (first.flatMap { worlds[$0.scene]?.camera.distance } ?? 20) * Float(Model.share * side / (first?.size ?? 200))
         var camera = Self.view
         camera.target = .zero
-        camera.distance = Self.distance
+        camera.distance = distance
 
-        func place(_ point: CGPoint, _ depth: Float) -> SIMD3<Float> {
+        /// Moves a model to a point on the screen and to a size there, at some depth.
+        func matrix(_ model: Model, at point: CGPoint, depth: Float, size: CGFloat, turn: Float) -> simd_float4x4 {
             let ray = camera.ray(through: CGPoint(x: area.minX + point.x, y: area.minY + point.y), in: full)
-            return ray.point(at: Self.distance * depth / dot(ray.direction, -camera.back))
+            let place = ray.point(at: distance * depth / dot(ray.direction, -camera.back))
+            let scale = distance * depth / model.camera.distance * Float(size / side / Model.share)
+            return simd_float4x4(translation: place, rotation: simd_quatf(angle: turn, axis: .up), scale: SIMD3(repeating: scale))
+                * simd_float4x4(translation: -model.camera.target)
         }
 
         var project = Project.tileSet()
         project.layers = []
         project.sheets.append(Self.white)
         var transforms: [UUID: simd_float4x4] = [:]
-        func add(_ model: Model, at place: SIMD3<Float>, depth: Float, size: CGFloat, turn: Float) {
-            let scale = Self.distance * depth / model.camera.distance * Float(size / side)
-            let matrix = simd_float4x4(translation: place, rotation: simd_quatf(angle: turn, axis: .up), scale: SIMD3(repeating: scale))
-                * simd_float4x4(translation: -model.camera.target)
-            project.layers += model.layers
-            for layer in model.layers { transforms[layer.id] = matrix }
-        }
-
         for (index, world) in sky.worlds.enumerated() {
             guard let model = worlds[world.scene] else { continue }
             let bob = CGFloat(sin(time * 0.8 + Double(index) * 1.7)) * world.size * 0.008
-            add(model, at: place(CGPoint(x: world.center.x, y: world.center.y - scroll + bob), 1), depth: 1, size: world.size, turn: turn)
+            let place = matrix(model, at: CGPoint(x: world.center.x, y: world.center.y - scroll + bob), depth: 1, size: world.size, turn: turn)
+            project.layers += model.layers
+            for layer in model.layers { transforms[layer.id] = place }
         }
-        for (cloud, model) in zip(sky.clouds, clouds) {
-            // Clouds that leave on one side come back on the other.
-            let way = size.width + cloud.size * 1.4
-            let x = (cloud.start.x + cloud.size * 0.7 + cloud.speed * time).truncatingRemainder(dividingBy: way)
-            let shift = scroll * CGFloat(0.7 / max(cloud.depth, 1))
-            add(model, at: place(CGPoint(x: x - cloud.size * 0.7, y: cloud.start.y - shift), cloud.depth), depth: cloud.depth, size: cloud.size, turn: 0)
+
+        // Clouds are drawn like previews: they cast no shadows on the worlds.
+        var corners: [Vertex] = []
+        for item in sky.clouds {
+            guard let cloud else { break }
+            // The ones that leave on one side come back on the other.
+            let way = size.width + item.size * 1.4
+            let x = (item.start.x + item.size * 0.7 + item.speed * time).truncatingRemainder(dividingBy: way) - item.size * 0.7
+            let place = matrix(cloud, at: CGPoint(x: x, y: item.start.y - scroll * CGFloat(0.7 / max(item.depth, 1))), depth: item.depth, size: item.size, turn: 0)
+            corners += cloud.layers[0].mesh.vertices.map { Vertex(position: place.transform(point: $0.position)) }
         }
 
         var frame = SceneFrame(project: project, camera: camera, plane: WorkPlane(), colors: colors)
         frame.layerTransforms = transforms
         frame.window = SceneWindow(area: area, in: full)
+        frame.showsGround = false
+        frame.overlay.preview = Mesh(vertices: corners, faces: cloudFaces(sky.clouds.count))
+        frame.overlay.previewOpacity = 1
         if isDark {
             for star in Self.stars {
                 let glow = 0.75 + 0.25 * sin(time * (0.6 + star.strength) + star.x * 40)
-                let point = CGPoint(x: star.x * size.width, y: star.y * size.height - scroll * 0.12)
-                frame.overlay.point(place(point, 8), SIMD4(1, 1, 1, Float((0.25 + 0.55 * star.strength) * glow)), size: Float(1.2 + 1.6 * star.strength))
+                let ray = camera.ray(through: CGPoint(x: area.minX + star.x * size.width, y: area.minY + star.y * size.height - scroll * 0.12), in: full)
+                frame.overlay.point(ray.point(at: distance * 3.6), SIMD4(1, 1, 1, Float((0.25 + 0.55 * star.strength) * glow)), size: Float(1.2 + 1.6 * star.strength))
             }
         }
         return frame
     }
 
-    private func load(_ sky: Sky) {
-        for world in sky.worlds where worlds[world.scene] == nil { worlds[world.scene] = Model(world.scene.open()) }
-        guard clouds.count < sky.clouds.count, let cloud = Model(Self.cloud(isDark: isDark)) else { return }
-        clouds = sky.clouds.map { _ in
-            // The renderer keeps meshes by layer, so every cloud needs a layer of its own.
-            var copy = cloud
-            for layer in copy.layers.indices { copy.layers[layer].id = UUID() }
-            return copy
+    /// The tiles of several clouds, one after the other. Only their corners move, so this stays the same from image to image.
+    private func cloudFaces(_ count: Int) -> [Face] {
+        guard let mesh = cloud?.layers.first?.mesh else { return [] }
+        if faces.count != mesh.faces.count * count {
+            faces = (0..<count).flatMap { index in
+                mesh.faces.map { face in
+                    var face = face
+                    for corner in 0..<face.count { face[corner] += index * mesh.vertices.count }
+                    return face
+                }
+            }
         }
+        return faces
     }
 
     /// White on top and tinted by the sky below. The snow of the tile set would look like rock up here.

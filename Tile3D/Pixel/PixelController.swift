@@ -35,6 +35,8 @@ enum PixelTool: String, CaseIterable, Identifiable {
 final class PixelController: CanvasController {
     private unowned let editor: Editor
 
+    var turnsWithTwoFingers: Bool { paintsOnModel }
+
     var tool = PixelTool.pencil {
         didSet { if tool != .select { selection = nil } }
     }

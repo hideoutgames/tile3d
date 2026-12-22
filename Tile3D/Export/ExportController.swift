@@ -1,48 +1,15 @@
-import CoreTransferable
 import Observation
 import SwiftUI
-import UniformTypeIdentifiers
 import simd
 
-enum ExportTab: String, CaseIterable, Identifiable {
-    case model, render
+enum ExportTab { case model, render }
 
-    var id: Self { self }
-    var title: LocalizedStringResource { self == .model ? "Model" : "Render" }
-}
-
-enum ModelFormat: String, CaseIterable, Identifiable {
-    case glb, fbx
-
-    var id: Self { self }
-    var title: String { rawValue.uppercased() }
-
-    nonisolated var type: UTType { UTType(filenameExtension: rawValue) ?? .data }
-}
-
-enum PictureShape: String, CaseIterable, Identifiable {
-    case square, landscape, wide, portrait
-
-    var id: Self { self }
-
-    var title: String {
-        switch self {
-        case .square: "1:1"
-        case .landscape: "4:3"
-        case .wide: "16:9"
-        case .portrait: "9:16"
-        }
-    }
-
-    /// Width divided by height.
-    var aspect: CGFloat {
-        switch self {
-        case .square: 1
-        case .landscape: 4 / 3
-        case .wide: 16 / 9
-        case .portrait: 9 / 16
-        }
-    }
+/// A finished file on its way to the share sheet.
+struct SharedFile: Identifiable, Equatable {
+    let id = UUID()
+    var url: URL
+    var title: String
+    var thumbnail: UIImage?
 }
 
 /// Settings for exporting, and the canvas while they are being chosen.
@@ -50,110 +17,213 @@ enum PictureShape: String, CaseIterable, Identifiable {
 final class ExportController: CanvasController {
     private unowned let editor: Editor
 
-    var tab = ExportTab.model
-    var format = ModelFormat.glb
-    /// Both sides show by default, the same as on the canvas.
-    var options = ExportOptions(isDoubleSided: true)
+    var kind = ExportKind.model {
+        didSet {
+            guard kind != oldValue else { return }
+            startTime = .now
+            if tab == .model { leaveFrame() } else if isFitted { fitPicture() }
+        }
+    }
+    var tab: ExportTab { kind == .model ? .model : .render }
 
-    var shape = PictureShape.square
-    /// Pixels along the longer side.
-    var resolution = 2048
-    /// The clip whose pose is shown, or nil for the model at rest.
-    var pictureClipID: UUID?
-    var pictureFrame = 0.0
-    var hasBackground = false
-    var background = Color.white
-    /// The part of the canvas that ends up in the picture.
-    var pictureArea = CGRect.zero
-    var canvasSize = CGSize.zero
-    private(set) var thumbnail: Image?
+    var destination = ExportController.stored("export.destination", ModelDestination.blender) { didSet { store("export.destination", destination) } }
+    private var modelSettings = ExportController.stored("export.models", [ModelDestination: ModelSettings]()) {
+        didSet { store("export.models", modelSettings) }
+    }
+    /// What the chosen app gets. Changes are remembered for every app on its own.
+    var model: ModelSettings {
+        get { modelSettings[destination] ?? destination.settings }
+        set { modelSettings[destination] = newValue == destination.settings ? nil : newValue }
+    }
 
-    static let resolutions = [1024, 2048, 4096, 8192]
+    var render = ExportController.stored("export.render", RenderSettings()) { didSet { if render != oldValue { store("export.render", render) } } }
+    var clipID: UUID? { didSet { startTime = .now } }
+    var clipFrame = 0.0
+    var turnsClip = false
+
+    var clips: [Clip] { editor.project.clips }
+    var isEmpty: Bool { editor.project.isEmpty }
+
+    var plan: RenderPlan {
+        let clip = editor.project.clipIndex(clipID).map { clips[$0] }
+        return RenderPlan(kind: kind, settings: render, clip: clip, clipFrame: clipFrame, turnsClip: turnsClip)
+    }
 
     init(editor: Editor) { self.editor = editor }
 
     func decorate(_ frame: inout SceneFrame, size: CGSize) {
+        guard tab == .render else { return }
         frame.overlay = SceneOverlay()
-        if tab == .render, let clip = pictureClip { frame.apply { clip.pose(of: $0, at: pictureFrame) } }
+        let plan = plan
+        plan.apply(plan.shot(step), to: &frame)
+        guard pictureArea.width > 1 else { return }
+        let hasOwnPixels = render.isPixelated || kind == .sprites
+        frame.picture = FramedPicture(area: pictureArea, style: plan.style, pixelSize: hasOwnPixels ? (plan.drawnSize.width, plan.drawnSize.height) : nil)
     }
 
     /// Starts with the pose that was last shown while animating.
     func prepare() {
-        thumbnail = Renderer.thumbnail(of: editor.project, size: 256).map { Image(decorative: $0.cgImage, scale: 2) }
-        pictureClipID = editor.animation.clip?.id
-        pictureFrame = editor.animation.time
+        let animation = editor.animation!
+        guard animation.clip?.id != lastClipID || animation.time != lastClipFrame else { return }
+        (lastClipID, lastClipFrame) = (animation.clip?.id, animation.time)
+        (clipID, clipFrame) = (lastClipID, lastClipFrame)
     }
 
-    // MARK: Model
+    @ObservationIgnored private var lastClipID: UUID?
+    @ObservationIgnored private var lastClipFrame = 0.0
 
-    func modelFile(named name: String) -> ModelFile {
-        ModelFile(project: editor.project, name: name, format: format, options: options)
+    func finish() {
+        cancel()
+        if tab == .render { leaveFrame() }
     }
 
-    // MARK: Picture
+    // MARK: Framing
 
-    /// Puts the whole model in the middle of the picture.
-    func fitPicture() {
+    /// The part of the canvas that ends up in the picture.
+    private(set) var pictureArea = CGRect.zero
+    private var canvasSize = CGSize.zero
+    /// The place of the panel on the canvas.
+    var panelArea = CGRect.zero
+
+    /// The view while a picture is composed is separate from the one for modeling, and each waits for the other to end.
+    @ObservationIgnored private var modelingCamera: OrbitCamera?
+    @ObservationIgnored private var pictureCamera: OrbitCamera?
+    @ObservationIgnored private var fittedCamera: OrbitCamera?
+    @ObservationIgnored private var fitEnd = Date.distantPast
+
+    /// Whether the size and place of the model are still the ones that were chosen automatically.
+    var isFitted: Bool {
+        let camera = editor.camera
+        guard let fittedCamera, fitEnd < .now else { return fittedCamera != nil }
+        return max(simd_distance(camera.target, fittedCamera.target), abs(camera.distance - fittedCamera.distance)) < camera.distance * 0.001
+    }
+
+    /// Called when the frame on the canvas gets a new place or shape.
+    func place(_ area: CGRect, in size: CGSize) {
+        guard area != pictureArea || size != canvasSize else { return }
+        let isFirst = modelingCamera == nil, wasFitted = isFitted
+        (pictureArea, canvasSize) = (area, size)
+        if isFirst {
+            modelingCamera = editor.camera
+            if let pictureCamera {
+                editor.withCameraAnimation { $0 = pictureCamera }
+                return
+            }
+        }
+        if isFirst || wasFitted { fitPicture() }
+    }
+
+    private func leaveFrame() {
+        guard let camera = modelingCamera else { return }
+        pictureCamera = editor.camera
+        modelingCamera = nil
+        pictureArea = .zero
+        editor.withCameraAnimation { $0 = camera }
+    }
+
+    /// The view that 2D games would call the current one, or nil for any other. Choosing one moves the camera there.
+    var spriteView: SpriteView? {
+        get { SpriteView.allCases.first { $0.matches(editor.camera) } }
+        set { if let newValue { fitPicture { newValue.apply(to: &$0) } } }
+    }
+
+    /// Puts the whole model in the middle of the picture, with room for everything it does.
+    func fitPicture(from turn: (inout OrbitCamera) -> Void = { _ in }) {
         guard let bounds = editor.project.bounds, pictureArea.width > 1 else { return }
-        let area = pictureArea, size = canvasSize
+        let middle = (bounds.min + bounds.max) / 2, plan = plan, clip = plan.clip
+        var points = editor.project.outerPoints(plan.moments.map { moment in { clip?.pose(of: $0, at: moment) ?? .rest } })
+        if kind != .picture { points = (0..<16).flatMap { step in points.map { middle + ($0 - middle).turned(by: Float(step) / 16 * 2 * .pi) } } }
         editor.withCameraAnimation { camera in
-            camera.frame(bounds)
-            camera.distance *= Float(min(size.width, size.height) / min(area.width, area.height)) * 0.9
-            camera.pan(by: CGPoint(x: area.midX - size.width / 2, y: area.midY - size.height / 2), in: size)
+            turn(&camera)
+            camera.fit(points, into: pictureArea.insetBy(dx: pictureArea.width * 0.1, dy: pictureArea.height * 0.1), of: canvasSize)
+            fittedCamera = camera
+        }
+        fitEnd = .now + 0.35
+    }
+
+    // MARK: Playing
+
+    @ObservationIgnored private var startTime = Date.now
+    private var step = 0
+
+    var isPlaying: Bool { (kind == .video || kind == .sprites) && !isWorking && !isEmpty }
+
+    func play(at time: Date) {
+        let plan = plan, next = Int(max(time.timeIntervalSince(startTime), 0) * plan.framesPerSecond) % max(plan.count, 1)
+        if next != step { step = next }
+    }
+
+    // MARK: Files
+
+    enum Work: Equatable {
+        case none
+        /// The share that is done, if it is known.
+        case running(Double?)
+    }
+
+    private(set) var work = Work.none
+    private var task: Task<Void, Never>?
+    var isWorking: Bool { task != nil }
+    var sharedFile: SharedFile?
+    var errorMessage: String?
+
+    /// Writes a file in the background, and shows the share sheet when it is ready.
+    func start(named name: String) {
+        guard task == nil else { return }
+        // Everything that a file depends on stays the same while it is written.
+        let name = name.replacing("/", with: "-"), project = editor.project, model = model, plan = plan, start = ContinuousClock.now
+        var scene = SceneFrame(project: project, camera: editor.camera, plane: WorkPlane(), colors: CanvasColors(.current))
+        scene.window = SceneWindow(area: pictureArea, in: canvasSize)
+        // Most files are ready before anyone could read a progress bar.
+        let patience = Duration.milliseconds(250)
+        task = Task {
+            let waiting = Task {
+                try await Task.sleep(for: patience)
+                if work == .none { work = .running(nil) }
+            }
+            defer {
+                waiting.cancel()
+                (task, work) = (nil, .none)
+            }
+            do {
+                let folder = URL.temporaryDirectory.appending(path: "Export")
+                try? FileManager.default.removeItem(at: folder)
+                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                if plan.kind == .model {
+                    let url = folder.appending(path: "\(name).\(model.format.rawValue)")
+                    try await Self.writeModel(project, name: name, model, to: url)
+                    let thumbnail = Renderer.thumbnail(of: project, size: 256).map { UIImage(cgImage: $0.cgImage) }
+                    sharedFile = SharedFile(url: url, title: name, thumbnail: thumbnail)
+                } else {
+                    let writer = RenderWriter(plan: plan, scene: scene) { share in
+                        if start.duration(to: .now) > patience { self.work = .running(share) }
+                    }
+                    let url = try await writer.write(to: folder, name: name)
+                    try Task.checkCancellation()
+                    sharedFile = SharedFile(url: url, title: name)
+                }
+            } catch where error is CancellationError || Task.isCancelled {
+            } catch {
+                errorMessage = error.localizedDescription
+            }
         }
     }
 
-    var pictureClip: Clip? { editor.project.clipIndex(pictureClipID).map { editor.project.clips[$0] } }
+    func cancel() { task?.cancel() }
 
-    var pictureSize: (width: Int, height: Int) {
-        let aspect = shape.aspect, long = CGFloat(resolution)
-        return aspect >= 1 ? (resolution, Int((long / aspect).rounded())) : (Int((long * aspect).rounded()), resolution)
-    }
-
-    /// Draws exactly what the frame on the canvas shows.
-    func picture() async throws -> Data {
-        var frame = editor.sceneFrame(camera: editor.camera, colors: CanvasColors(.current), size: canvasSize, isPreview: false)
-        frame.window = SceneWindow(area: pictureArea, in: canvasSize)
-        let size = pictureSize, fill = hasBackground ? RGBA(background.resolve(in: EnvironmentValues()).cgColor) : nil
-        guard let texture = Renderer.pictures?.texture(of: frame, width: size.width, height: size.height, background: fill) else {
-            throw CocoaError(.fileWriteUnknown)
+    @concurrent private nonisolated static func writeModel(_ project: Project, name: String, _ settings: ModelSettings, to url: URL) async throws {
+        let data = switch settings.format {
+        case .glb: try GLBExporter.data(for: project, name: name, options: settings.options)
+        case .fbx: try FBXExporter.data(for: project, name: name, options: settings.options)
         }
-        return await Renderer.pngData(from: texture)
-    }
-}
-
-/// A model that is only written when someone really shares it.
-struct ModelFile: Transferable {
-    let project: Project
-    let name: String
-    let format: ModelFormat
-    let options: ExportOptions
-
-    static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(exportedContentType: ModelFormat.glb.type) { try await $0.write() }
-            .exportingCondition { $0.format == .glb }
-        FileRepresentation(exportedContentType: ModelFormat.fbx.type) { try await $0.write() }
-            .exportingCondition { $0.format == .fbx }
-    }
-
-    @concurrent private func write() async throws -> SentTransferredFile {
-        let data = switch format {
-        case .glb: try GLBExporter.data(for: project, name: name, options: options)
-        case .fbx: try FBXExporter.data(for: project, name: name, options: options)
-        }
-        let url = URL.temporaryDirectory.appending(path: "\(name).\(format.rawValue)")
         try data.write(to: url, options: .atomic)
-        return SentTransferredFile(url)
     }
-}
 
-/// A picture that is only drawn when someone really shares it.
-struct PictureFile: Transferable {
-    let name: String
-    let render: @MainActor @Sendable () async throws -> Data
+    // MARK: Storage
 
-    static var transferRepresentation: some TransferRepresentation {
-        DataRepresentation(exportedContentType: .png) { try await $0.render() }
-            .suggestedFileName { "\($0.name).png" }
+    private static func stored<Value: Decodable>(_ key: String, _ standard: Value) -> Value {
+        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(Value.self, from: $0) } ?? standard
     }
+
+    private func store(_ key: String, _ value: some Encodable) { UserDefaults.standard.set(try? JSONEncoder().encode(value), forKey: key) }
 }

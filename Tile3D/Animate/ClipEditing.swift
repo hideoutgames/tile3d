@@ -8,12 +8,11 @@ nonisolated struct KeyID: Hashable, Sendable {
 }
 
 nonisolated extension Pose {
-    /// The same pose seen in a mirror that stands on x = 0.
-    var mirrored: Pose {
-        Pose(
-            translation: translation * SIMD3(-1, 1, 1),
-            rotation: simd_quatf(ix: rotation.imag.x, iy: -rotation.imag.y, iz: -rotation.imag.z, r: rotation.real),
-            scale: scale)
+    /// The same pose seen in a mirror across an axis: 0 for x, 2 for z.
+    func mirrored(across axis: Int) -> Pose {
+        var flip = SIMD3<Float>.one
+        flip[axis] = -1
+        return Pose(translation: translation * flip, rotation: simd_quatf(vector: SIMD4(rotation.imag * -flip, rotation.real)), scale: scale)
     }
 
     /// Whether two poses look the same. A rotation and its negative are equal.
@@ -60,10 +59,16 @@ nonisolated extension Clip {
 
     /// Writes a pose. The first key of a track that starts later also keeps the rest pose at the start,
     /// so that posing one moment never changes the ones before it.
+    ///
+    /// The first and last frame of a loop are the same moment, so a loop that was closed stays closed.
     mutating func setPose(_ pose: Pose, of target: TrackTarget, at frame: Int) {
+        let end = frameCount, isLoop = loops
         updateTrack(target) { track in
+            let isClosed = isLoop && (frame == 0 || frame == end) && track.key(at: 0) != nil
+                && track.key(at: end).map { $0.pose.matches(track.key(at: 0)!.pose) } ?? false
             if track.keys.isEmpty, frame > 0 { track.setPose(.rest, at: 0) }
             track.setPose(pose, at: frame)
+            if isClosed { track.setPose(pose, at: frame == 0 ? end : 0) }
         }
     }
 
@@ -129,6 +134,52 @@ nonisolated extension Clip {
         return Set(ids.map { KeyID(target: $0.target, frame: $0.frame + offset) })
     }
 
+    /// Spreads keys out from one frame, or pulls them together. Returns their new names, or nil when two would meet
+    /// or one would leave the clip.
+    mutating func stretchKeys(_ ids: Set<KeyID>, from anchor: Int, by factor: Double) -> Set<KeyID>? {
+        func moved(_ frame: Int) -> Int { anchor + Int((Double(frame - anchor) * factor).rounded()) }
+        let next = Set(ids.map { KeyID(target: $0.target, frame: moved($0.frame)) })
+        guard next.count == ids.count, next.allSatisfy({ (0...frameCount).contains($0.frame) }) else { return nil }
+        for (target, keys) in Dictionary(grouping: ids, by: \.target) {
+            updateTrack(target) { track in
+                let moving = keys.compactMap { track.key(at: $0.frame) }
+                moving.forEach { track.removeKey(at: $0.frame) }
+                for var key in moving {
+                    key.frame = moved(key.frame)
+                    track.setKey(key)
+                }
+            }
+        }
+        return next
+    }
+
+    /// The clip played backward.
+    var reversed: Clip {
+        var result = self
+        result.tracks = tracks.map { track in
+            var out = Track(target: track.target)
+            for (index, key) in track.keys.enumerated() {
+                // The way between two keys belongs to the earlier one, which is now the other.
+                let way = index > 0 ? track.keys[index - 1] : track.keys.last!
+                out.setKey(Keyframe(frame: frameCount - key.frame, pose: key.pose, easing: way.easing.reversed))
+            }
+            return out
+        }
+        return result
+    }
+
+    /// Keeps the pose from the last keys before a frame until that frame.
+    mutating func holdPose(until frame: Int) {
+        guard let start = keyFrame(before: Double(frame)) else { return }
+        for track in tracks where track.key(at: start) != nil || track.keys.contains(where: { $0.frame > start }) {
+            let pose = pose(of: track.target, at: Double(start))
+            updateTrack(track.target) {
+                $0.setPose(pose, at: start)
+                $0.setPose(pose, at: frame)
+            }
+        }
+    }
+
     /// The clip with another length. Keys either spread out with it or stay, and those past the end are dropped.
     func resized(to length: Int, stretching: Bool) -> Clip {
         var result = self
@@ -150,7 +201,11 @@ nonisolated extension Clip {
     mutating func closeLoop() {
         let end = frameCount
         for target in tracks.map(\.target) {
-            updateTrack(target) { $0.setPose($0.pose(at: 0), at: end) }
+            let start = pose(of: target, at: 0)
+            updateTrack(target) {
+                $0.setPose(start, at: 0)
+                $0.setPose(start, at: end)
+            }
         }
     }
 }
@@ -176,7 +231,7 @@ nonisolated extension Project {
     /// Swaps the left and right side of a pose. Parts in the middle are mirrored in place.
     func mirrored(_ poses: [TrackTarget: Pose]) -> [TrackTarget: Pose] {
         var result: [TrackTarget: Pose] = [:]
-        for (target, pose) in poses { result[counterpart(of: target) ?? target] = pose.mirrored }
+        for (target, pose) in poses { result[counterpart(of: target) ?? target] = pose.mirrored(across: skeleton.facing.mirrorAxis) }
         return result
     }
 }

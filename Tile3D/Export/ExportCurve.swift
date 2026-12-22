@@ -20,29 +20,55 @@ nonisolated struct ExportCurve: Sendable {
 
     /// How long before the next key a held value ends when a format has no steps, in frames.
     private static let stepWidth = 0.01
+    /// Readers draw straight lines between keys, so curves get at least this many keys per second.
+    private static let bakingRate = 30.0
+
+    /// A stretch of time in which a pose changes in one way.
+    private struct Span {
+        var start: Double
+        var end: Double
+        var easing: Easing
+        var from: Pose
+        var to: Pose
+    }
+
+    private static func spans(of track: Track, frameCount: Int, loops: Bool) -> [Span] {
+        let end = Double(frameCount)
+        var result = zip(track.keys, track.keys.dropFirst()).map {
+            Span(start: Double($0.frame), end: Double($1.frame), easing: $0.easing, from: $0.pose, to: $1.pose)
+        }
+        if loops, let first = track.keys.first, let last = track.keys.last, first.frame != last.frame, last.frame - first.frame < frameCount {
+            // The way back to the first key may be divided between the end and the beginning of the clip.
+            let back = Span(start: Double(last.frame), end: end, easing: last.easing, from: last.pose, to: first.pose)
+            result.append(back)
+            if first.frame > 0 { result.append(Span(start: 0, end: Double(first.frame), easing: back.easing, from: back.from, to: back.to)) }
+        }
+        return result.filter { $0.start < end && $0.end > 0 && $0.start < $0.end }
+    }
 
     /// The properties that a track really changes.
-    static func curves(of track: Track, frameCount: Int, rest: SIMD3<Float>, scale: Float,
-                       rotation style: RotationStyle) -> [(path: Path, curve: ExportCurve)] {
-        let end = Double(frameCount)
-        let spans = zip(track.keys, track.keys.dropFirst()).filter { Double($0.frame) < end && $1.frame > 0 }
-        let isStepped = style == .quaternion && !spans.isEmpty && spans.allSatisfy { $0.0.easing == .hold }
+    static func curves(of track: Track, in clip: Clip, rest: SIMD3<Float>, scale: Float, rotation style: RotationStyle) -> [(path: Path, curve: ExportCurve)] {
+        let frameCount = max(1, clip.frameCount), end = Double(frameCount), rate = Double(max(1, clip.framesPerSecond))
+        let spans = spans(of: track, frameCount: frameCount, loops: clip.loops)
+        let isStepped = style == .quaternion && !spans.isEmpty && spans.allSatisfy { $0.easing == .hold }
+        let parts = max(1, (bakingRate / rate).rounded(.up))
 
         // The ends are always there, so that the file keeps the length of the clip.
         var times: Set<Double> = [0, end]
-        for (key, next) in spans {
-            times.formUnion([Double(key.frame), Double(next.frame)])
-            switch key.easing {
+        for span in spans {
+            times.formUnion([span.start, span.end])
+            switch span.easing {
             case .hold:
-                if !isStepped { times.insert(Double(next.frame) - stepWidth) }
-            case .linear where !needsBaking(from: key.pose.rotation, to: next.pose.rotation, style: style):
+                if !isStepped { times.insert(span.end - stepWidth) }
+            case .linear where !needsBaking(from: span.from.rotation, to: span.to.rotation, style: style):
                 break
-            case .linear, .smooth:
-                times.formUnion((max(0, key.frame)...min(frameCount, next.frame)).map(Double.init))
+            default:
+                let first = Int(max(0, span.start) * parts), last = Int(min(end, span.end) * parts)
+                times.formUnion((first...last).map { Double($0) / parts })
             }
         }
         let frames = times.filter { $0 >= 0 && $0 <= end }.sorted()
-        let poses = frames.map { track.pose(at: $0) }
+        let poses = frames.map { track.pose(at: $0, loop: clip.loops ? frameCount : nil) }
 
         var result: [(path: Path, curve: ExportCurve)] = []
         func add(_ path: Path, _ values: [SIMD4<Float>], rest: SIMD4<Float>, tolerance: Float,
@@ -54,17 +80,17 @@ nonisolated struct ExportCurve: Sendable {
         }
         let mix = { (a: SIMD4<Float>, b: SIMD4<Float>, t: Float) -> SIMD4<Float>? in simd_mix(a, b, SIMD4(repeating: t)) }
 
-        add(.translation, poses.map { SIMD4(rest + $0.translation * scale, 0) }, rest: SIMD4(rest, 0), tolerance: 1e-5 * scale, blend: mix)
+        add(.translation, poses.map { SIMD4(rest + $0.translation * scale, 0) }, rest: SIMD4(rest, 0), tolerance: 5e-5 * scale, blend: mix)
         let rotations = continuous(poses.map(\.rotation))
         switch style {
         case .quaternion:
-            add(.rotation, rotations.map(\.vector), rest: SIMD4(0, 0, 0, 1), tolerance: 2e-6) { a, b, t in
+            add(.rotation, rotations.map(\.vector), rest: SIMD4(0, 0, 0, 1), tolerance: 4e-5) { a, b, t in
                 dot(a, b) < widestArc ? nil : simd_slerp(simd_quatf(vector: a), simd_quatf(vector: b), t).vector
             }
         case .euler:
-            add(.rotation, eulerDegrees(rotations), rest: .zero, tolerance: 1e-4, blend: mix)
+            add(.rotation, eulerDegrees(rotations), rest: .zero, tolerance: 4e-3, blend: mix)
         }
-        add(.scale, poses.map { SIMD4($0.scale, 0) }, rest: SIMD4(.one, 0), tolerance: 1e-5, blend: mix)
+        add(.scale, poses.map { SIMD4($0.scale, 0) }, rest: SIMD4(.one, 0), tolerance: 5e-5, blend: mix)
         return result
     }
 

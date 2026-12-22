@@ -8,12 +8,18 @@ nonisolated struct ExportScene: Sendable {
     /// A layer. Its vertices are relative to `origin`.
     nonisolated struct Part: Sendable {
         var name: String
+        /// The part that this one follows. Parents come first.
+        var parent: Int?
+        /// In model space.
         var origin: SIMD3<Float>
-        var mesh: Mesh
+        /// Nil for a layer that only moves others.
+        var mesh: Mesh?
         /// One per face, always of length 1.
-        var normals: [SIMD3<Float>]
+        var normals: [SIMD3<Float>] = []
+        /// One per face.
+        var materials: [Int] = []
         /// The joints that move each vertex. Empty when the rig does not touch this layer.
-        var influences: [[Influence]]
+        var influences: [[Influence]] = []
 
         var isSkinned: Bool { !influences.isEmpty }
     }
@@ -31,13 +37,21 @@ nonisolated struct ExportScene: Sendable {
         var head: SIMD3<Float>
     }
 
+    /// What a sheet looks like on some of the tiles. Tiles that shine through have one of their own, because engines draw
+    /// such materials in a slower and less reliable way.
     nonisolated struct Material: Sendable {
         var name: String
-        var image: PixelImage
+        /// The position of the sheet in `images`.
+        var image: Int
         var alpha: Alpha
     }
 
-    nonisolated enum Alpha: Sendable { case opaque, mask, blend }
+    nonisolated struct Picture: Sendable {
+        var name: String
+        var image: PixelImage
+    }
+
+    nonisolated enum Alpha: Comparable, Sendable { case opaque, mask, blend }
 
     nonisolated enum Target: Hashable, Sendable { case part(Int), joint(Int) }
 
@@ -45,6 +59,7 @@ nonisolated struct ExportScene: Sendable {
         var name: String
         var framesPerSecond: Double
         var frameCount: Int
+        var loops: Bool
         /// Never empty.
         var channels: [(target: Target, path: ExportCurve.Path, curve: ExportCurve)]
 
@@ -55,49 +70,60 @@ nonisolated struct ExportScene: Sendable {
     private(set) var parts: [Part] = []
     /// Parents first. The first joint stays still and holds everything that no bone moves.
     private(set) var joints: [Joint] = []
+    private(set) var images: [Picture] = []
     private(set) var materials: [Material] = []
     private(set) var animations: [Animation] = []
 
-    /// Positions of sheets in `materials`.
-    private var materialIndices: [UUID: Int] = [:]
+    /// Positions in `images`.
+    private var imageIndices: [UUID: Int] = [:]
     private var jointNames = UniqueNames()
+    private var partNames = UniqueNames()
     /// Everything that a track has to move.
     private var targets: [TrackTarget: [Target]] = [:]
+    /// The part that stands for each layer, for those that follow it.
+    private var layerParts: [UUID: Int] = [:]
+    /// The joint that stands for each layer that moves on top of its bones.
+    private var layerJoints: [UUID: Int] = [:]
 
-    init(_ project: Project, options: ExportOptions, rotation: ExportCurve.RotationStyle) throws {
+    init(_ source: Project, options: ExportOptions, rotation: ExportCurve.RotationStyle) throws {
+        var project = source
+        if options.includesRig { project.addMissingWeights() }
         let known = Set(project.sheets.map(\.id))
-        let layers = project.layers.filter(\.isVisible).compactMap { layer -> (layer: ModelLayer, mesh: Mesh)? in
+        let skeleton = options.includesRig ? project.skeleton : Skeleton()
+        let meshes = Dictionary(uniqueKeysWithValues: project.layers.filter(\.isVisible).compactMap { layer -> (UUID, Mesh)? in
             // The canvas does not show faces that lost their sheet either.
             let mesh = layer.mesh.extracting(layer.mesh.faces.indices.filter { known.contains(layer.mesh.faces[$0].sheet) })
-            return mesh.isEmpty ? nil : (layer, mesh)
-        }
-        guard !layers.isEmpty else { throw ExportError.nothingVisible }
+            return mesh.isEmpty ? nil : (layer.id, skeleton.isEmpty ? mesh : mesh.takenApart())
+        })
+        guard !meshes.isEmpty else { throw ExportError.nothingVisible }
 
         let clips = options.includesAnimations ? project.clips : []
         let moving = Set(clips.flatMap(\.tracks).filter { !$0.keys.allSatisfy(\.pose.isRest) }.map(\.target))
-        let skeleton = options.includesRig ? project.skeleton : Skeleton()
-
-        addMaterials(project.sheets, faces: layers.flatMap(\.mesh.faces))
         let bones = addJoints(for: skeleton, scale: options.scale)
-        var names = UniqueNames()
-        for (layer, mesh) in layers {
-            let name = names.next(layer.name, fallback: "Layer")
-            add(layer, mesh: mesh, name: name, isMoving: moving.contains(.layer(layer.id)),
-                skeleton: skeleton, bones: bones, scale: options.scale)
+        project.layers.forEach { partNames.reserve($0.name) }
+        for layer in project.layersParentsFirst {
+            let isParent = project.followers(ofLayer: layer.id).contains { meshes[$0] != nil }
+            // A layer that is empty or hidden only takes part when it groups or moves others.
+            guard meshes[layer.id] != nil || isParent && (layer.isVisible || moving.contains(.layer(layer.id))) else { continue }
+            add(layer, mesh: meshes[layer.id], in: project, isParent: isParent, moving: moving, skeleton: skeleton, bones: bones, scale: options.scale)
         }
+        nameMaterials()
         addAnimations(clips, scale: options.scale, rotation: rotation)
     }
-
-    func material(of sheet: UUID) -> Int { materialIndices[sheet]! }
 
     /// Where a joint sits inside its parent.
     func offset(ofJoint index: Int) -> SIMD3<Float> {
         joints[index].head - (joints[index].parent.map { joints[$0].head } ?? .zero)
     }
 
+    /// Where a part sits inside its parent.
+    func offset(ofPart index: Int) -> SIMD3<Float> {
+        parts[index].origin - (parts[index].parent.map { parts[$0].origin } ?? .zero)
+    }
+
     private func restTranslation(of target: Target) -> SIMD3<Float> {
         switch target {
-        case .part(let index): parts[index].origin
+        case .part(let index): offset(ofPart: index)
         case .joint(let index): offset(ofJoint: index)
         }
     }
@@ -122,10 +148,19 @@ nonisolated struct ExportScene: Sendable {
     /// Repeats the bones that a layer uses below a joint for the layer itself.
     ///
     /// Files ignore the place of a skinned mesh in the scene, so a layer that moves on top of its bones needs this.
-    private mutating func addJoints(for layer: ModelLayer, name: String, used: Set<Int>, skeleton: Skeleton, scale: Float) -> (base: Int, bones: [Int: Int]) {
-        let base = joints.count
-        targets[.layer(layer.id), default: []].append(.joint(base))
-        joints.append(Joint(name: jointNames.next("\(name) Root", fallback: "Root"), parent: 0, head: layer.pivotPoint * scale))
+    private mutating func addJoints(for layers: [ModelLayer], used: Set<Int>, skeleton: Skeleton, scale: Float) -> (base: Int, bones: [Int: Int]) {
+        var base = 0
+        // The layers that this one follows, outermost first, and then the layer itself.
+        for layer in layers {
+            if let known = layerJoints[layer.id] {
+                base = known
+                continue
+            }
+            targets[.layer(layer.id), default: []].append(.joint(joints.count))
+            layerJoints[layer.id] = joints.count
+            joints.append(Joint(name: jointNames.next("\(layer.name) Root", fallback: "Root"), parent: base, head: layer.pivotPoint * scale))
+            base = joints.count - 1
+        }
         var needed = used
         for bone in skeleton.bones.reversed() where needed.contains(bone.id) {
             if let parent = bone.parent { needed.insert(parent) }
@@ -135,7 +170,7 @@ nonisolated struct ExportScene: Sendable {
             result[bone.id] = joints.count
             targets[.bone(bone.id), default: []].append(.joint(joints.count))
             joints.append(Joint(
-                name: jointNames.next("\(name) \(bone.name)", fallback: "Bone"),
+                name: jointNames.next("\(layers.last!.name) \(bone.name)", fallback: "Bone"),
                 parent: bone.parent.flatMap { result[$0] } ?? base, head: bone.head * scale))
         }
         return (base, result)
@@ -163,70 +198,119 @@ nonisolated struct ExportScene: Sendable {
 
     // MARK: Layers
 
-    private mutating func add(_ layer: ModelLayer, mesh: Mesh, name: String, isMoving: Bool,
+    private mutating func add(_ layer: ModelLayer, mesh: Mesh?, in project: Project, isParent: Bool, moving: Set<TrackTarget>,
                               skeleton: Skeleton, bones: [Int: Int], scale: Float) {
-        let used = Set(mesh.vertices.flatMap { vertex in
+        let ancestors = project.ancestors(ofLayer: layer.id)
+        let used = Set((mesh?.vertices ?? []).flatMap { vertex in
             (0..<4).filter { vertex.weights[$0] > 0 }.map { Int(vertex.bones[$0]) }
         }).filter { bones[$0] != nil }
+        let isSkinned = !used.isEmpty
+        let movers = ([layer.id] + ancestors).reversed().filter { moving.contains(.layer($0)) }
 
-        var origin = SIMD3<Float>.zero
-        var influences: [[Influence]] = []
-        if !used.isEmpty {
-            let rig = isMoving
-                ? addJoints(for: layer, name: name, used: used, skeleton: skeleton, scale: scale)
-                : (base: 0, bones: bones)
-            influences = mesh.vertices.map { Self.influences(of: $0, bones: rig.bones, base: rig.base) }
-        } else if isMoving {
-            // Turning a node around its origin is what turning a layer around its pivot means.
-            origin = layer.pivotPoint
+        // A node of its own that the layer and its followers hang from. Skinned layers only need it for others.
+        var node: Int?
+        if !isSkinned || isParent && !movers.isEmpty {
+            let parent = ancestors.lazy.compactMap { [layerParts] in layerParts[$0] }.first
+            // Models without layers that belong together keep the origin of the app.
+            let hasPivot = parent != nil || isParent || layer.pivot != nil || moving.contains(.layer(layer.id))
+            let name = partNames.next(isSkinned ? "\(layer.name) Pivot" : layer.name, fallback: "Layer", isReserved: !isSkinned)
+            node = parts.count
+            layerParts[layer.id] = parts.count
             targets[.layer(layer.id), default: []].append(.part(parts.count))
+            parts.append(Part(name: name, parent: parent, origin: hasPivot ? layer.pivotPoint * scale : .zero))
         }
-
+        guard let mesh else { return }
         let normals = mesh.faces.indices.map { face in
             let normal = mesh.normal(of: face)
             return normal == .zero ? .up : normal
         }
         var placed = mesh
-        placed.updateVertices(placed.vertices.indices) { $1.position = ($1.position - origin) * scale }
-        parts.append(Part(name: name, origin: origin * scale, mesh: placed, normals: normals, influences: influences))
+        let materials = addMaterials(for: mesh.faces, sheets: project.sheets)
+        if isSkinned {
+            let rig = movers.isEmpty
+                ? (base: 0, bones: bones)
+                : addJoints(for: movers.compactMap { id in project.layerIndex(id).map { project.layers[$0] } }, used: used, skeleton: skeleton, scale: scale)
+            placed.updateVertices(placed.vertices.indices) { $1.position *= scale }
+            parts.append(Part(
+                name: partNames.next(layer.name, fallback: "Layer", isReserved: true), origin: .zero, mesh: placed, normals: normals, materials: materials,
+                influences: mesh.vertices.map { Self.influences(of: $0, bones: rig.bones, base: rig.base) }))
+        } else if let node {
+            let origin = parts[node].origin
+            placed.updateVertices(placed.vertices.indices) { $1.position = $1.position * scale - origin }
+            (parts[node].mesh, parts[node].normals, parts[node].materials) = (placed, normals, materials)
+        }
     }
 
     // MARK: Materials
 
-    private mutating func addMaterials(_ sheets: [Sheet], faces: [Face]) {
-        var names = UniqueNames()
-        let bySheet = Dictionary(grouping: faces, by: \.sheet)
-        for sheet in sheets {
-            guard let faces = bySheet[sheet.id] else { continue }
-            let image = sheet.composite
-            materialIndices[sheet.id] = materials.count
-            materials.append(Material(
-                name: names.next(sheet.name, fallback: "Sheet"), image: image, alpha: Self.alpha(of: image, shownBy: faces)))
+    /// Returns the material of each face.
+    private mutating func addMaterials(for faces: [Face], sheets: [Sheet]) -> [Int] {
+        var seen: [Look: Alpha] = [:]
+        var result: [(image: Int, alpha: Alpha)] = []
+        for face in faces {
+            let image = imageIndices[face.sheet] ?? addImage(sheets.first { $0.id == face.sheet }!)
+            let look = Look(image: image, uv: face.uv, isQuad: face.count == 4)
+            let alpha = seen[look] ?? Self.alpha(of: images[image].image, shownBy: face)
+            seen[look] = alpha
+            result.append((image, alpha))
+        }
+        // Holes are cheap, so tiles with and without them share a material.
+        let hasHoles = Set(result.filter { $0.alpha == .mask }.map(\.image))
+        return result.map { image, alpha in
+            material(image: image, alpha: alpha == .opaque && hasHoles.contains(image) ? .mask : alpha)
         }
     }
 
-    /// Only looks at pixels that some face shows, because the empty tiles of a sheet do not matter.
-    private static func alpha(of image: PixelImage, shownBy faces: [Face]) -> Alpha {
+    private nonisolated struct Look: Hashable {
+        var image: Int
+        var uv: SIMD8<Float>
+        var isQuad: Bool
+    }
+
+    private mutating func addImage(_ sheet: Sheet) -> Int {
+        images.append(Picture(name: sheet.name, image: sheet.composite))
+        imageIndices[sheet.id] = images.count - 1
+        return images.count - 1
+    }
+
+    private mutating func material(image: Int, alpha: Alpha) -> Int {
+        let isClear = alpha == .blend
+        if let known = materials.firstIndex(where: { $0.image == image && ($0.alpha == .blend) == isClear }) {
+            materials[known].alpha = max(materials[known].alpha, alpha)
+            return known
+        }
+        materials.append(Material(name: "", image: image, alpha: alpha))
+        return materials.count - 1
+    }
+
+    /// Only looks at pixels that the face shows, because the empty tiles of a sheet do not matter.
+    private static func alpha(of image: PixelImage, shownBy face: Face) -> Alpha {
         let size = SIMD2(Float(image.width), Float(image.height))
+        let corners = (0..<face.count).map { simd_clamp(face.uv(at: $0), .zero, size) }
         var result = Alpha.opaque
-        var seen: Set<[SIMD2<Float>]> = []
-        for face in faces {
-            let corners = (0..<face.count).map { simd_clamp(face.uv(at: $0), .zero, size) }
-            guard seen.insert(corners).inserted else { continue }
-            for (a, b, c) in face.triangles {
-                let area = PixelTriangle(a: corners[a], b: corners[b], c: corners[c])
-                for y in area.rows(in: image) {
-                    for x in area.columns(in: image) where area.touches(x: x, y: y) {
-                        switch image[x, y].a {
-                        case 255: break
-                        case 0: result = .mask
-                        default: return .blend
-                        }
+        for (a, b, c) in face.triangles {
+            let area = PixelTriangle(a: corners[a], b: corners[b], c: corners[c])
+            for y in area.rows(in: image) {
+                for x in area.columns(in: image) where area.touches(x: x, y: y) {
+                    switch image[x, y].a {
+                    case 255: break
+                    case 0: result = .mask
+                    default: return .blend
                     }
                 }
             }
         }
         return result
+    }
+
+    /// Runs last, when it is known which sheets need two materials.
+    private mutating func nameMaterials() {
+        var names = UniqueNames()
+        for index in materials.indices {
+            let image = materials[index].image
+            let isSecond = materials[index].alpha == .blend && materials.contains { $0.image == image && $0.alpha != .blend }
+            materials[index].name = names.next(images[image].name + (isSecond ? " Clear" : ""), fallback: "Sheet")
+        }
     }
 
     // MARK: Animations
@@ -235,18 +319,24 @@ nonisolated struct ExportScene: Sendable {
         var names = UniqueNames()
         for clip in clips {
             var animation = Animation(
-                name: names.next(clip.name, fallback: "Clip"),
-                framesPerSecond: Double(max(1, clip.framesPerSecond)), frameCount: max(1, clip.frameCount), channels: [])
+                name: names.next(clip.name, fallback: "Clip"), framesPerSecond: Double(max(1, clip.framesPerSecond)),
+                frameCount: max(1, clip.frameCount), loops: clip.loops, channels: [])
             for track in clip.tracks {
                 for target in targets[track.target] ?? [] {
-                    let curves = ExportCurve.curves(
-                        of: track, frameCount: animation.frameCount,
-                        rest: restTranslation(of: target), scale: scale, rotation: rotation)
+                    let curves = ExportCurve.curves(of: track, in: clip, rest: restTranslation(of: target), scale: scale, rotation: rotation)
                     animation.channels += curves.map { (target, $0.path, $0.curve) }
                 }
             }
             if !animation.channels.isEmpty { animations.append(animation) }
         }
+    }
+}
+
+private nonisolated extension Project {
+    /// Every layer after the one that it follows, and otherwise from bottom to top.
+    var layersParentsFirst: [ModelLayer] {
+        let depths = Dictionary(uniqueKeysWithValues: layerTree.map { ($0.id, $0.depth) })
+        return layers.enumerated().sorted { (depths[$0.element.id]!, $0.offset) < (depths[$1.element.id]!, $1.offset) }.map(\.element)
     }
 }
 
@@ -281,15 +371,22 @@ private nonisolated struct PixelTriangle {
 /// Hands out names that are never empty and never repeat, not even with different capitals.
 nonisolated struct UniqueNames: Sendable {
     private var used: Set<String> = []
+    private var reserved: [String: Int] = [:]
 
-    mutating func next(_ wanted: String, fallback: String) -> String {
-        let clean = wanted.components(separatedBy: .controlCharacters).joined().trimmingCharacters(in: .whitespaces)
-        let base = clean.isEmpty ? fallback : clean
+    /// Keeps a name for later, so that nothing else takes it in the meantime.
+    mutating func reserve(_ name: String) { reserved[Self.clean(name).lowercased(), default: 0] += 1 }
+
+    mutating func next(_ wanted: String, fallback: String, isReserved: Bool = true) -> String {
+        let clean = Self.clean(wanted), base = clean.isEmpty ? fallback : clean
         var name = base, number = 2
-        while !used.insert(name.lowercased()).inserted {
+        while !isReserved && reserved[name.lowercased()] != nil || !used.insert(name.lowercased()).inserted {
             name = "\(base) \(number)"
             number += 1
         }
         return name
+    }
+
+    private static func clean(_ name: String) -> String {
+        name.components(separatedBy: .controlCharacters).joined().trimmingCharacters(in: .whitespaces)
     }
 }

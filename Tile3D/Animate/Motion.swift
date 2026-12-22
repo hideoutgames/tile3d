@@ -1,0 +1,184 @@
+import Foundation
+import simd
+
+/// Ready made motion for the ready made skeletons. Each one becomes a normal clip with as few keys as possible.
+nonisolated enum Motion: String, CaseIterable, Identifiable, Sendable {
+    case idle, walk, run, jump, wave, attack
+    case fly, peck
+    case sway, wiggle
+    case spin, float, bounce, shake, pop
+
+    var id: Self { self }
+
+    static func all(for kind: SkeletonKind) -> [Motion] {
+        switch kind {
+        case .person: [.idle, .walk, .run, .jump, .wave, .attack]
+        case .animal: [.idle, .walk, .run, .jump, .attack]
+        case .bird: [.idle, .walk, .fly, .jump, .peck]
+        case .chain: [.sway, .wiggle]
+        case .object: [.spin, .float, .bounce, .shake, .pop]
+        }
+    }
+
+    static let framesPerSecond = 24
+
+    private var isOnce: Bool { [.jump, .attack, .peck, .pop].contains(self) }
+
+    private func length(for kind: SkeletonKind) -> Int {
+        switch self {
+        case .idle: kind == .person ? 48 : 60
+        case .walk: kind == .animal ? 28 : 24
+        case .run: kind == .animal ? 14 : 16
+        case .jump: kind == .person ? 32 : 28
+        case .wave: 48
+        case .attack: 26
+        case .fly: 14
+        case .peck: 22
+        case .sway: 48
+        case .wiggle: 24
+        case .spin, .float: 48
+        case .bounce: 20
+        case .shake: 20
+        case .pop: 16
+        }
+    }
+
+    /// The motion for a model, or nil when its bones do not fit.
+    func clip(named name: String, skeleton: Skeleton, meshes: [Mesh]) -> Clip? {
+        var puppet = Puppet(skeleton: skeleton, meshes: meshes)
+        let kind = puppet.skeleton.kind
+        guard Motion.all(for: kind).contains(self), !skeleton.isEmpty else { return nil }
+        let count = length(for: kind)
+        var poses: [Int: [Pose]] = [:]
+        for frame in 0...count {
+            puppet.rest()
+            pose(&puppet, kind: kind, frame: Float(frame), phase: Float(frame) / Float(count))
+            for bone in skeleton.bones { poses[bone.id, default: []].append(puppet.poses[bone.id] ?? .rest) }
+        }
+        var clip = Clip(name: name, frameCount: count, framesPerSecond: Self.framesPerSecond, loops: !isOnce)
+        for bone in skeleton.bones {
+            let all = poses[bone.id]!
+            guard !all.allSatisfy({ $0.matches(.rest) }) else { continue }
+            // Fast motion hides more than slow motion does.
+            let isFast = isOnce || count < 20
+            let finder = KeyFinder(
+                poses: all, loops: clip.loops, step: isOnce ? 1 : 2, turn: isFast ? 4.5 : 2.2, distance: puppet.height * (isFast ? 0.012 : 0.005))
+            clip.updateTrack(.bone(bone.id)) { track in finder.keys().forEach { track.setKey($0) } }
+        }
+        return clip
+    }
+
+    private func pose(_ puppet: inout Puppet, kind: SkeletonKind, frame: Float, phase: Float) {
+        switch (kind, self) {
+        case (.person, .idle): puppet.personIdle(phase)
+        case (.person, .walk): puppet.personWalk(phase)
+        case (.person, .run): puppet.personRun(phase)
+        case (.person, .jump): puppet.personJump(frame)
+        case (.person, .wave): puppet.personWave(frame)
+        case (.person, .attack): puppet.personAttack(frame)
+        case (.animal, .idle): puppet.animalIdle(phase)
+        case (.animal, .walk): puppet.animalWalk(phase)
+        case (.animal, .run): puppet.animalRun(phase)
+        case (.animal, .jump): puppet.animalJump(frame)
+        case (.animal, .attack): puppet.animalAttack(frame)
+        case (.bird, .idle): puppet.birdIdle(phase)
+        case (.bird, .walk): puppet.birdWalk(phase)
+        case (.bird, .fly): puppet.birdFly(phase)
+        case (.bird, .jump): puppet.birdJump(frame)
+        case (.bird, .peck): puppet.birdPeck(frame)
+        case (.chain, .sway): puppet.chain(phase, amount: 7, delay: 0.09)
+        case (.chain, .wiggle): puppet.chain(phase, amount: 20, delay: 0.17)
+        case (_, .spin): puppet.body(turn: phase * 360)
+        case (_, .float): puppet.objectFloat(phase)
+        case (_, .bounce): puppet.objectBounce(phase)
+        case (_, .shake): puppet.objectShake(phase)
+        case (_, .pop): puppet.objectPop(frame)
+        default: break
+        }
+    }
+}
+
+/// A value that passes through given points without swinging beyond them.
+nonisolated struct Course: Sendable {
+    private let stops: [(at: Float, value: Float)]
+
+    init(_ stops: (Float, Float)...) { self.stops = stops.map { ($0.0, $0.1) } }
+
+    subscript(time: Float) -> Float {
+        guard let next = stops.firstIndex(where: { $0.at > time }) else { return stops.last!.value }
+        guard next > 0 else { return stops[0].value }
+        func slope(_ index: Int) -> Float { (stops[index + 1].value - stops[index].value) / (stops[index + 1].at - stops[index].at) }
+        func flow(_ index: Int) -> Float {
+            guard index > 0, index < stops.count - 1 else { return 0 }
+            let a = slope(index - 1), b = slope(index)
+            return a * b <= 0 ? 0 : 2 * a * b / (a + b)
+        }
+        let a = stops[next - 1], b = stops[next], length = b.at - a.at, t = (time - a.at) / length
+        let t2 = t * t, t3 = t2 * t
+        return a.value + (b.value - a.value) * (3 * t2 - 2 * t3) + length * (flow(next - 1) * (t3 - 2 * t2 + t) + flow(next) * (t3 - t2))
+    }
+}
+
+/// Finds the few keys that describe a motion which is known at every frame.
+nonisolated struct KeyFinder {
+    /// The pose at every frame, with the last one at the end of the clip.
+    let poses: [Pose]
+    let loops: Bool
+    /// Keys only sit on every second or third frame, so that those of different bones line up.
+    let step: Int
+    /// How much a turn, in degrees, and a place may differ from the motion.
+    let turn: Float
+    let distance: Float
+
+    private var end: Int { poses.count - 1 }
+
+    func keys() -> [Keyframe] {
+        var track = Track(target: .bone(0))
+        track.setKey(Keyframe(frame: 0, pose: poses[0]))
+        if !loops { track.setKey(Keyframe(frame: end, pose: poses[end])) }
+        let places = Array(stride(from: 0, to: loops ? end : end + 1, by: step))
+        while let next = worst(track), next.error > 1 {
+            // The closest free frame, because the exact one may be taken or lie between two steps.
+            let free = places.filter { track.key(at: $0) == nil }
+            guard let frame = free.min(by: { abs($0 - next.frame) < abs($1 - next.frame) }), abs(frame - next.frame) <= step else { break }
+            track.setKey(Keyframe(frame: frame, pose: poses[frame]))
+            refine(&track)
+        }
+        // A key that was needed early on may have become useless.
+        for key in inner(track) {
+            var fewer = track
+            fewer.removeKey(at: key.frame)
+            refine(&fewer)
+            if worst(fewer)!.error <= 1 { track = fewer }
+        }
+        return track.keys
+    }
+
+    private func inner(_ track: Track) -> [Keyframe] { track.keys.filter { $0.frame != 0 && (loops || $0.frame != end) } }
+
+    /// Moves every key to the frame next to it if that describes the motion better.
+    private func refine(_ track: inout Track) {
+        guard var least = worst(track)?.error else { return }
+        for key in inner(track) {
+            for frame in [key.frame - step, key.frame + step] where frame > 0 && frame < end && track.key(at: frame) == nil {
+                var moved = track
+                moved.removeKey(at: key.frame)
+                moved.setKey(Keyframe(frame: frame, pose: poses[frame]))
+                let error = worst(moved)!.error
+                if error < least * 0.98 {
+                    (track, least) = (moved, error)
+                    break
+                }
+            }
+        }
+    }
+
+    /// The frame where the keys are the furthest from the motion. An error of 1 can just be accepted.
+    private func worst(_ track: Track) -> (frame: Int, error: Float)? {
+        (0...end).map { frame in
+            let pose = track.pose(at: Double(frame), loop: loops ? end : nil), wanted = poses[frame]
+            let angle = 2 * acos(min(abs(dot(pose.rotation.vector, wanted.rotation.vector)), 1)) * 180 / .pi
+            return (frame, max(angle / turn, simd_distance(pose.translation, wanted.translation) / distance, simd_distance(pose.scale, wanted.scale) / 0.02))
+        }.max { $0.1 < $1.1 }
+    }
+}

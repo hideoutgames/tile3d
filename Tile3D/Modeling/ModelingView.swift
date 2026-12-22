@@ -110,15 +110,14 @@ struct PlaneBar: View {
     }
 
     private var directions: some View {
-        Picker("Direction", selection: Binding { modeling.plane.orientation } set: { modeling.setPlane($0) }) {
-            Text("Floor").tag(WorkPlane.Orientation.floor)
-            Text("Front").tag(WorkPlane.Orientation.front)
-            Text("Side").tag(WorkPlane.Orientation.side)
-        }
-        .pickerStyle(.segmented)
-        .frame(width: 300)
-        .padding(.horizontal, 6)
-        .glassBar()
+        GlassPicker(
+            title: "Direction",
+            items: [
+                ToolItem(value: WorkPlane.Orientation.floor, title: "Floor", symbol: ""),
+                ToolItem(value: .front, title: "Front", symbol: ""),
+                ToolItem(value: .side, title: "Side", symbol: "")
+            ],
+            selection: Binding { modeling.plane.orientation } set: { modeling.setPlane($0) })
     }
 }
 
@@ -165,13 +164,9 @@ struct SelectionBar: View {
     var body: some View {
         GlassEffectContainer(spacing: 12) {
             HStack(spacing: 12) {
-                Picker("Select", selection: $modeling.elementKind) {
-                    ForEach(ElementKind.allCases) { Text($0.title).tag($0) }
-                }
-                .pickerStyle(.segmented)
-                .frame(width: 220)
-                .padding(.horizontal, 6)
-                .glassBar()
+                GlassPicker(
+                    title: "Select", items: ElementKind.allCases.map { ToolItem(value: $0, title: $0.title, symbol: $0.symbol) },
+                    selection: $modeling.elementKind)
 
                 SnapMenu(editor: editor)
 
