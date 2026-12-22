@@ -13,13 +13,16 @@ struct WeightStroke {
     var tiles: [UUID: TileMap] = [:]
 }
 
-/// Finds tiles and corners by their place, for painting both sides of a body at once.
+/// Finds tiles by their place, for painting both sides of a body at once.
 nonisolated struct TileMap: Sendable {
     let centers: [SIMD3<Float>]
+    /// The middle of the block that each tile belongs to.
+    let blocks: [SIMD3<Float>]
     private let faces: [SIMD3<Int32>: Int]
 
     init(_ mesh: Mesh) {
         centers = mesh.faces.indices.map(mesh.center)
+        blocks = AutoWeights.blocks(of: mesh)
         faces = Dictionary(centers.enumerated().map { (Self.key($1), $0) }, uniquingKeysWith: { first, _ in first })
     }
 
@@ -173,12 +176,16 @@ extension RigController {
         }
     }
 
-    /// The tiles that a dab reaches, also on the back of thin parts. The one under the finger always counts.
+    /// The tiles that a dab reaches, also on the back of thin parts. All sides of the block under the finger always count,
+    /// because a block that follows two bones would come apart.
     private func tiles(_ hit: VolumeHit, _ mesh: Mesh, _ map: TileMap, _ radius: Float) -> Set<Int> {
         if tileScope == .part { return mesh.tilesAround(hit.face, in: hit.piece) }
         let dab = WeightBrush.Dab(hit, in: mesh, radius: radius)
         let core = Bone(id: 0, name: "", parent: nil, head: dab.near, tail: dab.far)
-        return Set(hit.piece.filter { core.distance(to: map.centers[$0]) < radius * 0.8 }).union([hit.face])
+        let block = map.blocks[hit.face]
+        return Set(hit.piece.filter { face in
+            simd_distance(map.blocks[face], block) < 1e-3 || core.distance(to: map.centers[face]) < radius * 0.8
+        })
     }
 
     private func paintPoints(_ hit: VolumeHit, _ layer: ModelLayer, _ brush: WeightBrush, _ amount: Float, _ weights: inout WeightStroke) {

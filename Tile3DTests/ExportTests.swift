@@ -307,7 +307,7 @@ struct ExportTests {
         options.includesAnimations = false
         #expect(try format.read(project, options: options).parents == ["Arm": "Body", "Hand": "Arm"])
         // The hidden layer only takes part because it moves the others.
-        #expect(try file.parents == ["Shoulder": "Body", "Arm": "Shoulder", "Hand": "Arm"])
+        #expect(file.parents == ["Shoulder": "Body", "Arm": "Shoulder", "Hand": "Arm"])
     }
 
     @Test(arguments: Format.allCases)

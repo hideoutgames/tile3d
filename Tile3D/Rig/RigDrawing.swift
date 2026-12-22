@@ -10,7 +10,7 @@ nonisolated enum BoneColors {
 
     /// Calm colors that differ from bone to bone and are never close to the one of the selected bone.
     static func color(_ index: Int) -> RGBA {
-        let hue = 105 + (Double(index) * 137.5).truncatingRemainder(dividingBy: 275)
+        let hue = 105 + (Double(index) * 0.618034).truncatingRemainder(dividingBy: 1) * 275
         return Palette.oklch(lightness: index % 2 == 0 ? 0.86 : 0.77, chroma: 0.075, hue: hue)
     }
 

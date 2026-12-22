@@ -47,6 +47,16 @@ nonisolated struct AutoWeights: Sendable {
         return zip(shares, faces).map { Result(vertices: $0.map(influence), faces: $1) }
     }
 
+    /// The middle of the block behind every tile. The sides of one block share it.
+    static func blocks(of mesh: Mesh) -> [SIMD3<Float>] {
+        var result = [SIMD3<Float>](repeating: .zero, count: mesh.faces.count)
+        for faces in mesh.pieces {
+            let piece = Piece(mesh: mesh, faces: faces)
+            for face in faces { result[face] = piece.block(behind: face) }
+        }
+        return result
+    }
+
     // MARK: Pieces
 
     private struct Piece {
