@@ -66,8 +66,33 @@ nonisolated struct PixelRect: Hashable, Sendable, Codable {
         return PixelRect(x: left, y: top, width: max(0, min(maxX, other.maxX) - left), height: max(0, min(maxY, other.maxY) - top))
     }
 
+    /// The smallest rectangle around both. Empty ones do not count.
+    func union(_ other: PixelRect) -> PixelRect {
+        if isEmpty { return other }
+        if other.isEmpty { return self }
+        let left = min(x, other.x), top = min(y, other.y)
+        return PixelRect(x: left, y: top, width: max(maxX, other.maxX) - left, height: max(maxY, other.maxY) - top)
+    }
+
+    func expanded(by distance: Int) -> PixelRect {
+        PixelRect(x: x - distance, y: y - distance, width: width + distance * 2, height: height + distance * 2)
+    }
+
+    func moved(x dx: Int, y dy: Int) -> PixelRect { PixelRect(x: x + dx, y: y + dy, width: width, height: height) }
+
     init(x: Int, y: Int, width: Int, height: Int) {
         (self.x, self.y, self.width, self.height) = (x, y, width, height)
+    }
+
+    /// The smallest rectangle that holds all of these pixels.
+    init?(around points: [PixelPoint]) {
+        guard let first = points.first else { return nil }
+        var low = first, high = first
+        for point in points {
+            low = PixelPoint(x: min(low.x, point.x), y: min(low.y, point.y))
+            high = PixelPoint(x: max(high.x, point.x), y: max(high.y, point.y))
+        }
+        self.init(from: low, to: high)
     }
 
     /// The rectangle spanned by two pixels, both included.
@@ -77,11 +102,21 @@ nonisolated struct PixelRect: Hashable, Sendable, Codable {
 }
 
 /// A bitmap with straight alpha, stored top row first.
+///
+/// It remembers where the latest edits were, so that whoever shows it only has to update that part.
 nonisolated struct PixelImage: Sendable {
     let width: Int
     let height: Int
     private(set) var pixels: [RGBA]
     private(set) var revision = Revision()
+    private var edits: [Edit] = []
+
+    private struct Edit {
+        var before: Revision
+        var area: PixelRect
+    }
+
+    private static let rememberedEdits = 32
 
     var bounds: PixelRect { PixelRect(x: 0, y: 0, width: width, height: height) }
 
@@ -104,23 +139,101 @@ nonisolated struct PixelImage: Sendable {
         set {
             guard contains(x, y) else { return }
             pixels[y * width + x] = newValue
-            revision = Revision()
+            note(PixelRect(x: x, y: y, width: 1, height: 1))
         }
     }
 
     /// Edits the raw pixels in one step.
     mutating func edit(_ body: (inout [RGBA]) -> Void) {
         body(&pixels)
+        note(bounds)
+    }
+
+    /// Edits pixels inside of an area only. The buffer still covers the whole bitmap.
+    mutating func edit(in area: PixelRect, _ body: (UnsafeMutableBufferPointer<RGBA>) -> Void) {
+        let area = area.intersection(bounds)
+        guard !area.isEmpty else { return }
+        pixels.withUnsafeMutableBufferPointer { body($0) }
+        note(area)
+    }
+
+    private mutating func note(_ area: PixelRect) {
+        if edits.count == Self.rememberedEdits { edits.removeFirst() }
+        edits.append(Edit(before: revision, area: area))
         revision = Revision()
     }
 
-    func cropped(to rect: PixelRect) -> PixelImage {
-        let width = max(1, rect.width), height = max(1, rect.height)
-        var out = [RGBA](repeating: .clear, count: width * height)
-        for y in 0..<height {
-            for x in 0..<width { out[y * width + x] = self[rect.x + x, rect.y + y] }
+    /// The part that differs from an earlier revision, or nil when that is too long ago to know.
+    func area(changedSince earlier: Revision) -> PixelRect? {
+        if earlier == revision { return PixelRect(x: 0, y: 0, width: 0, height: 0) }
+        guard let first = edits.lastIndex(where: { $0.before == earlier }) else { return nil }
+        return edits[first...].dropFirst().reduce(edits[first].area) { $0.union($1.area) }
+    }
+
+    /// The smallest part that holds every pixel in which two bitmaps of the same size differ.
+    func difference(from other: PixelImage) -> PixelRect {
+        guard other.width == width, other.height == height else { return bounds }
+        return pixels.withUnsafeBufferPointer { a in
+            other.pixels.withUnsafeBufferPointer { b in
+                func isRowEqual(_ y: Int) -> Bool {
+                    memcmp(a.baseAddress! + y * width, b.baseAddress! + y * width, width * MemoryLayout<RGBA>.stride) == 0
+                }
+                guard let top = (0..<height).first(where: { !isRowEqual($0) }),
+                      let bottom = (top..<height).last(where: { !isRowEqual($0) }) else { return PixelRect(x: 0, y: 0, width: 0, height: 0) }
+                var left = width, right = -1
+                for y in top...bottom {
+                    let row = y * width
+                    var x = 0
+                    while x < left, a[row + x] == b[row + x] { x += 1 }
+                    left = min(left, x)
+                    x = width - 1
+                    while x > right, a[row + x] == b[row + x] { x -= 1 }
+                    right = max(right, x)
+                }
+                return PixelRect(x: left, y: top, width: right - left + 1, height: bottom - top + 1)
+            }
         }
-        return PixelImage(width: width, height: height, pixels: out)
+    }
+
+    /// Copies a part of another bitmap of the same size.
+    mutating func restore(_ area: PixelRect, from other: PixelImage) {
+        let area = area.intersection(bounds), width = width
+        guard !area.isEmpty, other.width == width, other.height == height else { return }
+        edit(in: area) { out in
+            other.pixels.withUnsafeBufferPointer { source in
+                for y in area.y..<area.maxY {
+                    (out.baseAddress! + y * width + area.x).update(from: source.baseAddress! + y * width + area.x, count: area.width)
+                }
+            }
+        }
+    }
+
+    /// Puts a part back the way it was at an earlier revision, and takes on that revision again.
+    mutating func rewind(_ part: PixelImage, x: Int, y: Int, to earlier: Revision) {
+        let area = PixelRect(x: x, y: y, width: part.width, height: part.height), width = width
+        guard area.intersection(bounds) == area else { return }
+        edit(in: area) { out in
+            for row in 0..<area.height {
+                for column in 0..<area.width { out[(y + row) * width + x + column] = part.pixels[row * area.width + column] }
+            }
+        }
+        revision = earlier
+    }
+
+    func cropped(to rect: PixelRect) -> PixelImage {
+        let newWidth = max(1, rect.width), newHeight = max(1, rect.height)
+        var out = [RGBA](repeating: .clear, count: newWidth * newHeight)
+        let inside = PixelRect(x: rect.x, y: rect.y, width: newWidth, height: newHeight).intersection(bounds)
+        guard !inside.isEmpty else { return PixelImage(width: newWidth, height: newHeight, pixels: out) }
+        out.withUnsafeMutableBufferPointer { out in
+            pixels.withUnsafeBufferPointer { source in
+                for y in inside.y..<inside.maxY {
+                    (out.baseAddress! + (y - rect.y) * newWidth + inside.x - rect.x)
+                        .update(from: source.baseAddress! + y * width + inside.x, count: inside.width)
+                }
+            }
+        }
+        return PixelImage(width: newWidth, height: newHeight, pixels: out)
     }
 
     func resized(width newWidth: Int, height newHeight: Int) -> PixelImage {
@@ -129,24 +242,23 @@ nonisolated struct PixelImage: Sendable {
 
     /// Draws `image` with its top left corner at the given position.
     mutating func stamp(_ image: PixelImage, x originX: Int, y originY: Int) {
-        let width = width, height = height
-        edit { out in
-            for y in 0..<image.height where originY + y >= 0 && originY + y < height {
-                for x in 0..<image.width where originX + x >= 0 && originX + x < width {
-                    let source = image.pixels[y * image.width + x]
-                    guard source.a > 0 else { continue }
-                    let index = (originY + y) * width + originX + x
-                    out[index] = source.over(out[index])
+        let width = width
+        let area = PixelRect(x: originX, y: originY, width: image.width, height: image.height).intersection(bounds)
+        edit(in: area) { out in
+            image.pixels.withUnsafeBufferPointer { source in
+                for y in area.y..<area.maxY {
+                    for x in area.x..<area.maxX {
+                        let color = source[(y - originY) * image.width + x - originX]
+                        if color.a > 0 { out[y * width + x] = color.over(out[y * width + x]) }
+                    }
                 }
             }
         }
     }
 
     mutating func clear(_ rect: PixelRect) {
-        let area = rect.intersection(bounds)
-        guard !area.isEmpty else { return }
-        let width = width
-        edit { out in
+        let area = rect.intersection(bounds), width = width
+        edit(in: area) { out in
             for y in area.y..<area.maxY {
                 for x in area.x..<area.maxX { out[y * width + x] = .clear }
             }

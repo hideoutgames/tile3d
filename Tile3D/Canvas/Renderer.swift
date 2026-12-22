@@ -79,6 +79,7 @@ final class Renderer {
     private struct CachedTexture {
         var key: [AnyHashable]
         var tileSize: Int
+        var revision: Revision
         var texture: SheetTexture
     }
 
@@ -492,9 +493,17 @@ final class Renderer {
 
     private func update(_ sheet: Sheet, commands: MTLCommandBuffer) {
         let key = sheet.contentKey
-        if let cached = textures[sheet.id], cached.key == key, cached.tileSize == sheet.tileSize { return }
+        let image = sheet.composite
+        if let cached = textures[sheet.id], cached.tileSize == sheet.tileSize {
+            if cached.key == key { return }
+            // A stroke only changes a few pixels at a time.
+            if let area = image.area(changedSince: cached.revision), cached.texture.update(image, in: area, commands: commands) {
+                textures[sheet.id] = CachedTexture(key: key, tileSize: sheet.tileSize, revision: image.revision, texture: cached.texture)
+                return
+            }
+        }
         guard let texture = SheetTexture(sheet, on: pipelines, commands: commands) else { return }
-        textures[sheet.id] = CachedTexture(key: key, tileSize: sheet.tileSize, texture: texture)
+        textures[sheet.id] = CachedTexture(key: key, tileSize: sheet.tileSize, revision: image.revision, texture: texture)
     }
 
     private func prune(_ project: Project) {
