@@ -23,6 +23,13 @@ nonisolated struct WeightBrush: Sendable {
             far = hit.far.flatMap { simd_distance($0, hit.near) <= radius * 2 ? $0 : nil } ?? hit.near
             corners = mesh.faces[hit.face].indices
         }
+
+        /// The same dab on the other side of the model. There it only reaches what lies inside the brush.
+        func mirrored(_ mirror: (SIMD3<Float>) -> SIMD3<Float>) -> Dab {
+            var result = self
+            (result.near, result.far, result.corners) = (mirror(near), mirror(far), [])
+            return result
+        }
     }
 
     /// Full in the middle, fading softly to nothing at the rim.

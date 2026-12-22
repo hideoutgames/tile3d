@@ -460,7 +460,12 @@ struct RigControllerTests {
         editor.undoManager?.groupsByEvent = false
         editor.mode = .rig
         editor.camera = OrbitCamera(target: SIMD3(0, 1, 0), yaw: 0, pitch: 0, distance: 6)
+        editor.rigging.editsBothSides = false
         return editor
+    }
+
+    private func finishWeights(_ editor: Editor) async throws {
+        while editor.rigging.isWeighting { try await Task.sleep(for: .milliseconds(5)) }
     }
 
     private func touch(_ pixels: SIMD3<Float>, _ editor: Editor) -> CanvasTouch {
@@ -557,18 +562,139 @@ struct RigControllerTests {
         #expect(editor.project.layers[0].mesh.revision == revision)
     }
 
-    @Test func automaticWeightsReachEveryVisibleLayer() async throws {
-        var project = Figure.project(rigged: true)
+    @Test func weightsFollowEveryChangeUntilSomeonePaints() async throws {
+        var project = Figure.project(rows: 3)
         var hidden = project.layers[0]
-        hidden.id = UUID()
-        hidden.isVisible = false
+        (hidden.id, hidden.isVisible) = (UUID(), false)
         project.layers.append(hidden)
-        let editor = makeEditor(project)
-        editor.undoManager = nil
-        editor.rigging.addWeights(.smooth)
-        while editor.rigging.isWeighting { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(editor.project.layers[0].mesh.vertices.allSatisfy { $0.isWeighted })
-        #expect(!editor.project.layers[1].mesh.vertices.contains { $0.isWeighted })
+        let editor = makeEditor(project), rig = editor.rigging!
+        grouped(editor) { rig.fit(.person) }
+        #expect(rig.tool == .select && editor.project.skeleton.bones.count == 11)
+        try await finishWeights(editor)
+        // A layer that is hidden right now has to move as well when it shows up again.
+        #expect(editor.project.layers.allSatisfy { $0.mesh.faces.allSatisfy { $0.bone >= 0 } })
+        #expect(rig.idleBones.isEmpty)
+
+        let arm = try #require(editor.project.skeleton.bones.first { $0.name == "Forearm.L" })
+        func forearm() -> Int { editor.project.layers[0].mesh.faces.count { $0.bone == Int32(arm.id) } }
+        let before = forearm()
+        grouped(editor) { rig.delete(arm.id) }
+        try await finishWeights(editor)
+        #expect(forearm() == 0 && !editor.project.isMissingWeights)
+        // The weights belong to the step before them.
+        editor.undo()
+        #expect(forearm() == before)
+
+        rig.tool = .paint
+        let head = try #require(editor.project.skeleton.bones.first { $0.name == "Head" }).id
+        rig.select(head)
+        rig.tileScope = .part
+        grouped(editor) { rig.tap(touch(SIMD3(6, 18, 2), editor)) }
+        #expect(editor.project.keepsWeights)
+        let painted = editor.project.layers[0].mesh.faces.map(\.bone)
+        grouped(editor) { rig.extend(head) }
+        try await finishWeights(editor)
+        #expect(editor.project.layers[0].mesh.faces.map(\.bone) == painted)
+        grouped(editor) { rig.setWeightStyle(.rigid) }
+        try await finishWeights(editor)
+        #expect(!editor.project.keepsWeights && editor.project.layers[0].mesh.faces.map(\.bone) != painted)
+    }
+
+    @Test func bothSidesMoveTogether() async throws {
+        let editor = makeEditor(Figure.project(rows: 3)), rig = editor.rigging!
+        grouped(editor) { rig.fit(.person) }
+        rig.editsBothSides = true
+        func place(_ name: String, _ end: Joint.End) -> SIMD3<Float> { editor.project.skeleton.bones.first { $0.name == name }!.position(end) / Figure.pixel }
+        let hand = touch(place("Forearm.L", .tail), editor)
+        // No need to select a joint before dragging it.
+        #expect(rig.canGrab(hand))
+        grouped(editor) {
+            rig.beginStroke(hand)
+            rig.moveStroke(touch(place("Forearm.L", .tail) + SIMD3(2, 1, 0), editor))
+            rig.endStroke()
+        }
+        #expect(simd_distance(place("Forearm.L", .tail), SIMD3(8, 13, 0)) < 0.01)
+        #expect(simd_distance(place("Forearm.R", .tail), SIMD3(-8, 13, 0)) < 0.01)
+        // The neck belongs to both sides and stays in the middle.
+        let neck = touch(place("Head", .head), editor)
+        rig.selection = nil
+        grouped(editor) {
+            rig.beginStroke(neck)
+            rig.moveStroke(touch(place("Head", .head) + SIMD3(3, 1, 0), editor))
+            rig.endStroke()
+        }
+        #expect(simd_distance(place("Head", .head), SIMD3(0, 25, 0)) < 0.01)
+        #expect(simd_distance(place("Spine", .tail), SIMD3(0, 25, 0)) < 0.01)
+        try await finishWeights(editor)
+        editor.undo()
+        #expect(place("Head", .head).y == 24)
+    }
+
+    @Test func aChainGrowsOnBothSides() {
+        let editor = makeEditor(Figure.project()), rig = editor.rigging!
+        rig.editsBothSides = true
+        rig.tap(touch(SIMD3(6, 22, 2), editor))
+        grouped(editor) { rig.tap(touch(SIMD3(6, 13, 2), editor)) }
+        let bones = editor.project.skeleton.bones
+        #expect(bones.count == 2 && BoneSide.swapped(bones[0].name) == bones[1].name)
+        #expect(bones[1].head == bones[0].head * SIMD3(-1, 1, 1))
+        grouped(editor) { rig.delete(bones[0].id) }
+        #expect(editor.project.skeleton.isEmpty)
+    }
+
+    @Test func paintingTilesReachesTheOtherSide() async throws {
+        let editor = makeEditor(Figure.project(rows: 3)), rig = editor.rigging!
+        grouped(editor) { rig.fit(.person) }
+        try await finishWeights(editor)
+        rig.editsBothSides = true
+        rig.tool = .paint
+        rig.brushSize = 14
+        rig.tileScope = .tiles
+        let skeleton = editor.project.skeleton
+        let upper = try #require(skeleton.bones.first { $0.name == "Upper Arm.L" }), other = try #require(skeleton.counterpart(of: upper.id))
+        rig.select(upper.id)
+        // The lowest tile in front of the left arm belongs to the forearm.
+        func bone(at place: SIMD3<Float>) -> Int32? {
+            let mesh = editor.project.layers[0].mesh
+            return mesh.faces.indices.first { simd_distance(mesh.center(of: $0) / Figure.pixel, place) < 0.1 }.map { mesh.faces[$0].bone }
+        }
+        #expect(bone(at: SIMD3(6, 14, 2)) != Int32(upper.id))
+        grouped(editor) { rig.tap(touch(SIMD3(6, 14, 2), editor)) }
+        #expect(bone(at: SIMD3(6, 14, 2)) == Int32(upper.id))
+        #expect(bone(at: SIMD3(-6, 14, 2)) == Int32(other))
+        editor.undo()
+        #expect(bone(at: SIMD3(-6, 14, 2)) != Int32(other) && !editor.project.keepsWeights)
+    }
+
+    @Test func weightsCanBeMirrored() throws {
+        var project = RigidPartTests.rigged(Figure.project(rows: 3), .person)
+        let hand = try #require(project.skeleton.bones.first { $0.name == "Forearm.L" }), other = try #require(project.skeleton.counterpart(of: hand.id))
+        let mesh = project.layers[0].mesh
+        let tiles = Set(mesh.faces.indices.filter { mesh.center(of: $0).x > 0.3 && mesh.center(of: $0).y > 1.3 })
+        project.layers[0].mesh.attach(tiles, to: hand.id)
+        project.mirrorWeights(from: .left)
+        let result = project.layers[0].mesh
+        for tile in tiles {
+            let twin = try #require(result.faces.indices.first { simd_distance(result.center(of: $0), result.center(of: tile) * SIMD3(-1, 1, 1)) < 1e-3 })
+            #expect(result.faces[twin].bone == Int32(other))
+        }
+    }
+
+    @Test func anotherSkeletonKeepsTheClips() async throws {
+        let editor = makeEditor(Figure.project(rows: 3)), rig = editor.rigging!
+        grouped(editor) { rig.fit(.person) }
+        let walk = try #require(Motion.walk.clip(named: "Walk", skeleton: editor.project.skeleton, meshes: editor.project.layers.map(\.mesh)))
+        grouped(editor) { editor.change { $0.clips = [walk] } }
+        grouped(editor) { rig.fit(.person) }
+        #expect(editor.project.clips[0].tracks.count == walk.tracks.count)
+        grouped(editor) { rig.turn() }
+        #expect(editor.project.skeleton.facing == .right)
+        let bones = editor.project.skeleton.bones.count
+        grouped(editor) { rig.removeSkeleton() }
+        #expect(editor.project.clips[0].tracks.isEmpty && !editor.project.hasRig && rig.tool == .add)
+        #expect(!editor.project.layers[0].mesh.hasWeights)
+        editor.undo()
+        #expect(editor.project.skeleton.bones.count == bones)
     }
 
     /// Puts figures into the app's Documents folder for trying things out by hand.

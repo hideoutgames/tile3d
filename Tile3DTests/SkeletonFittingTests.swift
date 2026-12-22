@@ -173,6 +173,13 @@ enum Body {
         return Renderer.pictures?.picture(of: frame, width: size, height: size, background: RGBA(r: 236, g: 236, b: 236, a: 255))
     }
 
+    /// Saves projects for trying things out by hand next to the pictures.
+    static func save(_ name: String, _ project: Project) throws {
+        guard let folder else { return }
+        try FileManager.default.createDirectory(atPath: folder, withIntermediateDirectories: true)
+        try ProjectPackage.write(project).write(to: URL(filePath: folder).appending(path: "\(name).tile3d"), options: .atomic, originalContentsURL: nil)
+    }
+
     private static var folder: String? { ProcessInfo.processInfo.environment["TILE3D_PICTURES"] }
 
     /// Puts pictures side by side into one file on this Mac.
@@ -201,6 +208,7 @@ struct SkeletonFittingTests {
             project.skeleton = Body.fitted(body.kind, project)
             return Body.picture(project)
         }, columns: 5)
+        for (name, project) in [("Motion Blocks", Body.grown), ("Motion Dog", Body.dog()), ("Motion Bird", Body.bird)] { try Body.save(name, project) }
     }
 
     /// The place of a joint in pixels.

@@ -36,6 +36,7 @@ nonisolated struct SkeletonFitter {
     fileprivate init(shape: ModelShape, pixel: Float) {
         (self.shape, self.pixel) = (shape, pixel)
         skeleton.facing = shape.facing
+        skeleton.center = shape.place(.zero)[shape.facing.mirrorAxis]
     }
 
     fileprivate mutating func fit(_ kind: SkeletonKind) -> Skeleton {

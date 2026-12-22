@@ -76,6 +76,8 @@ nonisolated struct Skeleton: Codable, Sendable, Equatable {
     private var nextID = 0
     /// Nil in files from before this was stored.
     private var direction: Facing?
+    /// Where the plane between left and right stands, along the axis across the model. Nil when nobody has looked yet.
+    var center: Float?
     var weightStyle: WeightStyle?
     /// Weights that were painted by hand stay as they are when bones change.
     var isPainted: Bool?

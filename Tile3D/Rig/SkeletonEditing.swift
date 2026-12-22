@@ -127,15 +127,14 @@ nonisolated extension Skeleton {
     }
 
     /// Where the plane between left and right stands, along the axis across the model.
-    private var middle: Float {
+    var middle: Float {
+        if let center { return center }
         let axis = facing.mirrorAxis
         let pairs = bones.compactMap { bone -> Float? in
             guard BoneSide(name: bone.name) == .left, let other = bones.first(where: { $0.name == BoneSide.swapped(bone.name) }) else { return nil }
             return (bone.head[axis] + other.head[axis]) / 2
         }
-        if !pairs.isEmpty { return pairs.reduce(0, +) / Float(pairs.count) }
-        // Bones that were fitted to a model beside the origin still have a middle of their own.
-        return bones.first { $0.role == .hips }?.head[axis] ?? 0
+        return pairs.isEmpty ? 0 : pairs.reduce(0, +) / Float(pairs.count)
     }
 
     /// The same place on the other side of the model.
