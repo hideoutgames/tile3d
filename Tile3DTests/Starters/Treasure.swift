@@ -13,30 +13,24 @@ enum Treasure {
         var box = Sculptor(), lid = Sculptor(), gold = Sculptor()
         buildBox(&box)
         buildLid(&lid)
-        let place = SIMD3<Float>(0, 0, -10)
-
-        // Gold in the box and next to it
         gold.add(heap(SIMD2(28, 16), height: 8, salt: 3), at: SIMD3(0, 10, 0))
         gold.box(SIMD3(-9, 13, 1), SIMD3(4, 5, 4)) { side in side == .bottom ? nil : Skin(4, 13, 2, 2) }
         gold.taper(SIMD3(7, 14, 3), bottom: SIMD2(3, 3), top: SIMD2(5, 5), height: 5, skin: Tile.gold, cap: Skin(5, 13, 2, 2))
-        var scene = Sculptor()
-        scene.add(gold, at: place)
-        scene.add(heap(SIMD2(18, 14), height: 6, salt: 5), at: SIMD3(-22, 0, 14))
-        scene.add(heap(SIMD2(12, 10), height: 4, salt: 7), at: SIMD3(12, 0, 18))
-        scene.add(gem(9), at: SIMD3(-15, 3, 10))
-        scene.add(gem(7), at: SIMD3(26, 0, 12))
-        scene.add(gem(5), at: SIMD3(31, 0, 9))
-        scene.add(Piece.barrel(), at: SIMD3(28, 0, -14))
-        scene.add(Piece.rock(height: 12, salt: 14), at: SIMD3(-29, 0, -16))
-        scene.add(Piece.rock(height: 6, salt: 15), at: SIMD3(-31, 0, 0))
-
-        var chest = Sculptor(), top = Sculptor()
-        chest.add(box, at: place)
-        top.add(lid, at: place)
-        var project = Scene.project("treasure", [("Ground", land), ("Chest", chest), ("Lid", top), ("Treasure", scene)])
-        project.layers[2].pivot = (place + SIMD3(0, height, -depth / 2)) / 16
+        var coins = heap(SIMD2(18, 14), height: 6, salt: 5)
+        coins.add(gem(9), at: SIMD3(7, 3, -4))
+        var project = Scene.project("treasure", [
+            Thing("Chest", at: SIMD3(0, 0, -10), [.init("Chest", box), .init("Lid", lid, hinge: SIMD3(0, height, -depth / 2)), .init("Gold", gold)]),
+            Thing("Coins", at: SIMD3(-22, 0, 14), coins),
+            Thing("Coins 2", at: SIMD3(12, 0, 18), heap(SIMD2(12, 10), height: 4, salt: 7)),
+            Thing("Gem", at: SIMD3(26, 0, 12), gem(7)),
+            Thing("Gem 2", at: SIMD3(31, 0, 9), gem(5)),
+            Thing("Barrel", at: SIMD3(28, 0, -14), Piece.barrel()),
+            Thing("Rock", at: SIMD3(-29, 0, -16), Piece.rock(height: 12, salt: 14)),
+            Thing("Rock 2", at: SIMD3(-31, 0, 0), Piece.rock(height: 6, salt: 15)),
+            Thing("Ground", land)
+        ])
         var clip = Clip(name: "Open", frameCount: 36, framesPerSecond: 24, loops: false)
-        clip.updateTrack(.layer(project.layers[2].id)) { track in
+        clip.updateTrack(.layer(project.layers[1].id)) { track in
             func turn(_ degrees: Float) -> Pose { Pose(rotation: simd_quatf(angle: -degrees * .pi / 180, axis: .right)) }
             for (frame, degrees) in [(0, Float(0)), (4, 0), (7, 6), (9, 0), (18, 112), (22, 100), (26, 105)] { track.setKey(Keyframe(frame: frame, pose: turn(degrees))) }
         }

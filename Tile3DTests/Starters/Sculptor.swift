@@ -195,21 +195,15 @@ struct Sculptor {
         }
     }
 
-    func moved(_ way: Point) -> Sculptor {
-        var copy = Sculptor()
-        copy.add(self, at: way)
-        return copy
-    }
-
     /// Adds another piece at a place, turned around the vertical axis by quarters.
     mutating func add(_ other: Sculptor, at place: Point = .zero, quarters: Int = 0) {
         var copy = other.mesh
-        copy.updateVertices(copy.vertices.indices) { _, vertex in
-            var p = vertex.position
-            for _ in 0..<(quarters % 4 + 4) % 4 { p = SIMD3(p.z, p.y, -p.x) }
-            vertex.position = p + place * Self.pixel
-        }
+        copy.updateVertices(copy.vertices.indices) { _, vertex in vertex.position = Self.turned(vertex.position, by: quarters) + place * Self.pixel }
         mesh.append(copy)
+    }
+
+    static func turned(_ point: Point, by quarters: Int) -> Point {
+        (0..<(quarters % 4 + 4) % 4).reduce(point) { p, _ in Point(p.z, p.y, -p.x) }
     }
 }
 
