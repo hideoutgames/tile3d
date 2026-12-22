@@ -70,9 +70,10 @@ extension RigController {
         guard project.hasRig, onlyMissing ? project.isMissingWeights : !project.keepsWeights else { return isWeighting = false }
         let run = weightRun, keepsWeights = project.keepsWeights
         isWeighting = true
-        Task { [weak self] in
+        Task { [weak editor] in
             let results = await Self.solve(project)
-            guard let self, run == weightRun else { return }
+            // Nobody needs them when the project has been closed in the meantime.
+            guard let editor, run == weightRun else { return }
             isWeighting = false
             // The result only fits the object and the bones it was made for.
             guard editor.project.activeObjectID == project.activeObjectID, skeleton.bones.map(\.id) == project.skeleton.bones.map(\.id) else { return }

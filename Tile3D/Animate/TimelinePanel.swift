@@ -3,6 +3,8 @@ import SwiftUI
 /// Playback, keys and time in one floating panel at the bottom.
 struct TimelinePanel: View {
     let animation: AnimationController
+    /// Whether there is room for more than buttons.
+    @State private var isWide = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -10,7 +12,7 @@ struct TimelinePanel: View {
                 HStack(spacing: 0) {
                     ClipButtons(animation: animation)
                     Spacer()
-                    KeyButtons(animation: animation)
+                    KeyButtons(animation: animation, showsCount: isWide)
                 }
                 Transport(animation: animation)
             }
@@ -21,6 +23,7 @@ struct TimelinePanel: View {
                 .overlay(alignment: .top) { hint }
         }
         .padding(.bottom, Self.bottomPadding)
+        .onGeometryChange(for: Bool.self) { $0.size.width > 1000 } action: { isWide = $0 }
         .clipShape(.rect(cornerRadius: Metrics.panelRadius))
         .glassPanel()
     }
@@ -190,10 +193,18 @@ private struct ClipSettings: View {
 /// Everything about keys and poses, and the switch for the taller timeline.
 private struct KeyButtons: View {
     @Bindable var animation: AnimationController
+    let showsCount: Bool
 
     var body: some View {
         HStack(spacing: 2) {
             if !animation.selectedKeys.isEmpty {
+                if showsCount, animation.selectedKeys.count > 1 {
+                    Text("\(animation.selectedKeys.count) Keys")
+                        .font(.footnote.weight(.medium))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .padding(.trailing, 6)
+                }
                 // The last one takes the place of the button that was here before, so it must not be the one that deletes.
                 BarButton(title: "Delete Keys", symbol: "trash") { animation.deleteSelectedKeys() }
                 BarButton(title: "Duplicate Keys", symbol: "plus.square.on.square") { animation.duplicateSelectedKeys() }
@@ -206,7 +217,9 @@ private struct KeyButtons: View {
                     .pickerStyle(.inline)
                     .labelsHidden()
                 } label: {
+                    // Faint when the selected keys do not have the same curve.
                     Image(uiImage: (animation.selectedEasing ?? .smooth).picture)
+                        .opacity(animation.selectedEasing == nil ? 0.4 : 1)
                         .frame(width: 40, height: 40)
                         .contentShape(.rect(cornerRadius: 12))
                 }
