@@ -7,7 +7,8 @@ extension AnimationController {
         let project = editor.project, pose = currentPose
         if size.height != canvasHeight {
             canvasHeight = size.height
-            Task { fitScene() }
+            // The project may be closed before this runs.
+            Task { [weak editor] in editor?.animation.fitScene() }
         }
         frame.plane.orientation = .floor
         frame.plane.origin = .zero

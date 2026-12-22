@@ -11,9 +11,11 @@ extension KeyTimelineView {
         context.saveGState()
         context.clip(to: CGRect(x: layout.namesWidth, y: 0, width: layout.laneWidth, height: bounds.height))
         drawRuler(layout, context)
+        if case .select(let start, let end, _, _) = drag, start.row == nil { drawRange(layout.area(from: start, to: end)) }
         drawSummary(clip, selected, layout, context)
         if openness > 0 {
             context.clip(to: CGRect(x: 0, y: TimelineLayout.topHeight, width: bounds.width, height: bounds.height - TimelineLayout.topHeight))
+            if case .select(let start, let end, _, _) = drag, start.row != nil { drawRange(layout.area(from: start, to: end)) }
             for (index, row) in rows.enumerated() {
                 let y = layout.middle(of: .track(index))
                 guard let track = row.track, y > TimelineLayout.topHeight - 20, y < bounds.height + 20 else { continue }
@@ -23,7 +25,6 @@ extension KeyTimelineView {
         context.restoreGState()
         fadeEdges(layout, rows: rows.count, context)
         if openness > 0 { drawSelectedRow(rows, layout, context) }
-        if case .marquee(let from, let to, _) = drag { drawMarquee(from, to, context) }
     }
 
     /// Softens the edges behind which there is more to scroll to.
@@ -125,7 +126,9 @@ extension KeyTimelineView {
         // In a loop the last key leads back to the first one.
         if animation.shownClip.loops, let first = track.keys.first, let last = track.keys.last, last.frame - first.frame < layout.frameCount, track.keys.count > 1 {
             let changes = last.easing != .hold && !last.pose.matches(first.pose)
-            drawLine(from: last.frame, to: layout.frameCount, at: y, changes: changes, toEdge: true, layout, context)
+            // The whole curve only fits in when the first key is right at the edge.
+            drawLine(
+                from: last.frame, to: layout.frameCount, at: y, changes: changes, easing: first.frame == 0 ? last.easing : nil, toEdge: true, layout, context)
             if first.frame > 0 { drawLine(from: 0, to: first.frame, at: y, changes: changes, fromEdge: true, layout, context) }
         }
         for key in track.keys {
@@ -216,12 +219,10 @@ extension KeyTimelineView {
         text.draw(at: CGPoint(x: point.x - size.width / 2, y: point.y - size.height / 2), withAttributes: attributes)
     }
 
-    private func drawMarquee(_ from: CGPoint, _ to: CGPoint, _ context: CGContext) {
-        let area = CGRect(from: from, to: to)
-        context.setFillColor(tintColor.withAlphaComponent(0.14).cgColor)
-        context.fill(area)
-        context.setStrokeColor(tintColor.cgColor)
-        context.stroke(area, width: 1)
+    /// A soft band behind everything that a finger selects.
+    private func drawRange(_ area: CGRect) {
+        UIColor.systemOrange.withAlphaComponent(0.18).setFill()
+        UIBezierPath(roundedRect: area, cornerRadius: 11).fill()
     }
 }
 
@@ -261,11 +262,5 @@ final class PlayheadView: UIView {
             line.frame = CGRect(x: 15, y: number.frame.maxY, width: 2, height: height)
         }
         center = CGPoint(x: x, y: height / 2)
-    }
-}
-
-extension CGRect {
-    init(from a: CGPoint, to b: CGPoint) {
-        self.init(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x), height: abs(a.y - b.y))
     }
 }

@@ -44,9 +44,11 @@ extension AnimationController {
         loose = [:]
         if time >= Double(shownClip.frameCount) { setTime(0) }
         isPlaying = true
-        clock.start { [weak self] seconds in
-            self?.advance(by: seconds)
-            return self?.isPlaying ?? false
+        // A view that is on its way out can keep this controller alive for longer than its project.
+        clock.start { [weak editor] seconds in
+            guard let animation = editor?.animation else { return false }
+            animation.advance(by: seconds)
+            return animation.isPlaying
         }
     }
 
@@ -76,6 +78,8 @@ final class PlaybackClock: NSObject {
     private var link: CADisplayLink?
     private var last: CFTimeInterval = 0
     private var tick: ((Double) -> Bool)?
+
+    var isRunning: Bool { link != nil }
 
     /// Calls `tick` with seconds until it returns false or `stop` is called.
     func start(_ tick: @escaping (Double) -> Bool) {
