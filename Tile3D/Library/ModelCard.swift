@@ -46,7 +46,7 @@ struct ModelPictureView: View {
                 Image(uiImage: image)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
-                    .padding(8)
+                    .padding(2)
                     .transition(.opacity)
             }
         }

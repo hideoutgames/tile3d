@@ -35,6 +35,17 @@ struct StarterTests {
 
     // MARK: Checks
 
+    /// Every pixel is a square of the same size. These are not done yet.
+    private static let uneven: Set<String> = [
+        "cottage Barrel", "cottage Blossom Tree", "cottage Bush", "cottage Bush 2", "cottage Cottage", "cottage Fence", "cottage Lamp", "cottage Land", "cottage Rock", "cottage Tree",
+        "tower Barrel", "tower Lamp", "tower Land", "tower Pine", "tower Rock", "tower Rock 2", "tower Tower",
+        "island Boat", "island Chest", "island Island", "island Palm", "island Palm 2", "island Rock", "island Rock 2",
+        "room Chest", "room Fireplace", "room Plant",
+        "hero Hero",
+        "barrel Barrel", "blossomTree Blossom Tree", "bush Bush", "campfire Campfire", "chest Chest", "cloud Cloud", "fence Fence", "lamp Lamp",
+        "log Log", "mushroom Mushroom", "pine Pine", "pot Plant", "pumpkin Pumpkin", "rock Rock", "tree Tree"
+    ]
+
     @Test(arguments: StarterScene.allCases) func sceneIsClean(_ scene: StarterScene) throws { try check(build(scene), scene.rawValue) }
 
     @Test(arguments: StarterObject.allCases) func objectIsClean(_ object: StarterObject) throws { try check(build(object), object.rawValue) }
@@ -45,6 +56,13 @@ struct StarterTests {
         for object in project.objects {
             let bounds = try #require(object.bounds), origin = object.origin
             #expect(origin.x >= bounds.min.x && origin.x <= bounds.max.x && origin.z >= bounds.min.z && origin.z <= bounds.max.z, "\(name) \(object.name) stands beside itself")
+        }
+        #expect(project.allLayers.reduce(0) { $0 + $1.mesh.faces.count } < 2500, "\(name) has too many tiles for an iPad")
+        for object in project.objects where !Self.uneven.contains("\(name) \(object.name)") {
+            for layer in object.layers {
+                let uneven = layer.mesh.faces.indices.filter { !PixelShape(layer.mesh, $0).isSquare }
+                #expect(uneven.isEmpty, "\(uneven.count) of \(layer.mesh.faces.count) tiles have pixels that are not square: \(name), \(object.name), \(layer.name)")
+            }
         }
         for layer in project.allLayers {
             let mesh = layer.mesh

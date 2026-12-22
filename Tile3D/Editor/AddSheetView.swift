@@ -36,16 +36,18 @@ struct AddSheetView: View {
                 .buttonStyle(.plain)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
-                HStack(alignment: .top, spacing: 10) {
-                    ForEach(BuiltInSheet.allCases) { sheet in
-                        ReadySheet(sheet: sheet) {
-                            editor.add(sheet)
-                            dismiss()
+                Section {
+                    HStack(alignment: .top, spacing: 10) {
+                        ForEach(BuiltInSheet.allCases) { sheet in
+                            ReadySheet(sheet: sheet) {
+                                editor.add(sheet)
+                                dismiss()
+                            }
                         }
                     }
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
                 }
-                .listRowBackground(Color.clear)
-                .listRowInsets(EdgeInsets())
                 Section {
                     LabeledContent("Name") { TextField("Name", text: $name).multilineTextAlignment(.trailing) }
                     PixelStepper(title: "Tile Size", value: $grid.tileSize, range: 4...256, unit: "px")
