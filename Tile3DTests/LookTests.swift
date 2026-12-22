@@ -430,6 +430,20 @@ struct LookPictures {
         try Look.save(Look.canvas(empty), "empty-dark")
     }
 
+    @Test func starters() throws {
+        for scene in StarterScene.allCases {
+            guard let project = scene.open() else { continue }
+            for dark in [false, true] {
+                var frame = Look.frame(project, Look.camera(project, closer: 1.4), dark: dark)
+                if let bounds = project.sceneBounds { frame.camera.frame(bounds) }
+                frame.camera.distance /= 1.5
+                frame.overlay.showsGrid = true
+                frame.edgeOpacity = 0.14
+                try Look.save(Look.canvas(frame), "starter-\(scene.rawValue)\(dark ? "-dark" : "")")
+            }
+        }
+    }
+
     @Test func projects() throws {
         guard let keep else { return }
         for name in ["Untitled 5", "Figure Walk", "Figure Layers"] {
