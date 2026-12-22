@@ -49,6 +49,7 @@ private nonisolated struct Uniforms {
     var viewport: SIMD2<Float>
     var lineScale: Float
     var lighting: Float
+    var depthUnit: Float
 }
 
 private nonisolated struct MeshVertex {
@@ -186,7 +187,8 @@ final class Renderer {
             lightDirection: SIMD4(simd_normalize(SIMD3<Float>(0.35, 0.8, 0.45) + camera.back * 0.5), 0),
             viewport: SIMD2(Float(size.width), Float(size.height)),
             lineScale: scale,
-            lighting: frame.isLit ? 1 : 0)
+            lighting: frame.isLit ? 1 : 0,
+            depthUnit: camera.depthUnit)
         encoder.setVertexBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<Uniforms>.stride, index: 1)
 
@@ -218,7 +220,7 @@ final class Renderer {
         encoder.setDepthStencilState(depthRead)
         if let preview = frame.overlay.preview, !preview.isEmpty {
             encoder.setRenderPipelineState(meshPipeline)
-            let mesh = MeshUniforms(transform: .identity, opacity: frame.overlay.previewOpacity, depthBias: 0.0002)
+            let mesh = MeshUniforms(transform: .identity, opacity: frame.overlay.previewOpacity, depthBias: 0.003)
             draw(makeBatches(preview, joints: [:], project: frame.project), mesh, project: frame.project, on: encoder)
         }
         draw(frame.overlay.solids, frame.overlay.lines, frame.overlay.points, on: encoder)

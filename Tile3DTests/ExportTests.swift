@@ -274,9 +274,9 @@ struct ExportTests {
         #expect(throws: ExportError.self) { try format.read(.starter()) }
     }
 
-    /// Writes files that can be opened in other apps, to the folder in TILE3D_SAMPLES or to Documents.
-    @Test func writeSampleFiles() throws {
-        let folder = ProcessInfo.processInfo.environment["TILE3D_SAMPLES"].map { URL(filePath: $0) } ?? .documentsDirectory
+    /// Writes files that can be opened in other apps, to the folder in TILE3D_SAMPLES.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["TILE3D_SAMPLES"] != nil)) func writeSampleFiles() throws {
+        let folder = URL(filePath: ProcessInfo.processInfo.environment["TILE3D_SAMPLES"]!)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         for (name, project) in [("Tower", Sample.still()), ("Arm", Sample.rigged())] {
             try GLBExporter.data(for: project, name: name, options: ExportOptions()).write(to: folder.appending(path: "\(name).glb"))

@@ -8,6 +8,8 @@ struct Uniforms {
     float2 viewport;
     float lineScale;
     float lighting;
+    /// Moves something toward the viewer by a share of its distance, when multiplied with that share.
+    float depthUnit;
 };
 
 struct MeshVertex {
@@ -52,7 +54,7 @@ vertex MeshVaryings meshVertex(uint id [[vertex_id]],
     }
     MeshVaryings out;
     out.position = uniforms.viewProjection * (mesh.transform * position);
-    out.position.z -= mesh.depthBias * out.position.w;
+    out.position.z -= mesh.depthBias * uniforms.depthUnit;
     out.normal = (mesh.transform * normal).xyz;
     out.uv = in.uv;
     out.weight = 0;
@@ -111,7 +113,7 @@ vertex SolidVaryings solidVertex(uint id [[vertex_id]],
                                  constant Uniforms &uniforms [[buffer(1)]]) {
     SolidVaryings out;
     out.position = uniforms.viewProjection * float4(vertices[id].position, 1);
-    out.position.z -= 0.00012 * out.position.w;
+    out.position.z -= 0.002 * uniforms.depthUnit;
     out.color = vertices[id].color;
     return out;
 }
@@ -167,7 +169,7 @@ vertex LineVaryings lineVertex(uint id [[vertex_id]], uint instance [[instance_i
     float4 anchor = atEnd ? b : a;
 
     LineVaryings out;
-    out.position = float4(pixel / halfView * anchor.w, anchor.z - 0.0003 * anchor.w, anchor.w);
+    out.position = float4(pixel / halfView * anchor.w, anchor.z - 0.004 * uniforms.depthUnit, anchor.w);
     out.color = line.color;
     out.pixel = pixel;
     out.start = pa;
@@ -215,7 +217,7 @@ vertex PointVaryings pointVertex(uint id [[vertex_id]], uint instance [[instance
     PointVaryings out;
     out.position = center;
     out.position.xy += pixel / (uniforms.viewport * 0.5) * center.w;
-    out.position.z -= 0.0005 * center.w;
+    out.position.z -= 0.008 * uniforms.depthUnit;
     out.color = point.color;
     out.border = point.border;
     out.pixel = pixel;
@@ -264,7 +266,7 @@ vertex GridVaryings gridVertex(uint id [[vertex_id]],
     float3 local = world - grid.origin.xyz;
     GridVaryings out;
     out.position = uniforms.viewProjection * float4(world, 1);
-    out.position.z += 0.00008 * out.position.w;
+    out.position.z += 0.002 * uniforms.depthUnit;
     out.cell = float2(dot(local, grid.right.xyz), dot(local, grid.up.xyz));
     out.fromCenter = corners[id];
     return out;

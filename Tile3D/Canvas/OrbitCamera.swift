@@ -62,11 +62,16 @@ nonisolated struct OrbitCamera: Sendable, Equatable {
     var viewMatrix: simd_float4x4 { .look(from: position, right: right, up: up, back: back) }
 
     func projectionMatrix(aspect: Float) -> simd_float4x4 {
-        let far = distance * 4 + 400
         if isOrthographic { return .orthographic(height: visibleHeight(aspect: aspect), aspect: aspect, near: -far, far: far) }
         let fieldOfView = 2 * atan(tan(Self.fieldOfView / 2) / min(aspect, 1))
-        return .perspective(fovY: fieldOfView, aspect: aspect, near: max(0.02, distance * 0.01), far: far)
+        return .perspective(fovY: fieldOfView, aspect: aspect, near: near, far: far)
     }
+
+    private var near: Float { max(0.02, distance * 0.01) }
+    private var far: Float { distance * 4 + 400 }
+
+    /// The change in clip space depth that equals moving a point all the way to the camera, to first order.
+    var depthUnit: Float { isOrthographic ? distance / (2 * far) : near }
 
     func ray(through point: CGPoint, in size: CGSize) -> Ray {
         let x = Float(point.x / max(size.width, 1)) * 2 - 1
