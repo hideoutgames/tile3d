@@ -62,6 +62,8 @@ extension ModelingController {
     }
 
     func beginTransforming(_ handle: TransformGizmo.Handle, _ gizmo: TransformGizmo, _ touch: CanvasTouch) {
+        var gizmo = gizmo
+        if handle == .scale { gizmo.heldKnob = gizmo.scaleKnob(touch.camera, touch.size)?.place }
         guard let transformation = transformation(handle, gizmo, touch.camera) else { return }
         if !selectsObjects { editor.beginChange() }
         stroke = .transform(transformation, from: touch.ray)

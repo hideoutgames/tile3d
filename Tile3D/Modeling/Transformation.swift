@@ -58,7 +58,10 @@ struct Transformation {
     var movedGizmo: TransformGizmo {
         var gizmo = gizmo
         gizmo.center += change.translation
-        if case .turn = handle {} else { gizmo.tip = gizmo.tip.map { matrix.transform(point: $0) } }
+        if case .turn = handle {} else {
+            gizmo.tips = gizmo.tips.map { matrix.transform(point: $0) }
+            gizmo.heldKnob = gizmo.heldKnob.map { matrix.transform(point: $0) }
+        }
         return gizmo
     }
 

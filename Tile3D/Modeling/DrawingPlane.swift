@@ -32,8 +32,6 @@ final class DrawingPlane {
     @ObservationIgnored private var restTask: Task<Void, Never>?
     @ObservationIgnored private var fadeTask: Task<Void, Never>?
 
-    var isStanding: Bool { plane.orientation == .front || plane.orientation == .side }
-
     // MARK: Following the view
 
     /// The plane that the view asks for, and how many degrees it is past the border to it.

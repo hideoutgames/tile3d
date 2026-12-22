@@ -184,6 +184,31 @@ import UIKit
         for (old, new) in zip(turned, try shown(wheel.id)) { #expect(simd_distance(matrix.transform(point: old), new) < 1e-3) }
     }
 
+    /// Showing and hiding does not touch the mesh, but it does change what there is to see.
+    @Test func theOutlineFollowsWhatIsVisible() throws {
+        let body = layer("Body", at: .zero), arm = layer("Arm", at: SIMD3(1, 0, 0), under: body.id)
+        setLayers([body, arm])
+        let object = project.activeObjectID
+        modeling.select(objects: [object])
+        #expect(modeling.objectContours.count == 2)
+        inOneStep { editor.toggleLayer(arm.id) }
+        #expect(modeling.selection.objects == [object])
+        #expect(modeling.objectContours.count == 1)
+        #expect(modeling.objectBounds?.max.x == 1)
+        editor.undo()
+        #expect(modeling.selection.objects == [object])
+        #expect(modeling.objectContours.count == 2)
+        // The same for a layer. When it is locked itself, there is nothing left to take hold of.
+        modeling.select(layers: [body.id])
+        #expect(modeling.objectContours.count == 2)
+        inOneStep { editor.updateLayer(arm.id) { $0.isLocked = true } }
+        #expect(modeling.selection.layers == [body.id])
+        #expect(modeling.objectContours.count == 1)
+        inOneStep { editor.updateLayer(body.id) { $0.isLocked = true } }
+        #expect(modeling.selection.layers == [body.id])
+        #expect(modeling.objectGizmo(editor.camera, Self.size) == nil)
+    }
+
     // MARK: Copies
 
     /// Petals inside of one object, each 45 degrees farther around the middle of the flower.
@@ -262,6 +287,20 @@ import UIKit
         #expect(modeling.selection == ModelSelection(objects: [project.activeObjectID]))
         editor.undo()
         #expect(project.objects.count == 1 && project.layers.count == 3)
+    }
+
+    @Test func mirroringKeepsTilesFacingOutward() throws {
+        var arm = layer("Arm", SIMD3(2, 1, 1), at: SIMD3(1, 0, 0))
+        arm.pivot = SIMD3(0.5, 0, 0.5)
+        setLayers([layer("Body", at: .zero), arm])
+        modeling.select(layers: [arm.id])
+        inOneStep { modeling.mirrorWhole(axis: 0) }
+        #expect(try low(arm.id) == SIMD3(-2, 0, 0))
+        #expect(project.layers[0].mesh.bounds?.min == .zero)
+        let mesh = try find(arm.id).mesh, middle = SIMD3<Float>(-1, 0.5, 0.5)
+        #expect(mesh.faces.indices.allSatisfy { dot(mesh.normal(of: $0), mesh.center(of: $0) - middle) > 0 })
+        editor.undo()
+        #expect(try low(arm.id) == SIMD3(1, 0, 0))
     }
 
     @Test func deletingTakesWhatIsInside() throws {

@@ -220,15 +220,24 @@ final class ModelingController: CanvasController {
         case .tiles(let tiles):
             drawingPlane.settle(on: tiles.plane)
             settleOrigin()
-            editor.endChange()
+            endChange()
         case .blocks, .footprint, .resize:
             settleOrigin()
-            editor.endChange()
-        case .faces, .shade: editor.endChange()
+            endChange()
+        case .faces, .shade: endChange()
         }
         stroke = .none
         dragLabel = nil
         remember()
+    }
+
+    /// Ends the change of a stroke. One that left everything as it was is no step, or undo would seem to do nothing.
+    private func endChange() {
+        let before = editor.projectBeforeChange.layers, after = editor.project.layers
+        let isSame = before.count == after.count && zip(before, after).allSatisfy { old, new in
+            old.mesh.revision == new.mesh.revision || old.mesh.faces == new.mesh.faces && old.mesh.vertices == new.mesh.vertices
+        }
+        if isSame { editor.cancelChange() } else { editor.endChange() }
     }
 
     func cancelStroke() {
