@@ -17,7 +17,7 @@ struct ColorPanel: View {
             VStack(spacing: 10) {
                 HStack(spacing: 6) {
                     Button { withAnimation(.snappy(duration: 0.25)) { showsField.toggle() } } label: {
-                        ColorWell(color: pixels.color).frame(width: 36, height: 36)
+                        ColorSwatch(color: pixels.color).frame(width: 36, height: 36)
                     }
                     .buttonStyle(.plain)
                     .hoverEffect(.lift)
@@ -33,13 +33,13 @@ struct ColorPanel: View {
             .padding(.horizontal, 14)
             .padding(.bottom, 14)
         } swatch: {
-            ColorWell(color: pixels.color)
+            ColorSwatch(color: pixels.color)
         }
     }
 }
 
 /// A color on squares, which show how much of it is see-through.
-struct ColorWell: View {
+struct ColorSwatch: View {
     let color: RGBA
 
     var body: some View {

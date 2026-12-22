@@ -1,0 +1,124 @@
+import Foundation
+import simd
+import Testing
+import UIKit
+@testable import Tile3D
+
+/// Creating, opening, saving and organizing projects, with real files in a folder of their own.
+@MainActor @Suite(.timeLimit(.minutes(1)))
+struct ProjectFileTests {
+    private let folder: URL
+    private let defaults: UserDefaults
+    private let store: ProjectStore
+
+    init() throws {
+        let name = "ProjectFileTests-\(UUID().uuidString)"
+        folder = URL.temporaryDirectory.appending(path: name, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defaults = try #require(UserDefaults(suiteName: name))
+        store = ProjectStore(folder: folder, defaults: defaults)
+    }
+
+    private func addBlock(_ editor: Editor, at place: SIMD3<Float> = .zero) {
+        let sheet = editor.project.sheets[0].id
+        editor.changeMesh { $0.addBlock(at: place, size: 1, uv: { _ in [SIMD2(0, 16), SIMD2(16, 16), SIMD2(16, 0), .zero] }, sheet: sheet) }
+    }
+
+    @Test func newProjectsOpenRightAway() async throws {
+        let item = try store.create(.tileSet(), name: "Untitled")
+        #expect(store.items.first == item)
+        let file = ProjectFile(item.url)
+        #expect(await file.openProject())
+        #expect(file.document.project.sheets.count == 1)
+        #expect(file.document.project.sheets[0].composite.pixels == Sheet.tileSet.composite.pixels)
+        await file.closeProject()
+    }
+
+    @Test func changesAreSavedWithAPicture() async throws {
+        let item = try store.create(.tileSet(), name: "Tower")
+        let session = ProjectSession(file: ProjectFile(item.url), item: item)
+        #expect(await session.file.openProject())
+        #expect(!session.file.hasUnsavedChanges)
+        addBlock(session.editor)
+        // Undo and with it the note that something changed belong to the current turn of the run loop.
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(session.file.hasUnsavedChanges)
+        await session.file.saveNow()
+        #expect(!session.file.hasUnsavedChanges)
+
+        addBlock(session.editor, at: SIMD3(0, 1, 0))
+        try await Task.sleep(for: .milliseconds(50))
+        await session.file.closeProject()
+        let saved = try ProjectPackage.read(FileWrapper(url: item.url))
+        #expect(saved.layers[0].mesh.faces.count == 10)
+        #expect(FileManager.default.fileExists(atPath: item.url.appending(path: ProjectPackage.previewFile).path(percentEncoded: false)))
+    }
+
+    @Test func undoWorksInAnOpenProject() async throws {
+        let item = try store.create(.tileSet(), name: "Undo")
+        let session = ProjectSession(file: ProjectFile(item.url), item: item)
+        #expect(await session.file.openProject())
+        addBlock(session.editor)
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(session.editor.canUndo)
+        session.editor.undo()
+        #expect(session.editor.project.isEmpty)
+        await session.file.closeProject()
+    }
+
+    @Test func brokenFilesDoNotOpen() async throws {
+        let url = folder.appending(path: "Broken.tile3d", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: url, withIntermediateDirectories: true)
+        #expect(await ProjectFile(url).openProject() == false)
+    }
+
+    @Test func namesNeverCollide() throws {
+        #expect(try store.create(.tileSet(), name: "Untitled").name == "Untitled")
+        #expect(try store.create(.tileSet(), name: "Untitled").name == "Untitled 2")
+        #expect(try store.create(.tileSet(), name: "Untitled 2").name == "Untitled 3")
+        #expect(try store.create(.tileSet(), name: "A/B: C").name == "A-B- C")
+        #expect(try store.create(.tileSet(), name: "  ").name == "Untitled 4")
+    }
+
+    @Test func projectsCanBeRenamedCopiedAndDeleted() async throws {
+        let first = try store.create(.tileSet(), name: "House")
+        let renamed = try await store.rename(first, to: "Cottage")
+        #expect(renamed.name == "Cottage")
+        let copy = try store.duplicate(renamed)
+        #expect(copy.name == "Cottage 2")
+        try store.delete(renamed)
+        #expect(store.items.map(\.name) == ["Cottage 2"])
+        await store.reload()
+        #expect(store.items.map(\.name) == ["Cottage 2"])
+    }
+
+    @Test func renamingWorksWhileOpen() async throws {
+        let item = try store.create(.tileSet(), name: "Before")
+        let file = ProjectFile(item.url)
+        #expect(await file.openProject())
+        let editor = Editor(document: file.document)
+        editor.undoManager = file.undoManager
+        let renamed = try await store.rename(item, to: "After")
+        addBlock(editor)
+        try await Task.sleep(for: .milliseconds(200))
+        await file.closeProject()
+        #expect(try ProjectPackage.read(FileWrapper(url: renamed.url)).layers[0].mesh.faces.count == 6)
+        #expect(!FileManager.default.fileExists(atPath: item.url.path(percentEncoded: false)))
+    }
+
+    @Test func filesFromElsewhereStayInTheList() async throws {
+        let place = URL.temporaryDirectory.appending(path: "Elsewhere-\(UUID().uuidString)", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: place, withIntermediateDirectories: true)
+        let url = place.appending(path: "Far.tile3d", directoryHint: .isDirectory)
+        try ProjectPackage.write(.tileSet()).write(to: url, originalContentsURL: nil)
+        let item = store.add(url)
+        #expect(item.isElsewhere)
+        #expect(store.add(url) == item)
+        let next = ProjectStore(folder: folder, defaults: defaults)
+        await next.reload()
+        #expect(next.items.map(\.name) == ["Far"])
+        try next.delete(try #require(next.items.first))
+        #expect(next.items.isEmpty)
+        #expect(FileManager.default.fileExists(atPath: url.path(percentEncoded: false)))
+    }
+}

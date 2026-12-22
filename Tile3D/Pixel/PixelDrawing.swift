@@ -306,11 +306,6 @@ nonisolated extension PixelImage {
     }
 }
 
-nonisolated struct PixelSize: Hashable, Sendable {
-    var width: Int
-    var height: Int
-}
-
 nonisolated extension Array {
     /// Builds a grid from another one. `source` tells which old place a new place shows.
     func rearranged(_ old: PixelSize, to new: PixelSize, source: (Int, Int) -> PixelPoint) -> [Element] {

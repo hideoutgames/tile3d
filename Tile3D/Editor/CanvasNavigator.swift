@@ -11,7 +11,7 @@ struct CanvasNavigator: View {
                 .padding(.trailing, editor.canvasController?.trailingInset ?? 0)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             if CanvasSettings.shared.showsJoystick {
-                Joystick { editor.camera.travel($0) }
+                Joystick(isActive: Bindable(editor).movesOrbitPoint) { editor.camera.travel($0) }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             }
         }
@@ -104,9 +104,9 @@ private struct Compass: View {
 
 /// Moves the camera across the ground for as long as it is held.
 private struct Joystick: View {
+    @Binding var isActive: Bool
     let move: (SIMD2<Float>) -> Void
     @State private var offset = CGSize.zero
-    @State private var isActive = false
     private let radius: CGFloat = 36
 
     var body: some View {

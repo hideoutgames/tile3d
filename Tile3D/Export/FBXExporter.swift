@@ -15,7 +15,7 @@ nonisolated enum FBXExporter {
         var file = FBXFile()
         let materials = file.addMaterials(of: scene)
         let joints = file.addSkeleton(of: scene)
-        let parts = scene.parts.map { file.add($0, of: scene, materials: materials, joints: joints) }
+        let parts = file.addParts(of: scene, materials: materials, joints: joints)
         file.addBindPose(of: scene, parts: parts, joints: joints)
         for animation in scene.animations { file.add(animation, parts: parts, joints: joints) }
         return file.encoded(name: name, animations: scene.animations)
@@ -49,9 +49,20 @@ private nonisolated struct FBXFile {
 
     mutating func addMaterials(of scene: ExportScene) -> [Int64] {
         var fileNames = UniqueNames()
+        let videos = scene.images.map { picture in
+            let fileName = fileNames.next(Self.fileName(for: picture.name), fallback: "Sheet") + ".png"
+            let id = add("Video", name: picture.name, kind: "Video", type: "Clip", [
+                FBXNode("Type", .string("Clip")),
+                .properties([.property("Path", "KString", "XRefUrl", "", .string(fileName))]),
+                FBXNode("UseMipMap", .int32(0)),
+                FBXNode("Filename", .string(fileName)),
+                FBXNode("RelativeFilename", .string(fileName)),
+                FBXNode("Content", .raw(picture.image.pngData))
+            ])
+            return (id: id, fileName: fileName)
+        }
         return scene.materials.map { material in
-            let fileName = fileNames.next(Self.fileName(for: material.name), fallback: "Sheet") + ".png"
-            let isOpaque = material.alpha == .opaque
+            let video = videos[material.image], isOpaque = material.alpha == .opaque
             let white = FBXNode.Value.double(1), black = FBXNode.Value.double(0)
             let tint = isOpaque ? black : white
             let id = add("Material", name: material.name, kind: "Material", [
@@ -74,22 +85,13 @@ private nonisolated struct FBXFile {
                     .animatable("Opacity", 1)
                 ])
             ])
-
-            let video = add("Video", name: material.name, kind: "Video", type: "Clip", [
-                FBXNode("Type", .string("Clip")),
-                .properties([.property("Path", "KString", "XRefUrl", "", .string(fileName))]),
-                FBXNode("UseMipMap", .int32(0)),
-                FBXNode("Filename", .string(fileName)),
-                FBXNode("RelativeFilename", .string(fileName)),
-                FBXNode("Content", .raw(material.image.pngData))
-            ])
             let texture = add("Texture", name: material.name, kind: "Texture", [
                 FBXNode("Type", .string("TextureVideoClip")),
                 FBXNode("Version", .int32(202)),
                 FBXNode("TextureName", .string("\(material.name)\0\u{1}Texture")),
-                FBXNode("Media", .string("\(material.name)\0\u{1}Video")),
-                FBXNode("FileName", .string(fileName)),
-                FBXNode("RelativeFilename", .string(fileName)),
+                FBXNode("Media", .string("\(scene.images[material.image].name)\0\u{1}Video")),
+                FBXNode("FileName", .string(video.fileName)),
+                FBXNode("RelativeFilename", .string(video.fileName)),
                 FBXNode("ModelUVTranslation", .double(0), .double(0)),
                 FBXNode("ModelUVScaling", .double(1), .double(1)),
                 FBXNode("Texture_Alpha_Source", .string(isOpaque ? "None" : "Alpha_Black")),
@@ -102,7 +104,7 @@ private nonisolated struct FBXFile {
                     .choice("WrapModeV", 1)
                 ])
             ])
-            connect(video, to: texture)
+            connect(video.id, to: texture)
             connect(texture, to: id, property: "DiffuseColor")
             if !isOpaque { connect(texture, to: id, property: "TransparentColor") }
             return id
@@ -140,26 +142,37 @@ private nonisolated struct FBXFile {
         .property(name, name, "", "A", .double(value.x), .double(value.y), .double(value.z))
     }
 
-    /// Adds a layer and returns the id of its model.
-    mutating func add(_ part: ExportScene.Part, of scene: ExportScene, materials: [Int64], joints: [Int64]) -> Int64 {
-        let used = Set(part.mesh.faces.map { scene.material(of: $0.sheet) }).sorted()
-        let geometry = addGeometry(of: part, scene: scene, materials: used)
-        let model = addModel(part.name, type: "Mesh", translation: part.origin)
-        connect(model, to: Self.sceneID)
-        connect(geometry, to: model)
-        for material in used { connect(materials[material], to: model) }
-        if part.isSkinned { addSkin(of: part, geometry: geometry, scene: scene, joints: joints) }
-        return model
+    /// Adds all layers and returns the ids of their models.
+    mutating func addParts(of scene: ExportScene, materials: [Int64], joints: [Int64]) -> [Int64] {
+        var models: [Int64] = []
+        for (index, part) in scene.parts.enumerated() {
+            let model = addModel(part.name, type: part.mesh == nil ? "Null" : "Mesh", translation: scene.offset(ofPart: index))
+            connect(model, to: part.parent.map { models[$0] } ?? Self.sceneID)
+            models.append(model)
+            guard let mesh = part.mesh else {
+                let attribute = add("NodeAttribute", name: part.name, kind: "NodeAttribute", type: "Null", [
+                    .properties([.number("Size", 10)]), FBXNode("TypeFlags", .string("Null"))
+                ])
+                connect(attribute, to: model)
+                continue
+            }
+            let used = Set(part.materials).sorted()
+            let geometry = addGeometry(of: part, mesh: mesh, scene: scene, materials: used)
+            connect(geometry, to: model)
+            for material in used { connect(materials[material], to: model) }
+            if part.isSkinned { addSkin(of: part, geometry: geometry, scene: scene, joints: joints) }
+        }
+        return models
     }
 
-    private mutating func addGeometry(of part: ExportScene.Part, scene: ExportScene, materials: [Int]) -> Int64 {
+    private mutating func addGeometry(of part: ExportScene.Part, mesh: Mesh, scene: ExportScene, materials: [Int]) -> Int64 {
         var polygons: [Int32] = [], slots: [Int32] = [], uvIndices: [Int32] = []
         var normals: [Double] = [], uvs: [Double] = [], tints: [Double] = []
-        let isTinted = part.mesh.faces.contains(where: \.isTinted)
-        for (index, face) in part.mesh.faces.enumerated() {
-            let material = scene.material(of: face.sheet), image = scene.materials[material].image
+        let isTinted = mesh.faces.contains(where: \.isTinted)
+        for (index, face) in mesh.faces.enumerated() {
+            let material = part.materials[index], image = scene.images[scene.materials[material].image].image
             let normal = SIMD3<Double>(part.normals[index])
-            for corners in Self.polygons(of: face, in: part.mesh) {
+            for corners in Self.polygons(of: face, in: mesh) {
                 for corner in corners {
                     let uv = face.uv(at: corner)
                     polygons.append(Int32(face[corner]))
@@ -177,7 +190,7 @@ private nonisolated struct FBXFile {
                 slots.append(Int32(materials.firstIndex(of: material)!))
             }
         }
-        let points = part.mesh.vertices.flatMap { [Double($0.position.x), Double($0.position.y), Double($0.position.z)] }
+        let points = mesh.vertices.flatMap { [Double($0.position.x), Double($0.position.y), Double($0.position.z)] }
 
         func element(_ name: String, version: Int32, title: String = "", mapping: String, reference: String, _ data: [FBXNode]) -> FBXNode {
             FBXNode(name, .int32(0), children: [

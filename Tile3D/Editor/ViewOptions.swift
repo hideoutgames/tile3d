@@ -21,10 +21,8 @@ struct ViewOptions: View {
                 SwitchTile(title: "Depth", symbol: "perspective", isOn: Binding { !editor.camera.isOrthographic } set: { editor.camera.isOrthographic = !$0 })
             }
             VStack(spacing: 0) {
-                if editor.mode == .model {
-                    row { Toggle("Mirror", isOn: Bindable(editor.modeling).isMirrored) }
-                    row { Toggle("Place on Whole Tiles", isOn: $settings.placesOnCells) }
-                }
+                row { Toggle("Vertical Grid", isOn: $settings.showsVerticalGrid) }
+                row { Toggle("Shadows", isOn: $settings.showsShadows) }
                 row { Toggle("Draw with Finger", isOn: $settings.drawsWithFinger) }
                 row(isLast: true) { Toggle("Joystick", isOn: $settings.showsJoystick) }
             }

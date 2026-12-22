@@ -105,6 +105,10 @@ nonisolated struct GLTF: Encodable, Sendable {
         var name: String
         var channels: [Channel] = []
         var samplers: [Sampler] = []
+        var extras: Extras
+
+        /// glTF has no place of its own for this, so it is a note for engines that look for one.
+        nonisolated struct Extras: Encodable, Sendable { var loop: Bool }
 
         nonisolated struct Channel: Encodable, Sendable {
             var sampler: Int

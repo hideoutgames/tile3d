@@ -314,8 +314,8 @@ final class AnimationController: CanvasController {
     /// Poses the other arm or leg like the selected one.
     func mirrorSelection() {
         pause()
-        let pose = currentPose
-        writeChanged(Dictionary(mirrorableSelection.map { ($0.to, pose($0.from).mirrored) }) { first, _ in first })
+        let pose = currentPose, project = editor.project
+        writeChanged(Dictionary(mirrorableSelection.map { ($0.to, pose($0.from).mirrored(across: project.skeleton.facing.mirrorAxis)) }) { first, _ in first })
     }
 
     // MARK: Selection
@@ -657,7 +657,6 @@ final class AnimationController: CanvasController {
         }
         frame.plane.orientation = .floor
         frame.plane.origin = .zero
-        frame.plane.update(for: frame.camera)
         frame.tileLength = editor.activeSheet.map(project.tileLength) ?? 1
         frame.overlay.showsGrid = CanvasSettings.shared.showsGrid
         frame.apply(pose)

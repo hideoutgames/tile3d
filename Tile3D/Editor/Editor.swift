@@ -186,8 +186,13 @@ final class Editor {
     }
 
     func sceneFrame(camera: OrbitCamera, colors: CanvasColors, size: CGSize, isPreview: Bool) -> SceneFrame {
-        let shown = mode == .pixel ? pixels.shownProject : project
-        var frame = SceneFrame(project: shown, camera: camera, plane: modeling.plane, isLit: CanvasSettings.shared.isLit, colors: colors)
+        let settings = CanvasSettings.shared
+        var frame = SceneFrame(
+            project: mode == .pixel ? pixels.shownProject : project, camera: camera, plane: mode == .model ? modeling.plane : WorkPlane(), isLit: settings.isLit, colors: colors)
+        frame.light.castsShadows = settings.showsShadows
+        frame.tileLength = activeSheet.map(project.tileLength) ?? 1
+        frame.overlay.showsGrid = settings.showsGrid && !isPreview
+        frame.showsVerticalGrid = settings.showsVerticalGrid
         if isPreview { pixels.decoratePreview(&frame, size: size) }
         if !isPreview { canvasController?.decorate(&frame, size: size) }
         if hidesTools {
@@ -195,6 +200,7 @@ final class Editor {
             frame.edgeOpacity = 0
         }
         placing?.add(to: &frame)
+        if movesOrbitPoint, !isPreview { addOrbitPoint(to: &frame, size: size) }
         return frame
     }
 
@@ -206,6 +212,19 @@ final class Editor {
     func focus() {
         if mode == .pixel, !pixels.paintsOnModel { return pixels.showAll() }
         withCameraAnimation { $0.frame(modeling.selectionBounds ?? project.bounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2))) }
+    }
+
+    /// Shows the point that the camera circles, for as long as it is being moved.
+    var movesOrbitPoint = false
+
+    private func addOrbitPoint(to frame: inout SceneFrame, size: CGSize) {
+        let point = frame.camera.target, unit = frame.camera.unitsPerPoint(at: point, in: size)
+        let ring = (0..<32).map { step -> SIMD3<Float> in
+            let angle = Float(step) / 32 * 2 * .pi
+            return point + SIMD3(cos(angle), 0, sin(angle)) * 26 * unit
+        }
+        frame.overlay.outline(ring, frame.colors.accent, width: 2, onTop: true)
+        frame.overlay.point(point, frame.colors.accent, size: 11, border: .white, borderWidth: 2, onTop: true)
     }
 
     @ObservationIgnored private var cameraTask: Task<Void, Never>?
@@ -242,14 +261,46 @@ final class Editor {
 final class CanvasSettings {
     static let shared = CanvasSettings()
 
+    enum Appearance: String, CaseIterable, Identifiable {
+        case automatic, light, dark
+
+        var id: Self { self }
+
+        var title: LocalizedStringResource {
+            switch self {
+            case .automatic: "Automatic"
+            case .light: "Light"
+            case .dark: "Dark"
+            }
+        }
+
+        var scheme: ColorScheme? {
+            switch self {
+            case .automatic: nil
+            case .light: .light
+            case .dark: .dark
+            }
+        }
+    }
+
+    var appearance = Appearance(rawValue: CanvasSettings.stored("app.appearance", "")) ?? .automatic {
+        didSet { store("app.appearance", appearance.rawValue) }
+    }
+    /// How far the camera turns for the same drag. 1 is normal.
+    var turningSpeed = CanvasSettings.stored("canvas.turningSpeed", 1.0) { didSet { store("canvas.turningSpeed", turningSpeed) } }
     var isLit = CanvasSettings.stored("canvas.lit", true) { didSet { store("canvas.lit", isLit) } }
+    var showsShadows = CanvasSettings.stored("canvas.shadows", true) { didSet { store("canvas.shadows", showsShadows) } }
     var showsEdges = CanvasSettings.stored("canvas.edges", true) { didSet { store("canvas.edges", showsEdges) } }
     var showsGrid = CanvasSettings.stored("canvas.grid", true) { didSet { store("canvas.grid", showsGrid) } }
+    /// Grids that stand on the floor, in addition to the floor itself.
+    var showsVerticalGrid = CanvasSettings.stored("canvas.verticalGrid", false) { didSet { store("canvas.verticalGrid", showsVerticalGrid) } }
     var showsJoystick = CanvasSettings.stored("canvas.joystick", false) { didSet { store("canvas.joystick", showsJoystick) } }
     /// One finger draws like the Pencil does, and two fingers turn the view.
     var drawsWithFinger = CanvasSettings.stored("canvas.fingerDraws", false) { didSet { store("canvas.fingerDraws", drawsWithFinger) } }
     /// Snapping distance in sheet pixels. Zero turns snapping off.
     var snapPixels = CanvasSettings.stored("canvas.snap", 1) { didSet { store("canvas.snap", snapPixels) } }
+    /// Building snaps by one whole tile of the active sheet, whatever its size is.
+    var snapsToTile = CanvasSettings.stored("canvas.snapsToTile", true) { didSet { store("canvas.snapsToTile", snapsToTile) } }
     /// New tiles land on whole cells instead of snapping steps.
     var placesOnCells = CanvasSettings.stored("canvas.cells", true) { didSet { store("canvas.cells", placesOnCells) } }
 
