@@ -8,9 +8,11 @@ struct PixelStage: UIViewRepresentable {
     func makeUIView(context: Context) -> PixelStageView { PixelStageView(editor: editor) }
     func updateUIView(_ view: PixelStageView, context: Context) {}
 
-    /// The panel in the corner. The picture sits a little inside of it.
-    static let cornerSize = CGSize(width: Metrics.panelWidth, height: 210)
+    /// The card in the corner: a row with a title, and the picture below it.
+    static let cornerSize = CGSize(width: Metrics.panelWidth, height: 214)
     static let cornerPadding: CGFloat = 6
+    static let titleHeight: CGFloat = 38
+    static let pictureSize = CGSize(width: cornerSize.width - 2 * cornerPadding, height: cornerSize.height - titleHeight - cornerPadding)
     /// Room for the bar with tool options that runs along the bottom of a narrow window.
     static let barHeight: CGFloat = 62
 
@@ -18,7 +20,7 @@ struct PixelStage: UIViewRepresentable {
 
     /// How much smaller than the window its content looks in the corner.
     static func cornerScale(for size: CGSize) -> CGFloat {
-        max((cornerSize.width - 2 * cornerPadding) / max(size.width, 1), (cornerSize.height - 2 * cornerPadding) / max(size.height, 1))
+        max(pictureSize.width / max(size.width, 1), pictureSize.height / max(size.height, 1))
     }
 }
 
@@ -47,10 +49,14 @@ final class PixelStageView: UIView {
         isOnModel = editor.pixels.paintsOnModel
         super.init(frame: .zero)
         // Both canvases have this background too, so their edges do not show while they move.
-        backgroundColor = UIColor { UIColor(white: $0.userInterfaceStyle == .dark ? 0.11 : 0.93, alpha: 1) }
+        backgroundColor = UIColor { traits in
+            let color = MainActor.assumeIsolated { CanvasColors(traits).background }
+            return UIColor(red: CGFloat(color.x), green: CGFloat(color.y), blue: CGFloat(color.z), alpha: 1)
+        }
         panel.cornerConfiguration = .corners(radius: .fixed(Double(Metrics.panelRadius)))
         for view in [sheetPane, modelPane, panel] { addSubview(view) }
         for pane in [sheetPane, modelPane] { pane.tap.addTarget(self, action: #selector(tapCorner)) }
+        panel.contentView.addGestureRecognizer(UITapGestureRecognizer(target: self, action: #selector(tapCorner)))
     }
 
     @available(*, unavailable)
@@ -151,7 +157,7 @@ final class PixelStageView: UIView {
         isUserInteractionEnabled = true
     }
 
-    /// The panel in the corner, in line with the controls that float over the canvas.
+    /// The card in the corner, in line with the controls that float over the canvas.
     private var corner: CGRect {
         let free = bounds.inset(by: safeAreaInsets).insetBy(dx: Metrics.margin, dy: Metrics.margin), size = PixelStage.cornerSize
         let lift = PixelStage.isNarrow(bounds.width) ? PixelStage.barHeight : 0
@@ -162,9 +168,10 @@ final class PixelStageView: UIView {
     ///
     /// Half way they cover exactly the same area. That is where the one that shrinks comes back on top, faded in.
     private func arrange(_ progress: CGFloat) {
-        let picture = corner.insetBy(dx: PixelStage.cornerPadding, dy: PixelStage.cornerPadding), radius = Metrics.panelRadius - PixelStage.cornerPadding
-        bigPane.place(picture.mixed(with: bounds, progress), content: bounds.size, radius: radius * (1 - progress))
-        smallPane.place(bounds.mixed(with: picture, progress), content: bounds.size, radius: radius * progress)
+        let corner = corner
+        let picture = CGRect(origin: CGPoint(x: corner.minX + PixelStage.cornerPadding, y: corner.minY + PixelStage.titleHeight), size: PixelStage.pictureSize)
+        bigPane.place(picture.mixed(with: bounds, progress), content: bounds.size, rounding: 1 - progress)
+        smallPane.place(bounds.mixed(with: picture, progress), content: bounds.size, rounding: progress)
         panel.frame = corner
 
         let isPastHalf = progress >= 0.5
@@ -186,7 +193,6 @@ private final class StagePane: UIView {
         self.canvas = canvas
         super.init(frame: .zero)
         clipsToBounds = true
-        layer.cornerCurve = .continuous
         addSubview(canvas)
         addGestureRecognizer(tap)
     }
@@ -194,10 +200,12 @@ private final class StagePane: UIView {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError() }
 
-    func place(_ frame: CGRect, content: CGSize, radius: CGFloat) {
+    /// The corners are fully round in the corner of the window, and square while the canvas fills it.
+    func place(_ frame: CGRect, content: CGSize, rounding: CGFloat) {
         guard content.width > 0, content.height > 0 else { return }
         self.frame = frame
-        layer.cornerRadius = radius
+        let bottom = Double((Metrics.panelRadius - PixelStage.cornerPadding) * rounding)
+        cornerConfiguration = .uniformEdges(topRadius: .fixed(bottom * 0.5), bottomRadius: .fixed(bottom))
         let scale = max(frame.width / content.width, frame.height / content.height)
         canvas.transform = .identity
         canvas.bounds = CGRect(origin: .zero, size: content)

@@ -86,7 +86,7 @@ final class Renderer {
     /// The faces of a layer with pixels that let light through.
     private struct CachedGlass {
         var revision: Revision
-        var sheets: [AnyHashable]
+        var sheets: [Revision?]
         var faces: [GlassFace]
     }
 
@@ -176,7 +176,7 @@ final class Renderer {
         let key = SolidKey(
             parts: scene.parts.map { .init(mesh: project.layers[$0.layer].mesh.revision, matrix: $0.uniforms.transform) },
             joints: scene.parts.contains { $0.mesh.hasJoints } ? joints : [],
-            sheets: project.sheets.map(\.contentKey), light: light)
+            sheets: shapes(of: project), light: light)
         shadows.update(for: key, height: bounds.high.y - ground, commands: commands) { draw(scene, into: $0, glassForShadows: true) }
         var uniforms = uniforms(for: scene, window: mapWindow, width: mapWidth, height: mapHeight, lineScale: 1)
         scene.occlusion.update(
@@ -365,7 +365,7 @@ final class Renderer {
     }
 
     private func glassFaces(of layer: ModelLayer, in project: Project) -> [GlassFace] {
-        let key: [AnyHashable] = project.sheets.flatMap { [AnyHashable($0.id)] + $0.contentKey }
+        let key = shapes(of: project)
         if let cached = glass[layer.id], cached.revision == layer.mesh.revision, cached.sheets == key { return cached.faces }
         let faces = glassFaces(layer.mesh, in: project)
         glass[layer.id] = CachedGlass(revision: layer.mesh.revision, sheets: key, faces: faces)
@@ -491,19 +491,22 @@ final class Renderer {
     }
 
     private func update(_ sheet: Sheet, commands: MTLCommandBuffer) {
-        let key = sheet.contentKey
+        let key = sheet.contentKey, isKnown = textures[sheet.id]?.tileSize == sheet.tileSize
+        if isKnown, textures[sheet.id]?.key == key { return }
         let image = sheet.composite
-        if let cached = textures[sheet.id], cached.tileSize == sheet.tileSize {
-            if cached.key == key { return }
-            // A stroke only changes a few pixels at a time.
-            if let area = image.area(changedSince: cached.revision), cached.texture.update(image, in: area, commands: commands) {
-                textures[sheet.id] = CachedTexture(key: key, tileSize: sheet.tileSize, revision: image.revision, texture: cached.texture)
-                return
-            }
+        // A stroke only changes a few pixels at a time.
+        if isKnown, let known = textures[sheet.id]?.revision, let area = image.area(changedSince: known),
+           textures[sheet.id]?.texture.update(image, in: area, commands: commands) == true {
+            textures[sheet.id]?.key = key
+            textures[sheet.id]?.revision = image.revision
+            return
         }
         guard let texture = SheetTexture(sheet, on: pipelines, commands: commands) else { return }
         textures[sheet.id] = CachedTexture(key: key, tileSize: sheet.tileSize, revision: image.revision, texture: texture)
     }
+
+    /// Which pixels of the sheets can be seen, no matter in which color.
+    private func shapes(of project: Project) -> [Revision?] { project.sheets.map { textures[$0.id]?.texture.shape } }
 
     private func prune(_ project: Project) {
         if meshes.count > project.layers.count || glass.count > project.layers.count {

@@ -1,95 +1,117 @@
 import SwiftUI
 
-/// The layers of the active sheet, with the topmost layer first.
+/// The layers of the active sheet, with the topmost one first. It fills the space it is given, like the layers of the model.
+///
+/// The last 44 points of the header belong to the button that closes the panel around it.
 struct PixelLayersView: View {
     let editor: Editor
     private var pixels: PixelController { editor.pixels }
     @State private var renaming: UUID?
-    @State private var name = ""
+    @State private var lastTap: (id: UUID, time: Date)?
 
-    private static let rowHeight: CGFloat = 56
+    private static let headerHeight: CGFloat = 46
+    private static let optionsHeight: CGFloat = 54
 
     var body: some View {
         let layers = pixels.sheet?.layers ?? []
-        PopoverPanel(title: "Layers") {
-            Button("Add Layer", systemImage: "plus", action: add)
-        } content: {
+        VStack(spacing: 0) {
+            header
             List {
                 ForEach(layers.reversed()) { layer in
-                    PixelLayerRow(layer: layer, isActive: layer.id == pixels.layer?.id) { update(layer.id) { $0.isVisible.toggle() } }
+                    PixelLayerRow(
+                        layer: layer, isActive: layer.id == pixels.layer?.id, count: layers.count, isLowest: layer.id == layers.first?.id,
+                        renaming: $renaming) { act($0, on: layer) }
                         .equatable()
-                        .contentShape(.rect)
-                        .onTapGesture { pixels.activeLayerID = layer.id }
-                        .contextMenu { menu(for: layer, count: layers.count) }
-                        .swipeActions { if layers.count > 1 { deleteButton(layer.id) } }
+                        .onTapGesture { tap(layer.id) }
+                        .listRowInsets(EdgeInsets())
+                        .listRowSeparator(.hidden)
+                        .listRowBackground(Color.clear)
                 }
                 .onMove(perform: move)
             }
             .listStyle(.plain)
-            .environment(\.defaultMinListRowHeight, Self.rowHeight)
+            .environment(\.defaultMinListRowHeight, PixelLayerRow.height)
+            .scrollContentBackground(.hidden)
+            .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
             if let layer = pixels.layer { options(for: layer) }
         }
-        .frame(width: 320, height: min(CGFloat(layers.count) * (Self.rowHeight + 1), 400) + 56 + 72)
-        .alert("Rename Layer", isPresented: Binding { renaming != nil } set: { if !$0 { renaming = nil } }) {
-            TextField("Name", text: $name)
-            Button("Cancel", role: .cancel) {}
-            Button("Rename") {
-                let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-                if let renaming, !name.isEmpty { update(renaming) { $0.name = name } }
-            }
+        .frame(
+            minWidth: 220, idealWidth: Metrics.panelWidth, minHeight: Self.headerHeight + PixelLayerRow.height + Self.optionsHeight,
+            idealHeight: Self.headerHeight + PixelLayerRow.height * CGFloat(min(max(layers.count, 1), 8)) + Self.optionsHeight)
+    }
+
+    private var header: some View {
+        HStack(spacing: 0) {
+            Text("Layers")
+                .font(.headline)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.leading, 18)
+            Spacer()
+            Button("Add Layer", systemImage: "plus", action: add)
+                .labelStyle(.iconOnly)
+                .buttonStyle(.plain)
+                .font(.body.weight(.medium))
+                .frame(width: 44, height: Self.headerHeight)
+                .contentShape(.rect)
+                .hoverEffect(.highlight)
         }
+        .padding(.trailing, 44)
+        .frame(height: Self.headerHeight)
     }
 
     /// The active layer: how opaque it is, and whether empty pixels stay empty.
     private func options(for layer: PixelLayer) -> some View {
-        HStack(spacing: 12) {
+        HStack(spacing: 6) {
             Slider(value: Binding { layer.opacity } set: { value in update(layer.id) { $0.opacity = value } }, in: 0...1) {
                 Text("Opacity")
             } onEditingChanged: { editing in
                 if editing { editor.beginChange() } else { editor.endChange() }
             }
             Text(Double(layer.opacity), format: .percent.precision(.fractionLength(0)))
-                .font(.callout.monospacedDigit())
+                .font(.footnote.monospacedDigit())
                 .foregroundStyle(.secondary)
-                .frame(width: 48, alignment: .trailing)
+                .lineLimit(1)
+                .fixedSize()
+                .frame(width: 42, alignment: .trailing)
             BarButton(title: "Lock Empty Pixels", symbol: layer.locksAlpha ? "checkerboard.shield" : "checkerboard.rectangle", isOn: layer.locksAlpha) {
                 update(layer.id) { $0.locksAlpha.toggle() }
             }
         }
-        .padding(.leading, 20)
-        .padding(.trailing, 12)
-        .frame(height: 72)
-        .overlay(alignment: .top) { Divider() }
-    }
-
-    @ViewBuilder private func menu(for layer: PixelLayer, count: Int) -> some View {
-        Button("Rename", systemImage: "pencil") {
-            name = layer.name
-            renaming = layer.id
-        }
-        Button("Duplicate", systemImage: "plus.square.on.square") { duplicate(layer) }
-        Button(layer.isLocked ? "Unlock" : "Lock", systemImage: layer.isLocked ? "lock.open" : "lock") { update(layer.id) { $0.isLocked.toggle() } }
-        if count > 1 {
-            Button("Merge Down", systemImage: "arrow.down.to.line") { mergeDown(layer.id) }
-                .disabled(layer.id == pixels.sheet?.layers.first?.id)
-            deleteButton(layer.id)
-        }
-    }
-
-    private func deleteButton(_ id: UUID) -> some View {
-        Button("Delete", systemImage: "trash", role: .destructive) {
-            change { sheet in
-                if sheet.layers.count > 1 { sheet.layers.removeAll { $0.id == id } }
-            }
-        }
+        .padding(.leading, 18)
+        .padding(.trailing, 8)
+        .frame(height: Self.optionsHeight)
     }
 
     // MARK: Changes
 
+    /// A second tap on a layer names it.
+    private func tap(_ id: UUID) {
+        if let lastTap, lastTap.id == id, lastTap.time.timeIntervalSinceNow > -0.4 {
+            self.lastTap = nil
+            renaming = id
+        } else {
+            lastTap = (id, .now)
+            pixels.activeLayerID = id
+        }
+    }
+
+    private func act(_ action: PixelLayerRow.Action, on layer: PixelLayer) {
+        switch action {
+        case .show: update(layer.id) { $0.isVisible.toggle() }
+        case .lock: update(layer.id) { $0.isLocked.toggle() }
+        case .rename(let name): update(layer.id) { $0.name = name }
+        case .duplicate: duplicate(layer)
+        case .merge: mergeDown(layer.id)
+        case .delete:
+            change { sheet in
+                if sheet.layers.count > 1 { sheet.layers.removeAll { $0.id == layer.id } }
+            }
+        }
+    }
+
     private func change(_ body: (inout Sheet) -> Void) {
         guard let index = editor.project.sheetIndex(pixels.sheet?.id) else { return }
-        pixels.deselect()
         editor.change { body(&$0.sheets[index]) }
     }
 
@@ -133,48 +155,124 @@ struct PixelLayersView: View {
 }
 
 private struct PixelLayerRow: View, Equatable {
+    enum Action {
+        case show, lock, rename(String), duplicate, merge, delete
+    }
+
     let layer: PixelLayer
     let isActive: Bool
-    let toggleVisibility: () -> Void
+    let count: Int
+    let isLowest: Bool
+    @Binding var renaming: UUID?
+    let act: (Action) -> Void
+    @State private var name = ""
+    @FocusState private var isFocused: Bool
+
+    static let height: CGFloat = 44
 
     /// Moving the opacity slider must not draw every thumbnail again.
     static func == (a: PixelLayerRow, b: PixelLayerRow) -> Bool {
-        a.isActive == b.isActive && a.layer.image.revision == b.layer.image.revision && a.layer.name == b.layer.name
+        a.isActive == b.isActive && a.count == b.count && a.isLowest == b.isLowest && a.renaming == b.renaming
+            && a.layer.id == b.layer.id && a.layer.image.revision == b.layer.image.revision && a.layer.name == b.layer.name
             && a.layer.isVisible == b.layer.isVisible && a.layer.isLocked == b.layer.isLocked
     }
 
     var body: some View {
-        HStack(spacing: 12) {
-            Image(decorative: layer.image.thumbnail(size: 120).cgImage, scale: 1)
+        HStack(spacing: 0) {
+            Image(decorative: layer.image.thumbnail(size: 96).cgImage, scale: 1)
                 .interpolation(.none)
                 .resizable()
                 .aspectRatio(contentMode: .fit)
-                .frame(width: 40, height: 40)
+                .frame(width: 32, height: 32)
                 .background(Color(uiColor: UIColor(patternImage: Checkerboard.image)))
-                .clipShape(.rect(cornerRadius: 8))
-                .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(isActive ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary.opacity(0.15)), lineWidth: isActive ? 2 : 1) }
+                .clipShape(.rect(cornerRadius: 9))
+                .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(.primary.opacity(0.12)) }
                 .opacity(layer.isVisible ? 1 : 0.4)
-            Text(layer.name)
-                .fontWeight(isActive ? .semibold : .regular)
-                .foregroundStyle(layer.isVisible ? .primary : .secondary)
-                .lineLimit(1)
-            Spacer(minLength: 0)
+                .padding(.trailing, 9)
+            title
             if layer.isLocked {
-                Image(systemName: "lock.fill").font(.footnote).foregroundStyle(.secondary).accessibilityLabel("Locked")
+                button("Unlock", "lock.fill", size: .caption, width: 26) { act(.lock) }
             }
-            Button(action: toggleVisibility) {
-                Image(systemName: layer.isVisible ? "eye" : "eye.slash")
-                    .foregroundStyle(layer.isVisible ? .secondary : .tertiary)
-                    .contentTransition(.symbolEffect(.replace))
-                    .frame(width: 40, height: 44)
-                    .contentShape(.rect)
+            if isActive, renaming != layer.id {
+                Menu { menu } label: { symbol("ellipsis", .callout, width: 30) }
+                    .menuOrder(.fixed)
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Layer Options")
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel(layer.isVisible ? "Hide" : "Show")
+            button(layer.isVisible ? "Hide" : "Show", layer.isVisible ? "eye" : "eye.slash", size: .callout, width: 36) { act(.show) }
+                .foregroundStyle(layer.isVisible ? .secondary : .tertiary)
         }
-        .listRowInsets(EdgeInsets(top: 0, leading: 20, bottom: 0, trailing: 12))
+        .padding(.leading, 11)
+        .padding(.trailing, 4)
+        .frame(height: Self.height)
+        .background {
+            RoundedRectangle(cornerRadius: 14)
+                .fill(isActive ? AnyShapeStyle(.tint.opacity(0.16)) : AnyShapeStyle(.clear))
+                .padding(.vertical, 1)
+        }
+        .padding(.horizontal, 6)
+        .contentShape(.rect)
         .accessibilityElement(children: .contain)
+        .accessibilityLabel(layer.name)
         .accessibilityAddTraits(isActive ? .isSelected : [])
+    }
+
+    /// The name, which turns into a text field in place.
+    private var title: some View {
+        Group {
+            if renaming == layer.id {
+                TextField("Name", text: $name)
+                    .focused($isFocused)
+                    .submitLabel(.done)
+                    .onSubmit(finishRenaming)
+                    .onAppear {
+                        name = layer.name
+                        isFocused = true
+                    }
+                    .onChange(of: isFocused) { if !isFocused { finishRenaming() } }
+            } else {
+                Text(layer.name)
+                    .fontWeight(isActive ? .semibold : .regular)
+                    .foregroundStyle(layer.isVisible ? .primary : .secondary)
+                    .lineLimit(1)
+            }
+        }
+        .font(.callout)
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private func finishRenaming() {
+        guard renaming == layer.id else { return }
+        renaming = nil
+        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !name.isEmpty, name != layer.name { act(.rename(name)) }
+    }
+
+    /// Holding a row is for dragging it, so this opens from a button.
+    @ViewBuilder private var menu: some View {
+        Button("Rename", systemImage: "pencil") { renaming = layer.id }
+        Button("Duplicate", systemImage: "plus.square.on.square") { act(.duplicate) }
+        Section {
+            Button(layer.isLocked ? "Unlock" : "Lock", systemImage: layer.isLocked ? "lock.open" : "lock") { act(.lock) }
+            if !isLowest { Button("Merge Down", systemImage: "arrow.down.to.line") { act(.merge) } }
+        }
+        if count > 1 {
+            Section { Button("Delete", systemImage: "trash", role: .destructive) { act(.delete) } }
+        }
+    }
+
+    private func button(_ title: LocalizedStringKey, _ name: String, size: Font, width: CGFloat, action: @escaping () -> Void) -> some View {
+        Button(action: action) { symbol(name, size, width: width) }
+            .buttonStyle(.plain)
+            .accessibilityLabel(title)
+    }
+
+    private func symbol(_ name: String, _ size: Font, width: CGFloat) -> some View {
+        Image(systemName: name)
+            .font(size)
+            .contentTransition(.symbolEffect(.replace))
+            .frame(width: width, height: Self.height)
+            .contentShape(.rect)
     }
 }
 

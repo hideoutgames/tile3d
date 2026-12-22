@@ -1,33 +1,27 @@
 import SwiftUI
 import simd
 
-/// Names the side of Pixel mode that waits in the corner, and shows that a tap brings it forward.
+/// The title of the card in the corner. It names the side that waits there, and shows that a tap brings it forward.
 ///
-/// The picture itself belongs to the stage below the tools, which also takes the touches.
-struct CornerBadge: View {
+/// The card and its picture belong to the stage below the tools, which also takes the touches.
+struct CornerTitle: View {
     let pixels: PixelController
 
     var body: some View {
-        ZStack {
-            Label {
-                Text(pixels.paintsOnModel ? "Sheet" : "Model")
-            } icon: {
-                Image(systemName: pixels.paintsOnModel ? "square.grid.3x3.fill" : "cube.fill")
-            }
-            .font(.footnote.weight(.semibold))
-            .padding(.horizontal, 10)
-            .frame(height: 30)
-            .background(.regularMaterial, in: .capsule)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-
+        HStack(spacing: 8) {
+            Image(systemName: pixels.paintsOnModel ? "square.grid.3x3.fill" : "cube.fill")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+            Text(pixels.paintsOnModel ? "Sheet" : "Model")
+                .font(.subheadline.weight(.semibold))
+            Spacer()
             Image(systemName: "arrow.up.left.and.arrow.down.right")
                 .font(.footnote.weight(.bold))
-                .frame(width: 30, height: 30)
-                .background(.regularMaterial, in: .circle)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                .foregroundStyle(.tint)
         }
-        .padding(14)
-        .frame(width: PixelStage.cornerSize.width, height: PixelStage.cornerSize.height)
+        .padding(.horizontal, 16)
+        .frame(height: PixelStage.titleHeight)
+        .frame(width: PixelStage.cornerSize.width, height: PixelStage.cornerSize.height, alignment: .top)
         .id(pixels.paintsOnModel)
         .transition(.opacity)
         .allowsHitTesting(false)

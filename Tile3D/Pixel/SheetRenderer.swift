@@ -78,7 +78,7 @@ final class SheetRenderer {
             size: SIMD4(Float(scene.sheet.width), Float(scene.sheet.height), Float(scene.sheet.tileSize), scene.showsFrame ? 1 : 0),
             focus: focus, look: SIMD4(Float(scene.dimming), Float(scene.repeating), Float(scene.barHeight) * unit, scene.showsGrid ? 1 : 0),
             squares: SIMD4(Float(side), Float(share), 0, 0),
-            background: gray(isDark ? 0.11 : 0.93), lightSquare: gray(shades.light), darkSquare: gray(shades.dark),
+            background: CanvasColors(scene.traits).background, lightSquare: gray(shades.light), darkSquare: gray(shades.dark),
             frame: gray(isDark ? 1 : 0))
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<SheetUniforms>.stride, index: 0)
@@ -109,30 +109,5 @@ nonisolated extension PixelImage {
                 region: MTLRegionMake2D(area.x, area.y, area.width, area.height), mipmapLevel: 0,
                 withBytes: $0.baseAddress! + (area.y * width + area.x) * MemoryLayout<RGBA>.stride, bytesPerRow: width * MemoryLayout<RGBA>.stride)
         }
-    }
-}
-
-extension SheetTexture {
-    /// Follows a change of a part of the sheet. Returns false when all of it has to be built again,
-    /// which is so as soon as pixels that let light through are involved.
-    func update(_ image: PixelImage, in area: PixelRect, commands: MTLCommandBuffer) -> Bool {
-        guard glass == nil, solid.width == image.width, solid.height == image.height else { return false }
-        if area.isEmpty { return true }
-        var part: [RGBA] = []
-        part.reserveCapacity(area.width * area.height)
-        for y in area.y..<area.maxY {
-            for pixel in image.pixels[y * image.width + area.x..<y * image.width + area.maxX] {
-                guard pixel.a == 0 || pixel.a == 255 else { return false }
-                part.append(pixel.a == 0 ? .clear : pixel)
-            }
-        }
-        part.withUnsafeBytes {
-            solid.replace(region: MTLRegionMake2D(area.x, area.y, area.width, area.height), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: area.width * 4)
-        }
-        if solid.mipmapLevelCount > 1, let encoder = commands.makeBlitCommandEncoder() {
-            encoder.generateMipmaps(for: solid)
-            encoder.endEncoding()
-        }
-        return true
     }
 }

@@ -239,7 +239,7 @@ extension PixelController {
             }
         }
         let fill: SIMD4<Float>? = drawingTool.usesColor && !isPicking ? SIMD4(Float(color.r), Float(color.g), Float(color.b), 255) / 255 : nil
-        var border: [(SIMD3<Float>, SIMD3<Float>)] = []
+        var border: [(face: FaceID, a: SIMD3<Float>, b: SIMD3<Float>)] = []
         // While its size changes, the brush shows in the middle of the view.
         let middle = CGPoint(x: size.width / 2, y: size.height / 2)
         for (id, pixels) in isSizing ? footprint(at: middle, of: CanvasTouch(location: middle, size: size, camera: frame.camera)) : hovered {
@@ -250,13 +250,17 @@ extension PixelController {
                 if let fill { frame.overlay.fill(corners, fill) }
                 // Only the sides around all pixels together.
                 for (side, way) in [(0, -1), (1, 0), (0, 1), (-1, 0)].enumerated() where !all.contains(PixelPoint(x: pixel.x + way.0, y: pixel.y + way.1)) {
-                    border.append((corners[side], corners[(side + 1) % 4]))
+                    border.append((id, corners[side], corners[(side + 1) % 4]))
                 }
             }
         }
+        // Nothing separates two faces where the brush continues from one to the other.
+        border = border.filter { side in
+            !border.contains { $0.face != side.face && distance($0.a + $0.b, side.a + side.b) < 0.1 * distance(side.a, side.b) }
+        }
         // The light line shows on dark tiles, and the dark one around it on light tiles.
-        for (a, b) in border { frame.overlay.line(a, b, SIMD4(0, 0, 0, 0.5), width: 3.5) }
-        for (a, b) in border { frame.overlay.line(a, b, .white, width: 1.5) }
+        for side in border { frame.overlay.line(side.a, side.b, SIMD4(0, 0, 0, 0.5), width: 3.5) }
+        for side in border { frame.overlay.line(side.a, side.b, .white, width: 1.5) }
     }
 }
 

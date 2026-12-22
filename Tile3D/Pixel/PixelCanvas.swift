@@ -120,14 +120,15 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
     var clearArea: CGRect {
         if let cornerScale {
             // The part that can be seen in the corner, which is the middle of the view.
-            let size = PixelStage.cornerSize, inset = PixelStage.cornerPadding * 2 + 20
-            let seen = CGSize(width: (size.width - inset) / cornerScale, height: (size.height - inset) / cornerScale)
+            let size = PixelStage.pictureSize, margin: CGFloat = 16
+            let seen = CGSize(width: (size.width - margin) / cornerScale, height: (size.height - margin) / cornerScale)
             return CGRect(x: bounds.midX - seen.width / 2, y: bounds.midY - seen.height / 2, width: seen.width, height: seen.height)
         }
         if editor.hidesTools { return bounds.insetBy(dx: 40, dy: 40) }
         let isNarrow = PixelStage.isNarrow(bounds.width)
         let right = CanvasSettings.shared.foldsPanels ? 90 : Metrics.panelWidth + 40
-        return bounds.inset(by: barInsets).inset(by: UIEdgeInsets(top: isNarrow ? 128 : 66, left: 92, bottom: 86, right: right))
+        // The size of the brush keeps its place even while it is not shown, so that the sheet stays where it is.
+        return bounds.inset(by: barInsets).inset(by: UIEdgeInsets(top: isNarrow ? 128 : 66, left: 132, bottom: 86, right: right))
     }
 
     /// Shows a new sheet at once and flies to a new tile.
@@ -171,7 +172,7 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
 
     private func place(for wanted: Fitted, in sheet: Sheet) -> (center: CGPoint, scale: CGFloat) {
         let area = clearArea
-        if let cornerScale { return cornerPlace(for: wanted.marked, in: sheet, area: area, smallestTile: 18 / cornerScale) }
+        if let cornerScale { return cornerPlace(for: wanted.marked, in: sheet, area: area, tileSize: 18 / cornerScale) }
         var target = CGRect(x: 0, y: 0, width: sheet.width, height: sheet.height)
         if let focus = wanted.focus {
             target = sheet.area(ofTile: focus).cgRect
@@ -184,11 +185,11 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
         return (CGPoint(x: target.midX - shift.x, y: target.midY - shift.y), scale)
     }
 
-    /// The whole sheet, or as much of it around a tile as leaves the tiles large enough to be made out.
-    private func cornerPlace(for tile: PixelPoint?, in sheet: Sheet, area: CGRect, smallestTile: CGFloat) -> (center: CGPoint, scale: CGFloat) {
-        let width = CGFloat(sheet.width), height = CGFloat(sheet.height)
-        let scale = max(min(area.width / width, area.height / height), smallestTile / CGFloat(sheet.tileSize))
-        let target = tile.map { sheet.area(ofTile: $0).cgRect } ?? .zero
+    /// The whole sheet. If that makes its tiles too small to be made out, the surroundings of the tile that is being worked on.
+    private func cornerPlace(for tile: PixelPoint?, in sheet: Sheet, area: CGRect, tileSize: CGFloat) -> (center: CGPoint, scale: CGFloat) {
+        let width = CGFloat(sheet.width), height = CGFloat(sheet.height), whole = min(area.width / width, area.height / height)
+        guard let tile, whole * CGFloat(sheet.tileSize) < tileSize * 0.7 else { return (CGPoint(x: width / 2, y: height / 2), whole) }
+        let scale = tileSize / CGFloat(sheet.tileSize), target = sheet.area(ofTile: tile).cgRect
         /// Stays inside of the sheet as long as the sheet is larger than the area.
         func middle(_ wanted: CGFloat, of length: CGFloat, seen: CGFloat) -> CGFloat {
             length <= seen ? length / 2 : min(max(wanted, seen / 2), length - seen / 2)

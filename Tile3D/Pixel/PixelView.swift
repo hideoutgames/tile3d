@@ -40,7 +40,7 @@ struct PixelView: View {
             VStack(alignment: .trailing, spacing: 12) {
                 ColorPanel(editor: editor, pixels: pixels)
                     .frame(maxHeight: .infinity, alignment: .top)
-                CornerBadge(pixels: pixels)
+                CornerTitle(pixels: pixels)
             }
             .padding(.bottom, barSpace)
             .frame(maxWidth: .infinity, alignment: .trailing)
