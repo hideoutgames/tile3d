@@ -65,9 +65,10 @@ final class ProjectStore {
 
     // MARK: Changes
 
-    func create(_ project: Project, name: String) throws -> ProjectItem {
+    /// A picture that is known already is saved right away. Projects that nobody changes would never get one otherwise.
+    func create(_ project: Project, name: String, preview: PixelImage? = nil) throws -> ProjectItem {
         let url = freeURL(for: name)
-        try ProjectPackage.write(project).write(to: url, options: .atomic, originalContentsURL: nil)
+        try ProjectPackage.write(project, preview: preview).write(to: url, options: .atomic, originalContentsURL: nil)
         return insert(url)
     }
 

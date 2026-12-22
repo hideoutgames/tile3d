@@ -94,7 +94,7 @@ extension Editor {
         let removed = project.sheets[index].id
         let next = project.sheets[index == 0 ? 1 : index - 1].id
         change { project in
-            project.swapSheet(removed, for: next, inLayers: Set(project.layers.map(\.id)))
+            project.swapSheet(removed, for: next, inLayers: Set(project.allLayers.map(\.id)))
             project.sheets.remove(at: index)
         }
         showSheet(next)

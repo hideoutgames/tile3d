@@ -3,7 +3,7 @@ import SwiftUI
 /// Sizes shared by everything that floats over the canvas.
 enum Metrics {
     static let margin: CGFloat = 16
-    static let panelWidth: CGFloat = 244
+    static let panelWidth: CGFloat = 272
     static let panelRadius: CGFloat = 28
     static let toolSize: CGFloat = 44
 }

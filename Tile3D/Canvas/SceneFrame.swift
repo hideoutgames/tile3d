@@ -47,6 +47,8 @@ nonisolated struct SceneLight: Equatable, Sendable {
     /// How wide the edge of a shadow gets for every unit between a surface and what covers it.
     var softness: Float = 0.09
     var castsShadows = true
+    /// Darkens the ground below the model as well, not only the model itself.
+    var shadesGround = true
 
     var direction: SIMD3<Float> { SIMD3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) }
 
@@ -60,20 +62,19 @@ struct SceneFrame {
     var camera: OrbitCamera
     /// The plane that tiles are drawn on. Its grid shows in addition to the floor when it is another one.
     var plane: WorkPlane
-    /// How visible the grid of that plane is, from 0 to 1.
     var planeOpacity: Float = 1
-    /// The plane that was used before, while its grid fades.
+    /// A plane that is on its way out.
     var fadingPlane: WorkPlane?
     var fadingPlaneOpacity: Float = 0
     var overlay = SceneOverlay()
     /// Shows every color exactly as it was painted when off.
     var isLit = true
     var light = SceneLight()
-    /// Lets the model darken the ground below it.
-    var showsGround = true
     /// Model space matrices per bone, in skeleton order. Nil at rest.
     var bones: [simd_float4x4]?
     var layerTransforms: [UUID: simd_float4x4] = [:]
+    /// How other objects than the active one are posed. Those without an entry are at rest.
+    var objectPoses: [UUID: (TrackTarget) -> Pose] = [:]
     /// Layers other than these are dimmed when set.
     var focusedLayer: UUID?
     /// How strongly the edges of tiles are drawn, from 0 to 1.
@@ -91,7 +92,7 @@ struct SceneFrame {
 
 extension WorkPlane {
     /// Whether this is the floor that every grid starts from.
-    var isFloor: Bool { orientation == .floor && abs(origin.y) < 1e-4 }
+    var isFloor: Bool { orientation == .floor && abs(height) < 1e-4 }
 }
 
 extension SceneFrame {

@@ -40,6 +40,8 @@ final class Editor {
     var activeSheetID: UUID?
     /// A library object that is being dragged over the canvas.
     var placing: PlacingPreview?
+    /// Where the canvas is in the window.
+    @ObservationIgnored var canvasFrame = CGRect.zero
 
     private(set) var modeling: ModelingController!
     private(set) var pixels: PixelController!
@@ -102,6 +104,7 @@ final class Editor {
         undoManager?.registerUndo(withTarget: self) { editor in
             let current = editor.document.project
             editor.document.project = memory.restored(from: current)
+            editor.keepView(from: current.activeObject)
             editor.registerUndo(current)
             editor.validate()
         }
@@ -207,13 +210,13 @@ final class Editor {
     }
 
     func frameModel() {
-        camera.frame(project.bounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2)))
+        camera.frame(project.sceneBounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2)))
     }
 
     /// Fits the camera to the selection, or to the whole model.
     func focus() {
         if mode == .pixel, !pixels.paintsOnModel { return pixels.showAll() }
-        withCameraAnimation { $0.frame(modeling.selectionBounds ?? project.bounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2))) }
+        withCameraAnimation { $0.frame(modeling.selectionBounds ?? project.sceneBounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2))) }
     }
 
     /// Shows the point that the camera circles, for as long as it is being moved.
@@ -250,6 +253,7 @@ final class Editor {
                 next.distance = start.distance + (end.distance - start.distance) * eased
                 next.target = simd_mix(start.target, end.target, SIMD3(repeating: eased))
                 next.coveredHeight = start.coveredHeight + (end.coveredHeight - start.coveredHeight) * eased
+                next.offset = simd_mix(start.offset, end.offset, SIMD2(repeating: eased))
                 camera = next
                 if t >= 1 { break }
                 try? await Task.sleep(for: .milliseconds(8))

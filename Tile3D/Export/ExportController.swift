@@ -37,7 +37,9 @@ final class ExportController: CanvasController {
     }
 
     var render = ExportController.stored("export.render", RenderSettings()) { didSet { if render != oldValue { store("export.render", render) } } }
+    /// The animation that is shown, or nil for the model at rest.
     var clipID: UUID? { didSet { startTime = .now } }
+    /// The moment of the animation that a picture shows.
     var clipFrame = 0.0
     var turnsClip = false
 
@@ -135,7 +137,7 @@ final class ExportController: CanvasController {
         if kind != .picture { points = (0..<16).flatMap { step in points.map { middle + ($0 - middle).turned(by: Float(step) / 16 * 2 * .pi) } } }
         editor.withCameraAnimation { camera in
             turn(&camera)
-            camera.fit(points, into: pictureArea.insetBy(dx: pictureArea.width * 0.1, dy: pictureArea.height * 0.1), of: canvasSize)
+            camera.fit(points, around: middle, into: pictureArea.insetBy(dx: pictureArea.width * 0.1, dy: pictureArea.height * 0.1), of: canvasSize)
             fittedCamera = camera
         }
         fitEnd = .now + 0.35
@@ -146,11 +148,35 @@ final class ExportController: CanvasController {
     @ObservationIgnored private var startTime = Date.now
     private var step = 0
 
-    var isPlaying: Bool { (kind == .video || kind == .sprites) && !isWorking && !isEmpty }
+    /// Videos and sprites always move. A picture only does while someone looks for the right moment.
+    var isPlaying: Bool {
+        guard !isWorking, !isEmpty else { return false }
+        return kind == .video || kind == .sprites || kind == .picture && playsClip
+    }
+    /// Images per second of what is moving.
+    var playbackRate: Double { kind == .picture ? 30 : plan.framesPerSecond }
 
     func play(at time: Date) {
-        let plan = plan, next = Int(max(time.timeIntervalSince(startTime), 0) * plan.framesPerSecond) % max(plan.count, 1)
-        if next != step { step = next }
+        let plan = plan, seconds = max(time.timeIntervalSince(startTime), 0)
+        if kind == .picture, let clip = plan.clip {
+            clipFrame = (seconds * Double(clip.framesPerSecond)).truncatingRemainder(dividingBy: Double(max(clip.frameCount, 1)))
+        } else {
+            let next = Int(seconds * plan.framesPerSecond) % max(plan.count, 1)
+            if next != step { step = next }
+        }
+    }
+
+    /// Plays the animation of a picture from the moment that it shows. It stops where the picture should be.
+    var playsClip = false {
+        didSet { if playsClip, let clip = plan.clip { startTime = .now - clipFrame / Double(clip.framesPerSecond) } }
+    }
+
+    /// Shows what an animation looks like as soon as it is chosen.
+    func choose(clip id: UUID?) {
+        clipID = id
+        clipFrame = 0
+        playsClip = id != nil && !UIAccessibility.isReduceMotionEnabled
+        if isFitted, tab == .render { fitPicture() }
     }
 
     // MARK: Files
@@ -162,54 +188,63 @@ final class ExportController: CanvasController {
     }
 
     private(set) var work = Work.none
-    private var task: Task<Void, Never>?
-    var isWorking: Bool { task != nil }
+    private var job: UUID?
+    @ObservationIgnored private var task: Task<Void, Never>?
+    var isWorking: Bool { job != nil }
     var sharedFile: SharedFile?
     var errorMessage: String?
 
     /// Writes a file in the background, and shows the share sheet when it is ready.
     func start(named name: String) {
-        guard task == nil else { return }
+        guard job == nil else { return }
         // Everything that a file depends on stays the same while it is written.
-        let name = name.replacing("/", with: "-"), project = editor.project, model = model, plan = plan, start = ContinuousClock.now
+        let id = UUID(), name = name.replacing("/", with: "-"), project = editor.project, model = model, plan = plan
         var scene = SceneFrame(project: project, camera: editor.camera, plane: WorkPlane(), colors: CanvasColors(.current))
         scene.window = SceneWindow(area: pictureArea, in: canvasSize)
-        // Most files are ready before anyone could read a progress bar.
-        let patience = Duration.milliseconds(250)
+        job = id
+        playsClip = false
         task = Task {
+            // Most files are ready before anyone could read a progress bar.
+            let start = ContinuousClock.now, patience = Duration.milliseconds(250)
+            @MainActor func report(_ share: Double?) {
+                if job == id, start.duration(to: .now) >= patience { work = .running(share) }
+            }
             let waiting = Task {
                 try await Task.sleep(for: patience)
-                if work == .none { work = .running(nil) }
-            }
-            defer {
-                waiting.cancel()
-                (task, work) = (nil, .none)
+                if work == .none { report(nil) }
             }
             do {
-                let folder = URL.temporaryDirectory.appending(path: "Export")
-                try? FileManager.default.removeItem(at: folder)
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let folder = try Self.emptyFolder(id), url: URL
                 if plan.kind == .model {
-                    let url = folder.appending(path: "\(name).\(model.format.rawValue)")
+                    url = folder.appending(path: "\(name).\(model.format.rawValue)")
                     try await Self.writeModel(project, name: name, model, to: url)
-                    let thumbnail = Renderer.thumbnail(of: project, size: 256).map { UIImage(cgImage: $0.cgImage) }
-                    sharedFile = SharedFile(url: url, title: name, thumbnail: thumbnail)
                 } else {
-                    let writer = RenderWriter(plan: plan, scene: scene) { share in
-                        if start.duration(to: .now) > patience { self.work = .running(share) }
-                    }
-                    let url = try await writer.write(to: folder, name: name)
-                    try Task.checkCancellation()
-                    sharedFile = SharedFile(url: url, title: name)
+                    url = try await RenderWriter(plan: plan, scene: scene, report: report).write(to: folder, name: name)
                 }
-            } catch where error is CancellationError || Task.isCancelled {
+                try Task.checkCancellation()
+                let thumbnail = plan.kind == .model ? Renderer.thumbnail(of: project, size: 256).map { UIImage(cgImage: $0.cgImage) } : nil
+                sharedFile = SharedFile(url: url, title: name, thumbnail: thumbnail)
             } catch {
-                errorMessage = error.localizedDescription
+                if !Task.isCancelled { errorMessage = error.localizedDescription }
             }
+            waiting.cancel()
+            if job == id { (job, work) = (nil, .none) }
         }
     }
 
-    func cancel() { task?.cancel() }
+    /// Whatever is still on its way is dropped when it arrives.
+    func cancel() {
+        task?.cancel()
+        (task, job, work) = (nil, nil, .none)
+    }
+
+    /// Files stay for as long as another app may read them, which is until the next one.
+    private static func emptyFolder(_ id: UUID) throws -> URL {
+        let exports = URL.temporaryDirectory.appending(path: "Export"), folder = exports.appending(path: id.uuidString)
+        try? FileManager.default.removeItem(at: exports)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
 
     @concurrent private nonisolated static func writeModel(_ project: Project, name: String, _ settings: ModelSettings, to url: URL) async throws {
         let data = switch settings.format {

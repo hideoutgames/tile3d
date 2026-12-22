@@ -14,6 +14,8 @@ final class ProjectSession: Identifiable, Equatable {
         (self.file, self.item, source) = (file, item, item.id)
         editor = Editor(document: file.document)
         editor.undoManager = file.undoManager
+        // Steps are small, so nothing has to be forgotten.
+        file.undoManager.levelsOfUndo = 0
         file.saveFailed = { [weak editor] in editor?.notice = Editor.Notice(text: "Could Not Save", symbol: "exclamationmark.triangle") }
         file.changedOutside = { [weak editor] in editor?.validate() }
     }

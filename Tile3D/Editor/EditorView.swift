@@ -130,7 +130,7 @@ struct EditorView: View {
                 }
             if editor.mode == .model {
                 Button("Library", systemImage: "shippingbox") { showsLibrary.toggle() }
-                    .popover(isPresented: $showsLibrary) { LibraryView(editor: editor) { showsLibrary = false } }
+                    .popover(isPresented: $showsLibrary) { LibraryView(editor: editor).frame(width: 244, height: 480) }
             }
             Button("View", systemImage: "slider.horizontal.3") { showsOptions.toggle() }
                 .popover(isPresented: $showsOptions) { ViewOptions(editor: editor) { setToolsHidden(true) } }

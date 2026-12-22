@@ -111,28 +111,3 @@ nonisolated extension PixelImage {
         }
     }
 }
-
-extension SheetTexture {
-    /// Follows a change of a part of the sheet. Returns false when all of it has to be built again,
-    /// which is so as soon as pixels that let light through are involved.
-    func update(_ image: PixelImage, in area: PixelRect, commands: MTLCommandBuffer) -> Bool {
-        guard glass == nil, solid.width == image.width, solid.height == image.height else { return false }
-        if area.isEmpty { return true }
-        var part: [RGBA] = []
-        part.reserveCapacity(area.width * area.height)
-        for y in area.y..<area.maxY {
-            for pixel in image.pixels[y * image.width + area.x..<y * image.width + area.maxX] {
-                guard pixel.a == 0 || pixel.a == 255 else { return false }
-                part.append(pixel.a == 0 ? .clear : pixel)
-            }
-        }
-        part.withUnsafeBytes {
-            solid.replace(region: MTLRegionMake2D(area.x, area.y, area.width, area.height), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: area.width * 4)
-        }
-        if solid.mipmapLevelCount > 1, let encoder = commands.makeBlitCommandEncoder() {
-            encoder.generateMipmaps(for: solid)
-            encoder.endEncoding()
-        }
-        return true
-    }
-}
