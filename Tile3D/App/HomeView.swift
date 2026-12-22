@@ -225,7 +225,7 @@ struct HomeView: View {
 
     private func create(_ new: NewProject) {
         do {
-            let picture = new.project.isEmpty ? nil : new.picture
+            let picture = new.project.isSceneEmpty ? nil : new.picture
             let item = try store.create(new.project, name: new.name, preview: picture?.cgImage.map(PixelImage.init))
             starterPictures[item.id] = picture
             created = item
@@ -278,7 +278,8 @@ nonisolated struct HomeLayout: Equatable {
     /// Without projects, the name stands next to the world in wide windows and below it in others.
     var isWide: Bool { size.width >= 860 && size.width > size.height }
     var welcomeTitleSize: CGFloat { isCompact ? 48 : isWide ? min(size.width * 0.078, 104) : 80 }
-    var starterSize: CGFloat { isCompact || size.height < 700 ? 108 : 148 }
+    /// Large enough for all starters to fill the width, when the height allows it.
+    var starterSize: CGFloat { isCompact ? 108 : min((size.width - margin * 2) / 6.65, max(size.height * 0.21, 108)) }
     /// The row of starters with its names, down to the lower edge of the window.
     var starterRowHeight: CGFloat { starterSize + (isCompact ? 66 : 76) }
 
@@ -318,7 +319,7 @@ nonisolated struct HomeLayout: Equatable {
 private extension StarterScene {
     /// The world above the projects changes from day to day.
     static var today: StarterScene {
-        let worlds: [StarterScene] = [.cottage, .island, .tower, .forest, .market]
+        let worlds: [StarterScene] = [.cottage, .island, .tower]
         return worlds[(Calendar.current.ordinality(of: .day, in: .era, for: .now) ?? 0) % worlds.count]
     }
 }
@@ -365,14 +366,13 @@ private struct StarterRow: View {
     var body: some View {
         ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: size * 0.13) {
-                card(BuiltInTemplate.empty.title) { EmptyFloor().padding(size * 0.1) } start: {
-                    start(NewProject(project: BuiltInTemplate.empty.project, name: String(localized: "Untitled")))
+                card("Empty") { EmptyFloor().padding(size * 0.1) } start: {
+                    start(NewProject(project: .tileSet(), name: String(localized: "Untitled")))
                 }
-                ForEach([StarterScene.cottage, .island, .tower, .hero, .market, .room, .treasure, .forest]) { scene in
-                    let key = "scene.\(scene.rawValue)"
-                    card(scene.title) { ModelPictureView(key: key) { scene.open() } } start: {
+                ForEach(StarterScene.allCases) { scene in
+                    card(scene.title) { ModelPictureView(key: scene.pictureKey) { scene.open() } } start: {
                         guard let project = scene.open() else { return }
-                        start(NewProject(project: project, name: String(localized: scene.title), picture: ModelPicture.known(key)))
+                        start(NewProject(project: project, name: String(localized: scene.title), picture: ModelPicture.known(scene.pictureKey)))
                     }
                 }
             }
@@ -546,25 +546,6 @@ private struct SelectedProjectsBar: View {
                 do { for item in items { try store.delete(item) } } catch { failed("The projects can’t be deleted.") }
                 done()
             }
-        }
-    }
-}
-
-/// Stands for a project that nobody has built anything in yet.
-private struct EmptyFloor: View {
-    var body: some View {
-        Canvas { context, size in
-            let unit = min(size.width / 8, size.height / 5), middle = CGPoint(x: size.width / 2, y: size.height / 2)
-            func point(_ x: Double, _ z: Double) -> CGPoint {
-                CGPoint(x: middle.x + (x - z) * 0.866 * unit, y: middle.y + (x + z) * 0.5 * unit)
-            }
-            var lines = Path()
-            for step in 0...4 {
-                let a = Double(step) - 2
-                lines.addLines([point(a, -2), point(a, 2)])
-                lines.addLines([point(-2, a), point(2, a)])
-            }
-            context.stroke(lines, with: .style(.tertiary), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
         }
     }
 }

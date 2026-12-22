@@ -83,24 +83,25 @@ extension ModelingController {
         return (moved, point + normal * dot(moved.origin - point, normal))
     }
 
-    /// The part of the model in front of the plane under a finger.
+    /// The part of the scene in front of the plane under a finger. Things can stand on any object.
     func surface(at touch: CanvasTouch, inFrontOf ground: SIMD3<Float>?) -> Hit? {
-        guard let hit = hit(touch) else { return nil }
+        guard let hit = sceneHit(touch) else { return nil }
         let limit = ground.map { simd_distance($0, touch.ray.origin) } ?? .infinity
         return hit.distance < limit + tileLength * 0.02 ? hit : nil
     }
 
     /// Where a touch draws. What is seen under the finger decides: a surface in front of the plane is continued, and a
     /// plane in front of the model is used as it is.
-    private func canvas(for touch: CanvasTouch) -> (plane: WorkPlane, point: SIMD3<Float>)? {
+    private func canvas(for touch: CanvasTouch) -> (plane: WorkPlane, point: SIMD3<Float>, surface: Hit?)? {
         let ground = ground(for: touch)
-        guard drawingPlane.direction != .surface, let hit = surface(at: touch, inFrontOf: ground?.point) else { return ground }
+        guard drawingPlane.direction != .surface, let hit = surface(at: touch, inFrontOf: ground?.point) else { return ground.map { ($0.plane, $0.point, nil) } }
         let isSeenWell = dot(hit.normal, touch.camera.directionToViewer(from: hit.point)) > 0.3
         // A surface wins over the floor, and in a view from the side when it can be seen well. Someone who chose an
         // upright plane, or looks across the floor, wants to build upward from where the finger is.
         let wins = plane.orientation == .floor || drawingPlane.direction == .automatic && isSeenWell
-        if wins { return (plane(on: hit.face, in: hit.mesh, normal: hit.normal), hit.point) }
-        return stand(plane, at: hit.point, step: abs(dot(hit.normal, plane.normal)) > 0.999 ? 0 : placingStep)
+        if wins { return (plane(on: hit.face, in: hit.mesh, normal: hit.normal), hit.point, hit) }
+        let standing = stand(plane, at: hit.point, step: abs(dot(hit.normal, plane.normal)) > 0.999 ? 0 : placingStep)
+        return (standing.plane, standing.point, nil)
     }
 
     // MARK: Tiles
@@ -119,7 +120,10 @@ extension ModelingController {
     }
 
     func beginTiles(_ style: DrawStyle, _ touch: CanvasTouch) {
-        guard let (plane, point) = canvas(for: touch), let mesh = editor.activeLayer?.mesh, let met = plane.hit(touch.ray) else { return }
+        guard let (plane, point, surface) = canvas(for: touch), let met = plane.hit(touch.ray) else { return }
+        // Tiles replace the ones below, so they belong to the same object. An empty one was made to be filled, though.
+        if let surface, !editor.project.activeObject.isEmpty { enter(surface) }
+        guard let mesh = editor.activeLayer?.mesh else { return }
         editor.beginChange()
         noteTile()
         drawingPlane.lastPlace = point
@@ -196,7 +200,7 @@ extension ModelingController {
     }
 
     func tilePreview(_ touch: CanvasTouch) -> Mesh? {
-        guard let sheet = editor.activeSheet, let (plane, point) = canvas(for: touch) else { return nil }
+        guard let sheet = editor.activeSheet, let (plane, point, _) = canvas(for: touch) else { return nil }
         let origin = placement(of: point, on: plane, touch.camera), phase = SIMD2((brush.columns - 1) / 2, (brush.rows - 1) / 2)
         var builder = MeshBuilder()
         for cell in stamp(around: .zero) {

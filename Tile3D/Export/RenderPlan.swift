@@ -110,11 +110,16 @@ struct RenderPlan {
         }
     }
 
-    /// Poses of an object that tell how much room it needs.
-    func poses(of object: UUID) -> [(TrackTarget) -> Pose] {
-        guard let clip = clips[object] else { return [{ _ in .rest }] }
-        let moments = kind == .picture ? [still.frames[object] ?? 0] : (0..<12).map { Double($0) / 12 * Double(clip.frameCount) }
-        return moments.map { moment in { clip.pose(of: $0, at: moment) } }
+    /// Moments that tell how much room everything needs. Every object goes through the whole of its own clip.
+    var moments: [Project.ObjectPose] {
+        let still = still, steps = kind == .picture || clips.isEmpty ? 1 : 12
+        return (0..<steps).map { step in
+            { object in
+                guard let clip = clips[object.id] else { return { _ in .rest } }
+                let frame = steps == 1 ? still.frames[object.id] ?? 0 : Double(step) / Double(steps) * Double(clip.frameCount)
+                return { clip.pose(of: $0, at: frame) }
+            }
+        }
     }
 
     /// Puts everyone and the light where a shot needs them. The light stays with the camera.

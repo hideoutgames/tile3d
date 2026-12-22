@@ -136,8 +136,18 @@ struct ProjectTests {
         #expect(opened.clips[0].pose(of: .bone(bone), at: 4).translation == .up)
     }
 
+    @MainActor @Test func readySheetsAreAddedOnlyOnce() {
+        let editor = Editor(document: ProjectDocument(project: .tileSet()))
+        for sheet in BuiltInSheet.allCases { editor.add(sheet) }
+        // A new project has the tiles already.
+        #expect(editor.project.sheets.map(\.name) == BuiltInSheet.allCases.map { String(localized: $0.title) })
+        editor.add(BuiltInSheet.sand)
+        #expect(editor.project.sheets.count == 6 && editor.activeSheet?.name == "Sand")
+        #expect(Set(editor.project.sheets.map(\.id)).count == 6)
+    }
+
     @Test func objectsBringTheirSheetsOnlyOnce() {
-        var project = BuiltInTemplate.blocks.project
+        var project = Project.blocks()
         #expect(project.sheets.map(\.name) == ["Stone", "Sand", "Marble", "Rock"])
         #expect(project.pixelsPerUnit == 18)
         let known = project.sheets[1]

@@ -5,76 +5,106 @@ import simd
 // MARK: Saving
 
 extension Editor {
-    /// The selected tiles, or everything visible, with only the sheets they use.
-    var objectToSave: Project? {
-        var object = project
-        if let mesh = modeling.selectedMesh {
-            var layer = ModelLayer(name: activeLayer?.name ?? "")
-            layer.mesh = mesh
-            object.layers = [layer]
-        } else {
-            object.layers.removeAll { !$0.isVisible || $0.mesh.isEmpty }
-        }
-        guard !object.isEmpty else { return nil }
-        let used = object.usedSheets
-        object.sheets.removeAll { !used.contains($0.id) }
-        object.skeleton = Skeleton()
-        object.clips = []
-        return object
+    /// Saves an object with all of its layers, bones and motions.
+    func saveToLibrary(_ id: UUID) {
+        guard let object = project.objects.first(where: { $0.id == id }) else { return }
+        save(project.piece(id), name: object.name)
     }
 
-    /// Saves the selection right away. The name comes from the layer when somebody chose one, and can be changed later.
-    func saveToLibrary() throws {
-        guard let object = objectToSave else { return }
-        let layer = object.layers.count == 1 ? object.layers[0].name : ""
-        let isDefault = layer.isEmpty || layer.wholeMatch(of: /.*\s\d+/) != nil
-        try Shelf.objects.save(object, name: isDefault ? String(localized: "Object") : layer)
+    /// Saves the selected tiles as an object of their own. Its name comes from the layer when somebody chose one.
+    func saveSelectionToLibrary() {
+        guard let mesh = modeling.selectedMesh, let layer = activeLayer else { return }
+        let isNamed = layer.name.wholeMatch(of: /.*\s\d+/) == nil
+        save(project.piece(of: mesh, named: layer.name), name: isNamed ? layer.name : project.activeObject.name)
+    }
+
+    private func save(_ piece: Project?, name: String) {
+        guard let piece else { return }
+        do {
+            // Numbers only make sense in the scene.
+            try Shelf.objects.save(piece, name: name.replacing(/\s\d+$/, with: ""))
+            notice = Notice(text: "Saved", symbol: "checkmark")
+        } catch {
+            notice = Notice(text: "Could Not Save", symbol: "exclamationmark.triangle")
+        }
+    }
+}
+
+nonisolated extension Project {
+    /// One object alone in the middle of a scene, with only the sheets it uses. Nil for an empty one.
+    func piece(_ id: UUID) -> Project? {
+        guard let index = objectIndex(id), !objects[index].isEmpty else { return nil }
+        var piece = self
+        piece.objects[index].isVisible = true
+        piece.objects[index].settleOrigin()
+        piece = piece.isolating(id)
+        let used = piece.usedSheets
+        piece.sheets.removeAll { !used.contains($0.id) }
+        return piece
+    }
+
+    /// Some tiles as an object. They leave their bones behind.
+    func piece(of mesh: Mesh, named name: String) -> Project? {
+        var object = SceneObject(name: name, layers: [ModelLayer(name: name)])
+        object.layers[0].mesh = mesh
+        object.layers[0].mesh.removeWeights()
+        object.origin = object.foot ?? .zero
+        var project = self
+        project.add(object)
+        return project.piece(object.id)
+    }
+}
+
+nonisolated extension SceneObject {
+    /// The middle of the floor that the object covers.
+    var foot: SIMD3<Float>? { bounds.map { SIMD3(($0.min.x + $0.max.x) / 2, $0.min.y, ($0.min.z + $0.max.z) / 2) } }
+
+    /// An origin outside of the object was never chosen, so the object gets one that it stands on.
+    mutating func settleOrigin() {
+        guard let bounds, let foot, any(origin .< bounds.min - 0.01) || any(origin .> bounds.max + 0.01) else { return }
+        origin = foot
     }
 }
 
 // MARK: Placing
 
 extension Editor {
-    /// Places an object where the camera looks, selected and ready to be moved.
-    func place(_ object: Project, name: String) {
-        place(object, name: name, along: Ray(origin: camera.position, direction: -camera.back))
+    /// Places a model where the camera looks.
+    func place(_ model: Project, name: String) {
+        place(model, name: name, along: Ray(origin: camera.position, direction: -camera.back))
     }
 
-    /// Places an object on whatever the ray meets first: on top of the model, in front of a wall, or on the ground.
-    func place(_ object: Project, name: String, along ray: Ray) {
-        guard let piece = PlacedObject(object, pixelsPerUnit: project.pixelsPerUnit), var mesh = arrange(piece, along: ray) else { return }
-        var added: Range<Int> = 0..<0
+    /// Adds a model to the scene as an object of its own and continues with it. It stands on whatever the ray meets first:
+    /// on top of something, in front of a wall, or on the ground.
+    func place(_ model: Project, name: String, along ray: Ray) {
+        guard let piece = PlacedObject(model, pixelsPerUnit: project.pixelsPerUnit) else { return }
+        let move = simd_float4x4(translation: offset(of: piece, along: ray))
+        var placed: Set<UUID> = []
         change { project in
-            let map = project.adopt(object.sheets)
-            for face in mesh.faces.indices { mesh.update(face: face) { $0.sheet = map[$0.sheet] ?? $0.sheet } }
-            // Objects of the same kind share a layer, so a row of fences does not fill the list of layers.
-            let index: Int
-            if let known = project.layers.lastIndex(where: { $0.name == name && $0.isEditable }) {
-                index = known
-            } else if project.layers.count == 1, project.layers[0].mesh.isEmpty, project.layers[0].isEditable {
-                index = 0
-                project.layers[0].name = name
-            } else {
-                project.layers.append(ModelLayer(name: name))
-                index = project.layers.count - 1
+            // The empty object that a new project starts with makes room, and leaves its name to others.
+            let unused = project.isUntouched ? project.activeObjectID : nil
+            if unused != nil { project.objects[0].name = "" }
+            for var object in project.adoptObjects(of: model) where !object.isEmpty {
+                // A model with several objects keeps their names.
+                object.name = project.freeObjectName(like: model.objects.count == 1 ? name : object.name)
+                object.transform(by: move)
+                object.settleOrigin()
+                project.add(object)
+                placed.insert(object.id)
             }
-            added = project.layers[index].mesh.faces.count..<project.layers[index].mesh.faces.count + mesh.faces.count
-            project.layers[index].mesh.append(mesh)
-            activeLayerID = project.layers[index].id
+            if let unused { project.removeObject(unused) }
         }
         mode = .model
-        modeling.select(faces: Set(added))
-        if let bounds = modeling.selectionBounds, !isInView(bounds) { focus() }
+        activeLayerID = project.layers.last?.id
+        modeling.select(objects: placed)
+        if let bounds = project.bounds, !isInView(bounds) { focus() }
     }
 
-    /// The mesh of an object at the place where a ray leads.
-    fileprivate func arrange(_ piece: PlacedObject, along ray: Ray) -> Mesh? {
+    /// How far a model has to move to stand where a ray leads.
+    fileprivate func offset(of piece: PlacedObject, along ray: Ray) -> SIMD3<Float> {
         let tile = activeSheet.map(project.tileLength) ?? 1
         let spot = project.landing(of: piece, along: ray, within: camera.distance * 2.5) ?? SIMD3(camera.target.x, 0, camera.target.z)
-        let offset = piece.offset(to: spot, cell: CanvasSettings.shared.placesOnCells ? tile : 0, pixel: 1 / Float(project.pixelsPerUnit))
-        var mesh = piece.mesh
-        mesh.updateVertices(mesh.vertices.indices) { _, vertex in vertex.position += offset }
-        return mesh
+        return piece.offset(to: spot, cell: CanvasSettings.shared.placesOnCells ? tile : 0, pixel: 1 / Float(project.pixelsPerUnit))
     }
 
     private func isInView(_ bounds: (min: SIMD3<Float>, max: SIMD3<Float>)) -> Bool {
@@ -84,17 +114,17 @@ extension Editor {
     }
 }
 
-/// The mesh of a library object in the pixel density of the project it goes into.
+/// Everything that is visible of a model, in the pixel density of the project it goes into.
 nonisolated struct PlacedObject {
     private(set) var mesh = Mesh()
     let low: SIMD3<Float>
     let high: SIMD3<Float>
 
-    init?(_ object: Project, pixelsPerUnit: Int) {
-        for layer in object.layers where layer.isVisible { mesh.append(layer.mesh) }
-        let scale = Float(object.pixelsPerUnit) / Float(pixelsPerUnit)
-        // Bones belong to the project the object comes from.
-        mesh.updateVertices(mesh.vertices.indices) { _, vertex in vertex = Vertex(position: vertex.position * scale) }
+    init?(_ model: Project, pixelsPerUnit: Int) {
+        for layer in model.merged().layers where layer.isVisible { mesh.append(layer.mesh) }
+        let scale = Float(model.pixelsPerUnit) / Float(pixelsPerUnit)
+        mesh.removeWeights()
+        mesh.updateVertices(mesh.vertices.indices) { _, vertex in vertex.position *= scale }
         guard let bounds = mesh.bounds else { return nil }
         (low, high) = bounds
     }
@@ -136,10 +166,10 @@ nonisolated extension Project {
         return SIMD3(above.x, min(floor, above.y), above.z)
     }
 
-    /// The first visible tile along a ray, with the side that faces the ray.
+    /// The first visible tile of the scene along a ray, with the side that faces the ray.
     private func surface(_ ray: Ray) -> (point: SIMD3<Float>, normal: SIMD3<Float>)? {
         var best: (distance: Float, normal: SIMD3<Float>)?
-        for layer in layers where layer.isVisible {
+        for layer in merged().layers where layer.isVisible {
             guard let hit = layer.mesh.hit(ray), hit.distance < best?.distance ?? .infinity else { continue }
             let normal = layer.mesh.normal(of: hit.face)
             best = (hit.distance, dot(normal, ray.direction) > 0 ? -normal : normal)
@@ -147,12 +177,26 @@ nonisolated extension Project {
         return best.map { (ray.point(at: $0.distance), $0.normal) }
     }
 
+    /// Whether this is a new project in which nothing has happened yet.
+    fileprivate var isUntouched: Bool { objects.count == 1 && isSceneEmpty && objects[0].name == String(localized: "Object 1") }
+
+    /// The objects of another project with ids of their own, sheets of this project and pixels of the same size. They still have to be added.
+    mutating func adoptObjects(of other: Project) -> [SceneObject] {
+        let sheets = adopt(other.sheets), scale = Float(other.pixelsPerUnit) / Float(pixelsPerUnit)
+        return other.objects.map { object in
+            var copy = object.copied(named: object.name)
+            copy.sinceCopy = nil
+            for layer in copy.layers.indices { copy.layers[layer].mesh.updateFaces { $1.sheet = sheets[$1.sheet] ?? $1.sheet } }
+            if scale != 1 { copy.transform(by: simd_float4x4(scale: SIMD3(repeating: scale))) }
+            return copy
+        }
+    }
+
     /// Brings in sheets from another project. A sheet that is already here with the same content is used again.
     mutating func adopt(_ incoming: [Sheet]) -> [UUID: UUID] {
         var map: [UUID: UUID] = [:]
         for sheet in incoming {
-            let pixels = sheet.composite.pixels
-            if let known = sheets.first(where: { $0.width == sheet.width && $0.height == sheet.height && $0.tileSize == sheet.tileSize && $0.composite.pixels == pixels }) {
+            if let known = self.sheet(like: sheet) {
                 map[sheet.id] = known.id
                 continue
             }
@@ -164,11 +208,17 @@ nonisolated extension Project {
         }
         return map
     }
+
+    /// A sheet of this project that shows exactly the same tiles.
+    func sheet(like other: Sheet) -> Sheet? {
+        let pixels = other.composite.pixels
+        return sheets.first { $0.width == other.width && $0.height == other.height && $0.tileSize == other.tileSize && $0.composite.pixels == pixels }
+    }
 }
 
 // MARK: Dragging
 
-/// An object that follows the finger before it becomes a part of the model.
+/// A model that follows the finger before it becomes a part of the scene.
 struct PlacingPreview {
     var mesh: Mesh
     var sheets: [Sheet]
@@ -181,11 +231,13 @@ struct PlacingPreview {
 }
 
 extension Editor {
-    /// An object the way it would be placed right now.
-    func preview(of object: Project, along ray: Ray) -> PlacingPreview? {
-        PlacedObject(object, pixelsPerUnit: project.pixelsPerUnit)
-            .flatMap { arrange($0, along: ray) }
-            .map { PlacingPreview(mesh: $0, sheets: object.sheets) }
+    /// A model the way it would be placed right now.
+    func preview(of model: Project, along ray: Ray) -> PlacingPreview? {
+        guard let piece = PlacedObject(model, pixelsPerUnit: project.pixelsPerUnit) else { return nil }
+        let offset = offset(of: piece, along: ray)
+        var mesh = piece.mesh
+        mesh.updateVertices(mesh.vertices.indices) { _, vertex in vertex.position += offset }
+        return PlacingPreview(mesh: mesh, sheets: model.sheets)
     }
 
     /// The ray through a point of the window. The canvas fills all of it.

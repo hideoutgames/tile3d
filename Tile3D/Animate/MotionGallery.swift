@@ -23,18 +23,6 @@ extension Motion {
     }
 }
 
-private extension Motion {
-    /// How far the model goes up, as a share of its height.
-    var rise: Float {
-        switch self {
-        case .jump, .bounce: 0.6
-        case .fly: 0.5
-        case .float, .pop: 0.25
-        default: 0.06
-        }
-    }
-}
-
 /// Ready made motion, shown on the model itself. A model without a skeleton gets one here first.
 struct MotionGallery: View {
     let animation: AnimationController
@@ -128,22 +116,25 @@ private final class MotionPreviews {
         while editor.rigging.isWeighting { try? await Task.sleep(for: .milliseconds(30)) }
         let project = editor.project.solo, meshes = project.layers.map(\.mesh)
         guard let bounds = project.bounds else { return }
-        let width = Int(MotionCard.size.width) * 2, height = Int(MotionCard.size.height) * 2
+        let size = CGSize(width: MotionCard.size.width * 2, height: MotionCard.size.height * 2)
+        let front = project.skeleton.facing.forward, turn = atan2(front.x, front.z)
         for motion in Motion.all(for: project.skeleton.withRoles.kind) {
             guard let clip = motion.clip(named: "", skeleton: project.skeleton, meshes: meshes) else { continue }
             let count = max(Int((clip.duration * Self.rate).rounded()), 2)
-            // Leaves room for whatever leaves the ground.
-            let rise = SIMD3(0, (bounds.max.y - bounds.min.y) * motion.rise, 0)
+            let poses = (0..<count).map { index in
+                { (target: TrackTarget) in clip.pose(of: target, at: Double(index) / Double(count) * Double(clip.frameCount)) }
+            }
             var camera = OrbitCamera()
-            camera.frame((bounds.min, bounds.max + rise))
-            (camera.yaw, camera.pitch) = (0.65, 0.22)
-            camera.distance = simd_length(bounds.max + rise - bounds.min) / 2 / sin(OrbitCamera.fieldOfView / 2)
+            (camera.yaw, camera.pitch) = (turn + 0.65, 0.22)
+            camera.fit(
+                project.outerPoints(poses), around: (bounds.min + bounds.max) / 2, into: CGRect(origin: .zero, size: size).insetBy(dx: 18, dy: 18), of: size)
             var images: [Image] = []
-            for index in 0..<count {
+            for pose in poses {
                 guard !Task.isCancelled else { return }
                 var frame = SceneFrame(project: project, camera: camera, plane: WorkPlane(), colors: CanvasColors(.current))
-                frame.apply { clip.pose(of: $0, at: Double(index) / Double(count) * Double(clip.frameCount)) }
-                guard let picture = Renderer.pictures?.picture(of: frame, width: width, height: height) else { return }
+                frame.apply(pose)
+                frame.light.yaw += turn
+                guard let picture = Renderer.pictures?.picture(of: frame, width: Int(size.width), height: Int(size.height)) else { return }
                 images.append(Image(decorative: picture.cgImage, scale: 2))
                 await Task.yield()
             }

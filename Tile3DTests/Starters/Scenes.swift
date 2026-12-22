@@ -2,16 +2,60 @@ import Foundation
 import simd
 @testable import Tile3D
 
+/// One object of a scene. Its parts are built around the point that it stands on.
+struct Thing {
+    struct Part {
+        var name: String
+        var shape: Sculptor
+        /// The point that the part turns around when it moves on its own.
+        var hinge: SIMD3<Float>?
+
+        init(_ name: String, _ shape: Sculptor, hinge: SIMD3<Float>? = nil) { (self.name, self.shape, self.hinge) = (name, shape, hinge) }
+    }
+
+    let name: String
+    /// In pixels, like everything here.
+    let place: SIMD3<Float>
+    let parts: [Part]
+
+    init(_ name: String, at place: SIMD3<Float> = .zero, quarters: Int = 0, _ parts: [Part]) {
+        (self.name, self.place) = (name, place)
+        self.parts = parts.map { part in
+            var shape = Sculptor()
+            shape.add(part.shape, at: place, quarters: quarters)
+            return Part(part.name, shape, hinge: part.hinge.map { Sculptor.turned($0, by: quarters) + place })
+        }
+    }
+
+    init(_ name: String, at place: SIMD3<Float> = .zero, quarters: Int = 0, _ shape: Sculptor) {
+        self.init(name, at: place, quarters: quarters, [Part(name, shape)])
+    }
+
+    /// The lid is a part of its own, so that it can open.
+    static func chest(at place: SIMD3<Float>, quarters: Int = 0) -> Thing {
+        let chest = Piece.chest()
+        return Thing("Chest", at: place, quarters: quarters, [Part("Chest", chest.body), Part("Lid", chest.lid, hinge: SIMD3(0, 9, -6))])
+    }
+}
+
 /// The projects in the template picker.
 enum Scene {
-    static func project(_ scene: String, _ layers: [(name: String, part: Sculptor)]) -> Project {
+    /// The first thing is the one that people start with.
+    static func project(_ scene: String, _ things: [Thing]) -> Project {
         var project = Project.tileSet()
-        project.layers = layers.map { name, part in
-            var layer = ModelLayer(name: name)
-            layer.id = UUID(named: "\(scene) \(name)")
-            layer.mesh = part.mesh
-            return layer
+        project.objects = things.map { thing in
+            var object = SceneObject(name: thing.name, layers: thing.parts.map { part in
+                var layer = ModelLayer(name: part.name)
+                layer.id = UUID(named: "\(scene) \(thing.name) \(part.name)")
+                layer.mesh = part.shape.mesh
+                layer.pivot = part.hinge.map { $0 * Sculptor.pixel }
+                return layer
+            })
+            object.id = UUID(named: "\(scene) \(thing.name)")
+            object.origin = thing.place * Sculptor.pixel
+            return object
         }
+        project.activeObjectID = project.objects[0].id
         return project
     }
 
@@ -31,28 +75,27 @@ enum Scene {
             "   gppgg   "
         ]).build()
 
-        var house = Sculptor(), roof = Sculptor(), garden = Sculptor(), trees = Sculptor()
-        let place = SIMD3<Float>(8, 0, -24)
-        house.add(Cottage.walls(), at: place)
-        house.add(Cottage.porch(), at: place)
-        roof.add(Cottage.roof(), at: place)
-        roof.add(Cottage.chimney(), at: place)
-
-        garden.add(Piece.barrel(), at: SIMD3(52, 0, -8))
-        garden.add(Piece.crate(12), at: SIMD3(52, 0, 9))
-        garden.add(Piece.lamp(), at: SIMD3(-34, 0, 26))
-        garden.add(Piece.sign(), at: SIMD3(18, 0, 60))
-        garden.add(Piece.fence(3), at: SIMD3(56, 0, 40))
+        var plants = Sculptor()
         for (x, z, skin) in [(24, 8, Tile.tulip), (33, 9, Tile.daisy), (39, 5, Tile.tulip), (-60, 48, Tile.fern), (-48, 6, Tile.daisy), (68, 24, Tile.grass), (36, 58, Tile.daisy), (-74, -8, Tile.tulip), (-34, 56, Tile.grass)] {
-            garden.plant(SIMD3(Float(x), 0, Float(z)), skin, turned: x % 2 == 0)
+            plants.plant(SIMD3(Float(x), 0, Float(z)), skin, turned: x % 2 == 0)
         }
-        garden.add(Piece.rock(height: 9, salt: 4), at: SIMD3(-44, 0, 60))
-
-        trees.add(Piece.tree(blossoms: true, salt: 5), at: SIMD3(-62, 0, -28))
-        trees.add(Piece.tree(trunk: 16, radius: 18, salt: 2), at: SIMD3(74, 0, -30))
-        trees.add(Piece.bush(), at: SIMD3(-46, 0, -58))
-        trees.add(Piece.bush(salt: 3), at: SIMD3(52, 0, -56), quarters: 1)
-        return project("cottage", [("Land", land), ("House", house), ("Roof", roof), ("Garden", garden), ("Trees", trees)])
+        var house = Cottage.walls(), roof = Cottage.roof()
+        house.add(Cottage.porch())
+        roof.add(Cottage.chimney())
+        return project("cottage", [
+            Thing("Cottage", at: SIMD3(8, 0, -24), [.init("House", house), .init("Roof", roof)]),
+            Thing("Blossom Tree", at: SIMD3(-62, 0, -28), Piece.tree(blossoms: true, salt: 5)),
+            Thing("Tree", at: SIMD3(74, 0, -30), Piece.tree(trunk: 16, radius: 18, salt: 2)),
+            Thing("Bush", at: SIMD3(-46, 0, -58), Piece.bush()),
+            Thing("Bush 2", at: SIMD3(52, 0, -56), quarters: 1, Piece.bush(salt: 3)),
+            Thing("Lamp", at: SIMD3(-34, 0, 26), Piece.lamp()),
+            Thing("Sign", at: SIMD3(18, 0, 60), Piece.sign()),
+            Thing("Fence", at: SIMD3(56, 0, 40), Piece.fence(3)),
+            Thing("Barrel", at: SIMD3(52, 0, -8), Piece.barrel()),
+            Thing("Crate", at: SIMD3(52, 0, 9), Piece.crate(12)),
+            Thing("Rock", at: SIMD3(-44, 0, 60), Piece.rock(height: 9, salt: 4)),
+            Thing("Land", [.init("Ground", land), .init("Plants", plants)])
+        ])
     }
 
     // MARK: Island
@@ -84,21 +127,21 @@ enum Scene {
         hill.roundEdges()
         land.add(hill, at: SIMD3(-8, 10, -8))
 
-        var palms = Sculptor(), things = Sculptor()
-        palms.add(palm(lean: SIMD2(14, 6), height: 52, salt: 1), at: SIMD3(-6, 10, -18))
-        palms.add(palm(lean: SIMD2(-12, -4), height: 40, salt: 2), at: SIMD3(-24, 9, -12), quarters: 0)
-        things.add(dock(), at: SIMD3(56, 0, 8), quarters: 1)
-        things.add(boat(), at: SIMD3(66, -5, 34), quarters: 3)
-        let chest = Piece.chest()
-        things.add(chest.body, at: SIMD3(8, 0, 24))
-        things.add(chest.lid, at: SIMD3(8, 0, 24))
-        things.add(Piece.crate(10), at: SIMD3(26, 0, 14), quarters: 1)
-        things.add(Piece.rock(height: 10, salt: 6), at: SIMD3(-40, -4, 14))
-        things.add(Piece.rock(2, 1, height: 13, salt: 8), at: SIMD3(-52, -10, -44), quarters: 1)
-        things.plant(SIMD3(6, 10, -4), Tile.fern)
-        things.plant(SIMD3(-30, 9, -24), Tile.grass, turned: true)
-        things.plant(SIMD3(-16, 10, -2), Tile.tulip)
-        return project("island", [("Sea", sea), ("Beach", land), ("Palms", palms), ("Things", things)])
+        var plants = Sculptor()
+        plants.plant(SIMD3(6, 10, -4), Tile.fern)
+        plants.plant(SIMD3(-30, 9, -24), Tile.grass, turned: true)
+        plants.plant(SIMD3(-16, 10, -2), Tile.tulip)
+        return project("island", [
+            Thing("Island", [.init("Beach", land), .init("Sea", sea), .init("Plants", plants)]),
+            Thing("Palm", at: SIMD3(-6, 10, -18), palm(lean: SIMD2(14, 6), height: 52, salt: 1)),
+            Thing("Palm 2", at: SIMD3(-24, 9, -12), palm(lean: SIMD2(-12, -4), height: 40, salt: 2)),
+            Thing("Dock", at: SIMD3(56, 0, 8), quarters: 1, dock()),
+            Thing("Boat", at: SIMD3(66, -5, 34), quarters: 3, boat()),
+            .chest(at: SIMD3(8, 0, 24)),
+            Thing("Crate", at: SIMD3(26, 0, 14), quarters: 1, Piece.crate(10)),
+            Thing("Rock", at: SIMD3(-40, -4, 14), Piece.rock(height: 10, salt: 6)),
+            Thing("Rock 2", at: SIMD3(-52, -10, -44), quarters: 1, Piece.rock(2, 1, height: 13, salt: 8))
+        ])
     }
 
     private static func palm(lean: SIMD2<Float>, height: Float, salt: UInt64) -> Sculptor {
@@ -190,7 +233,7 @@ enum Scene {
             " ggppgg ",
             "  gppg  "
         ], depth: 4).build()
-        var walls = Sculptor(), roof = Sculptor(), things = Sculptor()
+        var walls = Sculptor(), roof = Sculptor(), plants = Sculptor()
         let w: Float = 40, base: Float = 8, top: Float = 72
 
         for side in [BlockSide.front, .right, .back, .left] {
@@ -238,174 +281,18 @@ enum Scene {
                       x: 24 + 8 + step * 2, y: 164, width: 6, height: Int(height[step]))
         }
 
-        things.add(Piece.barrel(), at: SIMD3(-32, 0, 22))
-        things.add(Piece.crate(14), at: SIMD3(32, 0, 14))
-        things.add(Piece.crate(10), at: SIMD3(31, 14, 14), quarters: 1)
-        things.add(Piece.lamp(), at: SIMD3(-18, 0, 44))
-        things.add(Piece.pine([(15, 7), (12, 4), (8, 0)]), at: SIMD3(-44, 0, -22))
-        things.add(Piece.rock(height: 11, salt: 12), at: SIMD3(38, 0, -16))
-        things.add(Piece.rock(height: 6, salt: 13), at: SIMD3(30, 0, -32))
-        for (x, z, skin) in [(-42, 8, Tile.fern), (22, 40, Tile.daisy), (46, 2, Tile.grass), (-8, 50, Tile.grass)] { things.plant(SIMD3(Float(x), 0, Float(z)), skin) }
-        return project("tower", [("Land", land), ("Tower", walls), ("Roof", roof), ("Things", things)])
-    }
-
-    // MARK: Forest
-
-    static func forest() -> Project {
-        let land = Ground([
-            "  ggggg  ",
-            " ggggggg ",
-            "ggggggggg",
-            "ggggggggg",
-            "gggggwwgg",
-            "ggggwwwgg",
-            " ggggwgg ",
-            "  gggg   "
-        ]).build()
-        var trees = Sculptor(), things = Sculptor()
-        trees.add(Piece.tree(trunk: 28, radius: 28, salt: 21), at: SIMD3(-14, 0, -24))
-        trees.add(Piece.pine([(18, 9), (15, 7), (12, 5), (8, 0)]), at: SIMD3(38, 0, -40))
-        trees.add(Piece.pine([(15, 7), (12, 5), (8, 0)]), at: SIMD3(58, 0, -14), quarters: 1)
-        trees.add(Piece.bush(), at: SIMD3(12, 0, -50))
-        things.add(Piece.rock(2, 2, height: 17, salt: 30), at: SIMD3(-34, 0, 18))
-        things.add(Piece.rock(height: 9, salt: 31), at: SIMD3(-16, 0, 34))
-        things.add(Piece.rock(height: 7, salt: 32), at: SIMD3(62, 0, 28))
-        things.add(Piece.log(), at: SIMD3(2, 0, 10))
-        for (x, z, size) in [(Float(-4), Float(24), Float(11)), (6, 26, 7), (30, 8, 9), (-52, 2, 10)] { things.add(Piece.mushroom(size), at: SIMD3(x, 0, z)) }
-        for (x, z, skin) in [(28, -8, Tile.fern), (-48, -14, Tile.fern), (18, 50, Tile.grass), (0, 44, Tile.daisy), (68, 8, Tile.grass), (-44, 38, Tile.tulip), (40, 52, Tile.grass)] {
-            things.plant(SIMD3(Float(x), 0, Float(z)), skin, turned: x % 4 == 0)
-        }
-        return project("forest", [("Land", land), ("Trees", trees), ("Things", things)])
-    }
-
-    // MARK: Market
-
-    static func market() -> Project {
-        let land = Ground([
-            "  ggggg  ",
-            " ggggggg ",
-            "ggggggggg",
-            "ggpppppgg",
-            " gpppppg ",
-            "   ppp   "
-        ]).build()
-        var stall = Sculptor(), roof = Sculptor(), goods = Sculptor()
-        let width: Float = 64, back: Float = -36, front: Float = -10
-
-        for x in [-width / 2, width / 2 - 3] {
-            stall.box(SIMD3(x, 0, back), SIMD3(3, 62, 3)) { $0 == .top || $0 == .bottom ? nil : Skin(0, 7, 0, 0) }
-            stall.box(SIMD3(x, 0, front - 3), SIMD3(3, 50, 3)) { $0 == .top || $0 == .bottom ? nil : Skin(0, 7, 0, 0) }
-        }
-        // The counter
-        stall.box(SIMD3(-width / 2 + 3, 0, front - 14), SIMD3(width - 6, 15, 12)) { $0 == .top || $0 == .bottom ? nil : Tile.planks }
-        stall.box(SIMD3(-width / 2, 15, front - 16), SIMD3(width, 2, 17)) { _ in Skin(5, 4) }
-        // Shelves at the back
-        stall.box(SIMD3(-width / 2 + 3, 22, back + 1), SIMD3(width - 6, 2, 9)) { _ in Skin(5, 4) }
-        stall.box(SIMD3(-width / 2 + 3, 0, back), SIMD3(width - 6, 44, 1)) { $0 == .front || $0 == .back ? Tile.planks : $0 == .top ? Skin(5, 4) : nil }
-
-        // Striped cloth over a slanted frame, with a hem in front.
-        let ridge = SIMD3<Float>(0, 66, back - 2), edge = SIMD3<Float>(0, 48, front + 10)
-        let climb = ridge - edge, up = climb / simd_length(climb)
-        let long = Int(simd_length(climb).rounded())
-        let left = SIMD3(-width / 2 - 4, 0, 0)
-        roof.panel(edge + left, right: .right, up: up, width: Int(width) + 8, height: long) { column, row in Skin(2, row == 0 ? 9 : 10, column == 0 ? 0 : 0, 0) }
-        roof.panel(edge + left + SIMD3(width + 8, 0, 0) - SIMD3(0, 1, 0), right: -.right, up: up, width: Int(width) + 8, height: long) { _, _ in Tile.awning }
-        roof.panel(edge + left - SIMD3(0, 14, 0), right: .right, up: .up, width: Int(width) + 8, height: 14) { _, _ in Tile.awningHem }
-        for x in [left.x, -left.x] {
-            let corners = [SIMD3(x, edge.y - 1, edge.z), SIMD3(x, ridge.y - 1, ridge.z), SIMD3(x, ridge.y, ridge.z), SIMD3(x, edge.y, edge.z)]
-            roof.quad(x > 0 ? corners : [corners[1], corners[0], corners[3], corners[2]], x: 32, y: 164, width: 16, height: 1)
-        }
-
-        // Boxes of fruit and vegetables on the counter
-        for (index, skin) in [Tile.coins, Tile.leafTop, Tile.pumpkinTop, Tile.blossom].enumerated() {
-            let x = -23 + Float(index) * 15.0
-            goods.add(tray(skin), at: SIMD3(x.rounded(), 17, front - 8))
-        }
-        for (x, size) in [(Float(-20), Float(10)), (-6, 8), (14, 10)] { goods.add(Piece.crate(size), at: SIMD3(x, 24, back + 5)) }
-        goods.add(Piece.barrel(), at: SIMD3(-44, 0, front - 6))
-        goods.add(Piece.barrel(), at: SIMD3(-58, 0, front + 2))
-        goods.add(Piece.crate(), at: SIMD3(44, 0, front - 8))
-        goods.add(Piece.pumpkin(), at: SIMD3(44, 16, front - 8))
-        goods.add(Piece.pumpkin(), at: SIMD3(46, 0, front + 14))
-        goods.add(Piece.sign(), at: SIMD3(-22, 0, 26))
-        goods.add(Piece.lamp(), at: SIMD3(-44, 0, 22))
-        for (x, z, skin) in [(-50, -36, Tile.fern), (56, -26, Tile.grass), (-58, 18, Tile.daisy), (64, 6, Tile.tulip), (20, -46, Tile.tulip), (-12, -46, Tile.daisy)] {
-            goods.plant(SIMD3(Float(x), 0, Float(z)), skin, turned: x % 4 == 0)
-        }
-        let side = SIMD3<Float>(8, 0, 0)
-        return project("market", [("Land", land), ("Stall", stall.moved(side)), ("Roof", roof.moved(side)), ("Goods", goods.moved(side))])
-    }
-
-    /// An open box, full to the brim.
-    private static func tray(_ skin: Skin) -> Sculptor {
-        var part = Sculptor()
-        part.box(SIMD3(-6, 0, -5), SIMD3(12, 5, 10)) { $0 == .top || $0 == .bottom ? nil : Skin(6, 1, 2, 0) }
-        part.rim(from: SIMD2(-6, -5), to: SIMD2(6, 5), y: 5, inset: 1, x: 98, line: 16)
-        let ring = [SIMD3<Float>(-5, 5, 4), SIMD3(5, 5, 4), SIMD3(5, 5, -4), SIMD3(-5, 5, -4)], top = SIMD3<Float>(0, 8, 0)
-        for index in 0..<4 { part.map([ring[index], ring[(index + 1) % 4], top]) { SIMD2(Float(skin.column * 16) + 8 + $0.x, Float(skin.row * 16) + 8 + $0.z) } }
-        return part
-    }
-
-    // MARK: Room
-
-    /// A corner of a cozy room, open to the front.
-    static func room() -> Project {
-        var shell = Sculptor(), furniture = Sculptor(), things = Sculptor()
-        let size: Float = 80, tall: Float = 48, thick: Float = 5
-        let near = size / 2, far = -size / 2
-        // Floor with a stone edge
-        shell.box(SIMD3(far, -6, far), SIMD3(size, 6, size)) { $0 == .top ? Tile.floor : $0 == .bottom ? Tile.cobble : $0 == .front || $0 == .right ? Tile.stoneCap : nil }
-
-        // Two walls: the back one along x and the left one along z.
-        shell.panel(SIMD3(far, 0, far), right: .right, up: .up, width: Int(size), height: Int(tall)) { column, row in
-            Tile.plaster(column == 0 ? 0 : column == 4 ? 2 : 1, row)
-        }
-        shell.panel(SIMD3(far, 0, near), right: -.forward, up: .up, width: Int(size), height: Int(tall)) { column, row in
-            switch (column, row) {
-            case (1, 1): Tile.greenDoorTop
-            case (1, 2): Tile.greenDoorBottom
-            case (3, 1): Tile.litWindow
-            default: Tile.plaster(column == 0 ? 0 : column == 4 ? 2 : 1, row)
-            }
-        }
-        // The outside is stone, and the cut shows how thick the walls are.
-        shell.panel(SIMD3(near, -6, far - thick), right: -.right, up: .up, width: Int(size + thick), height: Int(tall) + 6) { _, _ in Tile.stoneBrick }
-        shell.panel(SIMD3(far - thick, -6, far - thick), right: .forward, up: .up, width: Int(size + thick), height: Int(tall) + 6) { _, _ in Tile.stoneBrick }
-        shell.panel(SIMD3(near, -6, far), right: -.forward, up: .up, width: Int(thick), height: Int(tall) + 6) { _, _ in Skin(3, 4, 8, 0) }
-        shell.panel(SIMD3(far - thick, -6, near), right: .right, up: .up, width: Int(thick), height: Int(tall) + 6) { _, _ in Skin(3, 4, 8, 0) }
-        shell.panel(SIMD3(far - thick, tall, far), right: .right, up: -.forward, width: Int(size + thick), height: Int(thick)) { _, _ in Skin(0, 6, 0, 0) }
-        shell.panel(SIMD3(far - thick, tall, near), right: .right, up: -.forward, width: Int(thick), height: Int(size)) { _, _ in Skin(0, 7, 0, 0) }
-
-        // Fireplace in the back wall
-        let hearth = SIMD3<Float>(24, 0, far + 5)
-        furniture.box(hearth - SIMD3(16, 0, 5), SIMD3(8, 22, 10)) { $0 == .back || $0 == .bottom || $0 == .top ? nil : Tile.stoneBrick }
-        furniture.box(hearth + SIMD3(8, 0, -5), SIMD3(8, 22, 10)) { $0 == .back || $0 == .bottom || $0 == .top ? nil : Skin(3, 4, 8, 0) }
-        furniture.box(hearth + SIMD3(-18, 22, -5), SIMD3(36, 4, 12)) { $0 == .back ? nil : Tile.stoneCap }
-        furniture.box(hearth + SIMD3(-12, 26, -5), SIMD3(24, 22, 8)) { $0 == .back || $0 == .bottom ? nil : $0 == .top ? Tile.stoneCap : Tile.stoneBrick }
-        furniture.quad([SIMD3(-8, 0, -4), SIMD3(8, 0, -4), SIMD3(8, 22, -4), SIMD3(-8, 22, -4)].map { hearth + $0 }, x: 50, y: 162, width: 2, height: 2)
-        for z in [Float(-1), 3] { furniture.add(Piece.log(1, radius: 2), at: hearth + SIMD3(0, 0, z)) }
-        // Tall flames behind, bright ones in front.
-        for (x, z, height, skin) in [(Float(-3), Float(-1), Float(13), Skin(4, 9, 3, 3)), (3, 0, 10, Skin(4, 9, 3, 3)), (0, 2, 7, Skin(3, 11, 6, 6)), (-5, 2, 5, Skin(4, 9, 4, 4)), (6, 2, 4, Skin(4, 9, 4, 4))] {
-            furniture.taper(hearth + SIMD3(x, 3, z), bottom: SIMD2(5, 3), top: SIMD2(1, 1), height: height, lean: SIMD2(x < 0 ? 1 : -1, 0), skin: skin)
-        }
-
-        furniture.add(Piece.bed(), at: SIMD3(far + 12, 0, far + 17))
-        furniture.add(Piece.bookshelf(), at: SIMD3(-5, 0, far))
-        let table = SIMD3<Float>(18, 0, 14)
-        furniture.add(Piece.table(), at: table)
-        furniture.add(Piece.stool(), at: table + SIMD3(0, 0, 17))
-
-        // Small things
-        things.box(table + SIMD3(6, 15, -5), SIMD3(6, 2, 6)) { $0 == .bottom ? nil : Tile.iron }
-        things.taper(table + SIMD3(9, 17, -2), bottom: SIMD2(4, 4), top: SIMD2(4, 4), height: 6, skin: Skin(3, 11, 6, 5), cap: Skin(3, 11, 6, 6))
-        things.box(table + SIMD3(-9, 15, 0), SIMD3(8, 2, 6)) { $0 == .bottom ? nil : $0 == .top ? Skin(2, 14, 3, 5) : Skin(7, 9, 11, 9) }
-        things.box(table + SIMD3(-8, 17, 1), SIMD3(7, 2, 5)) { $0 == .bottom ? nil : $0 == .top ? Skin(4, 14, 2, 3) : Skin(4, 14, 2, 3) }
-        things.box(SIMD3(-14, 0, 2), SIMD3(16, 0, 16)) { $0 == .top ? Tile.rug : nil }
-        things.shift { $0.y == 0 ? $0 + SIMD3(0, 1, 0) : $0 }
-        let chest = Piece.chest()
-        for part in [chest.body, chest.lid] { things.add(part, at: SIMD3(-28, 0, 6), quarters: 1) }
-        things.add(Piece.pot(), at: SIMD3(far + 8, 0, near - 9))
-        return project("room", [("Room", shell), ("Furniture", furniture), ("Things", things)])
+        for (x, z, skin) in [(-42, 8, Tile.fern), (22, 40, Tile.daisy), (46, 2, Tile.grass), (-8, 50, Tile.grass)] { plants.plant(SIMD3(Float(x), 0, Float(z)), skin) }
+        return project("tower", [
+            Thing("Tower", [.init("Walls", walls), .init("Roof", roof)]),
+            Thing("Pine", at: SIMD3(-44, 0, -22), Piece.pine([(15, 7), (12, 4), (8, 0)])),
+            Thing("Lamp", at: SIMD3(-18, 0, 44), Piece.lamp()),
+            Thing("Barrel", at: SIMD3(-32, 0, 22), Piece.barrel()),
+            Thing("Crate", at: SIMD3(32, 0, 14), Piece.crate(14)),
+            Thing("Crate 2", at: SIMD3(31, 14, 14), quarters: 1, Piece.crate(10)),
+            Thing("Rock", at: SIMD3(38, 0, -16), Piece.rock(height: 11, salt: 12)),
+            Thing("Rock 2", at: SIMD3(30, 0, -32), Piece.rock(height: 6, salt: 13)),
+            Thing("Land", [.init("Ground", land), .init("Plants", plants)])
+        ])
     }
 }
 

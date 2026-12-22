@@ -34,7 +34,7 @@ struct PlacingTests {
     }
 
     @Test func anotherPixelDensityKeepsThePixels() throws {
-        let sheet = BuiltInTemplate.blocks.project
+        let sheet = Project.blocks()
         var project = sheet
         project.layers[0].mesh.setFace([SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(1, 1, 0), SIMD3(0, 1, 0)], uv: [.zero, .zero, .zero, .zero], sheet: sheet.sheets[0].id)
         // One tile of 18 pixels is a little longer than one unit of 16 pixels.
@@ -62,27 +62,80 @@ struct PlacingTests {
         #expect(project.landing(of: crate, along: Ray(origin: SIMD3(8, 5, 0), direction: SIMD3(0, 1, 0))) == nil)
     }
 
-    @MainActor @Test func placingAndUndoingAnObject() throws {
+    @MainActor @Test func everythingPlacedIsAnObjectOfItsOwn() throws {
         let editor = Editor(document: ProjectDocument(project: .tileSet()))
         let crate = try #require(StarterObject.crate.open())
         editor.place(crate, name: "Crate")
-        #expect(editor.project.layers.map(\.name) == ["Crate"])
-        #expect(editor.project.sheets.count == 1)
-        #expect(editor.modeling.selection.faces.count == crate.layers[0].mesh.faces.count)
-        editor.place(crate, name: "Crate")
+        // The empty object of a new project makes room.
+        #expect(editor.project.objects.map(\.name) == ["Crate"])
+        let first = editor.project.activeObject
+        #expect(first.origin == first.foot)
+        #expect(editor.modeling.selectionBounds?.min == first.bounds?.min && editor.modeling.selectionBounds?.max == first.bounds?.max)
+
+        // Dropped from above, the second one stands on the first.
+        editor.place(crate, name: "Crate", along: Ray(origin: first.origin + SIMD3(0, 9, 0), direction: SIMD3(0, -1, 0)))
+        #expect(editor.project.activeObject.origin == first.origin + SIMD3(0, 1, 0))
         editor.place(try #require(StarterObject.barrel.open()), name: "Barrel")
-        #expect(editor.project.layers.map(\.name) == ["Crate", "Barrel"])
-        #expect(editor.project.layers[0].mesh.faces.count == 2 * crate.layers[0].mesh.faces.count)
+        #expect(editor.project.objects.map(\.name) == ["Crate", "Crate 2", "Barrel"])
+        #expect(editor.project.activeObject.name == "Barrel")
+        #expect(Set(editor.project.allLayers.map(\.id)).count == 3)
+        #expect(editor.project.sheets.count == 1)
     }
 
-    @MainActor @Test func objectsKeepOnlyTheSheetsTheyUse() throws {
+    @MainActor @Test func anEmptyObjectWithANameStays() throws {
+        var project = Project.tileSet()
+        project.objects[0].name = "Castle"
+        let editor = Editor(document: ProjectDocument(project: project))
+        editor.place(try #require(StarterObject.wall.open()), name: "Wall")
+        #expect(editor.project.objects.map(\.name) == ["Castle", "Wall"])
+    }
+
+    @MainActor @Test func aFigureKeepsItsBonesAndMotions() throws {
+        let editor = Editor(document: ProjectDocument(project: .tileSet()))
+        let hero = try #require(StarterScene.hero.open())
+        let ray = Ray(origin: SIMD3(5, 9, 3), direction: SIMD3(0, -1, 0))
+        editor.place(hero, name: "Hero", along: ray)
+        let placed = editor.project.activeObject
+        #expect(placed.hasRig && placed.clips.map(\.name) == hero.clips.map(\.name))
+        let way = placed.skeleton.bones[0].head - hero.skeleton.bones[0].head
+        #expect(simd_distance(way, placed.origin - hero.activeObject.origin) < 1e-4 && way.x > 4)
+
+        // Saved and placed once more, it is still the same figure, and stands in the middle.
+        let saved = try #require(editor.project.piece(placed.id))
+        #expect(saved.activeObject.origin == .zero && saved.hasRig)
+        editor.place(saved, name: "Hero", along: ray)
+        #expect(editor.project.objects.map(\.name) == ["Hero", "Hero 2"])
+        #expect(editor.project.activeObject.clips.count == hero.clips.count)
+    }
+
+    @MainActor @Test func aSceneKeepsItsArrangement() throws {
+        var scene = try #require(StarterObject.crate.open())
+        var barrel = try #require(StarterObject.barrel.open()).activeObject
+        barrel.name = "Barrel"
+        barrel.transform(by: simd_float4x4(translation: SIMD3(3, 0, 0)))
+        scene.add(barrel)
+        let editor = Editor(document: ProjectDocument(project: .tileSet()))
+        editor.place(scene, name: "Cellar", along: Ray(origin: SIMD3(-4, 9, 2), direction: SIMD3(0, -1, 0)))
+        let placed = editor.project.objects
+        #expect(placed.map(\.name) == scene.objects.map(\.name))
+        #expect(simd_distance(placed[1].origin - placed[0].origin, scene.objects[1].origin - scene.objects[0].origin) < 1e-4)
+    }
+
+    /// What is saved from a scene stands in the middle of its own, whatever its place was.
+    @MainActor @Test func savedPiecesStandOnTheirOwn() throws {
         var project = Project.starter()
         project.sheets.append(.tileSet)
         let editor = Editor(document: ProjectDocument(project: project))
-        #expect(editor.objectToSave == nil)
-        editor.place(try #require(StarterObject.lamp.open()), name: "Lamp")
-        let saved = try #require(editor.objectToSave)
-        #expect(saved.sheets.map(\.name) == [Sheet.tileSet.name])
-        #expect(saved.layers.map(\.name) == ["Lamp"])
+        #expect(editor.project.piece(editor.project.activeObjectID) == nil)
+        editor.place(try #require(StarterObject.lamp.open()), name: "Lamp", along: Ray(origin: SIMD3(7, 9, -3), direction: SIMD3(0, -1, 0)))
+        let lamp = try #require(editor.project.piece(editor.project.activeObjectID))
+        #expect(lamp.objects.map(\.name) == ["Lamp"] && lamp.sheets.map(\.name) == [Sheet.tileSet.name])
+        let foot = try #require(lamp.activeObject.foot)
+        #expect(lamp.activeObject.origin == .zero && simd_length(foot) < 1e-4)
+
+        editor.modeling.select(faces: [0, 1])
+        let tiles = try #require(editor.modeling.selectedMesh)
+        let part = try #require(editor.project.piece(of: tiles, named: "Part")), middle = try #require(part.activeObject.foot)
+        #expect(part.layers.map(\.mesh.faces.count) == [2] && simd_length(middle) < 1e-4)
     }
 }

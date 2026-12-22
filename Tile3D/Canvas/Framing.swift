@@ -1,5 +1,4 @@
 import CoreGraphics
-import Foundation
 import simd
 
 nonisolated extension SIMD3 where Scalar == Float {
@@ -29,40 +28,39 @@ private nonisolated struct Outermost<Value> {
 }
 
 nonisolated extension Project {
-    /// The same for all visible objects of a scene, each in poses of its own.
-    func outerPoints(ofObjects poses: (UUID) -> [(TrackTarget) -> Pose]) -> [SIMD3<Float>] {
+    /// How the parts of an object stand at one moment.
+    typealias ObjectPose = (SceneObject) -> (TrackTarget) -> Pose
+
+    /// The same for all objects.
+    func outerPoints(_ poses: [(TrackTarget) -> Pose]) -> [SIMD3<Float>] { outerPoints(at: poses.map { pose in { _ in pose } }) }
+
+    /// A few points that tell how much room everything visible needs at some moments, seen from any side.
+    func outerPoints(at moments: [ObjectPose]) -> [SIMD3<Float>] {
         var result = Outermost<SIMD3<Float>>()
         for object in objects where object.isVisible {
-            for point in focusing(on: object.id).outerPoints(poses(object.id)) { result.add(point, point) }
-        }
-        return result.values
-    }
-
-    /// A few points that tell how much room the visible model needs in some poses, seen from any side.
-    func outerPoints(_ poses: [(TrackTarget) -> Pose]) -> [SIMD3<Float>] {
-        // Everything that follows the same bone keeps its shape, so only its own outermost points matter.
-        let parts = layers.filter(\.isVisible).map { layer in
-            var groups: [Int32: Outermost<Vertex>] = [:]
-            for vertex in layer.mesh.vertices {
-                let slot = (0..<4).max { vertex.weights[$0] < vertex.weights[$1] }!
-                groups[vertex.isWeighted ? vertex.bones[slot] : -1, default: Outermost()].add(vertex.position, vertex)
+            // Everything that follows the same bone keeps its shape, so only its own outermost points matter.
+            let parts = object.layers.filter(\.isVisible).map { layer in
+                var groups: [Int32: Outermost<Vertex>] = [:]
+                for vertex in layer.mesh.vertices {
+                    let slot = (0..<4).max { vertex.weights[$0] < vertex.weights[$1] }!
+                    groups[vertex.isWeighted ? vertex.bones[slot] : -1, default: Outermost()].add(vertex.position, vertex)
+                }
+                return (layer: layer.id, vertices: groups.values.flatMap(\.values))
             }
-            return (layer: layer, vertices: groups.values.flatMap(\.values))
-        }
-        var result = Outermost<SIMD3<Float>>()
-        for pose in poses {
-            let bones = skeleton.skinMatrices { pose(.bone($0)) }, places = layerMatrices { pose(.layer($0)) }
-            for part in parts {
-                let matrix = places[part.layer.id] ?? .identity
-                for vertex in part.vertices {
-                    var position = SIMD3<Float>.zero, total: Float = 0
-                    for slot in 0..<4 where vertex.weights[slot] > 0 {
-                        guard let bone = skeleton.index(of: Int(vertex.bones[slot])) else { continue }
-                        position += bones[bone].transform(point: vertex.position) * vertex.weights[slot]
-                        total += vertex.weights[slot]
+            let alone = focusing(on: object.id), skeleton = object.skeleton
+            for moment in moments {
+                let pose = moment(object), bones = skeleton.skinMatrices { pose(.bone($0)) }, moves = alone.layerMatrices { pose(.layer($0)) }
+                for part in parts {
+                    for vertex in part.vertices {
+                        var position = SIMD3<Float>.zero, total: Float = 0
+                        for slot in 0..<4 where vertex.weights[slot] > 0 {
+                            guard let bone = skeleton.index(of: Int(vertex.bones[slot])) else { continue }
+                            position += bones[bone].transform(point: vertex.position) * vertex.weights[slot]
+                            total += vertex.weights[slot]
+                        }
+                        let own = total > 0 ? position / total : vertex.position, place = moves[part.layer]?.transform(point: own) ?? own
+                        result.add(place, place)
                     }
-                    let place = matrix.transform(point: total > 0 ? position / total : vertex.position)
-                    result.add(place, place)
                 }
             }
         }
@@ -79,6 +77,26 @@ nonisolated extension OrbitCamera {
 
     /// Moves back until all points fill an area of the view, and keeps circling the same place.
     mutating func fit(_ points: [SIMD3<Float>], around center: SIMD3<Float>, into area: CGRect, of size: CGSize) {
+        approach(points, around: center, area, of: size) { camera, missing in
+            camera.offset.x -= Float(missing.x / size.width * 2)
+            camera.offset.y += Float(missing.y / size.height * 2)
+        }
+    }
+
+    /// Moves back and sideways until all points fill an area of the view. From then on, the camera circles and zooms
+    /// around whatever is in the middle of that area.
+    mutating func compose(_ points: [SIMD3<Float>], around center: SIMD3<Float>, in area: CGRect, of size: CGSize) {
+        offset = SIMD2(Float(area.midX / size.width) * 2 - 1, 1 - Float(area.midY / size.height) * 2)
+        approach(points, around: center, area, of: size) { camera, missing in
+            let units = camera.unitsPerPoint(at: camera.target, in: size)
+            camera.target += (camera.right * Float(missing.x) - camera.up * Float(missing.y)) * units
+        }
+    }
+
+    /// `shift` hears how far the points are from the middle of the area.
+    private mutating func approach(
+        _ points: [SIMD3<Float>], around center: SIMD3<Float>, _ area: CGRect, of size: CGSize, shift: (inout OrbitCamera, CGPoint) -> Void
+    ) {
         guard !points.isEmpty, area.width > 1, area.height > 1 else { return }
         target = center
         coveredHeight = 0
@@ -88,8 +106,7 @@ nonisolated extension OrbitCamera {
             let places = points.compactMap { project($0, in: size) }
             guard places.count == points.count else { return }
             let left = places.map(\.x).min()!, right = places.map(\.x).max()!, top = places.map(\.y).min()!, bottom = places.map(\.y).max()!
-            offset.x += Float((area.midX - (left + right) / 2) / size.width * 2)
-            offset.y += Float(((top + bottom) / 2 - area.midY) / size.height * 2)
+            shift(&self, CGPoint(x: (left + right) / 2 - area.midX, y: (top + bottom) / 2 - area.midY))
             let factor = min(area.width / max(right - left, 1), area.height / max(bottom - top, 1))
             distance = min(max(distance / Float(factor), Self.distanceRange.lowerBound), Self.distanceRange.upperBound)
         }

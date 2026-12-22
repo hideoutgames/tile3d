@@ -14,6 +14,24 @@ struct PanelTests {
         #expect(frames([small]) == [CGRect(x: 828, y: 0, width: 272, height: 260)])
     }
 
+    /// Export mode with nothing else open, with the scene beside or below the panel, and in portrait.
+    @Test func picturesUseTheRoomBetweenThePanels() {
+        let space = CGRect(x: 28, y: 100, width: 1154, height: 700), corner = CGRect(x: 1114, y: 738, width: 96, height: 96)
+        let panel = CGRect(x: 886, y: 94, width: 312, height: 560)
+        func place(_ aspect: CGFloat, _ others: [CGRect]) -> CGRect { PicturePlace.largest(aspect: aspect, in: space, around: others, gap: 20) }
+        #expect(place(1, [panel, corner]) == CGRect(x: 97, y: 100, width: 700, height: 700))
+        // The scene stands beside the panel, so a wide picture goes below it, where it is larger.
+        let scene = CGRect(x: 602, y: 94, width: 272, height: 236)
+        let square = place(1, [panel, corner, scene]), wide = place(16 / 9, [panel, corner, scene])
+        #expect(square.maxX <= scene.minX - 20 && square.width == 554)
+        #expect(wide.minY >= scene.maxY + 20 && wide.width > 554 && wide.maxX <= panel.minX - 20)
+        for picture in [square, wide] {
+            #expect(space.contains(picture))
+            for panel in [panel, corner, scene] { #expect(!picture.intersects(panel)) }
+        }
+        #expect(PicturePlace.largest(aspect: 1, in: CGRect(x: 0, y: 0, width: 30, height: 30), around: [], gap: 20) == .zero)
+    }
+
     @Test func panelsStandBelowEachOtherWhileThereIsRoom() {
         let result = frames([small], below: CGRect(x: 828, y: 0, width: 272, height: 300))
         #expect(result == [CGRect(x: 828, y: 312, width: 272, height: 260)])

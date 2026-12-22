@@ -92,9 +92,7 @@ private final class SkyCanvasView: MTKView, MTKViewDelegate {
     init() {
         super.init(frame: .zero, device: renderer?.device)
         delegate = self
-        sampleCount = Renderer.sampleCount
         colorPixelFormat = Renderer.colorFormat
-        depthStencilPixelFormat = Renderer.depthFormat
         (layer as? CAMetalLayer)?.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         preferredFramesPerSecond = 60
         addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(pan)))
@@ -159,7 +157,7 @@ final class SkyScene {
         var camera: OrbitCamera
 
         @MainActor init?(_ project: Project?) {
-            guard let project, let bounds = project.bounds else { return nil }
+            guard let project = project?.merged(), let bounds = project.bounds else { return nil }
             let middle = (bounds.min + bounds.max) / 2
             layers = project.layers
             camera = SkyScene.view

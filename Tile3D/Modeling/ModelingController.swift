@@ -28,26 +28,41 @@ final class ModelingController: CanvasController {
 
     // Selecting and shaping
     var elementKind = ElementKind.point {
-        didSet { if elementKind != oldValue { convertSelection(from: oldValue) } }
+        didSet {
+            guard elementKind != oldValue else { return }
+            movesOrigin = false
+            convertSelection(from: oldValue)
+        }
     }
     var selection = ModelSelection() {
         didSet {
             selectionVersion &+= 1
+            if lastTransformation != nil { lastTransformation = nil }
             // What is selected in the middle of a drag is of no use later.
             if !isDrawing { remember() }
         }
     }
     /// Dragging a box also reaches what is hidden behind the model.
     var selectsThrough = false
-    /// How the last copy was moved, so that it can be repeated.
+    /// How the last copy of some tiles was moved, so that the next one can go on the same way.
     var repeatableMove: simd_float4x4?
-    /// What the current drag did so far.
-    @ObservationIgnored var currentMove = simd_float4x4.identity
+    /// What a handle did last. Its numbers can be typed until something else changes.
+    var lastTransformation: Transformation?
     /// The next tap starts a new selection, because something was done with this one.
     @ObservationIgnored var isSelectionUsed = false
     @ObservationIgnored var selectionVersion = 0
     @ObservationIgnored var knownSelections = History<ModelSelection>()
     @ObservationIgnored var lastTap: (element: AnyHashable, time: Date)?
+
+    // Whole objects
+    /// How far the selected objects have been dragged. They only really move when the finger lifts.
+    var objectMove: simd_float4x4?
+    /// The handles move the origin of the selected objects instead of the objects.
+    var movesOrigin = false
+    /// Where the origin is while it is being dragged.
+    var movedOrigin: SIMD3<Float>?
+    @ObservationIgnored var objectSpots: [UUID: [CGPoint]] = [:]
+    @ObservationIgnored var knownObject: UUID?
 
     // Drawing
     let drawingPlane = DrawingPlane()
@@ -79,8 +94,8 @@ final class ModelingController: CanvasController {
         case cut
         case shade(ShadeStroke)
         case marquee(from: CGPoint, to: CGPoint, kept: ModelSelection, map: ScreenMap?)
-        case gizmo(TransformGizmo.Handle, TransformGizmo, start: Ray, base: Mesh, points: [Int], faces: [Int])
-        case pull(Int, TransformGizmo, start: Ray, MeshPull)
+        case transform(Transformation, from: Ray)
+        case origin(OriginStroke)
     }
 
     var stroke = Stroke.none
@@ -131,6 +146,8 @@ final class ModelingController: CanvasController {
         preview = nil
         let revision = editor.activeLayer?.mesh.revision
         draft = tool.solid == nil ? nil : knownDrafts[revision]
+        if elementKind == .object { return validateObjects() }
+        knownObject = editor.project.activeObjectID
         let known = knownSelections[revision] ?? ModelSelection()
         if known != selection { selection = known }
     }
@@ -139,19 +156,23 @@ final class ModelingController: CanvasController {
 
     func tap(_ touch: CanvasTouch) {
         preview = nil
-        if tool == .select { return select(touch) }
+        if tool == .select { return selectsObjects ? tapObject(touch) : select(touch) }
         beginStroke(touch)
         endStroke()
     }
 
     func canGrab(_ touch: CanvasTouch) -> Bool {
-        if tool == .select { return gizmo?.handle(at: touch.location, camera: touch.camera, size: touch.size) != nil }
+        if tool == .select { return handles(touch.camera, touch.size)?.handle(at: touch.location, camera: touch.camera, size: touch.size) != nil }
         return solidHandle(at: touch) != nil
     }
 
     func beginStroke(_ touch: CanvasTouch) {
         preview = nil
-        if !tool.places, let hit = hit(touch) { drawingPlane.lastPlace = hit.point }
+        // Whatever changes a surface goes on with the object that it belongs to.
+        if !tool.places, tool != .select, let hit = sceneHit(touch) {
+            enter(hit)
+            drawingPlane.lastPlace = hit.point
+        }
         switch tool {
         case .select: beginSelecting(touch)
         case .draw(let style): beginTiles(style, touch)
@@ -180,23 +201,26 @@ final class ModelingController: CanvasController {
         case .cut: planCut(touch)
         case .shade(let shading): moveShading(shading, touch)
         case .marquee(let from, _, let kept, let map): moveMarquee(from: from, kept: kept, map: map, touch)
-        case .gizmo(let handle, let gizmo, let start, let base, let points, let faces):
-            transform(handle, gizmo, from: start, base: base, points: points, faces: faces, touch)
-        case .pull(let index, let gizmo, let start, let pull): drag(pull, index, gizmo, from: start, touch)
+        case .transform(let transformation, let start): moveTransforming(transformation, from: start, touch)
+        case .origin(let moving): moveOrigin(moving, touch)
         }
     }
 
     func endStroke() {
         switch stroke {
-        case .none, .marquee: break
+        case .none: break
+        case .marquee: followSelection()
         case .cut: applyCut()
-        case .gizmo, .pull:
-            finishShaping()
-            editor.endChange()
+        case .transform(let transformation, _): finishTransforming(transformation)
+        case .origin: finishOrigin()
         case .tiles(let tiles):
             drawingPlane.settle(on: tiles.plane)
+            settleOrigin()
             editor.endChange()
-        case .blocks, .footprint, .resize, .faces, .shade: editor.endChange()
+        case .blocks, .footprint, .resize:
+            settleOrigin()
+            editor.endChange()
+        case .faces, .shade: editor.endChange()
         }
         stroke = .none
         dragLabel = nil
@@ -211,9 +235,11 @@ final class ModelingController: CanvasController {
         case .tiles:
             drawingPlane.settle(on: plane)
             editor.cancelChange()
+        case .origin: movedOrigin = nil
         // Going back to the old model also brings back the selection.
         default: editor.cancelChange()
         }
+        objectMove = nil
         stroke = .none
         dragLabel = nil
     }
@@ -224,7 +250,7 @@ final class ModelingController: CanvasController {
         case .select, .shade: preview = nil
         case .draw: preview = tilePreview(touch).map { .tiles($0) }
         case .block, .solid: preview = solidHandle(at: touch) == nil ? shapePreview(touch).map { .tiles($0) } : nil
-        case .fill, .clear: preview = hit(touch).map { .face($0.layer, $0.face) }
+        case .fill, .clear: preview = sceneHit(touch).map { .face($0.layer, $0.face) }
         case .cut: planCut(touch)
         }
     }
@@ -232,7 +258,8 @@ final class ModelingController: CanvasController {
     // MARK: Menu
 
     func menu(_ touch: CanvasTouch) -> UIMenu? {
-        guard let hit = hit(touch) else {
+        if selectsObjects { return objectMenu(touch) }
+        guard let hit = sceneHit(touch) else {
             guard tool.places, drawingPlane.direction != .automatic || !plane.isFloor else { return nil }
             return UIMenu(children: [
                 UIAction(title: String(localized: "Reset Grid")) { [weak self] _ in self?.drawingPlane.reset() }
@@ -244,9 +271,26 @@ final class ModelingController: CanvasController {
             UIAction(title: String(localized: "Draw Here")) { [weak self] _ in self?.alignPlane(to: hit.face, in: mesh) },
             UIAction(title: String(localized: "Select Connected")) { [weak self] _ in
                 guard let self else { return }
+                enter(hit)
                 editor.activeLayerID = hit.layer
                 select(faces: mesh.connected(to: hit.face))
             }
+        ])
+    }
+
+    private func objectMenu(_ touch: CanvasTouch) -> UIMenu? {
+        guard let hit = sceneHit(touch) else {
+            guard editor.canPasteObjects else { return nil }
+            return UIMenu(children: [UIAction(title: String(localized: "Paste")) { [weak self] _ in self?.pasteObjects() }])
+        }
+        if !selection.objects.contains(hit.object) {
+            editor.activate(hit.object)
+            selection = ModelSelection(objects: [hit.object])
+        }
+        return UIMenu(children: [
+            UIAction(title: String(localized: "Duplicate")) { [weak self] _ in self?.duplicateObjects() },
+            UIAction(title: String(localized: "Copy")) { [weak self] _ in self?.copyObjects() },
+            UIAction(title: String(localized: "Delete"), attributes: .destructive) { [weak self] _ in self?.deleteObjects() }
         ])
     }
 }
@@ -292,6 +336,7 @@ struct ModelingCache {
     }
 
     var borderEdges: [Edge] = []
+    var objectShape: ObjectShape?
     var selectionOverlay: (version: Int, revision: Revision, dark: Bool, overlay: SceneOverlay)?
     var gizmo: (version: Int, revision: Revision, isCopy: Bool, gizmo: TransformGizmo?)?
 }

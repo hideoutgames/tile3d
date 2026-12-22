@@ -20,21 +20,31 @@ struct StarterTests {
     private func build(_ scene: StarterScene) -> Project {
         switch scene {
         case .cottage: Scene.cottage()
-        case .island: Scene.island()
         case .tower: Scene.tower()
-        case .market: Scene.market()
-        case .room: Scene.room()
-        case .treasure: Treasure.project()
-        case .forest: Scene.forest()
+        case .island: Scene.island()
+        case .room: Room.project()
         case .hero: Hero.project()
         }
     }
 
     private func build(_ object: StarterObject) -> Project {
-        Scene.project(object.rawValue, [(String(localized: object.title), Piece.object(object))])
+        var project = Scene.project(object.rawValue, [Thing(String(localized: object.title), Piece.object(object))])
+        project.objects[0].origin = project.objects[0].foot ?? .zero
+        return project
     }
 
     // MARK: Checks
+
+    /// Every pixel is a square of the same size. These are not done yet.
+    private static let uneven: Set<String> = [
+        "cottage Barrel", "cottage Blossom Tree", "cottage Bush", "cottage Bush 2", "cottage Cottage", "cottage Fence", "cottage Lamp", "cottage Land", "cottage Rock", "cottage Tree",
+        "tower Barrel", "tower Lamp", "tower Land", "tower Pine", "tower Rock", "tower Rock 2", "tower Tower",
+        "island Boat", "island Chest", "island Island", "island Palm", "island Palm 2", "island Rock", "island Rock 2",
+        "room Chest", "room Fireplace", "room Plant",
+        "hero Hero",
+        "barrel Barrel", "blossomTree Blossom Tree", "bush Bush", "campfire Campfire", "chest Chest", "cloud Cloud", "fence Fence", "lamp Lamp",
+        "log Log", "mushroom Mushroom", "pine Pine", "pot Plant", "pumpkin Pumpkin", "rock Rock", "tree Tree"
+    ]
 
     @Test(arguments: StarterScene.allCases) func sceneIsClean(_ scene: StarterScene) throws { try check(build(scene), scene.rawValue) }
 
@@ -42,7 +52,19 @@ struct StarterTests {
 
     private func check(_ project: Project, _ name: String) throws {
         let sheet = Sheet.tileSet
-        for layer in project.layers {
+        #expect(Set(project.objects.map(\.name)).count == project.objects.count)
+        for object in project.objects {
+            let bounds = try #require(object.bounds), origin = object.origin
+            #expect(origin.x >= bounds.min.x && origin.x <= bounds.max.x && origin.z >= bounds.min.z && origin.z <= bounds.max.z, "\(name) \(object.name) stands beside itself")
+        }
+        #expect(project.allLayers.reduce(0) { $0 + $1.mesh.faces.count } < 2500, "\(name) has too many tiles for an iPad")
+        for object in project.objects where !Self.uneven.contains("\(name) \(object.name)") {
+            for layer in object.layers {
+                let uneven = layer.mesh.faces.indices.filter { !PixelShape(layer.mesh, $0).isSquare }
+                #expect(uneven.isEmpty, "\(uneven.count) of \(layer.mesh.faces.count) tiles have pixels that are not square: \(name), \(object.name), \(layer.name)")
+            }
+        }
+        for layer in project.allLayers {
             let mesh = layer.mesh
             #expect(!mesh.isEmpty)
             var seen: Set<Set<Int>> = []
@@ -65,12 +87,17 @@ struct StarterTests {
         guard Self.resources == nil else { return }
         for scene in StarterScene.allCases {
             let saved = try #require(scene.open(), "\(scene.rawValue) is missing")
-            #expect(saved.layers.map(\.mesh.faces) == build(scene).layers.map(\.mesh.faces), "\(scene.rawValue) has changed")
+            expectSame(saved, build(scene), scene.rawValue)
         }
         for object in StarterObject.allCases {
             let saved = try #require(object.open(), "\(object.rawValue) is missing")
-            #expect(saved.layers.map(\.mesh.faces) == build(object).layers.map(\.mesh.faces), "\(object.rawValue) has changed")
+            expectSame(saved, build(object), object.rawValue)
         }
+    }
+
+    private func expectSame(_ saved: Project, _ built: Project, _ name: String) {
+        #expect(saved.objects.map(\.name) == built.objects.map(\.name) && saved.objects.map(\.origin) == built.objects.map(\.origin), "\(name) has changed")
+        #expect(saved.allLayers.map(\.mesh.faces) == built.allLayers.map(\.mesh.faces), "\(name) has changed")
     }
 
     // MARK: Pictures
@@ -100,16 +127,18 @@ struct StarterTests {
         try banner.pngData.write(to: Self.pictures!.appending(path: "banner.png"))
     }
 
+    /// From the front, the back and above.
     private func draw(_ project: Project, _ name: String) throws {
+        let project = project.merged()
         guard let folder = Self.pictures, let bounds = project.bounds else { return }
-        var camera = OrbitCamera()
-        camera.frame(bounds)
-        camera.distance = simd_distance(bounds.min, bounds.max) / 2 / sin(OrbitCamera.fieldOfView / 2) * 0.95
-        for (suffix, yaw, pitch) in [("", Float(0.6), Float(0.4)), ("-back", 3.8, 0.3)] {
-            camera.yaw = yaw
-            camera.pitch = pitch
+        let side = StarterScene(rawValue: name) == nil ? 480 : 1400
+        let square = CGSize(width: side, height: side), area = CGRect(origin: .zero, size: square).insetBy(dx: CGFloat(side) * 0.05, dy: CGFloat(side) * 0.05)
+        for (suffix, yaw, pitch) in [("", Float(0.6), Float(0.4)), ("-back", 3.75, 0.35), ("-above", 0.6, 1.2)] {
+            var camera = OrbitCamera()
+            (camera.yaw, camera.pitch) = (yaw, pitch)
+            camera.fit(project.outerPoints([{ _ in .rest }]), around: (bounds.min + bounds.max) / 2, into: area, of: square)
             let frame = SceneFrame(project: project, camera: camera, plane: WorkPlane(), colors: CanvasColors(UITraitCollection(userInterfaceStyle: .light)))
-            let image = Renderer.pictures?.picture(of: frame, width: 480, height: 480, background: RGBA(r: 222, g: 224, b: 230, a: 255))
+            let image = Renderer.pictures?.picture(of: frame, width: side, height: side, background: RGBA(r: 222, g: 224, b: 230, a: 255))
             try image?.pngData.write(to: folder.appending(path: "\(name)\(suffix).png"))
         }
     }

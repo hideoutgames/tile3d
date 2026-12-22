@@ -26,6 +26,10 @@ struct PictureFrame: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .onChange(of: Place(area: area, size: size), initial: true) { export.place(area, in: size) }
+            .task(id: export.turning) {
+                try? await Task.sleep(for: .milliseconds(180))
+                if !Task.isCancelled { export.keepFitted() }
+            }
 
             if !export.isFitted, !export.isEmpty {
                 Button("Fit", systemImage: "arrow.up.left.and.arrow.down.right") { export.fitPicture() }
@@ -48,19 +52,39 @@ struct PictureFrame: View {
         Rectangle().frame(width: area.width, height: area.height).position(x: area.midX, y: area.midY)
     }
 
-    /// The largest frame that fits next to the panel or below it. The compass keeps its corner.
     private func area(in size: CGSize, insets: EdgeInsets) -> CGRect {
-        let margin: CGFloat = 28, gap: CGFloat = 20, compass: CGFloat = 96, panel = export.panelArea
+        let margin: CGFloat = 28, compass: CGFloat = 96, panel = export.panelArea
         let top = max(panel.minY, insets.top) + 6, bottom = size.height - max(insets.bottom, margin)
-        let beside = CGRect(x: margin, y: top, width: min(panel.minX - gap, size.width - compass - gap) - margin, height: bottom - top)
-        let below = CGRect(x: margin, y: panel.maxY + gap, width: size.width - margin * 2, height: bottom - compass - panel.maxY - gap)
-        func fitted(_ place: CGRect) -> CGRect {
-            guard place.width > 40, place.height > 40 else { return .zero }
-            let aspect = export.plan.aspect
-            let width = min(place.width, place.height * aspect).rounded(.down), height = (width / aspect).rounded(.down)
-            return CGRect(x: (place.midX - width / 2).rounded(), y: (place.midY - height / 2).rounded(), width: width, height: height)
+        let space = CGRect(x: margin, y: top, width: size.width - margin * 2, height: bottom - top)
+        let corner = CGRect(x: size.width - compass, y: size.height - compass, width: compass, height: compass)
+        return PicturePlace.largest(aspect: export.plan.aspect, in: space, around: [panel, corner] + export.sidePanels, gap: 20)
+    }
+}
+
+/// Finds room for a picture where nothing covers it.
+nonisolated enum PicturePlace {
+    /// The largest one that fits, in the middle of its place. Everything that takes up room is at the trailing edge.
+    static func largest(aspect: CGFloat, in space: CGRect, around obstacles: [CGRect], gap: CGFloat) -> CGRect {
+        let taken = obstacles.filter { !$0.isEmpty }.map { $0.insetBy(dx: -gap, dy: -gap) }
+        var best = CGRect.zero
+        for top in [space.minY] + taken.map(\.maxY) {
+            for bottom in [space.maxY] + taken.map(\.minY) {
+                for right in [space.maxX] + taken.map(\.minX) {
+                    let place = CGRect(x: space.minX, y: top, width: min(right, space.maxX) - space.minX, height: min(bottom, space.maxY) - top)
+                    guard top >= space.minY, right - space.minX > 40, bottom - top > 40, !taken.contains(where: place.overlaps) else { continue }
+                    let width = min(place.width, place.height * aspect).rounded(.down), height = (width / aspect).rounded(.down)
+                    guard width > best.width else { continue }
+                    best = CGRect(x: (place.midX - width / 2).rounded(), y: (place.midY - height / 2).rounded(), width: width, height: height)
+                }
+            }
         }
-        let first = fitted(beside), second = fitted(below)
-        return first.width >= second.width ? first : second
+        return best
+    }
+}
+
+private nonisolated extension CGRect {
+    /// Unlike `intersects`, places that only touch are free.
+    func overlaps(_ other: CGRect) -> Bool {
+        minX < other.maxX - 0.01 && maxX > other.minX + 0.01 && minY < other.maxY - 0.01 && maxY > other.minY + 0.01
     }
 }

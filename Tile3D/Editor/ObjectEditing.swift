@@ -81,19 +81,9 @@ extension Editor {
         guard let data = UIPasteboard.general.data(forPasteboardType: Self.clipboardType), let wrapper = FileWrapper(serializedRepresentation: data),
               let copied = try? ProjectPackage.read(wrapper) else { return [] }
         var pasted: Set<UUID> = []
-        let density = Float(copied.pixelsPerUnit) / Float(project.pixelsPerUnit)
         change { project in
-            let sheets = project.adopt(copied.sheets)
-            for object in copied.objects {
-                var next = object.copied(named: project.freeObjectName(like: object.name))
-                next.sinceCopy = nil
-                for layer in next.layers.indices {
-                    next.layers[layer].mesh.edit { _, faces in
-                        for face in faces.indices { faces[face].sheet = sheets[faces[face].sheet] ?? faces[face].sheet }
-                    }
-                }
-                // Pixels keep their size when the other project counts more of them per tile.
-                if density != 1 { next.transform(by: simd_float4x4(scale: SIMD3(repeating: density))) }
+            for var next in project.adoptObjects(of: copied) {
+                next.name = project.freeObjectName(like: next.name)
                 while project.objects.contains(where: { $0.origin == next.origin && $0.bounds?.min == next.bounds?.min }) {
                     next.transform(by: simd_float4x4(translation: .right * (activeSheet.map(project.tileLength) ?? 1)))
                 }
@@ -107,12 +97,12 @@ extension Editor {
 
     // MARK: Finding
 
-    /// The closest visible object that a ray hits, other than the active one.
-    func otherObject(hitBy ray: Ray) -> (id: UUID, distance: Float)? {
-        var best: (id: UUID, distance: Float)?
+    /// The closest object that a ray hits, other than the active one. Locked layers let it through, like everywhere.
+    func otherObject(hitBy ray: Ray) -> (id: UUID, layer: ModelLayer, face: Int, distance: Float)? {
+        var best: (id: UUID, layer: ModelLayer, face: Int, distance: Float)?
         for object in project.objects where object.isVisible && object.id != project.activeObjectID {
-            for layer in object.layers where layer.isVisible {
-                if let hit = layer.mesh.hit(ray), hit.distance < best?.distance ?? .infinity { best = (object.id, hit.distance) }
+            for layer in object.layers where layer.isEditable {
+                if let hit = layer.mesh.hit(ray), hit.distance < best?.distance ?? .infinity { best = (object.id, layer, hit.face, hit.distance) }
             }
         }
         return best

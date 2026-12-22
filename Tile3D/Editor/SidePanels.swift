@@ -7,6 +7,10 @@ struct SidePanels: View {
     let modePanel: CGRect?
     @Bindable private var settings = CanvasSettings.shared
     @State private var frame = CGRect.zero
+    /// The panel with the text field that somebody types into.
+    @State private var typing: Kind?
+    /// Where the panel of the mode was last. Some tools have none, and the panels beside it must not jump away under a finger then.
+    @State private var lastModePanel: CGRect?
 
     private enum Kind { case layers, library }
 
@@ -23,23 +27,34 @@ struct SidePanels: View {
         let kinds = shown
         let frames = PanelLayout.frames(
             for: kinds.map(height), width: Metrics.panelWidth, in: CGRect(origin: .zero, size: frame.size),
-            below: modePanel?.offsetBy(dx: -frame.minX, dy: -frame.minY))
+            below: (modePanel ?? lastModePanel)?.offsetBy(dx: -frame.minX, dy: -frame.minY))
         ZStack(alignment: .topLeading) {
             Color.clear
             ForEach(Array(zip(kinds, frames)), id: \.0) { kind, place in
-                let place = PanelLayout.lifted(place, above: editor.keyboardEdge.map { $0 - PanelLayout.gap - frame.minY })
+                let place = typing == kind ? PanelLayout.lifted(place, above: editor.keyboardEdge.map { $0 - PanelLayout.gap - frame.minY }) : place
                 panel(kind)
+                    .background { TypingDetector { isTyping in if isTyping { typing = kind } else if typing == kind { typing = nil } } }
                     .frame(width: place.width, height: place.height)
                     .offset(x: place.minX, y: place.minY)
+                    // The panel that somebody types into may have to cover the others.
+                    .zIndex(typing == kind ? 1 : 0)
                     .transition(.scale(scale: 0.94, anchor: .topTrailing).combined(with: .opacity))
             }
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+        .onChange(of: modePanel, initial: true) { if let modePanel { lastModePanel = modePanel } }
+        // Whoever changes the mode, opens or closes a panel, or turns the screen expects them to line up again.
+        .onChange(of: editor.mode) { lastModePanel = nil }
+        .onChange(of: kinds) { lastModePanel = modePanel }
+        .onChange(of: frame.size) { lastModePanel = modePanel }
         .onChange(of: frames.map(\.minX).min().map { $0 + frame.minX }, initial: true) { editor.pixels.sidePanelEdge = $1 }
+        .onChange(of: frames.map { $0.offsetBy(dx: frame.minX, dy: frame.minY) }, initial: true) { editor.export.sidePanels = $1 }
+        .onDisappear { editor.export.sidePanels = [] }
         .animation(.snappy(duration: 0.28), value: kinds)
         .animation(.snappy(duration: 0.28), value: modePanel)
         .animation(.snappy(duration: 0.28), value: settings.foldsPanels)
         .animation(.snappy(duration: 0.28), value: editor.keyboardEdge)
+        .animation(.snappy(duration: 0.28), value: typing)
     }
 
     @ViewBuilder private func panel(_ kind: Kind) -> some View {

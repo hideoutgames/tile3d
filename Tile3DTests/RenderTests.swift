@@ -169,6 +169,68 @@ struct RenderTests {
         #expect(different < 1024 * 1024 / 200)
     }
 
+    @Test func turnedModelsStayInTheFrame() async throws {
+        var project = Look.castle()
+        project.objects[0].layers[0].mesh.setFace(
+            [SIMD3(3, 0, 1), SIMD3(14, 0, 1), SIMD3(14, 0, 0), SIMD3(3, 0, 0)], uv: Look.tile(1, 1, size: 18), sheet: project.sheets[0].id)
+        let editor = makeEditor(project), export = editor.export!, points = project.outerPoints([{ _ in .rest }])
+        // Looks along the long side first.
+        editor.camera.yaw = 1.5
+        export.kind = .picture
+        export.place(area, in: size)
+        try await Task.sleep(for: .milliseconds(450))
+        func missing() -> CGFloat {
+            let places = points.compactMap { editor.camera.project($0, in: size) }
+            return places.map { max(area.minX - $0.x, $0.x - area.maxX, area.minY - $0.y, $0.y - area.maxY) }.max() ?? 0
+        }
+        #expect(missing() < 0)
+        editor.camera.yaw = 0.1
+        #expect(missing() > 0)
+        export.keepFitted()
+        try await Task.sleep(for: .milliseconds(450))
+        #expect(missing() < 0 && export.isFitted)
+
+        // Someone who zooms wants to see a part.
+        editor.camera.zoom(by: 3)
+        let camera = editor.camera
+        editor.camera.yaw += 1
+        export.keepFitted()
+        try await Task.sleep(for: .milliseconds(450))
+        #expect(editor.camera.distance == camera.distance && !export.isFitted)
+    }
+
+    /// Everybody in the scene is in the picture and moves along.
+    @Test func sceneMovesTogether() async throws {
+        var project = moving()
+        var friend = project.objects[0].copied(named: "Friend")
+        friend.transform(by: simd_float4x4(translation: SIMD3(6, 0, 0)))
+        project.objects.append(friend)
+        // The object in hand does not move on its own.
+        project.objects.append(.empty(named: "Nothing"))
+        project.activeObjectID = project.objects[2].id
+        let editor = makeEditor(project), export = editor.export!
+        export.kind = .picture
+        #expect(export.clips.count == 1)
+        export.choose(clip: project.objects[0].clips[0].id)
+        export.playsClip = false
+        export.clipFrame = 3
+        #expect(Set(export.plan.clips.keys) == [project.objects[0].id, friend.id])
+        export.place(area, in: size)
+        try await Task.sleep(for: .milliseconds(450))
+        let frame = editor.sceneFrame(camera: editor.camera, colors: Look.colors(), size: size, isPreview: false)
+        for body in frame.bodies.prefix(2) {
+            let object = try #require(frame.project.objects.first { $0.id == body.object }), bounds = try #require(object.bounds)
+            let move = try #require(body.moves.values.first)
+            #expect(abs(move.columns.3.x + 0.5) < 1e-4)
+            let place = try #require(editor.camera.project(move.transform(point: (bounds.min + bounds.max) / 2), in: size))
+            #expect(area.contains(place))
+        }
+
+        // Alone, only one of them is left.
+        export.subject = .object(friend.id)
+        #expect(Array(export.plan.clips.keys) == [friend.id] && export.project.objects.count == 1)
+    }
+
     @Test func playingMovesTheMoment() {
         let editor = makeEditor(moving()), export = editor.export!
         export.kind = .picture
@@ -304,12 +366,12 @@ struct RenderTests {
         #expect(editor.export.isFitted)
     }
 
-    @Test(arguments: [false, true]) func fittingFillsTheFrame(isOrthographic: Bool) {
+    @Test(arguments: [false, true], [false, true]) func fittingFillsTheFrame(isOrthographic: Bool, composes: Bool) {
         for (low, high) in [(SIMD3<Float>(-4, 0, -1), SIMD3<Float>(4, 1, 1)), (SIMD3(2, 0, 2), SIMD3(3, 9, 3)), (SIMD3(0, 0, 0), SIMD3(0.2, 0.2, 0.2))] {
             var camera = OrbitCamera()
             camera.isOrthographic = isOrthographic
             let points = Bounds(low: low, high: high).corners
-            camera.fit(points, around: (low + high) / 2, into: area, of: size)
+            if composes { camera.compose(points, around: (low + high) / 2, in: area, of: size) } else { camera.fit(points, around: (low + high) / 2, into: area, of: size) }
             let places = points.compactMap { camera.project($0, in: size) }
             let left = places.map(\.x).min()!, right = places.map(\.x).max()!, top = places.map(\.y).min()!, bottom = places.map(\.y).max()!
             #expect(left > area.minX - 2 && right < area.maxX + 2 && top > area.minY - 2 && bottom < area.maxY + 2)
@@ -317,6 +379,17 @@ struct RenderTests {
             // Taps still find what they touch.
             let ray = camera.ray(through: places[0], in: size)
             #expect(simd_length(cross(points[0] - ray.origin, ray.direction)) < 0.01 * simd_distance(low, high))
+        }
+    }
+
+    /// Whatever is in the middle of the frame stays there while someone zooms or orbits.
+    @Test func framesStayCentered() throws {
+        var camera = OrbitCamera()
+        camera.compose(Bounds(low: SIMD3(-4, 0, -1), high: SIMD3(1, 3, 1)).corners, around: SIMD3(-1.5, 1.5, 0), in: area, of: size)
+        for change in [{ $0.zoom(by: 2) }, { $0.orbit(by: CGPoint(x: 90, y: 20)) }] as [(inout OrbitCamera) -> Void] {
+            change(&camera)
+            let middle = try #require(camera.project(camera.target, in: size))
+            #expect(abs(middle.x - area.midX) < 0.5 && abs(middle.y - area.midY) < 0.5)
         }
     }
 

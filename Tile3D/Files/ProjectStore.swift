@@ -199,7 +199,7 @@ final class ProjectStore {
 
     /// For projects that were saved without a picture.
     private static func drawPicture(_ url: URL) async -> UIImage? {
-        guard let project = try? await ProjectPackage.load(url), !project.isEmpty else { return nil }
+        guard let project = try? await ProjectPackage.load(url), !project.isSceneEmpty else { return nil }
         return Renderer.thumbnail(of: project).map { UIImage(cgImage: $0.cgImage) }
     }
 
