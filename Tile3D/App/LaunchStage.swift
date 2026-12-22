@@ -93,9 +93,7 @@ final class FloatingIslandsView: MTKView, MTKViewDelegate {
     init() {
         super.init(frame: .zero, device: renderer?.device)
         delegate = self
-        sampleCount = Renderer.sampleCount
         colorPixelFormat = Renderer.colorFormat
-        depthStencilPixelFormat = Renderer.depthFormat
         (layer as? CAMetalLayer)?.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         preferredFramesPerSecond = 60
         isUserInteractionEnabled = false

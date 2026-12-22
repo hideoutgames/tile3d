@@ -2,39 +2,37 @@
 #include <metal_stdlib>
 using namespace metal;
 
-/// Turns places in an image and their depth back into places in the scene.
+/// Turns pixels and their distance into places the way the camera sees them: to the right, up and toward the viewer.
 struct View {
-    /// Linear in x and y from -1 to 1: a constant, a part for x and a part for y.
-    float4 origin[3];
-    float4 direction[3];
-    float2 depthTerms;
+    /// The directions of the camera and its place, which turn what it sees back into places in the scene.
+    float4x4 camera;
+    /// The ray of the upper left corner, and what every pixel to the right and down adds.
+    float4 ray;
+    /// How far rays are apart everywhere, and for every unit of distance.
+    float2 spread;
     float2 size;
-    float isPerspective;
     /// The farthest that anything looks around on this image, in pixels.
     float farthest;
 };
 
-static inline float distanceAt(constant View &view, float depth) {
-    return view.isPerspective > 0 ? view.depthTerms.x / (depth + view.depthTerms.y) : (view.depthTerms.x - depth) / view.depthTerms.y;
+static inline float3 seenAt(constant View &view, float2 pixel, float distance) {
+    return float3((view.ray.xy + view.ray.zw * pixel) * (view.spread.x + view.spread.y * distance), -distance);
 }
 
-static inline float3 rayStart(constant View &view, float2 at) {
-    return view.origin[0].xyz + view.origin[1].xyz * at.x + view.origin[2].xyz * at.y;
+static inline float unitsPerPixel(constant View &view, float distance) { return view.ray.z * (view.spread.x + view.spread.y * distance); }
+
+static inline float3 fromCamera(constant View &view, float3 direction) { return (view.camera * float4(direction, 0)).xyz; }
+
+static inline float3 toCamera(constant View &view, float3 direction) {
+    return float3(dot(direction, view.camera[0].xyz), dot(direction, view.camera[1].xyz), dot(direction, view.camera[2].xyz));
 }
 
-static inline float3 rayDirection(constant View &view, float2 at) {
-    return view.direction[0].xyz + view.direction[1].xyz * at.x + view.direction[2].xyz * at.y;
-}
+static inline float3 seen(constant View &view, float3 place) { return toCamera(view, place - view.camera[3].xyz); }
 
-static inline float3 placeAt(constant View &view, float2 pixel, float depth) {
-    float2 at = float2(pixel.x / view.size.x * 2 - 1, 1 - pixel.y / view.size.y * 2);
-    return rayStart(view, at) + rayDirection(view, at) * distanceAt(view, depth);
-}
-
-/// Units in space that one pixel covers at a depth.
-static inline float unitsPerPixel(constant View &view, float depth) {
-    return view.isPerspective > 0 ? length(view.direction[1].xyz) * 2 / view.size.x * distanceAt(view, depth)
-                                  : length(view.origin[1].xyz) * 2 / view.size.x;
+/// The direction of a surface that covers several pixels, on the side that can be seen.
+static inline float3 facing(constant View &view, float3 seen, float3 across, float3 down) {
+    float3 normal = normalize(cross(across, down));
+    return dot(normal, view.spread.y > 0 ? seen : float3(0, 0, -1)) > 0 ? -normal : normal;
 }
 
 struct Light {
@@ -82,19 +80,95 @@ static inline float spread(uint2 pixel) {
     return (values[(pixel.y & 3) * 4 + (pixel.x & 3)] + 0.5) / 16;
 }
 
-static inline float3 withTones(float3 light, float tones) {
+// MARK: Surfaces
+
+/// Folds a direction into two numbers from 0 to 1.
+static inline float2 folded(float3 direction) {
+    float2 flat = direction.xy / (abs(direction.x) + abs(direction.y) + abs(direction.z));
+    if (direction.z < 0) flat = (1 - abs(flat.yx)) * select(float2(-1), float2(1), flat >= 0);
+    return flat * 0.5 + 0.5;
+}
+
+static inline float3 unfolded(float2 flat) {
+    flat = flat * 2 - 1;
+    float3 direction = float3(flat, 1 - abs(flat.x) - abs(flat.y));
+    float low = saturate(-direction.z);
+    direction.xy += select(float2(low), float2(-low), flat >= 0);
+    return normalize(direction);
+}
+
+/// What a pixel of the surface maps shows. The distance comes first, because many places need nothing else.
+/// Where nothing is, both are zero.
+struct Surface {
+    float distance [[color(0)]];
+    uint facing [[color(1)]];
+};
+
+/// The direction of a surface and whether it is the ground, in one number.
+static inline uint packedFacing(float3 normal, bool isGround) {
+    uint2 flat = uint2(round(folded(normal) * 32767));
+    return 0x80000000 | (isGround ? 0x40000000 : 0) | flat.x << 15 | flat.y;
+}
+
+static inline bool isGround(uint facing) { return (facing & 0x40000000) != 0; }
+static inline float3 normalOf(uint facing) { return unfolded(float2(facing >> 15 & 0x7FFF, facing & 0x7FFF) / 32767); }
+
+/// Tells how far places are from a surface, for many pixels at once.
+struct Plane {
+    /// What every pixel to the right and down adds, and where that starts.
+    float3 rise;
+    float slant;
+    float level;
+
+    Plane(constant View &view, float3 seen, float3 normal)
+        : rise(float3(view.ray.zw * normal.xy, dot(view.ray.xy, normal.xy))), slant(normal.z), level(dot(seen, normal)) {}
+
+    float4 above(constant View &view, float4 x, float4 y, float4 distance) const {
+        return (rise.x * x + rise.y * y + rise.z) * (view.spread.x + view.spread.y * distance) - slant * distance - level;
+    }
+};
+
+/// Reads how open a surface is and how much sun it gets, from places on the same surface only.
+static inline half2 readOcclusion(float2 pixel, float3 seen, float3 across, float3 down, bool onGround, constant Uniforms &uniforms,
+                                  constant View &view, texture2d<half> occlusionMap, texture2d<float> distanceMap, texture2d<uint> facingMap) {
+    constexpr sampler smooth(filter::linear, address::clamp_to_edge, coord::pixel);
+    constexpr sampler exact(filter::nearest, address::clamp_to_edge, coord::pixel);
+    float2 at = uniforms.occlusionArea.xy + pixel * uniforms.occlusionArea.zw;
+    // Every pixel of the map stands for its upper left corner, because the blur covers an even number of pixels.
+    half4 even = occlusionMap.sample(smooth, at + 0.5);
+    // Most places have nothing but their own surface around them.
+    if (even.b > 0.99h) return even.rg;
+
+    // The closest four pixels at once, in the order that the graphics chip gives them.
+    float2 base = floor(at - 0.5), part = at - 0.5 - base, middle = base + 1, last = view.size - 1;
+    float4 x = clamp(base.x + float4(0, 1, 1, 0), 0.0, last.x) + 0.5, y = clamp(base.y + float4(1, 1, 0, 0), 0.0, last.y) + 0.5;
+    float4 share = float4(1 - part.x, part.x, part.x, 1 - part.x) * float4(part.y, part.y, 1 - part.y, 1 - part.y);
+    uint4 facings = facingMap.gather(exact, middle);
+    float3 normal = facing(view, seen, across, down);
+    float2 flat = folded(normal) * 32767;
+    float4 turned = max(abs(float4(facings >> 15 & 0x7FFF) - flat.x), abs(float4(facings & 0x7FFF) - flat.y));
+    bool4 same = turned < 1000 && facings != 0 && ((facings & 0x40000000) != 0) == onGround;
+    float4 away = abs(Plane(view, seen, normal).above(view, x, y, distanceMap.gather(exact, middle)));
+    float4 weights = 1e-3 + select(float4(0), share, same) * saturate(1.5 - away / (0.004 + unitsPerPixel(view, -seen.z) * 0.75));
+    half4 parts = half4(weights / dot(weights, 1));
+    return half2(dot(occlusionMap.gather(smooth, middle, int2(0), component::x), parts), dot(occlusionMap.gather(smooth, middle, int2(0), component::y), parts));
+}
+
+// MARK: Light
+
+static inline half3 withTones(half3 light, float tones) {
     if (tones <= 0) return light;
-    float strength = max(light.g, 0.001);
-    return light * (max(round(strength * tones), 1.0) / tones / strength);
+    half strength = max(light.g, 0.001h);
+    return light * (max(round(strength * half(tones)), 1.0h) / half(tones) / strength);
 }
 
 /// The light that reaches a surface, as a factor for colors on screen.
-static inline float3 daylight(float3 normal, constant Light &light, float3 openness, float sun) {
-    float sky = normal.y * 0.5 + 0.5;
-    float fill = max(dot(normal, light.fill.xyz), 0.0);
-    float key = max(dot(normal, light.sun.xyz), 0.0) * sun;
-    float3 ambient = float3(0.94, 0.98, 1.08) * (0.22 + 0.24 * sky + 0.16 * fill) * openness;
+static inline half3 daylight(half3 normal, constant Light &light, half3 openness, half sun) {
+    half sky = normal.y * 0.5h + 0.5h;
+    half fill = max(dot(normal, half3(light.fill.xyz)), 0.0h);
+    half key = max(dot(normal, half3(light.sun.xyz)), 0.0h) * sun;
+    half3 ambient = half3(0.94h, 0.98h, 1.08h) * (0.22h + 0.24h * sky + 0.16h * fill) * openness;
     // Corners stay readable in bright light, because the openness also weighs a little on the sun.
-    float3 direct = float3(1.05, 1.0, 0.93) * 0.70 * key * mix(float3(1), openness, 0.5);
-    return min(pow(ambient + direct, 1.0 / 2.2), 1.0);
+    half3 direct = half3(1.05h, 1.0h, 0.93h) * 0.70h * key * (0.5h + 0.5h * openness);
+    return min(pow(ambient + direct, 1.0h / 2.2h), 1.0h);
 }

@@ -2,17 +2,40 @@ import Metal
 import simd
 
 /// The layouts that `Mesh.metal` reads.
-private nonisolated struct FaceData {
-    var corners: SIMD4<Int32>
-    var firstUVs: SIMD4<Float>
-    var lastUVs: SIMD4<Float>
-    var tints: SIMD16<UInt8>
+private nonisolated struct PointData {
+    var position: (Float, Float, Float)
+    var normal: UInt32
 }
 
-private nonisolated struct PointData {
-    var position: SIMD4<Float>
-    var weights: SIMD4<Float>
-    var joints: SIMD4<UInt16>
+private nonisolated struct CornerData {
+    var uv: (Float, Float)
+    var area: (Float, Float, Float, Float)
+    var tint: SIMD4<UInt8>
+}
+
+private nonisolated struct InfluenceData {
+    var weights: (Float, Float, Float, Float) = (0, 0, 0, 0)
+    var joints = SIMD4<UInt16>.zero
+
+    init(_ vertex: Vertex, joints numbers: [Int32: UInt16]) {
+        guard vertex.isWeighted else { return }
+        var known = SIMD4<Float>.zero
+        for slot in 0..<4 where vertex.weights[slot] > 0 {
+            guard let joint = numbers[vertex.bones[slot]] else { continue }
+            joints[slot] = joint
+            known[slot] = vertex.weights[slot]
+        }
+        weights = (known.x, known.y, known.z, known.w)
+    }
+
+    /// Makes room for a point around every joint that it follows.
+    func add(_ place: SIMD3<Float>, to bounds: inout [Bounds]) {
+        if weights == (0, 0, 0, 0) { bounds[bounds.count - 1].add(place) }
+        if weights.0 > 0 { bounds[Int(joints.x)].add(place) }
+        if weights.1 > 0 { bounds[Int(joints.y)].add(place) }
+        if weights.2 > 0 { bounds[Int(joints.z)].add(place) }
+        if weights.3 > 0 { bounds[Int(joints.w)].add(place) }
+    }
 }
 
 nonisolated struct Bounds: Equatable {
@@ -45,90 +68,265 @@ nonisolated struct Bounds: Equatable {
     }
 }
 
-/// A mesh on the graphics chip.
+/// What is different between two versions of a mesh.
+private nonisolated struct MeshChanges {
+    /// Faces that look different or have moved, in order.
+    var faces: [Int] = []
+    var vertices: [Int] = []
+    var changesFaces = false
+    var changesWeights = false
+
+    /// Nil when so much has changed that starting over takes no longer.
+    init?(from old: Mesh, to new: Mesh) {
+        let changed = Self.differences(old.faces, new.faces)
+        vertices = Self.differences(old.vertices, new.vertices)
+        changesFaces = !changed.isEmpty || old.faces.count != new.faces.count
+        changesWeights = vertices.contains { $0 >= old.vertices.count || old.vertices[$0].weights != new.vertices[$0].weights || old.vertices[$0].bones != new.vertices[$0].bones }
+        guard changed.count * 3 < new.faces.count, vertices.count * 3 < new.vertices.count else { return nil }
+        if vertices.isEmpty {
+            faces = changed
+            return
+        }
+        var moved = [Bool](repeating: false, count: new.vertices.count), next = 0
+        for index in vertices { moved[index] = true }
+        moved.withUnsafeBufferPointer { moved in
+            new.faces.withUnsafeBufferPointer { all in
+                for index in all.indices {
+                    let corners = all[index].corners
+                    if next < changed.count, changed[next] == index {
+                        next += 1
+                        faces.append(index)
+                    } else if moved[Int(corners.x)] || moved[Int(corners.y)] || moved[Int(corners.z)] || corners.w >= 0 && moved[Int(corners.w)] {
+                        faces.append(index)
+                    }
+                }
+            }
+        }
+        if faces.count * 3 > new.faces.count { return nil }
+    }
+
+    /// The numbers of everything that is new or not the same as before.
+    private static func differences<Element: Equatable>(_ old: [Element], _ new: [Element]) -> [Int] {
+        old.withUnsafeBufferPointer { old in
+            new.withUnsafeBufferPointer { new in
+                // Edits leave most arrays alone, and those that share their memory cannot differ.
+                if old.baseAddress == new.baseAddress, old.count == new.count { return [] }
+                let shared = min(old.count, new.count), size = 64
+                var result: [Int] = []
+                for start in stride(from: 0, to: shared, by: size) {
+                    let end = min(start + size, shared)
+                    guard memcmp(old.baseAddress! + start, new.baseAddress! + start, (end - start) * MemoryLayout<Element>.stride) != 0 else { continue }
+                    for index in start..<end where old[index] != new[index] { result.append(index) }
+                }
+                return result + (shared..<new.count)
+            }
+        }
+    }
+}
+
+/// Writes single faces into the buffers of a mesh.
+private struct MeshWriter {
+    /// Marks groups of triangles, because these have fewer corners to draw.
+    static let triangle: UInt16 = 1 << 14
+
+    let vertices: UnsafeBufferPointer<Vertex>
+    let faces: UnsafeBufferPointer<Face>
+    let points: UnsafeMutablePointer<PointData>
+    /// Nil where nothing has changed.
+    let corners: UnsafeMutablePointer<CornerData>?
+    let influences: UnsafeMutablePointer<InfluenceData>?
+    let joints: [Int32: UInt16]
+    let sheets: [(id: UUID, texture: SheetTexture)]
+    /// Every sheet has two groups, one for faces without holes and one for those with them. Faces without a sheet have none.
+    var groups: [UInt16]
+    var glass: [SceneMesh.GlassFace]
+    private var sheet = -1
+    private var tiles = SheetTexture.Tiles()
+
+    init(
+        vertices: UnsafeBufferPointer<Vertex>, faces: UnsafeBufferPointer<Face>, points: UnsafeMutablePointer<PointData>,
+        corners: UnsafeMutablePointer<CornerData>?, influences: UnsafeMutablePointer<InfluenceData>?, joints: [Int32: UInt16],
+        sheets: [(id: UUID, texture: SheetTexture)], groups: [UInt16], glass: [SceneMesh.GlassFace]
+    ) {
+        (self.vertices, self.faces, self.points, self.corners, self.influences) = (vertices, faces, points, corners, influences)
+        (self.joints, self.sheets, self.groups, self.glass) = (joints, sheets, groups, glass)
+    }
+
+    /// Prepares the lists for as many faces as there are now. Those that change are taken out of the glass.
+    mutating func makeRoom(for changed: [Int]) {
+        if groups.count > faces.count { groups.removeLast(groups.count - faces.count) }
+        groups += repeatElement(.max, count: faces.count - groups.count)
+        guard !glass.isEmpty else { return }
+        let changed = Set(changed.map(UInt32.init))
+        glass.removeAll { $0.index >= faces.count || changed.contains($0.index) }
+    }
+
+    mutating func write(_ index: Int) {
+        let face = faces[index], isTriangle = face.corners.w < 0, first = index * 4
+        var numbers = face.corners, x = face.uv.evenHalf, y = face.uv.oddHalf
+        // The last corner of a triangle is there twice.
+        if isTriangle { (numbers.w, x.w, y.w) = (numbers.z, x.z, y.z) }
+        let a = vertices[Int(numbers.x)].position, b = vertices[Int(numbers.y)].position
+        let c = vertices[Int(numbers.z)].position, d = vertices[Int(numbers.w)].position
+        let across = cross(c - a, d - b), length = simd_length(across)
+        let normal = simd_clamp((length > 0 ? across / length : .up) * 511.5 + 512, .zero, SIMD3(repeating: 1023))
+        let packed = UInt32(normal.x) | UInt32(normal.y) << 10 | UInt32(normal.z) << 20
+        points[first] = PointData(position: (a.x, a.y, a.z), normal: packed)
+        points[first + 1] = PointData(position: (b.x, b.y, b.z), normal: packed)
+        points[first + 2] = PointData(position: (c.x, c.y, c.z), normal: packed)
+        points[first + 3] = PointData(position: (d.x, d.y, d.z), normal: packed)
+        if let influences {
+            for corner in 0..<4 { influences[first + corner] = InfluenceData(vertices[Int(numbers[corner])], joints: joints) }
+        }
+        guard let corners else { return }
+
+        let low = SIMD2(simd_reduce_min(x), simd_reduce_min(y)), high = SIMD2(simd_reduce_max(x), simd_reduce_max(y))
+        for corner in 0..<4 {
+            let source = isTriangle && corner == 3 ? 8 : corner * 4
+            corners[first + corner] = CornerData(
+                uv: (x[corner], y[corner]), area: (low.x, low.y, high.x, high.y),
+                tint: SIMD4(face.tints[source], face.tints[source + 1], face.tints[source + 2], UInt8(isTriangle ? corner + 4 : corner)))
+        }
+        // Neighbors usually share a sheet, so the last answer is tried first.
+        if sheet < 0 || sheets[sheet].id != face.sheet {
+            sheet = sheets.firstIndex { $0.id == face.sheet } ?? -1
+            if sheet >= 0 { tiles = sheets[sheet].texture.tiles }
+        }
+        guard sheet >= 0 else { return groups[index] = .max }
+        let surface = tiles.surface(from: low, to: high)
+        groups[index] = UInt16(sheet * 2 + (surface == .solid ? 0 : 1)) | (isTriangle ? Self.triangle : 0)
+        guard surface == .glass else { return }
+        let vertex = vertices[Int(numbers.x)], slot = (0..<4).max { vertex.weights[$0] < vertex.weights[$1] }!
+        glass.append(SceneMesh.GlassFace(
+            index: UInt32(index), isTriangle: isTriangle, sheet: face.sheet, center: isTriangle ? (a + b + c) / 3 : (a + b + c + d) / 4,
+            joint: vertex.isWeighted ? joints[vertex.bones[slot]].map(Int.init) : nil))
+    }
+}
+
+/// A mesh on the graphics chip. Every face has four corners of its own, in the order of the faces.
 struct SceneMesh {
+    /// Numbers of corners, three for every triangle. Faces with the same sheet follow each other.
     struct Batch {
         var sheet: UUID
-        /// The numbers of the faces that use the sheet. Those without holes come first.
-        var order: MTLBuffer
-        var solidCount: Int
-        var count: Int
+        var solid: Range<Int>
+        /// Faces with holes take longer to draw.
+        var cutouts: Range<Int>
     }
 
     /// A face with pixels that let light through.
     struct GlassFace {
         var index: UInt32
+        var isTriangle: Bool
         var sheet: UUID
         var center: SIMD3<Float>
         /// The joint that it follows most.
         var joint: Int?
     }
 
-    var points: MTLBuffer
-    var faces: MTLBuffer
-    var batches: [Batch]
-    var glass: [GlassFace]
-    var hasJoints: Bool
-    var rest: Bounds
+    let points: MTLBuffer
+    let corners: MTLBuffer
+    let influences: MTLBuffer?
+    let order: MTLBuffer
+    let batches: [Batch]
+    let glass: [GlassFace]
+    let rest: Bounds
     /// The space around everything that follows one joint. The last one is for points without weights.
-    private var jointBounds: [Bounds]
+    private let jointBounds: [Bounds]
+    /// What the buffers show, to find out what an edit has changed.
+    private let source: Mesh
+    /// Which faces are drawn together, see `MeshWriter`.
+    private let groups: [UInt16]
 
-    /// Runs after every edit, so it writes straight into the buffers and allocates nothing for most faces.
-    init?(_ mesh: Mesh, joints: [Int32: UInt16], sheets: [(id: UUID, texture: SheetTexture)], device: MTLDevice) {
-        let vertices = mesh.vertices, all = mesh.faces
-        guard !all.isEmpty, !vertices.isEmpty,
-              let points = device.makeBuffer(length: vertices.count * MemoryLayout<PointData>.stride),
-              let faces = device.makeBuffer(length: all.count * MemoryLayout<FaceData>.stride) else { return nil }
-        (self.points, self.faces) = (points, faces)
+    var hasJoints: Bool { influences != nil }
+    var buffers: [MTLBuffer] { [points, corners, order] + (influences.map { [$0] } ?? []) }
 
-        var bounds = [Bounds](repeating: Bounds(), count: joints.count + 1), rest = Bounds(), hasJoints = false
-        let out = points.contents().assumingMemoryBound(to: PointData.self)
-        vertices.withUnsafeBufferPointer { vertices in
-            for index in vertices.indices {
-                let vertex = vertices[index]
-                var point = PointData(position: SIMD4(vertex.position, 1), weights: .zero, joints: .zero)
-                rest.add(vertex.position)
-                if !joints.isEmpty, vertex.isWeighted {
-                    for slot in 0..<4 where vertex.weights[slot] > 0 {
-                        guard let joint = joints[vertex.bones[slot]] else { continue }
-                        point.joints[slot] = joint
-                        point.weights[slot] = vertex.weights[slot]
-                        bounds[Int(joint)].add(vertex.position)
-                        hasJoints = true
-                    }
+    /// This runs after every edit, so it only writes what is different from an older version with the same joints and sheets.
+    init?(_ mesh: Mesh, joints: [Int32: UInt16], sheets: [(id: UUID, texture: SheetTexture)], memory: FrameMemory, after old: SceneMesh? = nil) {
+        let count = mesh.faces.count, hasJoints = !joints.isEmpty && mesh.vertices.contains(where: \.isWeighted)
+        guard count > 0, !mesh.vertices.isEmpty else { return nil }
+        var changes: MeshChanges?, before: SceneMesh?
+        if let old, old.hasJoints == hasJoints, let found = MeshChanges(from: old.source, to: mesh) { (changes, before) = (found, old) }
+
+        /// A buffer with room for all faces, and whatever the old one has.
+        func buffer(_ old: MTLBuffer?, _ stride: Int) -> MTLBuffer? {
+            guard let new = memory.buffer(length: count * 4 * stride) else { return nil }
+            if let old { new.contents().copyMemory(from: old.contents(), byteCount: min(count, before!.groups.count) * 4 * stride) }
+            return new
+        }
+        let keepsCorners = changes?.changesFaces == false, keepsInfluences = keepsCorners && !(hasJoints && changes!.changesWeights)
+        guard let points = buffer(before?.points, MemoryLayout<PointData>.stride),
+              let corners = keepsCorners ? before!.corners : buffer(before?.corners, MemoryLayout<CornerData>.stride) else { return nil }
+        let influences = keepsInfluences ? before!.influences : hasJoints ? buffer(before?.influences, MemoryLayout<InfluenceData>.stride) : nil
+        (self.points, self.corners, self.influences, source) = (points, corners, influences, mesh)
+
+        // Bounds of joints may stay a little too large after small changes. That only costs shadows some detail.
+        var rest = Bounds(), bounds = before?.jointBounds ?? [Bounds](repeating: Bounds(), count: joints.count + 1)
+        (groups, glass) = mesh.vertices.withUnsafeBufferPointer { vertices in
+            for vertex in vertices { rest.add(vertex.position) }
+            if hasJoints {
+                for index in changes?.vertices ?? Array(vertices.indices) { InfluenceData(vertices[index], joints: joints).add(vertices[index].position, to: &bounds) }
+            }
+            return mesh.faces.withUnsafeBufferPointer { faces in
+                var writer = MeshWriter(
+                    vertices: vertices, faces: faces, points: points.contents().assumingMemoryBound(to: PointData.self),
+                    corners: keepsCorners ? nil : corners.contents().assumingMemoryBound(to: CornerData.self),
+                    influences: keepsInfluences ? nil : influences?.contents().assumingMemoryBound(to: InfluenceData.self),
+                    joints: joints, sheets: sheets, groups: before?.groups ?? [], glass: before?.glass ?? [])
+                if let changes {
+                    writer.makeRoom(for: changes.faces)
+                    for index in changes.faces { writer.write(index) }
+                } else {
+                    writer.makeRoom(for: [])
+                    for index in faces.indices { writer.write(index) }
                 }
-                if point.weights == .zero { bounds[joints.count].add(vertex.position) }
-                out[index] = point
+                return (writer.groups, writer.glass)
             }
         }
-        (self.rest, self.hasJoints, jointBounds) = (rest, hasJoints, bounds)
+        (self.rest, jointBounds) = (rest, bounds)
 
-        // Neighbors usually share a sheet, so the last answer is tried first.
-        var solid = [[UInt32]](repeating: [], count: sheets.count), cutouts = solid, glass: [GlassFace] = [], last = 0
-        let faceOut = faces.contents().assumingMemoryBound(to: FaceData.self)
-        all.withUnsafeBufferPointer { all in
-            for index in all.indices {
-                let face = all[index]
-                faceOut[index] = FaceData(corners: face.corners, firstUVs: face.uv.lowHalf, lastUVs: face.uv.highHalf, tints: face.tints)
-                if last >= sheets.count || sheets[last].id != face.sheet {
-                    guard let found = sheets.firstIndex(where: { $0.id == face.sheet }) else { continue }
-                    last = found
+        if let before, groups == before.groups {
+            (order, batches) = (before.order, before.batches)
+        } else {
+            guard let order = memory.buffer(length: count * 6 * MemoryLayout<UInt32>.stride) else { return nil }
+            (self.order, batches) = (order, Self.write(groups, of: mesh, sheets: sheets.map(\.id), to: order))
+        }
+    }
+
+    /// Sorts all faces by their group, and tells where each one lies.
+    private static func write(_ groups: [UInt16], of mesh: Mesh, sheets: [UUID], to order: MTLBuffer) -> [Batch] {
+        var sizes = [Int](repeating: 0, count: sheets.count * 2)
+        let out = order.contents().assumingMemoryBound(to: UInt32.self)
+        return mesh.faces.withUnsafeBufferPointer { faces in
+            for (index, group) in groups.enumerated() where group != .max { sizes[Int(group & ~MeshWriter.triangle)] += faces[index].corners.w < 0 ? 3 : 6 }
+            var starts = [0]
+            for size in sizes { starts.append(starts.last! + size) }
+            var next = starts
+            for (index, group) in groups.enumerated() where group != .max {
+                let number = Int(group & ~MeshWriter.triangle)
+                var place = next[number]
+                add(UInt32(index), isTriangle: group & MeshWriter.triangle != 0) { corner in
+                    out[place] = corner
+                    place += 1
                 }
-                let area = face.uvBounds, surface = sheets[last].texture.surface(from: area.min, to: area.max)
-                if surface == .solid { solid[last].append(UInt32(index)) } else { cutouts[last].append(UInt32(index)) }
-                if surface == .glass {
-                    let first = vertices[face[0]], slot = (0..<4).max { first.weights[$0] < first.weights[$1] }!
-                    glass.append(GlassFace(
-                        index: UInt32(index), sheet: face.sheet, center: mesh.center(of: index), joint: first.isWeighted ? joints[first.bones[slot]].map(Int.init) : nil))
-                }
+                next[number] = place
+            }
+            return sheets.indices.compactMap { index in
+                let start = starts[index * 2], middle = starts[index * 2 + 1], end = starts[index * 2 + 2]
+                return start == end ? nil : Batch(sheet: sheets[index], solid: start..<middle, cutouts: middle..<end)
             }
         }
-        self.glass = glass
-        batches = sheets.indices.compactMap { index in
-            let order = solid[index] + cutouts[index]
-            guard !order.isEmpty, let buffer = order.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: $0.count) }) else { return nil }
-            return Batch(sheet: sheets[index].id, order: buffer, solidCount: solid[index].count, count: order.count)
-        }
+    }
+
+    /// Gives the numbers of the corners that make up a face, three for every triangle.
+    static func add(_ face: UInt32, isTriangle: Bool, to order: (UInt32) -> Void) {
+        let first = face * 4
+        order(first)
+        order(first + 1)
+        order(first + 2)
+        if isTriangle { return }
+        order(first)
+        order(first + 2)
+        order(first + 3)
     }
 
     /// The space that the mesh takes up in a pose.
@@ -146,48 +344,78 @@ struct SceneMesh {
 }
 
 /// A tile sheet on the graphics chip. Solid pixels and pixels that let light through are apart, because they are drawn at different times.
+///
+/// Distant tiles use smaller copies of the sheet. Every tile has whole pixels of its own in all of them, whatever its size
+/// is: a tile of 18 pixels becomes 9, 4, 2 and 1. So the copies fill only a part of the levels that the texture has.
 struct SheetTexture {
     /// What the pixels of a tile are like.
     enum Surface: UInt8 { case solid, holes, glass }
 
+    /// What all tiles are like, row by row.
+    struct Tiles: Equatable {
+        var surfaces: [Surface] = []
+        var size: Float = 1
+        var columns = 0
+
+        /// The most demanding surface that an area of the sheet touches.
+        func surface(from low: SIMD2<Float>, to high: SIMD2<Float>) -> Surface {
+            let rows = surfaces.count / columns
+            func tile(_ place: Float, _ count: Int) -> Int { min(max(Int((place / size).rounded(.down)), 0), count - 1) }
+            let left = tile(low.x + 0.01, columns), right = max(tile(high.x - 0.01, columns), left)
+            let top = tile(low.y + 0.01, rows), bottom = max(tile(high.y - 0.01, rows), top)
+            if left == right, top == bottom { return surfaces[top * columns + left] }
+            var result = Surface.solid
+            for row in top...bottom {
+                for column in left...right where surfaces[row * columns + column].rawValue > result.rawValue { result = surfaces[row * columns + column] }
+            }
+            return result
+        }
+    }
+
     let solid: MTLTexture
     let glass: MTLTexture?
-    /// The smallest copy whose pixels never cross from one tile to the next.
-    let lastLevel: Float
-    /// One for every tile, row by row.
-    private(set) var surfaces: [Surface]
-    private let tileSize: Int
-    private let columns: Int
+    let tileSize: Int
+    private(set) var tiles: Tiles
 
     init?(_ sheet: Sheet, on pipelines: RenderPipelines, commands: MTLCommandBuffer) {
         let image = sheet.composite, tileSize = max(sheet.tileSize, 1)
         func texture() -> MTLTexture? {
-            let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: image.width, height: image.height, mipmapped: true)
-            descriptor.usage = .shaderRead
+            let descriptor = MTLTextureDescriptor.texture2DDescriptor(
+                pixelFormat: RenderPipelines.sheetFormat, width: image.width, height: image.height, mipmapped: true)
+            descriptor.mipmapLevelCount = min(descriptor.mipmapLevelCount, Int(log2(Double(tileSize))) + 1)
+            descriptor.usage = [.shaderRead, .renderTarget]
             return pipelines.device.makeTexture(descriptor: descriptor)
         }
         guard let solid = texture() else { return nil }
         self.solid = solid
-        (self.tileSize, columns) = (tileSize, (image.width + tileSize - 1) / tileSize)
-        surfaces = Self.surfaces(of: image, tileSize: tileSize, in: image.bounds)
-        glass = surfaces.contains(.glass) ? texture() : nil
-        lastLevel = Float(min(tileSize.trailingZeroBitCount, solid.mipmapLevelCount - 1))
-        upload(image, in: image.bounds, commands: commands)
+        self.tileSize = tileSize
+        tiles = Tiles(surfaces: Self.surfaces(of: image, tileSize: tileSize, in: image.bounds), size: Float(tileSize), columns: (image.width + tileSize - 1) / tileSize)
+        glass = tiles.surfaces.contains(.glass) ? texture() : nil
+        upload(image, in: image.bounds, on: pipelines, commands: commands)
     }
 
-    /// Follows a change of a part of the sheet. Returns false when all of it has to be built again.
-    mutating func update(_ image: PixelImage, in area: PixelRect, commands: MTLCommandBuffer) -> Bool {
-        guard solid.width == image.width, solid.height == image.height else { return false }
+    /// Follows a change of a part of the sheet, and tells whether all tiles there were and are without holes.
+    /// Returns nil when the whole sheet has to be built again.
+    mutating func update(_ image: PixelImage, in area: PixelRect, on pipelines: RenderPipelines, commands: MTLCommandBuffer) -> Bool? {
+        guard solid.width == image.width, solid.height == image.height else { return nil }
         if area.isEmpty { return true }
-        let first = PixelPoint(x: area.x / tileSize, y: area.y / tileSize), last = PixelPoint(x: (area.maxX - 1) / tileSize, y: (area.maxY - 1) / tileSize)
-        let tiles = PixelRect(from: first, to: last)
+        let touched = touchedTiles(area)
         let changed = Self.surfaces(
             of: image, tileSize: tileSize,
-            in: PixelRect(x: tiles.x * tileSize, y: tiles.y * tileSize, width: tiles.width * tileSize, height: tiles.height * tileSize).intersection(image.bounds))
-        if glass == nil, changed.contains(.glass) { return false }
-        for (index, surface) in changed.enumerated() { surfaces[(tiles.y + index / tiles.width) * columns + tiles.x + index % tiles.width] = surface }
-        upload(image, in: area, commands: commands)
-        return true
+            in: PixelRect(x: touched.x * tileSize, y: touched.y * tileSize, width: touched.width * tileSize, height: touched.height * tileSize).intersection(image.bounds))
+        if glass == nil, changed.contains(.glass) { return nil }
+        var isSolid = true
+        for (index, surface) in changed.enumerated() {
+            let tile = (touched.y + index / touched.width) * tiles.columns + touched.x + index % touched.width
+            if tiles.surfaces[tile] != .solid || surface != .solid { isSolid = false }
+            tiles.surfaces[tile] = surface
+        }
+        upload(image, in: area, on: pipelines, commands: commands)
+        return isSolid
+    }
+
+    private func touchedTiles(_ area: PixelRect) -> PixelRect {
+        PixelRect(from: PixelPoint(x: area.x / tileSize, y: area.y / tileSize), to: PixelPoint(x: (area.maxX - 1) / tileSize, y: (area.maxY - 1) / tileSize))
     }
 
     /// What the tiles in an area are like, row by row. The area begins with a whole tile.
@@ -206,7 +434,7 @@ struct SheetTexture {
         return result
     }
 
-    private func upload(_ image: PixelImage, in area: PixelRect, commands: MTLCommandBuffer) {
+    private func upload(_ image: PixelImage, in area: PixelRect, on pipelines: RenderPipelines, commands: MTLCommandBuffer) {
         var solidPixels: [RGBA] = [], glassPixels: [RGBA] = []
         solidPixels.reserveCapacity(area.width * area.height)
         if glass != nil { glassPixels.reserveCapacity(area.width * area.height) }
@@ -227,23 +455,32 @@ struct SheetTexture {
                 texture.replace(
                     region: MTLRegionMake2D(area.x, area.y, area.width, area.height), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: area.width * 4)
             }
-            if texture.mipmapLevelCount > 1, let encoder = commands.makeBlitCommandEncoder() {
-                encoder.generateMipmaps(for: texture)
-                encoder.endEncoding()
-            }
+            shrink(texture, around: area, on: pipelines, commands: commands)
         }
     }
 
-    /// The most demanding surface that an area of the sheet touches.
-    func surface(from low: SIMD2<Float>, to high: SIMD2<Float>) -> Surface {
-        let size = Float(tileSize), rows = surfaces.count / columns
-        func tile(_ place: Float, _ count: Int) -> Int { min(max(Int((place / size).rounded(.down)), 0), count - 1) }
-        let left = tile(low.x + 0.01, columns), right = max(tile(high.x - 0.01, columns), left)
-        let top = tile(low.y + 0.01, rows), bottom = max(tile(high.y - 0.01, rows), top)
-        var result = Surface.solid
-        for row in top...bottom {
-            for column in left...right where surfaces[row * columns + column].rawValue > result.rawValue { result = surfaces[row * columns + column] }
+    /// Brings the smaller copies up to date, each from the one before.
+    private func shrink(_ texture: MTLTexture, around area: PixelRect, on pipelines: RenderPipelines, commands: MTLCommandBuffer) {
+        let tiles = touchedTiles(area)
+        for level in 1..<max(texture.mipmapLevelCount, 1) {
+            let size = tileSize >> level, larger = tileSize >> (level - 1), pass = MTLRenderPassDescriptor()
+            let width = max(texture.width >> level, 1), height = max(texture.height >> level, 1)
+            let part = PixelRect(x: tiles.x * size, y: tiles.y * size, width: tiles.width * size, height: tiles.height * size)
+                .intersection(PixelRect(x: 0, y: 0, width: width, height: height))
+            pass.colorAttachments[0].texture = texture
+            pass.colorAttachments[0].level = level
+            pass.colorAttachments[0].loadAction = .load
+            pass.colorAttachments[0].storeAction = .store
+            guard !part.isEmpty,
+                  let source = texture.makeTextureView(pixelFormat: texture.pixelFormat, textureType: .type2D, levels: level - 1..<level, slices: 0..<1),
+                  let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
+            var ratio = SIMD2(repeating: Float(larger) / Float(size))
+            encoder.setScissorRect(MTLScissorRect(x: part.x, y: part.y, width: part.width, height: part.height))
+            encoder.setRenderPipelineState(pipelines.shrink)
+            encoder.setFragmentBytes(&ratio, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
+            encoder.setFragmentTexture(source, index: 0)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+            encoder.endEncoding()
         }
-        return result
     }
 }

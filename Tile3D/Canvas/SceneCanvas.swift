@@ -78,6 +78,12 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
     }
     private var isPreview: Bool { previewScale != nil }
     private let renderer = Renderer()
+    private var pace = CanvasPace()
+    /// Images that the graphics chip still works on.
+    private var images: [(commands: any MTLCommandBuffer, kind: CanvasPace.Kind)] = []
+    private var restTimer: Task<Void, Never>?
+    /// Called with the time at which an image has reached the screen. Only set while the speed is measured.
+    static var onPresented: (@Sendable (CFTimeInterval) -> Void)?
     private var touches = TouchTracker()
     private var glide: Glide?
     private var glideLink: CADisplayLink?
@@ -90,10 +96,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
         delegate = self
         isPaused = true
         enableSetNeedsDisplay = true
-        sampleCount = Renderer.sampleCount
         colorPixelFormat = Renderer.colorFormat
-        depthStencilPixelFormat = Renderer.depthFormat
-        depthStencilStorageMode = .memoryless
         (layer as? CAMetalLayer)?.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         isMultipleTouchEnabled = true
         isAccessibilityElement = true
@@ -136,7 +139,22 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in self?.setNeedsDisplay() }
         }
-        renderer?.draw(frame, in: self)
+        while let image = images.first, image.commands.status == .completed {
+            pace.add(image.commands.gpuEndTime - image.commands.gpuStartTime, of: image.kind, between: 1 / Double(window?.screen.maximumFramesPerSecond ?? 60))
+            images.removeFirst()
+        }
+        #if !targetEnvironment(simulator)
+        if let onPresented = Self.onPresented { currentDrawable?.addPresentedHandler { onPresented($0.presentedTime) } }
+        #endif
+        let kind = pace.next(frame.camera, at: CACurrentMediaTime()), detail = pace.detail(for: kind)
+        if let commands = renderer?.draw(frame, detail: detail, in: self) { images.append((commands, kind)) }
+
+        restTimer?.cancel()
+        guard detail != .full else { return }
+        restTimer = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(CanvasPace.rest + 0.01))
+            if !Task.isCancelled { self?.setNeedsDisplay() }
+        }
     }
 
     // MARK: Touches

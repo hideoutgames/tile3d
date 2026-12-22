@@ -3,29 +3,21 @@ import simd
 
 /// The layout that `Scene.h` reads.
 nonisolated struct ViewUniforms {
-    var origin: (SIMD4<Float>, SIMD4<Float>, SIMD4<Float>)
-    var direction: (SIMD4<Float>, SIMD4<Float>, SIMD4<Float>)
-    var depthTerms: SIMD2<Float>
+    var camera: simd_float4x4
+    var ray: SIMD4<Float>
+    var spread: SIMD2<Float>
     var size: SIMD2<Float>
-    var isPerspective: Float
     var farthest: Float
 
     init(_ camera: OrbitCamera, window: SceneWindow, width: Int, height: Int) {
         let projection = camera.projectionMatrix(aspect: window.viewAspect)
-        let across = SIMD4(camera.right / projection.columns.0.x, 0), up = SIMD4(camera.up / projection.columns.1.y, 0)
-        let middle = across * (window.center.x - camera.offset.x) + up * (window.center.y - camera.coveredHeight - camera.offset.y)
-        let x = across / window.scale.x, y = up / window.scale.y
-        if camera.isOrthographic {
-            origin = (SIMD4(camera.position, 0) + middle, x, y)
-            direction = (SIMD4(-camera.back, 0), .zero, .zero)
-        } else {
-            origin = (SIMD4(camera.position, 0), .zero, .zero)
-            direction = (SIMD4(-camera.back, 0) + middle, x, y)
-        }
-        depthTerms = SIMD2(projection.columns.3.z, projection.columns.2.z)
+        let lens = 1 / SIMD2(projection.columns.0.x, projection.columns.1.y)
         size = SIMD2(Float(width), Float(height))
-        isPerspective = camera.isOrthographic ? 0 : 1
-        farthest = Float(height) * window.scale.y * 0.35
+        let corner = window.center + SIMD2(-1, 1) / window.scale - camera.offset - SIMD2(0, camera.coveredHeight)
+        ray = SIMD4(lowHalf: corner * lens, highHalf: SIMD2(2, -2) / (size * window.scale) * lens)
+        spread = camera.isOrthographic ? SIMD2(1, 0) : SIMD2(0, 1)
+        farthest = size.y * window.scale.y * 0.35
+        self.camera = simd_float4x4(SIMD4(camera.right, 0), SIMD4(camera.up, 0), SIMD4(camera.back, 0), SIMD4(camera.position, 1))
     }
 }
 
@@ -47,7 +39,7 @@ nonisolated struct LightUniforms: Equatable {
     static let contactSize = 256
 
     /// Fits the maps around the model. They grow in steps, so that shadows hold still while something moves.
-    init(_ light: SceneLight, around bounds: Bounds, ground: Float) {
+    init(_ light: SceneLight, around bounds: Bounds, ground: Float, shadowSize: Int = shadowSize) {
         let sun = light.direction
         self.sun = SIMD4(sun, 0)
         fill = SIMD4(light.fill, 0)
@@ -66,7 +58,7 @@ nonisolated struct LightUniforms: Equatable {
         func roundedUp(_ value: Float) -> Float { pow(2, (log2(max(value, 0.1)) * 4).rounded(.up) / 4) }
         let length = roundedUp(max(high.x - low.x, high.y - low.y) * 1.03)
         let range = roundedUp((high.z - low.z) * 1.05 + 0.1)
-        shadowTexel = length / Float(Self.shadowSize)
+        shadowTexel = length / Float(shadowSize)
         func start(_ low: Float, _ high: Float) -> Float { (((low + high) / 2 - length / 2) / shadowTexel).rounded() * shadowTexel }
         let top = high.z + range * 0.02
         shadowRight = SIMD4(right / length, 0)
@@ -102,8 +94,11 @@ struct SolidKey: Equatable {
     }
     var parts: [Part]
     var joints: [simd_float4x4]
-    var sheets: [[AnyHashable]]
-    var light: LightUniforms
+    /// Changes when a sheet gets other holes. Colors make no difference.
+    var sheets: Revision
+    var light: SceneLight
+    var bounds: Bounds
+    var ground: Float
 }
 
 /// Draws the shape of the model, with one pipeline for tiles without holes and one for the others.
@@ -111,59 +106,71 @@ typealias DrawModel = (MTLRenderCommandEncoder, _ tiles: MTLRenderPipelineState,
 
 /// What the sun sees, and what is close to the ground. Drawn again only when something has moved or changed.
 final class ShadowMaps {
+    private struct Textures {
+        let shadow, low, contact, contactSpare, contactDepth: MTLTexture
+
+        init?(_ pipelines: RenderPipelines, size: Int, contactSize: Int) {
+            guard let shadow = pipelines.texture(RenderPipelines.depthFormat, width: size, height: size),
+                  let low = pipelines.texture(RenderPipelines.distanceFormat, width: max(size / 4, 1), height: max(size / 4, 1)),
+                  let contact = pipelines.texture(RenderPipelines.contactFormat, width: contactSize, height: contactSize),
+                  let contactSpare = pipelines.texture(RenderPipelines.contactFormat, width: contactSize, height: contactSize),
+                  let contactDepth = pipelines.texture(
+                    RenderPipelines.depthFormat, width: contactSize, height: contactSize, usage: .renderTarget, storage: .memoryless) else { return nil }
+            (self.shadow, self.low, self.contact, self.contactSpare, self.contactDepth) = (shadow, low, contact, contactSpare, contactDepth)
+        }
+    }
+
     private let pipelines: RenderPipelines
-    private(set) var shadow: MTLTexture
-    private(set) var contact: MTLTexture
-    private var contactDepth: MTLTexture?
-    private var contactSpare: MTLTexture?
+    /// By their size. The smaller ones are for things that move.
+    private var textures: [Int: Textures] = [:]
     private var key: SolidKey?
+    private(set) var size = 1
+    /// What the maps in use show.
+    private(set) var light = LightUniforms(SceneLight(), around: Bounds(), ground: 0)
+
+    var shadow: MTLTexture { textures[size]!.shadow }
+    /// A small version of the shadow map that never misses anything high.
+    var low: MTLTexture { textures[size]!.low }
+    var contact: MTLTexture { textures[size]!.contact }
 
     init?(_ pipelines: RenderPipelines) {
         self.pipelines = pipelines
-        guard let shadow = pipelines.texture(RenderPipelines.depthFormat, width: 1, height: 1),
-              let contact = pipelines.texture(RenderPipelines.contactFormat, width: 1, height: 1) else { return nil }
-        (self.shadow, self.contact) = (shadow, contact)
+        guard let small = Textures(pipelines, size: 1, contactSize: 1) else { return nil }
+        textures[1] = small
     }
 
-    func update(for key: SolidKey, height: Float, commands: MTLCommandBuffer, drawModel: DrawModel) {
-        guard key != self.key else { return }
-        let size = LightUniforms.shadowSize, contactSize = LightUniforms.contactSize
-        if shadow.width != size {
-            guard let shadow = pipelines.texture(RenderPipelines.depthFormat, width: size, height: size),
-                  let contact = pipelines.texture(RenderPipelines.contactFormat, width: contactSize, height: contactSize) else { return }
-            (self.shadow, self.contact) = (shadow, contact)
-            contactSpare = pipelines.texture(RenderPipelines.contactFormat, width: contactSize, height: contactSize)
-            contactDepth = pipelines.texture(RenderPipelines.depthFormat, width: contactSize, height: contactSize, usage: .renderTarget)
-        }
-        guard let contactSpare, let contactDepth else { return }
-        self.key = key
+    /// Smaller maps are drawn faster, and maps that already have more detail stay.
+    func update(for key: SolidKey, size: Int, commands: MTLCommandBuffer, drawModel: DrawModel) {
+        guard key != self.key || size > self.size else { return }
+        if textures[size] == nil { textures[size] = Textures(pipelines, size: size, contactSize: LightUniforms.contactSize) }
+        guard let maps = textures[size] else { return }
+        (self.key, self.size) = (key, size)
+        light = LightUniforms(key.light, around: key.bounds, ground: key.ground, shadowSize: size)
 
-        if let encoder = commands.encoder(depth: shadow, storesDepth: true) {
+        if let encoder = commands.encoder(depth: maps.shadow, storesDepth: true) {
             encoder.setDepthStencilState(pipelines.depthWrite)
             encoder.setDepthClipMode(.clamp)
-            var matrix = key.light.shadowMatrix
+            var matrix = light.shadowMatrix
             encoder.setVertexBytes(&matrix, length: MemoryLayout<simd_float4x4>.stride, index: 1)
             drawModel(encoder, pipelines.shadow, pipelines.shadowCutouts)
             encoder.endEncoding()
         }
-        if let encoder = commands.encoder(contact, depth: contactDepth) {
+        commands.fill(maps.low, pipelines.low, from: [maps.shadow])
+        if let encoder = commands.encoder(maps.contact, depth: maps.contactDepth) {
             encoder.setDepthStencilState(pipelines.depthWrite)
             encoder.setDepthClipMode(.clamp)
-            var matrix = key.light.contactMatrix(depth: max(height, 0.1) * 1.01)
-            var ground = SIMD2(key.light.contact.y, min(max(height * 0.5, 0.35), 1.5))
+            let height = key.bounds.high.y - key.ground
+            var matrix = light.contactMatrix(depth: max(height, 0.1) * 1.01), ground = SIMD2(key.ground, min(max(height * 0.5, 0.35), 1.5))
             encoder.setVertexBytes(&matrix, length: MemoryLayout<simd_float4x4>.stride, index: 1)
             encoder.setFragmentBytes(&ground, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
             drawModel(encoder, pipelines.contact, pipelines.contact)
             encoder.endEncoding()
         }
-        for (source, target, step) in [(contact, contactSpare, SIMD4<Float>(1, 0, 0, 0)), (contactSpare, contact, SIMD4<Float>(0, 1, 0, 0))] {
-            guard let encoder = commands.encoder(target) else { continue }
-            var step = step
-            encoder.setRenderPipelineState(pipelines.blur)
-            encoder.setFragmentBytes(&step, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
-            encoder.setFragmentTexture(source, index: 0)
-            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-            encoder.endEncoding()
+        for (source, target, step) in [(maps.contact, maps.contactSpare, SIMD4<Float>(1, 0, 0, 0)), (maps.contactSpare, maps.contact, SIMD4<Float>(0, 1, 0, 0))] {
+            commands.fill(target, pipelines.blur, from: [source]) { encoder in
+                var step = step
+                encoder.setFragmentBytes(&step, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+            }
         }
     }
 }
@@ -172,6 +179,7 @@ final class ShadowMaps {
 final class OcclusionMap {
     private struct Key: Equatable {
         var solid: SolidKey
+        var shadowSize: Int
         var camera: OrbitCamera
         var window: SceneWindow
         var width: Int
@@ -179,52 +187,57 @@ final class OcclusionMap {
         var showsGround: Bool
     }
 
-    private let pipelines: RenderPipelines
-    private(set) var openness: MTLTexture
-    private(set) var depth: MTLTexture
-    private(set) var normals: MTLTexture
-    private var rough: MTLTexture
-    private var key: Key?
+    private struct Textures {
+        let openness, distances, copies, facings, rough, depth: MTLTexture
 
-    init?(_ pipelines: RenderPipelines) {
-        self.pipelines = pipelines
-        guard let textures = Self.textures(pipelines, width: 1, height: 1) else { return nil }
-        (openness, rough, depth, normals) = textures
+        init?(_ pipelines: RenderPipelines, width: Int, height: Int) {
+            guard let openness = pipelines.texture(RenderPipelines.occlusionFormat, width: width, height: height),
+                  let distances = pipelines.texture(RenderPipelines.distanceFormat, width: width, height: height),
+                  let copies = pipelines.texture(RenderPipelines.distanceFormat, width: (width + 1) / 2 + (width + 3) / 4, height: (height + 3) / 4 + (height + 7) / 8 + height / 8),
+                  let facings = pipelines.texture(RenderPipelines.facingFormat, width: width, height: height),
+                  let rough = pipelines.texture(RenderPipelines.roughFormat, width: width, height: height),
+                  let depth = pipelines.texture(RenderPipelines.depthFormat, width: width, height: height, usage: .renderTarget, storage: .memoryless) else { return nil }
+            (self.openness, self.distances, self.copies, self.facings, self.rough, self.depth) = (openness, distances, copies, facings, rough, depth)
+        }
     }
 
-    private static func textures(_ pipelines: RenderPipelines, width: Int, height: Int) -> (MTLTexture, MTLTexture, MTLTexture, MTLTexture)? {
-        guard let openness = pipelines.texture(RenderPipelines.occlusionFormat, width: width, height: height),
-              let rough = pipelines.texture(RenderPipelines.occlusionFormat, width: width, height: height),
-              let depth = pipelines.texture(RenderPipelines.depthFormat, width: width, height: height),
-              let normals = pipelines.texture(RenderPipelines.normalFormat, width: width, height: height) else { return nil }
-        return (openness, rough, depth, normals)
+    private let pipelines: RenderPipelines
+    private var textures: Textures
+    private var key: Key?
+
+    var openness: MTLTexture { textures.openness }
+    /// What `readOcclusion` needs.
+    var maps: [MTLTexture] { [textures.openness, textures.distances, textures.facings] }
+
+    init?(_ pipelines: RenderPipelines) {
+        guard let textures = Textures(pipelines, width: 1, height: 1) else { return nil }
+        (self.pipelines, self.textures) = (pipelines, textures)
     }
 
     /// Gives back the memory that a very large picture needed.
     func shrink() {
-        guard openness.width * openness.height > 4_000_000, let textures = Self.textures(pipelines, width: 1, height: 1) else { return }
-        (openness, rough, depth, normals) = textures
-        key = nil
+        guard openness.width * openness.height > 4_000_000, let textures = Textures(pipelines, width: 1, height: 1) else { return }
+        (self.textures, key) = (textures, nil)
     }
 
     func update(
-        for solid: SolidKey, camera: OrbitCamera, window: SceneWindow, uniforms: inout SceneUniforms, shadow: MTLTexture, showsGround: Bool,
+        for solid: SolidKey, camera: OrbitCamera, window: SceneWindow, uniforms: inout SceneUniforms, shadows: ShadowMaps, showsGround: Bool,
         commands: MTLCommandBuffer, drawModel: DrawModel
     ) {
         let width = Int(uniforms.viewport.x), height = Int(uniforms.viewport.y)
-        let key = Key(solid: solid, camera: camera, window: window, width: width, height: height, showsGround: showsGround)
+        let key = Key(solid: solid, shadowSize: shadows.size, camera: camera, window: window, width: width, height: height, showsGround: showsGround)
         guard key != self.key else { return }
         if openness.width != width || openness.height != height {
-            guard let textures = Self.textures(pipelines, width: width, height: height) else { return }
-            (openness, rough, depth, normals) = textures
+            guard let textures = Textures(pipelines, width: width, height: height) else { return }
+            self.textures = textures
         }
         self.key = key
 
         var view = uniforms.view, light = uniforms.light
-        if let encoder = commands.encoder(normals, depth: depth, storesDepth: true) {
+        if let encoder = commands.encoder(textures.distances, textures.facings, depth: textures.depth) {
             encoder.setDepthStencilState(pipelines.depthWrite)
-            encoder.setFrontFacing(.counterClockwise)
             encoder.setVertexBytes(&uniforms.viewProjection, length: MemoryLayout<simd_float4x4>.stride, index: 1)
+            encoder.setFragmentBytes(&view, length: MemoryLayout<ViewUniforms>.stride, index: 0)
             drawModel(encoder, pipelines.surface, pipelines.surfaceCutouts)
             if showsGround {
                 encoder.setRenderPipelineState(pipelines.groundSurface)
@@ -233,33 +246,36 @@ final class OcclusionMap {
             }
             encoder.endEncoding()
         }
-        if let encoder = commands.encoder(rough) {
-            encoder.setRenderPipelineState(pipelines.occlusion)
+        func bind(_ encoder: MTLRenderCommandEncoder) {
             encoder.setFragmentBytes(&view, length: MemoryLayout<ViewUniforms>.stride, index: 0)
             encoder.setFragmentBytes(&light, length: MemoryLayout<LightUniforms>.stride, index: 1)
-            encoder.setFragmentTextures([depth, normals, shadow], range: 0..<3)
-            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-            encoder.endEncoding()
         }
-        if let encoder = commands.encoder(openness) {
-            encoder.setRenderPipelineState(pipelines.smooth)
-            encoder.setFragmentBytes(&view, length: MemoryLayout<ViewUniforms>.stride, index: 0)
-            encoder.setFragmentTextures([rough, depth, normals], range: 0..<3)
-            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-            encoder.endEncoding()
-        }
+        commands.fill(textures.copies, pipelines.copies, from: [textures.distances])
+        commands.fill(textures.rough, pipelines.occlusion, from: [textures.distances, textures.facings, textures.copies, shadows.shadow, shadows.low], bind)
+        commands.fill(openness, pipelines.smooth, from: [textures.rough, textures.facings], bind)
     }
 }
 
 private extension MTLCommandBuffer {
+    /// Works out every pixel of an image from others.
+    func fill(_ target: MTLTexture, _ pipeline: MTLRenderPipelineState, from sources: [MTLTexture], _ bind: (MTLRenderCommandEncoder) -> Void = { _ in }) {
+        guard let encoder = encoder(target) else { return }
+        encoder.setRenderPipelineState(pipeline)
+        encoder.setFragmentTextures(sources, range: 0..<sources.count)
+        bind(encoder)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+        encoder.endEncoding()
+    }
+
     /// Begins a pass that starts out empty.
-    func encoder(_ color: MTLTexture? = nil, depth: MTLTexture? = nil, storesDepth: Bool = false) -> MTLRenderCommandEncoder? {
+    func encoder(_ colors: MTLTexture..., depth: MTLTexture? = nil, storesDepth: Bool = false) -> MTLRenderCommandEncoder? {
         let pass = MTLRenderPassDescriptor()
-        if let color {
-            pass.colorAttachments[0].texture = color
-            pass.colorAttachments[0].loadAction = .clear
-            pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
-            pass.colorAttachments[0].storeAction = .store
+        for (index, color) in colors.enumerated() {
+            let attachment = pass.colorAttachments[index]!
+            attachment.texture = color
+            attachment.loadAction = .clear
+            attachment.clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
+            attachment.storeAction = .store
         }
         if let depth {
             pass.depthAttachment.texture = depth
