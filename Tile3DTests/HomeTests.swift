@@ -36,6 +36,16 @@ struct HomeTests {
         }
     }
 
+    /// Empty and the five starters are all seen at once, without scrolling.
+    @Test(arguments: [CGSize(width: 1008, height: 767), CGSize(width: 960, height: 660), CGSize(width: 780, height: 1100), CGSize(width: 700, height: 900)])
+    func everyTemplateIsInView(_ size: CGSize) {
+        let layout = PickerLayout(size: size), rows = CGFloat(6 / layout.columns)
+        #expect(layout.columns == (size.width > size.height ? 3 : 2))
+        let width = (size.width - layout.margin * 2 - PickerLayout.gap * CGFloat(layout.columns - 1)) / CGFloat(layout.columns)
+        #expect(rows * (width / layout.shape + 30) + PickerLayout.gap * (rows - 1) + PickerLayout.edge * 2 <= size.height + 1)
+        #expect(width / layout.shape > 180)
+    }
+
     /// Worlds have to appear where the layout puts them, whatever their depth and size in space.
     @MainActor @Test func worldsAppearAtTheirPlaces() throws {
         let size = CGSize(width: 1200, height: 400), scene = SkyScene()

@@ -36,6 +36,16 @@ struct AddSheetView: View {
                 .buttonStyle(.plain)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
+                HStack(alignment: .top, spacing: 10) {
+                    ForEach(BuiltInSheet.allCases) { sheet in
+                        ReadySheet(sheet: sheet) {
+                            editor.add(sheet)
+                            dismiss()
+                        }
+                    }
+                }
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
                 Section {
                     LabeledContent("Name") { TextField("Name", text: $name).multilineTextAlignment(.trailing) }
                     PixelStepper(title: "Tile Size", value: $grid.tileSize, range: 4...256, unit: "px")
@@ -89,6 +99,36 @@ struct AddSheetView: View {
             editor.add(Sheet(name: name, width: columns * grid.tileSize, height: rows * grid.tileSize, tileSize: grid.tileSize))
         }
         dismiss()
+    }
+}
+
+/// The first tiles of a sheet that comes with the app. One tap adds it.
+private struct ReadySheet: View {
+    let sheet: BuiltInSheet
+    let add: () -> Void
+    @State private var image: PixelImage?
+
+    var body: some View {
+        Button(action: add) {
+            VStack(spacing: 6) {
+                Color(uiColor: .secondarySystemGroupedBackground)
+                    .aspectRatio(1, contentMode: .fit)
+                    .overlay(alignment: .topLeading) {
+                        if let image { Image(decorative: image.cgImage, scale: 1).interpolation(.none).resizable().aspectRatio(contentMode: .fill) }
+                    }
+                    .clipShape(.rect(cornerRadius: 14))
+                Text(sheet.title).font(.caption).lineLimit(1)
+            }
+            .contentShape(.rect(cornerRadius: 14))
+        }
+        .buttonStyle(CardButtonStyle())
+        .accessibilityLabel(Text(sheet.title))
+        .task {
+            // Four by four tiles are enough to recognize a sheet.
+            guard let sheet = sheet.open() else { return }
+            let side = min(sheet.tileSize * 4, sheet.width, sheet.height)
+            image = sheet.composite.resized(width: side, height: side)
+        }
     }
 }
 

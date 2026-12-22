@@ -20,12 +20,9 @@ struct StarterTests {
     private func build(_ scene: StarterScene) -> Project {
         switch scene {
         case .cottage: Scene.cottage()
-        case .island: Scene.island()
         case .tower: Scene.tower()
-        case .market: Scene.market()
+        case .island: Scene.island()
         case .room: Room.project()
-        case .treasure: Treasure.project()
-        case .forest: Scene.forest()
         case .hero: Hero.project()
         }
     }
