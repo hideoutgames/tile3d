@@ -22,7 +22,7 @@ struct EditorView: View {
             if showsFlatSheet {
                 PixelCanvasHost(editor: editor).ignoresSafeArea()
             } else {
-                SceneCanvas(editor: editor).ignoresSafeArea()
+                SceneCanvas(editor: editor).placesDroppedObjects(editor).ignoresSafeArea()
             }
             if editor.mode == .export, editor.export.tab == .render { PictureFrame(export: editor.export) }
             modeView

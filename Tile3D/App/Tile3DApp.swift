@@ -8,7 +8,7 @@ struct Tile3DApp: App {
         DocumentGroup { (document: ProjectDocument) in
             EditorView(document: document)
         } makeDocument: { [templates] _, context in
-            guard context.creationSource == .template else { return ProjectDocument() }
+            guard context.creationSource == .template else { return ProjectDocument(project: .tileSet()) }
             return ProjectDocument(project: try await templates.choose())
         }
         DocumentGroupLaunchScene("Tile3D") {
@@ -18,7 +18,9 @@ struct Tile3DApp: App {
                     TemplatePicker { templates.finish(with: $0) }
                 }
         } background: {
-            Color(uiColor: .secondarySystemBackground)
+            Backdrop()
+        } backgroundAccessoryView: { geometry in
+            LaunchStage(geometry: geometry)
         }
     }
 }

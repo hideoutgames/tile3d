@@ -166,6 +166,13 @@ final class ModelingController: CanvasController {
         }
     }
 
+    /// Selects tiles of the active layer, whatever tool was active before.
+    func select(faces: Set<Int>) {
+        tool = .select
+        elementKind = .face
+        selection = ModelSelection(faces: faces)
+    }
+
     private func convertSelection(from old: ElementKind) {
         guard let mesh = editor.activeLayer?.mesh, !selection.isEmpty else { return }
         let points = selectedVertices(in: mesh)
