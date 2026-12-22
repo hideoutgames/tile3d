@@ -16,7 +16,7 @@ struct Skin {
 struct Sculptor {
     typealias Point = SIMD3<Float>
     var mesh = Mesh()
-    let sheet = Sheet.tileSet.id
+    var sheet = Sheet.tileSet.id
     static let pixel: Float = 1 / 16
 
     // MARK: Flat pieces
