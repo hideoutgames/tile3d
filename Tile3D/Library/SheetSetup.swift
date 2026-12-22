@@ -38,7 +38,7 @@ nonisolated struct SheetPicture: Hashable, Sendable {
 /// Shows how a picture will be cut into tiles, before a model is made with it.
 struct SheetSetup: View {
     @State var picture: SheetPicture
-    let create: (Project) -> Void
+    let create: (SheetPicture) -> Void
 
     private var largest: Int { min(picture.image.width, picture.image.height, TileGrid.sizes.upperBound) }
 
@@ -52,7 +52,7 @@ struct SheetSetup: View {
         .navigationTitle("From Image")
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
-                Button(role: .confirm) { create(picture.project()) }
+                Button(role: .confirm) { create(picture) }
             }
         }
     }

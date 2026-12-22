@@ -70,7 +70,7 @@ extension Editor {
     /// The mesh of an object at the place where a ray leads.
     fileprivate func arrange(_ piece: PlacedObject, along ray: Ray) -> Mesh? {
         let tile = activeSheet.map(project.tileLength) ?? 1
-        let spot = project.landing(of: piece, along: ray) ?? SIMD3(camera.target.x, 0, camera.target.z)
+        let spot = project.landing(of: piece, along: ray, within: camera.distance * 2.5) ?? SIMD3(camera.target.x, 0, camera.target.z)
         let offset = piece.offset(to: spot, cell: CanvasSettings.shared.placesOnCells ? tile : 0, pixel: 1 / Float(project.pixelsPerUnit))
         var mesh = piece.mesh
         mesh.updateVertices(mesh.vertices.indices) { _, vertex in vertex.position += offset }
@@ -120,11 +120,12 @@ nonisolated struct PlacedObject {
 }
 
 nonisolated extension Project {
-    /// Where an object comes to stand when it is dropped along a ray.
-    func landing(of object: PlacedObject, along ray: Ray) -> SIMD3<Float>? {
+    /// Where an object comes to stand when it is dropped along a ray. Without a limit it could end up at the horizon.
+    func landing(of object: PlacedObject, along ray: Ray, within reach: Float = .infinity) -> SIMD3<Float>? {
         guard let hit = surface(ray) else {
-            guard ray.direction.y < -0.05, let distance = ray.distance(toPlaneAt: .zero, normal: .up) else { return nil }
-            return ray.point(at: distance)
+            guard let distance = ray.distance(toPlaneAt: .zero, normal: .up) else { return nil }
+            let point = ray.point(at: min(distance, reach))
+            return SIMD3(point.x, 0, point.z)
         }
         if hit.normal.y > 0.5 { return hit.point }
         // A wall: stand in front of it, on whatever is below.
@@ -167,51 +168,6 @@ nonisolated extension Project {
 
 // MARK: Dragging
 
-/// What arrives on the canvas: an object from the library, or a model from Files.
-nonisolated enum DroppedObject: Transferable, Sendable {
-    case library(String)
-    case file(name: String, Project)
-
-    static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(importedContentType: .tile3DProject) { received in
-            .file(name: received.file.deletingPathExtension().lastPathComponent, try ProjectPackage.read(FileWrapper(url: received.file)))
-        }
-        ProxyRepresentation { object in
-            guard case .library(let id) = object else { throw CocoaError(.fileWriteUnknown) }
-            return id
-        } importing: { .library($0) }
-            .visibility(.ownProcess)
-    }
-}
-
-/// The library object under the finger, prepared once for the whole drag.
-@MainActor
-final class LibraryDrag {
-    private(set) static var current: LibraryDrag?
-
-    let name: String
-    let project: Project
-    private var piece: PlacedObject?
-
-    private init?(_ item: LibraryItem) {
-        guard let project = item.open() else { return nil }
-        (name, self.project) = (item.name, project)
-    }
-
-    static func begin(_ item: LibraryItem) {
-        if current?.name != item.name { current = LibraryDrag(item) }
-    }
-
-    static func end() { current = nil }
-
-    /// The object the way it would be placed right now.
-    func preview(in editor: Editor, along ray: Ray) -> PlacingPreview? {
-        piece = piece ?? PlacedObject(project, pixelsPerUnit: editor.project.pixelsPerUnit)
-        guard let piece, let mesh = editor.arrange(piece, along: ray) else { return nil }
-        return PlacingPreview(mesh: mesh, sheets: project.sheets)
-    }
-}
-
 /// An object that follows the finger before it becomes a part of the model.
 struct PlacingPreview {
     var mesh: Mesh
@@ -224,35 +180,39 @@ struct PlacingPreview {
     }
 }
 
-extension View {
-    /// Lets objects from the library and models from Files be dropped into the scene below.
-    func placesDroppedObjects(_ editor: Editor) -> some View { modifier(ObjectDrop(editor: editor)) }
+extension Editor {
+    /// An object the way it would be placed right now.
+    func preview(of object: Project, along ray: Ray) -> PlacingPreview? {
+        PlacedObject(object, pixelsPerUnit: project.pixelsPerUnit)
+            .flatMap { arrange($0, along: ray) }
+            .map { PlacingPreview(mesh: $0, sheets: object.sheets) }
+    }
+
+    /// The ray through a point of the window. The canvas fills all of it.
+    func ray(throughWindow point: CGPoint) -> Ray {
+        camera.ray(through: CGPoint(x: point.x - canvasFrame.minX, y: point.y - canvasFrame.minY), in: canvasFrame.size)
+    }
 }
 
-private struct ObjectDrop: ViewModifier {
-    let editor: Editor
-    @State private var size = CGSize.zero
+/// A model that is dragged over from Files.
+private nonisolated struct DroppedModel: Transferable, Sendable {
+    var name: String
+    var project: Project
 
-    func body(content: Content) -> some View {
-        content
-            .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
-            .dropDestination(for: DroppedObject.self) { objects, session in
-                let ray = editor.camera.ray(through: session.location, in: size)
-                if let drag = LibraryDrag.current {
-                    editor.place(drag.project, name: drag.name, along: ray)
-                } else if case .file(let name, let project) = objects.first {
-                    editor.place(project, name: name, along: ray)
-                }
-                editor.placing = nil
-                LibraryDrag.end()
-            }
-            .onDropSessionUpdated { session in
-                switch session.phase {
-                case .entering, .active:
-                    editor.placing = LibraryDrag.current?.preview(in: editor, along: editor.camera.ray(through: session.location, in: size))
-                default:
-                    editor.placing = nil
-                }
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .tile3DProject) { received in
+            DroppedModel(name: received.file.deletingPathExtension().lastPathComponent, project: try ProjectPackage.read(FileWrapper(url: received.file)))
+        }
+    }
+}
+
+extension View {
+    /// Lets objects from the library and models from Files be dropped into the scene below.
+    func placesDroppedObjects(_ editor: Editor) -> some View {
+        onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { editor.canvasFrame = $0 }
+            .dropDestination(for: DroppedModel.self) { models, session in
+                let ray = editor.camera.ray(through: session.location, in: editor.canvasFrame.size)
+                for model in models { editor.place(model.project, name: model.name, along: ray) }
             }
     }
 }
