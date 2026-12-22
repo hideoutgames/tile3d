@@ -53,6 +53,10 @@ struct ModelingView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .background { shortcuts }
+        .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in modeling.canPaste = editor.canPasteObjects }
+        // Something may have been copied in another window or app.
+        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in modeling.canPaste = editor.canPasteObjects }
+        .onAppear { modeling.canPaste = editor.canPasteObjects }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .animation(.snappy(duration: 0.25), value: modeling.tool)
         .animation(.snappy(duration: 0.25), value: showsTiles)

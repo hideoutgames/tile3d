@@ -57,6 +57,8 @@ final class ModelingController: CanvasController {
     // Whole objects
     /// How far the selected objects have been dragged. They only really move when the finger lifts.
     var objectMove: simd_float4x4?
+    /// Whether there are objects on the clipboard. The view keeps this up to date, because the clipboard tells nobody else.
+    var canPaste = false
     /// The handles move the origin of the selected objects instead of the objects.
     var movesOrigin = false
     /// Where the origin is while it is being dragged.

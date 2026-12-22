@@ -1,4 +1,3 @@
-import GameController
 import SwiftUI
 
 /// The numbers of the last drag, right where its label was. They can be typed or changed step by step.
@@ -11,11 +10,7 @@ struct AmountBar: View {
                 HStack(spacing: 0) {
                     ForEach(Array(transformation.amounts.enumerated()), id: \.offset) { index, amount in
                         if index > 0 { Divider().frame(height: 22).padding(.horizontal, 2) }
-                        // A handle that was only tapped is waiting for a number. Real keys go there at once, but the
-                        // keyboard on the screen would hide the model, so it waits until someone taps the number.
-                        AmountField(amount: amount, startsTyping: index == 0 && !transformation.isApplied && GCKeyboard.coalesced != nil) {
-                            modeling.setAmount($0, at: index)
-                        }
+                        AmountField(amount: amount, waitsForKeys: index == 0 && !transformation.isApplied) { modeling.setAmount($0, at: index) }
                     }
                 }
                 .glassBar()
@@ -29,11 +24,19 @@ struct AmountBar: View {
 
 private struct AmountField: View {
     let amount: Transformation.Amount
-    let startsTyping: Bool
+    /// A handle that was only tapped is waiting for a number. Digits of a real keyboard go there at once. The keyboard on
+    /// the screen would hide the model, so that one only comes when someone taps the number.
+    let waitsForKeys: Bool
     let set: (Double) -> Void
     @State private var text = ""
     @State private var selection: TextSelection?
-    @FocusState private var isFocused: Bool
+    /// Whether real keys began this number. The next ones go on with it instead of replacing it.
+    @State private var isTypedAhead = false
+    @FocusState private var focus: Focus?
+
+    private enum Focus { case keys, text }
+
+    private var isFocused: Bool { focus == .text }
 
     private var written: String { amount.value.formatted(.number.precision(.fractionLength(0...2)).grouping(.never)) }
     private var typed: Double? { Double(text.replacing(",", with: ".").replacing("\u{2212}", with: "-")) }
@@ -57,7 +60,7 @@ private struct AmountField: View {
                         .padding(.trailing, 3)
                 }
                 TextField("Amount", text: $text, selection: $selection)
-                    .focused($isFocused)
+                    .focused($focus, equals: .text)
                     .keyboardType(.numbersAndPunctuation)
                     .submitLabel(.done)
                     .multilineTextAlignment(.trailing)
@@ -68,16 +71,32 @@ private struct AmountField: View {
             .font(.callout.weight(.medium))
             .padding(.horizontal, 4)
             .contentShape(.rect)
-            .onTapGesture { isFocused = true }
+            .onTapGesture { focus = .text }
             BarButton(title: "More", symbol: "plus") { set(amount.value + 1) }
         }
         .buttonRepeatBehavior(.enabled)
         .onChange(of: amount, initial: true) { if !isFocused || typed != amount.value { text = written } }
         .onChange(of: text) { if isFocused, let typed { set(typed) } }
-        .onChange(of: isFocused) {
-            // What was there is replaced by the first digit.
-            if isFocused { selection = TextSelection(range: text.startIndex..<text.endIndex) } else { text = written }
+        .onChange(of: focus) {
+            if isFocused {
+                // What was there is replaced by the first digit.
+                selection = TextSelection(range: (isTypedAhead ? text.endIndex : text.startIndex)..<text.endIndex)
+            } else if !isTypedAhead {
+                text = written
+            }
+            if isFocused { isTypedAhead = false }
         }
-        .task { if startsTyping { isFocused = true } }
+        .focusable(waitsForKeys)
+        .focused($focus, equals: .keys)
+        .focusEffectDisabled()
+        .onKeyPress(characters: CharacterSet(charactersIn: "0123456789-")) { press in
+            guard !isFocused else { return .ignored }
+            text = isTypedAhead ? text + press.characters : press.characters
+            isTypedAhead = true
+            if let typed { set(typed) }
+            focus = .text
+            return .handled
+        }
+        .task { if waitsForKeys { focus = .keys } }
     }
 }
