@@ -49,6 +49,8 @@ final class AnimationController: CanvasController {
     var selectedKeys: Set<KeyID> = []
     /// The playhead, in frames.
     var time = 0.0
+    /// Seconds since the scene began to play. Other objects find the place in their own clips with it.
+    var sceneTime = 0.0
     var isPlaying = false
     var dragLabel: String?
     var isExpanded = false { didSet { fitScene() } }
@@ -62,13 +64,14 @@ final class AnimationController: CanvasController {
     /// Shows the way that the selected part takes through the clip.
     var showsPath = stored("path", true) { didSet { Self.store("path", showsPath) } }
 
-    var clipID: UUID?
+    /// The clip that each object shows. Objects that are not listed show their first one.
+    private var clipIDs: [UUID: UUID] = [:]
     /// Poses without a key, made while automatic keys are off.
     var loose: [TrackTarget: Pose] = [:]
-    var copiedPose: [TrackTarget: Pose] = [:]
-    /// Limbs whose ends stay where they are while the body moves, by the last bone of each. Nil until someone decides,
-    /// which means the feet.
-    var chosenPins: Set<Int>?
+    var copiedPose: CopiedPose?
+    /// Limbs of each object whose ends stay where they are while the body moves, by the last bone of each. Objects are
+    /// not listed until someone decides, which means the feet.
+    var chosenPins: [UUID: Set<Int>] = [:]
     /// The last key that was made, so that the timeline can point it out.
     var newestKeys: (frame: Int, count: Int) = (0, 0)
 
@@ -79,8 +82,13 @@ final class AnimationController: CanvasController {
     @ObservationIgnored let clock = PlaybackClock()
     @ObservationIgnored var cachedBounds: [Int: (key: [Revision], box: ModelShape.Box?)] = [:]
     @ObservationIgnored let ghosts = GhostMeshes()
+    /// The object that everything here is about.
+    @ObservationIgnored private var object: UUID
 
-    init(editor: Editor) { self.editor = editor }
+    init(editor: Editor) {
+        self.editor = editor
+        object = editor.project.activeObjectID
+    }
 
     private static func stored(_ key: String, _ standard: Bool) -> Bool { UserDefaults.standard.object(forKey: "animate.\(key)") as? Bool ?? standard }
     private static func store(_ key: String, _ value: Bool) { UserDefaults.standard.set(value, forKey: "animate.\(key)") }
@@ -89,7 +97,15 @@ final class AnimationController: CanvasController {
 
     var clips: [Clip] { editor.project.clips }
 
-    var clip: Clip? { editor.project.clipIndex(clipID).map { clips[$0] } ?? clips.first }
+    var clipID: UUID? {
+        get { clipIDs[editor.project.activeObjectID] }
+        set { clipIDs[editor.project.activeObjectID] = newValue }
+    }
+
+    var clip: Clip? { clip(of: editor.project.activeObject) }
+
+    /// The clip that an object showed last.
+    func clip(of object: SceneObject) -> Clip? { object.clips.first { $0.id == clipIDs[object.id] } ?? object.clips.first }
 
     /// What the timeline shows. Before the first pose this is the clip that will be made.
     var shownClip: Clip { clip ?? Clip(name: freeName(String(localized: "Animation"), isNumbered: true)) }
@@ -221,8 +237,19 @@ final class AnimationController: CanvasController {
         fitScene()
     }
 
+    /// Goes on with another object, right in the pose that it has now.
+    private func continueWithActiveObject() {
+        object = editor.project.activeObjectID
+        (selectedKeys, loose) = ([], [:])
+        select(nil)
+        time = shownClip.frame(after: sceneTime)
+        if !isPlaying { time.round() }
+        if editor.mode == .animate { prepare() }
+    }
+
     func validate() {
         let project = editor.project
+        if project.activeObjectID != object { continueWithActiveObject() }
         if project.clipIndex(clipID) == nil { clipID = nil }
         let clip = shownClip
         selectedKeys = selectedKeys.filter { clip.key($0) != nil }
@@ -230,6 +257,6 @@ final class AnimationController: CanvasController {
         let parts = Set(project.animatedParts.map(\.target))
         loose = loose.filter { parts.contains($0.key) }
         if let selection, !parts.contains(selection) { select(nil) }
-        if !clip.hasKeys { pause() }
+        if !canPlay { pause() }
     }
 }

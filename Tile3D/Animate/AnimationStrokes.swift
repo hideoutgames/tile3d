@@ -134,12 +134,37 @@ extension AnimationController {
         return best.map { ($0.layer, $0.bone, touch.ray.point(at: $0.distance)) }
     }
 
-    /// A bone right under the finger, else the part of the model there, else a bone nearby.
-    private func part(at touch: CanvasTouch) -> TrackTarget? {
+    private enum Find {
+        case part(TrackTarget)
+        case object(UUID)
+    }
+
+    /// A bone right under the finger, else whatever is in front there, else a bone nearby.
+    private func find(_ touch: CanvasTouch) -> Find? {
         let bone = nearestBone(touch, matrices(currentPose))
-        if let bone, bone.gap < 9 { return .bone(bone.id) }
-        if let hit = hit(touch) { return hit.bone.map { .bone($0) } ?? .layer(hit.layer) }
-        return bone.flatMap { $0.gap < 24 ? .bone($0.id) : nil }
+        if let bone, bone.gap < 9 { return .part(.bone(bone.id)) }
+        let hit = hit(touch), reach = hit.map { simd_distance($0.place, touch.ray.origin) } ?? .infinity
+        if let other = otherObject(touch.ray), other.distance < reach { return .object(other.id) }
+        if let hit { return .part(hit.bone.map { .bone($0) } ?? .layer(hit.layer)) }
+        return bone.flatMap { $0.gap < 24 ? .part(.bone($0.id)) : nil }
+    }
+
+    /// The closest of the other objects that a ray hits, each in the pose that it has now.
+    private func otherObject(_ ray: Ray) -> (id: UUID, distance: Float)? {
+        let project = editor.project, poses = otherPoses
+        var best: (id: UUID, distance: Float)?
+        for object in project.objects where object.isVisible && object.id != project.activeObjectID {
+            let pose = poses[object.id] ?? { _ in .rest }
+            let matrices = Dictionary(uniqueKeysWithValues: zip(object.skeleton.bones.map { Int32($0.id) }, object.skeleton.skinMatrices { pose(.bone($0)) }))
+            let places = project.focusing(on: object.id).layerMatrices { pose(.layer($0)) }
+            for layer in object.layers where layer.isVisible {
+                let mesh = object.hasRig ? RigidParts.mesh(of: layer) : layer.mesh
+                if let hit = mesh.posed(matrices, layer: places[layer.id] ?? .identity).hit(ray), hit.distance < best?.distance ?? .infinity {
+                    best = (object.id, hit.distance)
+                }
+            }
+        }
+        return best
     }
 
     private func nearestBone(_ touch: CanvasTouch, _ matrices: [Int: simd_float4x4]) -> (id: Int, gap: CGFloat)? {
@@ -161,8 +186,13 @@ extension AnimationController {
         let handle = handles(matrices(currentPose)).first { handle in
             touch.camera.project(handle.place, in: touch.size).map { hypot($0.x - touch.location.x, $0.y - touch.location.y) < 13 } ?? false
         }
-        select(handle.map { .bone($0.bone) } ?? part(at: touch))
         selectedKeys = []
+        if let handle { return select(.bone(handle.bone)) }
+        switch find(touch) {
+        case .part(let target): select(target)
+        case .object(let id): editor.continueWith(id)
+        case nil: select(nil)
+        }
     }
 
     func canGrab(_ touch: CanvasTouch) -> Bool { grab(touch) != nil }
@@ -321,7 +351,7 @@ extension AnimationController {
     }
 
     func menu(_ touch: CanvasTouch) -> UIMenu? {
-        guard let target = part(at: touch) else { return nil }
+        guard case .part(let target) = find(touch) else { return nil }
         select(target)
         var actions = [
             UIAction(title: String(localized: "Add Key")) { [weak self] _ in self?.addKey() },
@@ -352,7 +382,7 @@ nonisolated extension Skeleton {
         let side = facing.side.across(along).normalizedOrZero
         let first = simd_length(facing.side.across(along)) > 0.2 ? side : facing.forward.across(along).normalizedOrZero
         // Bones that point down keep their ring in the usual direction.
-        let axis = along.y < 0 ? -along : along
+        let axis = dot(along, facing.up) < 0 ? -along : along
         return [first, axis, cross(first, axis)]
     }
 }

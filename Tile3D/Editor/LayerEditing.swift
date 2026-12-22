@@ -12,6 +12,19 @@ extension Editor {
         if mode == .animate { animation.select(.layer(id)) }
     }
 
+    /// Continues with an object that was tapped on the canvas, and says which one it is.
+    func continueWith(_ id: UUID) {
+        activate(id)
+        notice = Notice(text: "\(project.activeObject.name)", symbol: "cube")
+    }
+
+    /// Another object that a ray hits before it hits the active one.
+    func object(inFrontOfActive ray: Ray) -> UUID? {
+        guard let other = otherObject(hitBy: ray) else { return nil }
+        let own = project.layers.filter(\.isVisible).compactMap { $0.mesh.hit(ray)?.distance }.min() ?? .infinity
+        return other.distance < own ? other.id : nil
+    }
+
     /// Changes the object of a layer, as if it was the active one.
     private func change(around id: UUID, _ body: (inout Project) -> Void) {
         guard let object = project.object(ofLayer: id)?.id else { return }

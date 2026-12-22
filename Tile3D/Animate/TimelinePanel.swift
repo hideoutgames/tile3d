@@ -55,12 +55,14 @@ private struct Transport: View {
     var body: some View {
         HStack(spacing: 6) {
             BarButton(title: "Previous Key", symbol: "backward.end.fill") { animation.goToPreviousKey() }
+                .disabled(!animation.shownClip.hasKeys)
             BarButton(title: animation.isPlaying ? "Pause" : "Play", symbol: animation.isPlaying ? "pause.fill" : "play.fill") {
                 animation.togglePlayback()
             }
+            .disabled(!animation.canPlay)
             BarButton(title: "Next Key", symbol: "forward.end.fill") { animation.goToNextKey() }
+                .disabled(!animation.shownClip.hasKeys)
         }
-        .disabled(!animation.shownClip.hasKeys)
     }
 }
 

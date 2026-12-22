@@ -8,6 +8,7 @@ extension AnimationController {
         pause()
         loose = [:]
         time = min(max(frame, 0), Double(shownClip.frameCount))
+        sceneTime = time / Double(shownClip.framesPerSecond)
     }
 
     func step(by frames: Int) { setTime(Double(frame + frames)) }
@@ -17,11 +18,31 @@ extension AnimationController {
 
     func togglePlayback() { isPlaying ? pause() : play() }
 
+    /// Whether anything in the scene moves.
+    var canPlay: Bool { shownClip.hasKeys || !otherClips.isEmpty }
+
+    /// What the other objects do meanwhile. Everyone plays along, each in the clip that it showed last.
+    private var otherClips: [UUID: Clip] {
+        let project = editor.project
+        return Dictionary(uniqueKeysWithValues: project.objects.compactMap { object in
+            guard object.id != project.activeObjectID, object.isVisible, let clip = clip(of: object), clip.hasKeys else { return nil }
+            return (object.id, clip)
+        })
+    }
+
+    /// How the other objects stand right now.
+    var otherPoses: [UUID: (TrackTarget) -> Pose] {
+        otherClips.mapValues { clip in
+            let frame = clip.frame(after: sceneTime), time = isPlaying && isStepped ? frame.rounded(.down) : frame
+            return { clip.pose(of: $0, at: time) }
+        }
+    }
+
     func play() {
-        guard let clip, clip.hasKeys else { return }
+        guard canPlay else { return }
         cancelStroke()
         loose = [:]
-        if time >= Double(clip.frameCount) { time = 0 }
+        if time >= Double(shownClip.frameCount) { setTime(0) }
         isPlaying = true
         clock.start { [weak self] seconds in
             self?.advance(by: seconds)
@@ -37,11 +58,11 @@ extension AnimationController {
     }
 
     private func advance(by seconds: Double) {
-        guard let clip else { return pause() }
-        let end = Double(clip.frameCount), next = time + seconds * Double(clip.framesPerSecond)
+        let clip = shownClip, end = Double(clip.frameCount), next = time + seconds * Double(clip.framesPerSecond)
+        sceneTime += seconds
         if next < end {
             time = next
-        } else if clip.loops {
+        } else if clip.loops || !clip.hasKeys {
             time = next.truncatingRemainder(dividingBy: end)
         } else {
             pause()

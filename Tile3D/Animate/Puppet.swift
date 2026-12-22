@@ -42,7 +42,7 @@ nonisolated extension Skeleton {
 
 /// A rigged model that is posed the way an animator thinks: lean, look, step, swing.
 ///
-/// Angles are in degrees. Forward, left and up are those of the model, no matter where it faces.
+/// It stands upright and faces positive z. Angles are in degrees.
 nonisolated struct Puppet {
     struct Leg {
         /// From the hip to the ankle.
@@ -61,8 +61,8 @@ nonisolated struct Puppet {
 
     let skeleton: Skeleton
     private(set) var poses: [Int: Pose] = [:]
-    let forward: SIMD3<Float>
-    let left: SIMD3<Float>
+    let forward = SIMD3<Float>.forward
+    let left = SIMD3<Float>.right
     /// The lowest place of the model at rest.
     let ground: Float
     let height: Float
@@ -71,11 +71,11 @@ nonisolated struct Puppet {
     /// How far the model can step, or a share of its height without legs.
     let reach: Float
 
-    init(skeleton: Skeleton, meshes: [Mesh]) {
+    /// Takes the points of the model at rest.
+    init(skeleton: Skeleton, places: [SIMD3<Float>]) {
         let skeleton = skeleton.withRoles
         self.skeleton = skeleton
-        (forward, left) = (skeleton.facing.forward, skeleton.facing.side)
-        var places = meshes.flatMap { $0.vertices.map(\.position) }
+        var places = places
         if places.isEmpty { places = skeleton.bones.flatMap { [$0.head, $0.tail] } }
         let low = places.map(\.y).min() ?? 0
         ground = low
