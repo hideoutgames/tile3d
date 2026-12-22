@@ -191,7 +191,13 @@ final class Editor {
     }
 
     func sceneFrame(camera: OrbitCamera, colors: CanvasColors, size: CGSize, isPreview: Bool) -> SceneFrame {
-        var frame = SceneFrame(project: project, camera: camera, plane: modeling.plane, isLit: CanvasSettings.shared.isLit, colors: colors)
+        let settings = CanvasSettings.shared
+        var frame = SceneFrame(
+            project: project, camera: camera, plane: mode == .model ? modeling.plane : WorkPlane(), isLit: settings.isLit, colors: colors)
+        frame.light.castsShadows = settings.showsShadows
+        frame.tileLength = activeSheet.map(project.tileLength) ?? 1
+        frame.overlay.showsGrid = settings.showsGrid && !isPreview
+        frame.showsVerticalGrid = settings.showsVerticalGrid
         if !isPreview { canvasController?.decorate(&frame, size: size) }
         if hidesTools {
             frame.overlay = SceneOverlay()
@@ -286,8 +292,11 @@ final class CanvasSettings {
     /// How far the camera turns for the same drag. 1 is normal.
     var turningSpeed = CanvasSettings.stored("canvas.turningSpeed", 1.0) { didSet { store("canvas.turningSpeed", turningSpeed) } }
     var isLit = CanvasSettings.stored("canvas.lit", true) { didSet { store("canvas.lit", isLit) } }
+    var showsShadows = CanvasSettings.stored("canvas.shadows", true) { didSet { store("canvas.shadows", showsShadows) } }
     var showsEdges = CanvasSettings.stored("canvas.edges", true) { didSet { store("canvas.edges", showsEdges) } }
     var showsGrid = CanvasSettings.stored("canvas.grid", true) { didSet { store("canvas.grid", showsGrid) } }
+    /// Grids that stand on the floor, in addition to the floor itself.
+    var showsVerticalGrid = CanvasSettings.stored("canvas.verticalGrid", false) { didSet { store("canvas.verticalGrid", showsVerticalGrid) } }
     var showsJoystick = CanvasSettings.stored("canvas.joystick", false) { didSet { store("canvas.joystick", showsJoystick) } }
     /// One finger draws like the Pencil does, and two fingers turn the view.
     var drawsWithFinger = CanvasSettings.stored("canvas.fingerDraws", false) { didSet { store("canvas.fingerDraws", drawsWithFinger) } }

@@ -1,0 +1,280 @@
+import AVFoundation
+import CoreGraphics
+import Foundation
+import ImageIO
+import simd
+import Testing
+@testable import Tile3D
+
+struct GIFTests {
+    private func frames(_ data: Data) throws -> [PixelImage] {
+        let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+        return try (0..<CGImageSourceGetCount(source)).map { index in
+            let image = try #require(CGImageSourceCreateImageAtIndex(source, index, nil))
+            var pixels = [RGBA](repeating: .clear, count: image.width * image.height)
+            pixels.withUnsafeMutableBytes { bytes in
+                let context = CGContext(
+                    data: bytes.baseAddress, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: image.width * 4,
+                    space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+                context.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
+            }
+            return PixelImage(width: image.width, height: image.height, pixels: pixels)
+        }
+    }
+
+    private func encode(_ images: [PixelImage], scale: Int = 1, hasClearPixels: Bool = false) -> Data {
+        let size = PixelSize(width: images[0].width, height: images[0].height)
+        var writer = GIFWriter(size: size, scale: scale, palette: GIFPalette(samples: images), hasClearPixels: hasClearPixels)
+        for image in images { writer.add(image, hundredths: 7) }
+        return writer.finish()
+    }
+
+    /// Enough noise to fill the table of codes several times.
+    private func noise(width: Int, height: Int, colors: Int, seed: UInt64) -> PixelImage {
+        var state = seed
+        var image = PixelImage(width: width, height: height)
+        image.edit { pixels in
+            for index in pixels.indices {
+                state = state &* 6364136223846793005 &+ 1442695040888963407
+                let value = Int(state >> 33) % colors
+                pixels[index] = RGBA(r: UInt8(value * 97 & 0xFF), g: UInt8(value * 31 & 0xFF), b: UInt8(value), a: 255)
+            }
+        }
+        return image
+    }
+
+    @Test(arguments: [1, 2, 3, 4, 5, 16, 17, 200, 255]) func fewColorsStayExact(colors: Int) throws {
+        let images = (1...3).map { noise(width: 131, height: 97, colors: colors, seed: UInt64($0)) }
+        let result = try frames(encode(images))
+        #expect(result.count == 3)
+        for (image, decoded) in zip(images, result) { #expect(image.pixels == decoded.pixels) }
+    }
+
+    @Test func everyFrameHasItsTime() throws {
+        let source = try #require(CGImageSourceCreateWithData(encode([noise(width: 8, height: 8, colors: 4, seed: 1)]) as CFData, nil))
+        let properties = try #require(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+        let gif = try #require(properties[kCGImagePropertyGIFDictionary] as? [CFString: Any])
+        #expect(gif[kCGImagePropertyGIFUnclampedDelayTime] as? Double == 0.07)
+    }
+
+    @Test func hardPixelsGrow() throws {
+        let image = noise(width: 9, height: 7, colors: 12, seed: 5)
+        let result = try frames(encode([image, noise(width: 9, height: 7, colors: 12, seed: 6)], scale: 5))
+        #expect(result[0].width == 45 && result[0].height == 35)
+        for y in 0..<35 { for x in 0..<45 { #expect(result[0][x, y] == image[x / 5, y / 5]) } }
+    }
+
+    @Test func clearPixelsStayClear() throws {
+        var first = PixelImage(width: 20, height: 20), second = first
+        for x in 2..<8 { first[x, 10] = RGBA(r: 200, g: 20, b: 20, a: 255) }
+        for x in 9..<15 { second[x, 10] = RGBA(r: 20, g: 20, b: 200, a: 255) }
+        let result = try frames(encode([first, second], hasClearPixels: true))
+        #expect(result[0].pixels == first.pixels)
+        #expect(result[1].pixels == second.pixels)
+    }
+
+    @Test func manyColorsStayClose() throws {
+        var image = PixelImage(width: 256, height: 128)
+        for y in 0..<128 { for x in 0..<256 { image[x, y] = RGBA(r: UInt8(x), g: UInt8(y * 2), b: UInt8((x + y) / 3), a: 255) } }
+        let result = try frames(encode([image]))[0]
+        let errors = zip(image.pixels, result.pixels).map { abs(Int($0.r) - Int($1.r)) + abs(Int($0.g) - Int($1.g)) + abs(Int($0.b) - Int($1.b)) }
+        #expect(errors.reduce(0, +) / errors.count < 30)
+    }
+}
+
+@MainActor
+struct RenderTests {
+    private let size = CGSize(width: 1000, height: 700)
+    private let area = CGRect(x: 40, y: 90, width: 560, height: 560)
+
+    private func makeEditor(_ project: Project) -> Editor {
+        let editor = Editor(document: ProjectDocument(project: project))
+        editor.mode = .export
+        editor.export.render = RenderSettings()
+        return editor
+    }
+
+    private func export(_ editor: Editor, _ kind: ExportKind) async throws -> URL {
+        let export = editor.export!
+        export.kind = kind
+        export.place(area, in: size)
+        try await Task.sleep(for: .milliseconds(450))
+        export.start(named: "Test")
+        while export.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(export.errorMessage == nil)
+        return try #require(export.sharedFile).url
+    }
+
+    private func moving() -> Project {
+        var project = Look.cube()
+        var clip = Clip(name: "Slide", frameCount: 12)
+        let layer = project.layers[0].id
+        clip.updateTrack(.layer(layer)) {
+            $0.setKey(Keyframe(frame: 0, pose: Pose(translation: SIMD3(-1, 0, 0)), easing: .linear))
+            $0.setKey(Keyframe(frame: 12, pose: Pose(translation: SIMD3(1, 0, 0)), easing: .linear))
+        }
+        project.clips = [clip]
+        return project
+    }
+
+    @Test func pictureHasTheChosenSize() async throws {
+        let editor = makeEditor(Look.cube())
+        editor.export.render.pictureSide = 1024
+        editor.export.render.background = .none
+        editor.export.render.shape = .landscape
+        let image = try #require(PixelImage(data: Data(contentsOf: try await export(editor, .picture))))
+        #expect(image.width == 1024 && image.height == 768)
+        #expect(image[2, 2] == .clear)
+        #expect(image[512, 384].a == 255)
+    }
+
+    @Test func pixelArtHasHardPixels() async throws {
+        let editor = makeEditor(Look.cube())
+        editor.export.render.pictureSide = 1024
+        editor.export.render.isPixelated = true
+        editor.export.render.pixelCount = 64
+        editor.export.render.hasOutline = true
+        editor.export.render.hasShadow = false
+        editor.export.render.background = .none
+        let image = try #require(PixelImage(data: Data(contentsOf: try await export(editor, .picture))))
+        #expect(image.width == 1024 && image.height == 1024)
+        for y in stride(from: 0, to: 1024, by: 16) {
+            for x in stride(from: 0, to: 1024, by: 16) {
+                let color = image[x, y]
+                #expect(color.a == 0 || color.a == 255)
+                #expect(image[x + 15, y + 15] == color)
+            }
+        }
+        #expect(image.pixels.contains(editor.export.render.outlineColor))
+    }
+
+    @Test func spriteSheetHasACellForEveryFrame() async throws {
+        let editor = makeEditor(moving())
+        editor.export.clipID = editor.project.clips[0].id
+        editor.export.render.directions = 4
+        editor.export.render.spriteFrames = 6
+        editor.export.render.spriteSide = 32
+        let url = try await export(editor, .sprites)
+        #expect(url.lastPathComponent == "Test 6x4.png")
+        let image = try #require(PixelImage(data: Data(contentsOf: url)))
+        #expect(image.width == 192 && image.height == 128)
+        var cells: Set<[RGBA]> = []
+        for row in 0..<4 {
+            for column in 0..<6 {
+                let cell = image.cropped(to: PixelRect(x: column * 32, y: row * 32, width: 32, height: 32))
+                #expect(cell.pixels.contains { $0.a == 255 })
+                cells.insert(cell.pixels)
+            }
+        }
+        // Some look the same, because a cube does from many sides.
+        #expect(cells.count > 12)
+    }
+
+    @Test func gifOfATurnRepeats() async throws {
+        let editor = makeEditor(Look.cube())
+        editor.export.render.videoFormat = .gif
+        editor.export.render.gifSide = 240
+        editor.export.render.turnSeconds = 2
+        let data = try Data(contentsOf: try await export(editor, .video))
+        let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+        #expect(CGImageSourceGetCount(source) == 50)
+        #expect(CGImageSourceCreateImageAtIndex(source, 0, nil)?.width == 240)
+    }
+
+    @Test func videoKeepsColorsAndLength() async throws {
+        let editor = makeEditor(Look.cube())
+        editor.export.render.videoSide = 720
+        editor.export.render.turnSeconds = 2
+        editor.export.render.background = .color
+        editor.export.render.plainColor = RGBA(r: 90, g: 160, b: 220, a: 255)
+        let asset = AVURLAsset(url: try await export(editor, .video))
+        #expect(try await asset.load(.duration).seconds == 2)
+        let track = try #require(try await asset.loadTracks(withMediaType: .video).first)
+        #expect(try await track.load(.naturalSize) == CGSize(width: 720, height: 720))
+        let picture = try await AVAssetImageGenerator(asset: asset).image(at: .zero).image
+        let image = PixelImage(picture), corner = image[20, 20]
+        #expect(abs(Int(corner.r) - 90) < 6 && abs(Int(corner.g) - 160) < 6 && abs(Int(corner.b) - 220) < 6)
+    }
+
+    @Test func cancellingLeavesNothingBehind() async throws {
+        let editor = makeEditor(Look.cube()), export = editor.export!
+        export.kind = .video
+        export.render.turnSeconds = 12
+        export.place(area, in: size)
+        export.start(named: "Test")
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(export.isWorking)
+        export.cancel()
+        while export.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(export.sharedFile == nil && export.errorMessage == nil && export.work == .none)
+    }
+
+    @Test func modelsGoOutInTheFormatOfTheirApp() async throws {
+        let editor = makeEditor(Look.cube())
+        for destination in ModelDestination.allCases {
+            editor.export.destination = destination
+            editor.export.sharedFile = nil
+            editor.export.start(named: "Test")
+            while editor.export.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+            let url = try #require(editor.export.sharedFile).url
+            #expect(url.pathExtension == destination.settings.format.rawValue)
+            #expect(try Data(contentsOf: url).count > 1000)
+        }
+    }
+
+    @Test func pictureHasItsOwnView() async throws {
+        let editor = makeEditor(Look.castle()), before = editor.camera
+        editor.export.kind = .picture
+        editor.export.place(area, in: size)
+        try await Task.sleep(for: .milliseconds(450))
+        #expect(editor.export.isFitted)
+        editor.camera.yaw += 1
+        let composed = editor.camera
+        editor.export.kind = .model
+        try await Task.sleep(for: .milliseconds(450))
+        #expect(editor.camera == before)
+        editor.export.kind = .picture
+        editor.export.place(area, in: size)
+        try await Task.sleep(for: .milliseconds(450))
+        #expect(editor.camera == composed)
+    }
+
+    @Test(arguments: SpriteView.allCases) func spriteViewsAreFound(view: SpriteView) async throws {
+        let editor = makeEditor(Look.castle())
+        editor.export.kind = .sprites
+        editor.export.place(area, in: size)
+        #expect(editor.export.spriteView == nil)
+        editor.export.spriteView = view
+        try await Task.sleep(for: .milliseconds(450))
+        #expect(editor.export.spriteView == view)
+        #expect(editor.export.isFitted)
+    }
+
+    @Test(arguments: [false, true]) func fittingFillsTheFrame(isOrthographic: Bool) {
+        for (low, high) in [(SIMD3<Float>(-4, 0, -1), SIMD3<Float>(4, 1, 1)), (SIMD3(2, 0, 2), SIMD3(3, 9, 3)), (SIMD3(0, 0, 0), SIMD3(0.2, 0.2, 0.2))] {
+            var camera = OrbitCamera()
+            camera.isOrthographic = isOrthographic
+            let points = Bounds(low: low, high: high).corners
+            camera.fit(points, into: area, of: size)
+            let places = points.compactMap { camera.project($0, in: size) }
+            let left = places.map(\.x).min()!, right = places.map(\.x).max()!, top = places.map(\.y).min()!, bottom = places.map(\.y).max()!
+            #expect(left > area.minX - 2 && right < area.maxX + 2 && top > area.minY - 2 && bottom < area.maxY + 2)
+            #expect(max((right - left) / area.width, (bottom - top) / area.height) > 0.98)
+        }
+    }
+
+    @Test func turningKeepsTheModelInPlace() {
+        var camera = OrbitCamera(target: SIMD3(1, 2, 3))
+        let center = SIMD3<Float>(0.5, 1, -2), before = camera.project(center, in: size)!
+        camera.turn(by: 1.3, around: center)
+        let after = camera.project(center, in: size)!
+        #expect(abs(before.x - after.x) < 0.1 && abs(before.y - after.y) < 0.1)
+    }
+
+    @Test func settingsSurviveARoundTrip() throws {
+        var settings = RenderSettings()
+        settings.background = .gradient
+        settings.sunYaw = 2
+        #expect(try JSONDecoder().decode(RenderSettings.self, from: JSONEncoder().encode(settings)) == settings)
+    }
+}

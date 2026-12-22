@@ -29,8 +29,10 @@ struct SettingsView: View {
                 }
                 Section("Canvas") {
                     Toggle("Grid", isOn: $settings.showsGrid)
+                    Toggle("Vertical Grid", isOn: $settings.showsVerticalGrid)
                     Toggle("Tile Edges", isOn: $settings.showsEdges)
                     Toggle("Light", isOn: $settings.isLit)
+                    Toggle("Shadows", isOn: $settings.showsShadows)
                 }
                 Section("About") {
                     LabeledContent("Version", value: Self.version)

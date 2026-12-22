@@ -25,6 +25,8 @@ struct ViewOptions: View {
                     row { Toggle("Mirror", isOn: Bindable(editor.modeling).isMirrored) }
                     row { Toggle("Place on Whole Tiles", isOn: $settings.placesOnCells) }
                 }
+                row { Toggle("Vertical Grid", isOn: $settings.showsVerticalGrid) }
+                row { Toggle("Shadows", isOn: $settings.showsShadows) }
                 row { Toggle("Draw with Finger", isOn: $settings.drawsWithFinger) }
                 row(isLast: true) { Toggle("Joystick", isOn: $settings.showsJoystick) }
             }

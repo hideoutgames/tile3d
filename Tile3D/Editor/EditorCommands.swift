@@ -46,6 +46,7 @@ struct EditorCommands: Commands {
             .disabled(editor == nil)
             Section {
                 Toggle("Grid", isOn: $settings.showsGrid).keyboardShortcut("'")
+                Toggle("Vertical Grid", isOn: $settings.showsVerticalGrid)
                 Toggle("Edges", isOn: $settings.showsEdges)
                 Toggle("Light", isOn: $settings.isLit)
                 Toggle("Draw with Finger", isOn: $settings.drawsWithFinger)
