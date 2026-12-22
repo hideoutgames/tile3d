@@ -99,8 +99,9 @@ final class SheetCanvasView: UIScrollView, UIScrollViewDelegate {
         let comfortable = 20 / CGFloat(sheet.tileSize)
         minimumZoomScale = fit
         maximumZoomScale = max(fit, 64 / CGFloat(sheet.tileSize), comfortable) * 2
-        zoomScale = max(fit, min(comfortable, maximumZoomScale))
+        zoomScale = max(fit, min(max(comfortable, bounds.width / size.width), maximumZoomScale))
         center()
+        contentOffset = CGPoint(x: -contentInset.left, y: -contentInset.top)
         updateLines()
     }
 

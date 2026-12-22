@@ -24,7 +24,7 @@ struct EditorView: View {
             if showsFlatSheet {
                 PixelCanvasHost(editor: editor).ignoresSafeArea()
             } else {
-                SceneCanvas(editor: editor).ignoresSafeArea()
+                SceneCanvas(editor: editor).placesDroppedObjects(editor).ignoresSafeArea()
             }
             if editor.mode == .export, editor.export.tab == .render { PictureFrame(export: editor.export) }
             if !editor.hidesTools {
@@ -34,6 +34,7 @@ struct EditorView: View {
                         .padding(.bottom, Metrics.margin)
                         .padding(.top, isNarrow ? 66 : 8)
                     if !showsFlatSheet { CanvasNavigator(editor: editor).padding(Metrics.margin) }
+                    if editor.mode == .model { CanvasTips(editor: editor).padding(.bottom, 84).frame(maxHeight: .infinity, alignment: .bottom) }
                 }
                 .transition(.opacity)
             }

@@ -76,14 +76,15 @@ final class Shelf {
     }
 }
 
-/// Projects that come with the app.
+/// Empty models that differ in their sheets.
 nonisolated enum BuiltInTemplate: String, CaseIterable, Identifiable, Sendable {
-    case colors, blocks
+    case tiles, colors, blocks
 
     var id: Self { self }
 
     var title: LocalizedStringResource {
         switch self {
+        case .tiles: "Tiles"
         case .colors: "Colors"
         case .blocks: "Blocks"
         }
@@ -91,6 +92,8 @@ nonisolated enum BuiltInTemplate: String, CaseIterable, Identifiable, Sendable {
 
     var project: Project {
         switch self {
+        case .tiles:
+            return .tileSet()
         case .colors:
             return .starter()
         case .blocks:
@@ -107,5 +110,16 @@ nonisolated enum BuiltInTemplate: String, CaseIterable, Identifiable, Sendable {
             project.pixelsPerUnit = first.tileSize
             return project
         }
+    }
+
+    /// Some blocks for the picture in the template picker.
+    @MainActor var sample: Project {
+        let places = [SIMD3<Float>(0, 0, 0), SIMD3(1, 0, 0), SIMD3(0, 0, 1), SIMD3(0, 1, 0)]
+        let tiles: [(sheet: Int, top: SIMD2<Int>, side: SIMD2<Int>)] = switch self {
+        case .tiles: [(0, SIMD2(0, 0), SIMD2(0, 1)), (0, SIMD2(3, 3), SIMD2(3, 4)), (0, SIMD2(6, 0), SIMD2(6, 1)), (0, SIMD2(0, 0), SIMD2(0, 1))]
+        case .colors: [(0, SIMD2(0, 1), SIMD2(0, 2)), (0, SIMD2(5, 1), SIMD2(5, 2)), (0, SIMD2(3, 1), SIMD2(3, 2)), (0, SIMD2(6, 1), SIMD2(6, 2))]
+        case .blocks: [(0, SIMD2(3, 1), SIMD2(3, 1)), (1, SIMD2(6, 1), SIMD2(6, 1)), (2, SIMD2(2, 1), SIMD2(2, 1)), (3, SIMD2(3, 0), SIMD2(3, 0))]
+        }
+        return .sample(project, blocks: zip(places, tiles).map { ($0, $1.sheet, $1.top, $1.side) })
     }
 }
