@@ -209,7 +209,7 @@ import Testing
         editor.updateObject(petal) { $0.origin = SIMD3(0.5, 0, 0.5) }
         try await rest()
         modeling.select(objects: [petal])
-        modeling.duplicateObjects()
+        modeling.duplicateWhole()
         try await rest()
         let copy = try #require(modeling.selection.objects.first)
         #expect(copy != petal)
@@ -219,9 +219,9 @@ import Testing
         modeling.prepare(.move(1), try #require(modeling.objectGizmo(editor.camera, Self.size)), editor.camera)
         modeling.setAmount(5, at: 0)
         try await rest()
-        modeling.duplicateObjects()
+        modeling.duplicateWhole()
         try await rest()
-        modeling.duplicateObjects()
+        modeling.duplicateWhole()
         try await rest()
         #expect(project.objects.count == 5)
         let last = project.activeObject, height = Float(15) / 16
@@ -229,7 +229,7 @@ import Testing
         let expected = simd_quatf(angle: .pi / 6, axis: .up).act(SIMD3(3.5, 0, -0.5)) + SIMD3(0.5, height, 0.5)
         #expect(last.layers[0].mesh.vertices.contains { simd_distance($0.position, expected) < 1e-3 })
         CanvasSettings.shared.repeatsMovement = false
-        modeling.duplicateObjects()
+        modeling.duplicateWhole()
         #expect(project.activeObject.bounds! == last.bounds!)
         CanvasSettings.shared.repeatsMovement = true
     }
@@ -349,7 +349,7 @@ import Testing
         let (_, second) = try await twoBoxes()
         editor.updateObject(second) { $0.origin = .zero }
         modeling.select(objects: [second])
-        modeling.mirrorObjects(axis: 0)
+        modeling.mirrorWhole(axis: 0)
         #expect(bounds(second).min == SIMD3(-5, 0, 0))
         let mesh = project.activeObject.layers[0].mesh, middle = SIMD3<Float>(-4.5, 1, 0.5)
         #expect(mesh.faces.indices.allSatisfy { dot(mesh.normal(of: $0), mesh.center(of: $0) - middle) > 0 })

@@ -224,7 +224,7 @@ private struct SelectionBar: View {
                 case .face:
                     BarButton(title: "Duplicate", symbol: "plus.square.on.square") { modeling.duplicateSelection() }
                 case .object:
-                    BarButton(title: "Duplicate", symbol: "plus.square.on.square") { modeling.duplicateObjects() }
+                    BarButton(title: "Duplicate", symbol: "plus.square.on.square") { modeling.duplicateWhole() }
                     BarButton(title: "Move Origin", symbol: "scope", isOn: modeling.movesOrigin) { modeling.movesOrigin.toggle() }
                 case .edge:
                     if modeling.canBridge { BarTextButton("Bridge") { modeling.bridgeSelection() } }
@@ -260,7 +260,7 @@ private struct SelectionBar: View {
                 Button("Invert", systemImage: "circle.lefthalf.filled") { modeling.invertSelection() }
             }
             if modeling.elementKind == .object {
-                Button("Paste", systemImage: "doc.on.clipboard") { modeling.pasteObjects() }.disabled(!modeling.canPaste)
+                Button("Paste", systemImage: "doc.on.clipboard") { modeling.paste() }.disabled(!modeling.canPaste)
             } else {
                 Toggle("Select Through", systemImage: "square.3.layers.3d", isOn: $modeling.selectsThrough)
             }
@@ -275,13 +275,16 @@ private struct SelectionBar: View {
     private var objectMenu: some View {
         Menu {
             Section {
-                Button("Copy", systemImage: "doc.on.doc") { modeling.copyObjects() }
-                Button("Paste", systemImage: "doc.on.clipboard") { modeling.pasteObjects() }.disabled(!modeling.canPaste)
+                Button("Copy", systemImage: "doc.on.doc") { modeling.copyWhole() }
+                Button("Paste", systemImage: "doc.on.clipboard") { modeling.paste() }.disabled(!modeling.canPaste)
             }
             Section {
-                mirrorMenu { modeling.mirrorObjects(axis: $0) }
+                mirrorMenu { modeling.mirrorWhole(axis: $0) }
                 if modeling.selection.objects.count > 1 {
                     Button("Join", systemImage: "arrow.triangle.merge") { modeling.joinObjects() }
+                }
+                if !modeling.selection.layers.isEmpty {
+                    Button("Move to New Object", systemImage: "cube") { modeling.moveLayerToNewObject() }
                 }
             }
             Section("Origin") {

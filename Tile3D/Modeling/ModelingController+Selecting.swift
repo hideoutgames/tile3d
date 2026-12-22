@@ -182,7 +182,8 @@ extension ModelingController {
         }
         if selectsObjects {
             objectSpots = objectSpots(touch)
-            stroke = .marquee(from: touch.location, to: touch.location, kept: selection, map: nil)
+            // A box always takes whole objects.
+            stroke = .marquee(from: touch.location, to: touch.location, kept: ModelSelection(objects: selection.objects), map: nil)
             return
         }
         let map = selectsThrough ? nil : ScreenMap(visibleLayers, active: editor.activeLayer?.id, camera: touch.camera, size: touch.size)

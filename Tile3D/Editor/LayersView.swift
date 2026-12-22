@@ -17,7 +17,7 @@ struct LayersView: View {
     var body: some View {
         VStack(spacing: 0) {
             OutlineHeader(editor: editor, canPaste: list.canPaste)
-            OutlineList(editor: editor, list: list, rows: editor.project.outline(folded: list.folded), active: editor.activeLayer?.id)
+            OutlineList(editor: editor, list: list, rows: editor.project.outline(folded: list.folded), active: editor.markedRow)
                 .mask {
                     // Rows fade out where there is more to scroll to.
                     VStack(spacing: 0) {
@@ -120,7 +120,7 @@ private struct OutlineCell: View {
 
     private func objectRow(_ object: SceneObject) -> some View {
         let isActive = object.id == editor.project.activeObjectID
-        return content(isVisible: object.isVisible, isActive: false) {
+        return content(isVisible: object.isVisible, isActive: editor.isMarked(object.id)) {
             OutlinePicture(layers: object.layers.filter(\.isVisible), sheets: editor.project.sheets, isActive: isActive)
         } name: {
             OutlineName(list: list, id: object.id, name: object.name, isStrong: true, isVisible: object.isVisible) { name in
@@ -136,7 +136,7 @@ private struct OutlineCell: View {
     }
 
     private func layerRow(_ layer: ModelLayer) -> some View {
-        let isActive = layer.id == editor.activeLayer?.id
+        let isActive = editor.isMarked(layer.id)
         return content(isVisible: layer.isVisible, isActive: isActive) {
             OutlinePicture(layers: [layer], sheets: editor.project.sheets)
         } name: {
@@ -470,8 +470,8 @@ private struct OutlineList: UIViewRepresentable {
             }
             lastTap = (item.id, .now)
             switch item {
-            case .object(let id): editor.activate(id)
-            case .layer(let id): editor.activateLayer(id)
+            case .object(let id): if editor.selectsWhole { editor.modeling.select(objects: [id]) } else { editor.activate(id) }
+            case .layer(let id): if editor.selectsWhole { editor.modeling.select(layers: [id]) } else { editor.activateLayer(id) }
             }
         }
 

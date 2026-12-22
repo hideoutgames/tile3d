@@ -65,6 +65,8 @@ final class ModelingController: CanvasController {
     var movedOrigin: SIMD3<Float>?
     @ObservationIgnored var objectSpots: [UUID: [CGPoint]] = [:]
     @ObservationIgnored var knownObject: UUID?
+    /// The layers that the selected copies were made from.
+    @ObservationIgnored var copiedLayers: Set<UUID> = []
 
     // Drawing
     let drawingPlane = DrawingPlane()
@@ -282,14 +284,18 @@ final class ModelingController: CanvasController {
 
     private func objectMenu(_ touch: CanvasTouch) -> UIMenu? {
         guard let hit = sceneHit(touch) else {
-            guard editor.canPasteObjects else { return nil }
-            return UIMenu(children: [UIAction(title: String(localized: "Paste")) { [weak self] _ in self?.pasteObjects() }])
+            guard editor.canPasteObjects || editor.canPasteLayers else { return nil }
+            return UIMenu(children: [UIAction(title: String(localized: "Paste")) { [weak self] _ in self?.paste() }])
         }
-        if !selection.objects.contains(hit.object) { select(objects: [hit.object]) }
+        if !selection.layers.isEmpty, hit.object == editor.project.activeObjectID {
+            if !movedLayers.contains(hit.layer) { select(layers: [hit.layer]) }
+        } else if !selection.objects.contains(hit.object) {
+            select(objects: [hit.object])
+        }
         return UIMenu(children: [
-            UIAction(title: String(localized: "Duplicate")) { [weak self] _ in self?.duplicateObjects() },
-            UIAction(title: String(localized: "Copy")) { [weak self] _ in self?.copyObjects() },
-            UIAction(title: String(localized: "Delete"), attributes: .destructive) { [weak self] _ in self?.deleteObjects() }
+            UIAction(title: String(localized: "Duplicate")) { [weak self] _ in self?.duplicateWhole() },
+            UIAction(title: String(localized: "Copy")) { [weak self] _ in self?.copyWhole() },
+            UIAction(title: String(localized: "Delete"), attributes: .destructive) { [weak self] _ in self?.deleteWhole() }
         ])
     }
 }

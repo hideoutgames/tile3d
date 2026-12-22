@@ -45,10 +45,8 @@ nonisolated struct SceneObject: Identifiable, Sendable {
         origin = matrix.transform(point: origin)
         let moving = Set(clips.flatMap(\.tracks).map(\.target))
         for index in layers.indices {
-            // The middle of a layer is a different one after turning, so a layer that moves on its own keeps its old one.
-            if moving.contains(.layer(layers[index].id)) { layers[index].pivot = layers[index].pivotPoint }
-            layers[index].pivot = layers[index].pivot.map(matrix.transform(point:))
-            layers[index].mesh.transform(by: matrix)
+            layers[index].transform(by: matrix, isAnimated: moving.contains(.layer(layers[index].id)))
+            layers[index].moveMemory(by: matrix)
         }
         skeleton.transform(by: matrix)
         for index in clips.indices { clips[index].transform(by: matrix) }

@@ -3,7 +3,7 @@ import simd
 
 typealias BoundingBox = (min: SIMD3<Float>, max: SIMD3<Float>)
 
-/// What it takes to draw objects as selected.
+/// What it takes to draw objects or layers as selected.
 struct ObjectShape {
     let key: [Revision]
     let points: [SIMD3<Float>]
@@ -36,7 +36,7 @@ struct OriginStroke {
     var targets: [Target]
 }
 
-/// Whole objects: selecting them, moving them and the point that they turn around.
+/// Whole objects and whole layers: selecting them, moving them and the point that they turn around.
 extension ModelingController {
     var selectsObjects: Bool { tool == .select && elementKind == .object }
 
@@ -65,16 +65,27 @@ extension ModelingController {
     /// Objects that can be selected. Locked things stay out of the way.
     private var reachableObjects: [SceneObject] { editor.project.objects.filter { $0.isVisible && $0.layers.contains { $0.isEditable && !$0.mesh.isEmpty } } }
     private var chosenObjects: [SceneObject] { editor.project.objects.filter { selection.objects.contains($0.id) } }
+    private var chosenLayers: [ModelLayer] { editor.project.layers.filter { selection.layers.contains($0.id) } }
+
+    /// Layers that a drag moves one by one. Objects move as one thing.
+    var movedLayers: Set<UUID> { selection.layers.isEmpty ? [] : editor.project.movable(selection.layers) }
 
     func tapObject(_ touch: CanvasTouch) {
-        if movesOrigin, !selection.objects.isEmpty { return placeOrigin(at: touch) }
+        if movesOrigin, !selection.isEmpty { return placeOrigin(at: touch) }
         // A tap on a handle asks for its numbers. Handles are drawn on top, so they win over whatever is behind them.
         if let gizmo = objectGizmo(touch.camera, touch.size),
            let handle = gizmo.handle(at: touch.location, camera: touch.camera, size: touch.size, isTap: true) {
             return prepare(handle, gizmo, touch.camera)
         }
         guard let hit = sceneHit(touch) else { return clearSelection() }
-        select(objects: [hit.object])
+        // One tap takes the whole object, and the next one the layer under the finger, like groups work elsewhere.
+        // With only one layer there is nothing to go into.
+        let isInside = hit.object == editor.project.activeObjectID && (!selection.layers.isEmpty || selection.objects == [hit.object])
+        if isInside, editor.project.layers.count(where: { $0.isEditable && !$0.mesh.isEmpty }) > 1 {
+            select(layers: [hit.layer])
+        } else {
+            select(objects: [hit.object])
+        }
     }
 
     /// Selects whole objects, whatever tool was active before.
@@ -83,6 +94,19 @@ extension ModelingController {
         elementKind = .object
         selection = ModelSelection(objects: objects)
         followSelection()
+    }
+
+    /// Selects layers of one object as a whole, whatever tool was active before.
+    func select(layers: Set<UUID>) {
+        guard let first = layers.first, let object = editor.project.object(ofLayer: first) else { return }
+        tool = .select
+        elementKind = .object
+        if object.id != editor.project.activeObjectID { editor.activate(object.id) }
+        editor.activeLayerID = first
+        guard selection.layers != layers else { return }
+        selection = ModelSelection(layers: layers)
+        guard let name = object.layers.first(where: { $0.id == first })?.name else { return }
+        editor.notice = Editor.Notice(text: LocalizedStringResource(stringLiteral: name), symbol: "square.3.layers.3d")
     }
 
     /// Where the points of each object are on the screen, for dragging a box over them.
@@ -129,9 +153,11 @@ extension ModelingController {
 
     /// Keeps what still exists. When another object took over, that one is selected.
     func validateObjects() {
-        let project = editor.project, active = project.activeObjectID
-        var next = ModelSelection(objects: selection.objects.filter { project.objectIndex($0) != nil })
-        if tool == .select, active != knownObject, !next.objects.contains(active) { next.objects = [active] }
+        let project = editor.project, active = project.activeObjectID, layers = Set(project.layers.map(\.id))
+        var next = ModelSelection(objects: selection.objects.filter { project.objectIndex($0) != nil }, layers: selection.layers.intersection(layers))
+        // Taking back a copy goes back to what it was made from.
+        if next.layers.isEmpty, !selection.layers.isEmpty { next.layers = copiedLayers.intersection(layers) }
+        if tool == .select, active != knownObject, next.layers.isEmpty, !next.objects.contains(active) { next.objects = [active] }
         knownObject = active
         objectMove = nil
         movedOrigin = nil
@@ -140,9 +166,10 @@ extension ModelingController {
 
     // MARK: Handles
 
-    /// What is known about the selected objects until one of them changes.
+    /// What is known about the selected objects or layers until one of them changes.
     private var objectShape: ObjectShape {
-        let layers = chosenObjects.flatMap(\.layers), key = layers.map(\.mesh.revision)
+        let moved = movedLayers
+        let layers = moved.isEmpty ? chosenObjects.flatMap(\.layers) : editor.project.layers.filter { moved.contains($0.id) }, key = layers.map(\.mesh.revision)
         if let known = cache.objectShape, known.key == key { return known }
         let shape = ObjectShape(key: key, layers: layers)
         cache.objectShape = shape
@@ -155,10 +182,10 @@ extension ModelingController {
     /// The point that sticks out farthest in some direction.
     private func tip(_ direction: SIMD3<Float>) -> SIMD3<Float>? { objectShape.points.max { dot($0, direction) < dot($1, direction) } }
 
-    /// The point that the selected objects turn around. Several share the middle between their origins.
+    /// The point that the selected objects or layers turn around. Several share the middle between their origins.
     var objectOrigin: SIMD3<Float>? {
         if let movedOrigin { return movedOrigin }
-        let origins = chosenObjects.map(\.origin)
+        let origins = chosenObjects.map(\.origin) + chosenLayers.compactMap(\.foot)
         guard let first = origins.first, origins.contains(where: { simd_distance($0, first) > 1e-4 }) else { return origins.first }
         return (origins.reduce(.zero, +) / Float(origins.count)).snapped(to: 1 / Float(editor.project.pixelsPerUnit))
     }
@@ -240,14 +267,19 @@ extension ModelingController {
         setOrigin { _ in place }
     }
 
-    private func setOrigin(_ place: (SceneObject) -> SIMD3<Float>?) {
-        let places = chosenObjects.compactMap { object in place(object).map { (object.id, $0) } }
-        guard chosenObjects.contains(where: { object in places.contains { $0.0 == object.id && $0.1 != object.origin } }) else { return }
-        editor.change { project in for (id, place) in places { project.updateObject(id) { $0.origin = place } } }
+    /// Moves the origin of objects, and of layers the point that they turn around.
+    private func setOrigin(_ place: (BoundingBox?) -> SIMD3<Float>?) {
+        let objects = chosenObjects.compactMap { object in place(object.bounds).map { (object.id, $0) } }.filter { id, place in chosenObjects.contains { $0.id == id && $0.origin != place } }
+        let layers = chosenLayers.compactMap { layer in place(layer.mesh.bounds).map { (layer.id, $0) } }.filter { id, place in chosenLayers.contains { $0.id == id && $0.pivot != place } }
+        guard !objects.isEmpty || !layers.isEmpty else { return }
+        editor.change { project in
+            for (id, place) in objects { project.updateObject(id) { $0.origin = place } }
+            for (id, place) in layers { if let index = project.layerIndex(id) { project.layers[index].pivot = place } }
+        }
     }
 
-    func moveOriginToMiddle() { setOrigin { $0.bounds.map { ($0.min + $0.max) / 2 } } }
-    func moveOriginToBottom() { setOrigin { $0.bounds.map { SIMD3(($0.min.x + $0.max.x) / 2, $0.min.y, ($0.min.z + $0.max.z) / 2) } } }
+    func moveOriginToMiddle() { setOrigin { $0.map { ($0.min + $0.max) / 2 } } }
+    func moveOriginToBottom() { setOrigin { $0.map { SIMD3(($0.min.x + $0.max.x) / 2, $0.min.y, ($0.min.z + $0.max.z) / 2) } } }
 
     /// A new object stands where its first part was placed. The first one of a scene belongs to the middle of the scene, as
     /// long as it is built around it.
@@ -262,30 +294,51 @@ extension ModelingController {
 
     // MARK: Actions
 
-    func duplicateObjects() {
-        guard !selection.objects.isEmpty else { return }
-        selection = ModelSelection(objects: editor.duplicateObjects(selection.objects))
+    func duplicateWhole() {
+        if !selection.layers.isEmpty {
+            let copies = editor.duplicateLayers(selection.layers)
+            guard !copies.isEmpty else { return }
+            copiedLayers = selection.layers
+            select(layers: copies)
+        } else if !selection.objects.isEmpty {
+            selection = ModelSelection(objects: editor.duplicateObjects(selection.objects))
+        }
     }
 
-    func copyObjects() { if !selection.objects.isEmpty { editor.copyObjects(selection.objects) } }
-
-    func pasteObjects() {
-        let pasted = editor.pasteObjects()
-        if !pasted.isEmpty { select(objects: pasted) }
+    func copyWhole() {
+        if !selection.layers.isEmpty { editor.copyLayers(selection.layers) } else if !selection.objects.isEmpty { editor.copyObjects(selection.objects) }
     }
 
-    func deleteObjects() {
-        guard !selection.objects.isEmpty else { return }
-        editor.deleteObjects(selection.objects)
+    /// Adds what is on the clipboard: objects to the scene, and layers to the active object.
+    func paste() {
+        if editor.canPasteLayers {
+            let pasted = editor.pasteLayers()
+            if !pasted.isEmpty { select(layers: pasted) }
+        } else {
+            let pasted = editor.pasteObjects()
+            if !pasted.isEmpty { select(objects: pasted) }
+        }
+    }
+
+    func deleteWhole() {
+        guard !selection.isEmpty else { return }
+        if selection.layers.isEmpty { editor.deleteObjects(selection.objects) } else { editor.deleteLayers(selection.layers) }
         // Nothing is selected afterward, so that deleting once more does no harm.
         selection = ModelSelection()
     }
 
-    func mirrorObjects(axis: Int) {
+    func mirrorWhole(axis: Int) {
         guard let origin = objectOrigin else { return }
         var scale = SIMD3<Float>.one
         scale[axis] = -1
-        editor.transformObjects(selection.objects, by: .around(origin, simd_float4x4(scale: scale)))
+        let matrix = simd_float4x4.around(origin, simd_float4x4(scale: scale))
+        if selection.layers.isEmpty { editor.transformObjects(selection.objects, by: matrix) } else { editor.transformLayers(selection.layers, by: matrix) }
+    }
+
+    func moveLayerToNewObject() {
+        guard let layer = selection.layers.first else { return }
+        editor.moveLayerToNewObject(layer)
+        select(objects: [editor.project.activeObjectID])
     }
 
     /// Makes one object out of several.
