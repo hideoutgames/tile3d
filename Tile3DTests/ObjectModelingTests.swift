@@ -84,7 +84,7 @@ import Testing
         let place: SIMD3<Float> = switch handle {
         case .move(let axis): gizmo.center + axes[axis] * 76 * unit
         case .stretch(let axis): gizmo.center - axes[axis] * 46 * unit
-        case .scale: try #require(gizmo.corner(editor.camera, Self.size))
+        case .scale: try #require(gizmo.scaleKnob(editor.camera, Self.size)).place
         default: gizmo.center
         }
         let point = screen(place)
@@ -232,6 +232,35 @@ import Testing
         modeling.duplicateWhole()
         #expect(project.activeObject.bounds! == last.bounds!)
         CanvasSettings.shared.repeatsMovement = true
+    }
+
+    /// The knob belongs to the thing that it scales, so it never floats beside it on its own.
+    @Test func theScaleKnobStaysWithTheOutline() async throws {
+        let (first, second) = try await twoBoxes()
+        modeling.select(objects: [second])
+        let points = project.activeObject.layers[0].mesh.vertices.map(\.position)
+        var isTied = false, isFree = false
+        for distance in stride(from: Float(5), through: 60, by: 2.5) {
+            for yaw in stride(from: Float(0), to: 6, by: 0.7) {
+                let camera = OrbitCamera(target: SIMD3(4.5, 1, 0.5), yaw: yaw, pitch: 0.5, distance: distance)
+                let knob = try #require(modeling.objectGizmo(camera, Self.size)?.scaleKnob(camera, Self.size))
+                #expect(points.contains(knob.tie ?? knob.place))
+                if knob.tie == nil { isFree = true } else { isTied = true }
+            }
+        }
+        #expect(isTied && isFree)
+        // While it is dragged, it follows the finger instead of changing places.
+        modeling.select(objects: [first])
+        let start = try grip(.scale), gizmo = try #require(modeling.objectGizmo(editor.camera, Self.size)), middle = screen(gizmo.center)
+        modeling.beginStroke(touch(start))
+        for share in [CGFloat(1.6), 1.1, 0.6] {
+            modeling.moveStroke(touch(CGPoint(x: middle.x + (start.x - middle.x) * share, y: middle.y + (start.y - middle.y) * share)))
+            guard case .transform(let transformation, _) = modeling.stroke else { break }
+            let place = try #require(transformation.movedGizmo.scaleKnob(editor.camera, Self.size)).place
+            let expected = gizmo.center + (try #require(gizmo.scaleKnob(editor.camera, Self.size)).place - gizmo.center) * transformation.change.scale.x
+            #expect(simd_distance(place, expected) < 1e-3)
+        }
+        modeling.cancelStroke()
     }
 
     // MARK: Numbers

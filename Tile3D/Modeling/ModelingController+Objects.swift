@@ -14,7 +14,7 @@ struct ObjectShape {
         let points = layers.flatMap { $0.mesh.vertices.map(\.position) }
         (self.key, self.points) = (key, points)
         bounds = points.first.map { (points.reduce($0, simd_min), points.reduce($0, simd_max)) }
-        contours = layers.filter(\.isVisible).map { Contour($0.mesh) }
+        contours = layers.map { Contour($0.mesh) }
     }
 }
 
@@ -151,6 +151,9 @@ extension ModelingController {
         }
     }
 
+    /// Called when layers were changed in the list. Points and tiles may be different ones now, but whole things stay selected.
+    func layersChanged() { if selectsObjects { validateObjects() } else { clearSelection() } }
+
     /// Keeps what still exists. When another object took over, that one is selected.
     func validateObjects() {
         let project = editor.project, active = project.activeObjectID, layers = Set(project.layers.map(\.id))
@@ -169,7 +172,9 @@ extension ModelingController {
     /// What is known about the selected objects or layers until one of them changes.
     private var objectShape: ObjectShape {
         let moved = movedLayers
-        let layers = moved.isEmpty ? chosenObjects.flatMap(\.layers) : editor.project.layers.filter { moved.contains($0.id) }, key = layers.map(\.mesh.revision)
+        // Only what can be seen gets an outline. Hiding a layer changes the key as well.
+        let layers = moved.isEmpty ? chosenObjects.flatMap { $0.layers.filter(\.isVisible) } : editor.project.layers.filter { moved.contains($0.id) }
+        let key = layers.map(\.mesh.revision)
         if let known = cache.objectShape, known.key == key { return known }
         let shape = ObjectShape(key: key, layers: layers)
         cache.objectShape = shape
@@ -192,7 +197,7 @@ extension ModelingController {
 
     func objectGizmo(_ camera: OrbitCamera, _ size: CGSize) -> TransformGizmo? {
         guard selectsObjects, let origin = objectOrigin, let bounds = objectBounds else { return nil }
-        var gizmo = TransformGizmo(center: origin, extent: bounds.max - bounds.min, isWhole: true, tip: tip(TransformGizmo.tipDirection(camera)))
+        var gizmo = TransformGizmo(center: origin, extent: bounds.max - bounds.min, isWhole: true, tips: TransformGizmo.tipDirections(camera).compactMap(tip))
         gizmo.onlyMoves = movesOrigin
         let isInSight = camera.project(origin, in: size).map(CGRect(origin: .zero, size: size).insetBy(dx: 24, dy: 24).contains) ?? false
         if !movesOrigin, !isInSight {
