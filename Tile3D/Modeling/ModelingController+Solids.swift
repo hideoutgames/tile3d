@@ -157,7 +157,7 @@ extension ModelingController {
     /// A roof that covers the whole top of what was touched. Nil on the ground and on anything that is not on the grid.
     private func roof(_ kind: SolidKind, _ touch: CanvasTouch) -> Solid? {
         let length = tileLength
-        guard kind.isRoof, let hit = hit(touch), hit.normal.y > 0.999, let bounds = editor.project.bounds,
+        guard kind.isRoof, let hit = sceneHit(touch), hit.normal.y > 0.999, let bounds = hit.mesh.bounds,
               hit.point.y > bounds.min.y + length / 2 else { return nil }
         let points = hit.mesh.vertices(of: hit.mesh.flatArea(around: hit.face)).map { hit.mesh.position($0) / length }
         let low = points.reduce(points[0], simd_min), high = points.reduce(points[0], simd_max), size = high - low

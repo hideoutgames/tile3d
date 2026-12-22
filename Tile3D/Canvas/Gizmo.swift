@@ -12,7 +12,7 @@ nonisolated struct Gizmo: Sendable {
         case center
     }
 
-    struct Change: Sendable {
+    struct Change: Equatable, Sendable {
         var translation = SIMD3<Float>.zero
         var axis = SIMD3<Float>.up
         var angle: Float = 0
@@ -25,6 +25,12 @@ nonisolated struct Gizmo: Sendable {
             }
             if angle != 0 { local = simd_quatf(angle: angle, axis: axis).act(local) }
             return center + local + translation
+        }
+
+        /// The same change as a matrix, along the axes of the scene.
+        func matrix(around center: SIMD3<Float>) -> simd_float4x4 {
+            simd_float4x4(translation: center + translation) * simd_float4x4(simd_quatf(angle: angle, axis: axis))
+                * simd_float4x4(scale: scale) * simd_float4x4(translation: -center)
         }
     }
 
@@ -177,14 +183,19 @@ nonisolated struct Gizmo: Sendable {
 
 // MARK: Parts of handles
 
-/// Everything that can be grabbed on the canvas is drawn from these, with a thin rim that keeps it apart from any texture.
+/// Everything that can be grabbed on the canvas is drawn from these. A thin rim and a faint one around it keep it apart
+/// from any texture, also from tiles of the same color.
 nonisolated extension SceneOverlay {
+    private static func rim(around halo: SIMD4<Float>, _ opacity: Float) -> SIMD4<Float> { SIMD4(1 - halo.x, 1 - halo.y, 1 - halo.z, 0.22 * opacity) }
+
     mutating func path(_ points: [SIMD3<Float>], _ color: SIMD4<Float>, width: Float = 4, halo: SIMD4<Float>) {
+        for index in points.indices.dropFirst() { line(points[index - 1], points[index], Self.rim(around: halo, color.w), width: width + 5.5, onTop: true) }
         for index in points.indices.dropFirst() { line(points[index - 1], points[index], halo.opacity(color.w), width: width + 3, onTop: true) }
         for index in points.indices.dropFirst() { line(points[index - 1], points[index], color, width: width, onTop: true) }
     }
 
     mutating func knob(_ place: SIMD3<Float>, _ color: SIMD4<Float>, size: Float, halo: SIMD4<Float>) {
+        point(place, Self.rim(around: halo, color.w), size: size + 6.5, onTop: true)
         point(place, color, size: size + 4, border: halo.opacity(color.w), borderWidth: 2, onTop: true)
     }
 
@@ -193,7 +204,7 @@ nonisolated extension SceneOverlay {
                         width: Float = 4, head: Float = 20, halo: SIMD4<Float>) {
         let along = (end - start).normalizedOrZero * unit
         let across = cross(along, camera.directionToViewer(from: end)).normalizedOrZero * unit
-        for (grow, color) in [(Float(1.6), halo.opacity(color.w)), (0, color)] {
+        for (grow, color) in [(Float(3), Self.rim(around: halo, color.w)), (1.8, halo.opacity(color.w)), (0, color)] {
             let half = width / 2 + grow, wing = head * 0.48 + grow * 1.5
             // The round end at the start, the shaft and the head.
             let round = (0...8).map { step -> SIMD3<Float> in

@@ -11,7 +11,7 @@ struct ModelBar: View {
         GlassEffectContainer(spacing: 12) {
             HStack(spacing: 12) {
                 switch modeling.tool {
-                case .select: SelectionBar(editor: editor, modeling: modeling)
+                case .select: SelectionBar(editor: editor, modeling: modeling, isNarrow: room < 760)
                 case .draw:
                     DirectionPicker(modeling: modeling)
                     HeightStepper(modeling: modeling)
@@ -188,11 +188,12 @@ struct BarTextButton: View {
 private struct SelectionBar: View {
     let editor: Editor
     @Bindable var modeling: ModelingController
+    let isNarrow: Bool
 
     var body: some View {
         GlassPicker(
-            title: "Select", items: ElementKind.allCases.map { ToolItem(value: $0, title: $0.title, symbol: "") },
-            selection: $modeling.elementKind)
+            title: "Select", items: ElementKind.allCases.map { ToolItem(value: $0, title: $0.title, symbol: $0.symbol) },
+            selection: $modeling.elementKind, usesSymbols: isNarrow)
         selectMenu.glassBar()
 
         if !modeling.selection.isEmpty {
@@ -203,9 +204,9 @@ private struct SelectionBar: View {
                 switch modeling.elementKind {
                 case .face:
                     BarButton(title: "Duplicate", symbol: "plus.square.on.square") { modeling.duplicateSelection() }
-                    if modeling.canRepeat {
-                        BarButton(title: "Repeat", symbol: "repeat") { modeling.repeatCopy() }
-                    }
+                case .object:
+                    BarButton(title: "Duplicate", symbol: "plus.square.on.square") { modeling.duplicateObjects() }
+                    BarButton(title: "Move Origin", symbol: "scope", isOn: modeling.movesOrigin) { modeling.movesOrigin.toggle() }
                 case .edge:
                     if modeling.canBridge { BarTextButton("Bridge") { modeling.bridgeSelection() } }
                     if modeling.canFill { BarTextButton("Fill") { modeling.fillSelection() } }
@@ -214,7 +215,7 @@ private struct SelectionBar: View {
                     if modeling.selection.points.count > 1 { BarTextButton("Merge") { modeling.mergeSelection() } }
                 }
                 BarButton(title: "Delete", symbol: "trash") { modeling.deleteSelection() }
-                moreMenu
+                if modeling.elementKind == .object { objectMenu } else { moreMenu }
             }
             .glassBar()
         }
@@ -223,7 +224,7 @@ private struct SelectionBar: View {
 
     private var selectMenu: some View {
         Menu {
-            if !modeling.selection.isEmpty {
+            if !modeling.selection.isEmpty, modeling.elementKind != .object {
                 Section {
                     Button("Connected", systemImage: "point.3.connected.trianglepath.dotted") { modeling.selectConnected() }
                     if modeling.elementKind != .point {
@@ -240,23 +241,55 @@ private struct SelectionBar: View {
                 Button("All", systemImage: "checkmark.circle") { modeling.selectAll() }
                 Button("Invert", systemImage: "circle.lefthalf.filled") { modeling.invertSelection() }
             }
-            Toggle("Select Through", systemImage: "square.3.layers.3d", isOn: $modeling.selectsThrough)
+            if modeling.elementKind == .object {
+                Button("Paste", systemImage: "doc.on.clipboard") { modeling.pasteObjects() }.disabled(!editor.canPasteObjects)
+            } else {
+                Toggle("Select Through", systemImage: "square.3.layers.3d", isOn: $modeling.selectsThrough)
+            }
         } label: {
-            BarSymbol(symbol: "square.dashed", isOn: modeling.selectsThrough)
+            BarSymbol(symbol: "square.dashed", isOn: modeling.selectsThrough && modeling.elementKind != .object)
         }
         .menuOrder(.fixed)
         .buttonStyle(.plain)
         .accessibilityLabel("Extend Selection")
     }
 
+    private var objectMenu: some View {
+        Menu {
+            Section {
+                Button("Copy", systemImage: "doc.on.doc") { modeling.copyObjects() }
+                Button("Paste", systemImage: "doc.on.clipboard") { modeling.pasteObjects() }.disabled(!editor.canPasteObjects)
+            }
+            Section {
+                mirrorMenu { modeling.mirrorObjects(axis: $0) }
+                if modeling.selection.objects.count > 1 {
+                    Button("Join", systemImage: "arrow.triangle.merge") { modeling.joinObjects() }
+                }
+            }
+            Section("Origin") {
+                Button("To Middle", systemImage: "dot.square") { modeling.moveOriginToMiddle() }
+                Button("To Bottom", systemImage: "arrow.down.to.line") { modeling.moveOriginToBottom() }
+            }
+        } label: {
+            BarSymbol(symbol: "ellipsis")
+        }
+        .menuOrder(.fixed)
+        .buttonStyle(.plain)
+        .accessibilityLabel("More")
+    }
+
+    private func mirrorMenu(_ mirror: @escaping (Int) -> Void) -> some View {
+        Menu("Mirror", systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right") {
+            Button("Left to Right") { mirror(0) }
+            Button("Top to Bottom") { mirror(1) }
+            Button("Front to Back") { mirror(2) }
+        }
+    }
+
     private var moreMenu: some View {
         Menu {
             if modeling.elementKind == .face {
-                Menu("Mirror", systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right") {
-                    Button("Left to Right") { modeling.mirrorSelection(axis: 0) }
-                    Button("Top to Bottom") { modeling.mirrorSelection(axis: 1) }
-                    Button("Front to Back") { modeling.mirrorSelection(axis: 2) }
-                }
+                mirrorMenu { modeling.mirrorSelection(axis: $0) }
                 Button("Flip Direction", systemImage: "arrow.up.arrow.down") { modeling.flipSelection() }
             } else {
                 Button("Merge", systemImage: "arrow.triangle.merge") { modeling.mergeSelection() }
@@ -265,6 +298,7 @@ private struct SelectionBar: View {
             Button("Snap to Grid", systemImage: "grid") { modeling.snapSelection() }
             if modeling.elementKind == .face {
                 Button("Move to New Layer", systemImage: "square.3.layers.3d.top.filled") { modeling.moveSelectionToNewLayer() }
+                Button("Move to New Object", systemImage: "cube") { modeling.moveSelectionToNewObject() }
             }
         } label: {
             BarSymbol(symbol: "ellipsis")

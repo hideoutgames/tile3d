@@ -1,0 +1,116 @@
+import Foundation
+import simd
+
+/// What a handle does to something, and how far it went. The numbers of the last one can still be typed.
+struct Transformation {
+    enum Subject {
+        case points(in: Mesh, [Int], faces: [Int])
+        /// Something new that grows out of the selection.
+        case pull(MeshPull)
+        case objects(Set<UUID>)
+    }
+
+    enum Unit { case pixels, degrees, percent }
+
+    /// One number of the change. It has no axis when it belongs to all of them, or to a direction without a name.
+    struct Amount: Equatable {
+        var axis: Int?
+        var value: Double
+        var unit: Unit
+
+        var text: String {
+            let number = value.formatted(.number.precision(.fractionLength(0...1)))
+            return switch unit {
+            case .pixels: "\(number) px"
+            case .degrees: "\(number)°"
+            case .percent: "\(number) %"
+            }
+        }
+    }
+
+    let subject: Subject
+    let handle: TransformGizmo.Handle
+    let gizmo: TransformGizmo
+    /// The axes that sliding goes along.
+    let plane: [Int]
+    let pixelsPerUnit: Float
+    /// How a copy had been moved before this.
+    let earlier: simd_float4x4?
+    var change = Gizmo.Change()
+    /// The point that stays where it is.
+    var center: SIMD3<Float>
+    /// The step of the editor that made this change.
+    var step = 0
+
+    init(_ subject: Subject, _ handle: TransformGizmo.Handle, _ gizmo: TransformGizmo, _ camera: OrbitCamera, pixelsPerUnit: Int, earlier: simd_float4x4? = nil) {
+        (self.subject, self.gizmo, center, self.earlier) = (subject, gizmo, gizmo.center, earlier)
+        // Without any size there is nothing to stretch, so the knob only moves.
+        if case .stretch(let axis) = handle, gizmo.extent[axis] <= 1e-3 { self.handle = .move(axis) } else { self.handle = handle }
+        plane = (0..<3).filter { $0 != gizmo.facingPlane(camera) }
+        self.pixelsPerUnit = Float(pixelsPerUnit)
+    }
+
+    var isApplied: Bool { change != Gizmo.Change() }
+    var matrix: simd_float4x4 { change.matrix(around: center) }
+
+    /// The handles where they are now.
+    var movedGizmo: TransformGizmo {
+        var gizmo = gizmo
+        gizmo.center += change.translation
+        if case .turn = handle {} else { gizmo.tip = gizmo.tip.map { matrix.transform(point: $0) } }
+        return gizmo
+    }
+
+    // MARK: Amounts
+
+    private func pixels(_ distance: Float) -> Double { (Double(distance * pixelsPerUnit) * 1000).rounded() / 1000 }
+
+    var amounts: [Amount] {
+        switch handle {
+        case .move(let axis): [Amount(axis: axis, value: pixels(change.translation[axis]), unit: .pixels)]
+        case .slide: plane.map { Amount(axis: $0, value: pixels(change.translation[$0]), unit: .pixels) }
+        case .pull(let index): [Amount(value: pixels(dot(change.translation, gizmo.pulls[index])), unit: .pixels)]
+        case .turn(let axis): [Amount(axis: axis, value: (Double(change.angle) * 180_000 / .pi).rounded() / 1000, unit: .degrees)]
+        case .stretch(let axis): [Amount(axis: axis, value: pixels(gizmo.extent[axis] * change.scale[axis]), unit: .pixels)]
+        case .scale: [Amount(value: (Double(change.scale.x) * 100_000).rounded() / 1000, unit: .percent)]
+        }
+    }
+
+    mutating func set(_ value: Double, at index: Int) {
+        let distance = Float(value) / pixelsPerUnit
+        switch handle {
+        case .move(let axis): change.translation[axis] = distance
+        case .slide: change.translation[plane[index]] = distance
+        case .pull(let index): change.translation = gizmo.pulls[index] * distance
+        case .turn(let axis):
+            change.axis = .zero
+            change.axis[axis] = 1
+            change.angle = Float(value * .pi / 180)
+        case .stretch(let axis):
+            change.scale[axis] = max(distance, 1 / pixelsPerUnit) / gizmo.extent[axis]
+            if !gizmo.isWhole { center[axis] = gizmo.center[axis] + gizmo.extent[axis] / 2 }
+        case .scale: change.scale = SIMD3(repeating: Float(max(value, 1) / 100))
+        }
+        // Nothing at all is the same change, whatever it goes around.
+        if change.angle == 0 { change.axis = .up }
+    }
+
+    /// What is shown during a drag. Sliding leaves out directions that did not change.
+    var label: String {
+        let amounts = amounts, changed = amounts.filter { $0.value != 0 }
+        return (changed.isEmpty ? Array(amounts.prefix(1)) : changed)
+            .map { amount in amount.axis.map { "\(["X", "Y", "Z"][$0]) \(amount.text)" } ?? amount.text }.joined(separator: "  ")
+    }
+
+    // MARK: Dragging
+
+    /// Follows a finger from one ray to another.
+    mutating func follow(from start: Ray, to current: Ray, camera: OrbitCamera, step: Float, turn: Float) {
+        (change, center) = gizmo.change(handle, from: start, to: current, camera: camera, step: step, turn: turn)
+        if change.angle == 0 { change.axis = .up }
+        // A single point lands on the grid itself, wherever it was before.
+        guard case .points(let mesh, let points, _) = subject, points.count == 1, step > 0 else { return }
+        let place = mesh.position(points[0]), target = (place + change.translation).snapped(to: step)
+        for axis in 0..<3 where change.translation[axis] != 0 { change.translation[axis] = target[axis] - place[axis] }
+    }
+}

@@ -4,7 +4,7 @@ import SwiftUI
 struct ModelingView: View {
     let editor: Editor
     @Bindable var modeling: ModelingController
-    @State private var height: CGFloat = 800
+    @State private var size = CGSize(width: 1000, height: 800)
 
     init(editor: Editor) {
         self.editor = editor
@@ -19,6 +19,18 @@ struct ModelingView: View {
     }
 
     private var showsTiles: Bool { modeling.tool.usesBrush || modeling.editsTexture }
+    private var isNarrow: Bool { size.width < 1000 }
+
+    /// For a connected keyboard. The menu bar has the ones that work in several modes.
+    private var shortcuts: some View {
+        Group {
+            Button("Copy") { modeling.copyObjects() }.keyboardShortcut("c").disabled(!modeling.selectsObjects)
+            Button("Paste") { modeling.pasteObjects() }.keyboardShortcut("v")
+            Button("Select All") { modeling.selectAll() }.keyboardShortcut("a")
+        }
+        .opacity(0)
+        .accessibilityHidden(true)
+    }
 
     var body: some View {
         ZStack {
@@ -28,15 +40,20 @@ struct ModelingView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
 
             if showsTiles {
-                TilePanel(editor: editor, modeling: modeling, maxHeight: max(height * 0.5, 160))
+                TilePanel(editor: editor, modeling: modeling, maxHeight: max(size.height * 0.5, 160))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
 
             ModelBar(editor: editor, modeling: modeling)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+
+            AmountBar(modeling: modeling)
+                .padding(.trailing, showsTiles && isNarrow ? Metrics.panelWidth + 12 : 0)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
+        .background { shortcuts }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .animation(.snappy(duration: 0.25), value: modeling.tool)
         .animation(.snappy(duration: 0.25), value: showsTiles)
     }

@@ -5,11 +5,15 @@ import simd
 /// Selected tiles also get a large arrow that pulls them out of the surface and builds sides around them, and outer
 /// edges get two: one that continues the surface and one that raises a wall. The knob behind such an arrow only moves
 /// the selection, which stretches what it belongs to.
+///
+/// Whole objects are held at their origin, which they turn and stretch around. A knob on their outline scales them evenly.
 nonisolated struct TransformGizmo: Sendable {
     enum Handle: Equatable, Sendable {
         case move(Int)
         case turn(Int)
         case stretch(Int)
+        /// In all directions alike.
+        case scale
         /// Along the plane that faces the viewer most.
         case slide
         /// Builds something new along one of the directions for it.
@@ -21,6 +25,12 @@ nonisolated struct TransformGizmo: Sendable {
     var extent: SIMD3<Float>
     /// The directions in which something new can grow out of the selection.
     var pulls: [SIMD3<Float>] = []
+    /// Whole objects keep their origin where it is. Parts of a model keep the side across from the finger.
+    var isWhole = false
+    /// The point of whole objects that sticks out to the upper right, where they can be scaled.
+    var tip: SIMD3<Float>?
+    /// Leaves out everything that depends on the center, for a center that is not the one to turn around.
+    var onlyMoves = false
 
     private static let axes: [SIMD3<Float>] = [.right, .up, .forward]
     private static let arm: Float = 76
@@ -41,11 +51,22 @@ nonisolated struct TransformGizmo: Sendable {
     private func moves(along axis: Int, _ camera: OrbitCamera) -> Bool { isVisible(Self.axes[axis], camera) && pull(along: axis) == nil }
 
     private func stretches(along axis: Int, _ camera: OrbitCamera) -> Bool {
-        (extent[axis] > 1e-3 || pull(along: axis) != nil) && isVisible(Self.axes[axis], camera)
+        !onlyMoves && (extent[axis] > 1e-3 || pull(along: axis) != nil) && isVisible(Self.axes[axis], camera)
     }
 
     /// Points that do not have any size look the same after turning.
-    private var turns: Bool { extent.max() > 1e-3 }
+    private var turns: Bool { !onlyMoves && extent.max() > 1e-3 }
+
+    static func tipDirection(_ camera: OrbitCamera) -> SIMD3<Float> { camera.right * 0.8 + camera.up * 0.6 }
+
+    /// Where the knob for scaling is: on the tip, or beside the other handles when that is too close to them or out of sight.
+    func corner(_ camera: OrbitCamera, _ size: CGSize) -> SIMD3<Float>? {
+        guard !onlyMoves, let tip, let middle = camera.project(center, in: size) else { return nil }
+        let isInReach = camera.project(tip, in: size).map { place in
+            CGRect(origin: .zero, size: size).insetBy(dx: 24, dy: 24).contains(place) && hypot(place.x - middle.x, place.y - middle.y) > 118
+        } ?? false
+        return isInReach ? tip : center + Self.tipDirection(camera) * 132 * camera.unitsPerPoint(at: center, in: size)
+    }
 
     /// The quarter of a ring in front, between the two directions that point toward the viewer.
     private func arc(_ axis: Int, unit: Float, camera: OrbitCamera) -> [SIMD3<Float>] {
@@ -89,6 +110,7 @@ nonisolated struct TransformGizmo: Sendable {
                 for point in arc(axis, unit: unit, camera: camera) { consider(.turn(axis), gap(point), reach: 22) }
             }
         }
+        if let corner = corner(camera, size) { consider(.scale, gap(corner)) }
         consider(.slide, gap(center), reach: 24)
         return best?.handle
     }
@@ -121,6 +143,9 @@ nonisolated struct TransformGizmo: Sendable {
                 from: center + pull * 14 * unit, to: center + pull * (Self.arm + 6) * unit, unit: unit, camera: camera,
                 colors.selection, width: 7, head: 28, halo: halo)
         }
+        if let corner = corner(camera, size), isShown(.scale) {
+            overlay.point(corner, .white, size: 19, border: colors.selection, borderWidth: 3.5, onTop: true)
+        }
         if isShown(.slide) { overlay.knob(center, .white, size: 15, halo: halo) }
     }
 
@@ -146,23 +171,35 @@ nonisolated struct TransformGizmo: Sendable {
         case .stretch(let index) where extent[index] <= 1e-3:
             return (Gizmo(mode: .move, center: center).change(.axis(index), from: start, to: current, camera: camera, step: step), center)
         case .stretch(let index):
-            // The side with the knob follows the finger and the other one stays.
+            // The side with the knob follows the finger and the other one stays. Objects keep their origin instead.
             let axis = Self.axes[index]
             var change = Gizmo.Change(), fixed = center
-            fixed[index] += extent[index] / 2
+            if !isWhole { fixed[index] += extent[index] / 2 }
             guard let a = start.parameter(alongAxis: axis, through: center), let b = current.parameter(alongAxis: axis, through: center) else { return (change, fixed) }
             var length = extent[index] - (b - a)
             if step > 0 { length = max((length / step).rounded() * step, step) }
             change.scale[index] = max(length, 1e-3) / extent[index]
             return (change, fixed)
+        case .scale:
+            var change = Gizmo.Change()
+            guard let a = start.distance(toPlaneAt: center, normal: camera.back), let b = current.distance(toPlaneAt: center, normal: camera.back) else { return (change, center) }
+            let way = start.point(at: a) - center, longest = extent.max()
+            var factor = max(dot(current.point(at: b) - center, way) / max(dot(way, way), 1e-6), 0.01)
+            if step > 0, longest > 1e-3 {
+                // The longest side stays on the grid, but small things can still become a little larger.
+                let unit = min(step, longest / 4)
+                factor = max((longest * factor / unit).rounded(), 1) * unit / longest
+            }
+            change.scale = SIMD3(repeating: factor)
+            return (change, center)
         case .pull(let index):
             return (Gizmo.Change(translation: pulls[index] * distance(ofPull: index, from: start, to: current)), center)
         }
     }
 
     /// The axis that looks at the viewer most. The floor wins early, because most things stand on it.
-    private func facingPlane(_ camera: OrbitCamera) -> Int {
-        let facing = simd_abs(camera.directionToViewer(from: center)) * SIMD3(1, 1.9, 1)
+    func facingPlane(_ camera: OrbitCamera) -> Int {
+        let facing = simd_abs(camera.directionToViewer(from: center)) * SIMD3(1, isWhole ? 4 : 1.9, 1)
         return facing.y == facing.max() ? 1 : facing.x > facing.z ? 0 : 2
     }
 }

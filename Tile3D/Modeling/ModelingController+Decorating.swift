@@ -3,11 +3,11 @@ import simd
 
 extension ModelingController {
     func decorate(_ frame: inout SceneFrame, size: CGSize) {
+        canvasSize = size
         frame.plane = WorkPlane()
         if tool.places {
             drawingPlane.follow(
                 frame.camera, size: size, tile: tileLength, fingers: { [weak editor] in editor?.canvasFingers ?? 0 }, isBusy: { [weak self] in self?.isDrawing ?? false })
-            canvasSize = size
             frame.plane = plane
             frame.planeOpacity = drawingPlane.opacity
             frame.fadingPlane = drawingPlane.leaving
@@ -19,9 +19,10 @@ extension ModelingController {
         frame.edgeOpacity = settings.showsEdges ? 0.14 : 0
 
         if tool == .select, let layer = editor.activeLayer, layer.isVisible {
-            if elementKind != .face { frame.edgeOpacity = 0.4 }
-            addSelection(of: layer.mesh, to: &frame)
+            if elementKind == .point || elementKind == .edge { frame.edgeOpacity = 0.4 }
+            if elementKind != .object { addSelection(of: layer.mesh, to: &frame) }
         }
+        if selectsObjects { drawObjects(into: &frame) }
         drawPreview(into: &frame)
         drawSolidHandles(into: &frame, size: size)
         if case .marquee(let from, let to, _, _) = stroke { drawMarquee(from, to, size: size, into: &frame) }
@@ -49,6 +50,9 @@ extension ModelingController {
             for edge in mesh.faces[face].edges { sides[edge, default: 0] += 1 }
         }
         // The outline of the whole selection is strong, and the lines between its tiles are only hinted at.
+        for (edge, count) in sides where count == 1 {
+            overlay.line(mesh.position(edge.a), mesh.position(edge.b), colors.halo.opacity(0.7), width: 5.5)
+        }
         for (edge, count) in sides {
             let a = mesh.position(edge.a), b = mesh.position(edge.b)
             overlay.line(a, b, count == 1 ? color : color.opacity(0.35), width: count == 1 ? 3 : 1)
@@ -69,19 +73,56 @@ extension ModelingController {
         }
     }
 
+    // MARK: Objects
+
+    /// Draws a line around selected objects, and shows them where they are being dragged.
+    private func drawObjects(into frame: inout SceneFrame) {
+        let colors = frame.colors, move = objectMove ?? .identity
+        if let objectMove { for id in selection.objects { frame.objectTransforms[id] = objectMove } }
+        for contour in objectContours {
+            for (start, end) in contour.lines(frame.camera, moved: move) {
+                frame.overlay.line(start, end, colors.selection, width: 3.5)
+                // Hidden parts shine through a little.
+                frame.overlay.line(start, end, colors.selection.opacity(0.3), width: 2, onTop: true)
+            }
+        }
+        guard let origin = objectOrigin, let bounds = objectBounds else { return }
+        if any(origin .< bounds.min - 0.01) || any(origin .> bounds.max + 0.01) {
+            // An origin on its own needs something that shows where it belongs.
+            let middle = move.transform(point: (bounds.min + bounds.max) / 2), start = move.transform(point: origin)
+            frame.overlay.line(isTurning ? origin : start, middle, colors.selection.opacity(0.5), width: 1.5, onTop: true)
+        }
+        guard movesOrigin else { return }
+        for object in editor.project.objects where object.isVisible {
+            guard let box = object.bounds else { continue }
+            frame.overlay.point((box.min + box.max) / 2, .white, size: 9, border: colors.selection, borderWidth: 2, onTop: true)
+        }
+        let unit = frame.camera.unitsPerPoint(at: origin, in: canvasSize)
+        let ring = (0...32).map { step -> SIMD3<Float> in
+            let angle = Float(step) / 32 * 2 * .pi
+            return origin + (frame.camera.right * cos(angle) + frame.camera.up * sin(angle)) * 17 * unit
+        }
+        frame.overlay.path(ring, colors.selection, width: 3, halo: colors.halo)
+    }
+
+    private var isTurning: Bool {
+        if case .transform(let transformation, _) = stroke, case .turn = transformation.handle { return true }
+        return false
+    }
+
     // MARK: Handles
 
     private func drawGizmo(into frame: inout SceneFrame, size: CGSize) {
-        var active: TransformGizmo.Handle?, shown = gizmo
+        var active: TransformGizmo.Handle?, shown = handles(frame.camera, size)
         switch stroke {
-        case .gizmo(let handle, let start, _, _, _, _):
-            active = handle
+        case .transform(let transformation, _):
+            active = transformation.handle
             // The middle of a selection wanders while it turns, but what it turns around does not.
-            if case .turn = handle { shown = start }
-        case .pull(let index, var start, _, _):
-            active = .pull(index)
-            start.center += currentMove.translation
-            shown = start
+            switch transformation.handle {
+            case .turn, .pull: shown = transformation.movedGizmo
+            default: if selectsObjects { shown = transformation.movedGizmo }
+            }
+        case .origin(let moving): active = moving.handle
         case .none: break
         default: return
         }
@@ -113,10 +154,10 @@ extension ModelingController {
             frame.overlay.preview = mesh
             for edge in mesh.uniqueEdges { frame.overlay.line(mesh.position(edge.a), mesh.position(edge.b), accent.opacity(0.7), width: 1.5) }
         case .face(let layer, let face):
-            guard let index = editor.project.layerIndex(layer), face < editor.project.layers[index].mesh.faces.count else { return }
+            guard let mesh = editor.project.allLayers.first(where: { $0.id == layer })?.mesh, face < mesh.faces.count else { return }
             var color = accent
             if case .clear = tool { color = frame.colors.red }
-            frame.overlay.outline(editor.project.layers[index].mesh.positions(of: face), color, width: 3)
+            frame.overlay.outline(mesh.positions(of: face), color, width: 3)
         case .cut(let layer, let cut):
             guard let mesh = editor.project.layerIndex(layer).map({ editor.project.layers[$0].mesh }) else { return }
             let line = cut.path.map { (cut.position(on: $0.0, in: mesh), cut.position(on: $0.1, in: mesh)) }
