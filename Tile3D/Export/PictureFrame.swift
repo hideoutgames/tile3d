@@ -19,7 +19,7 @@ struct PictureFrame: View {
                     .fill(.black.opacity(0.3))
                     .mask { Rectangle().overlay { frame(area).blendMode(.destinationOut) }.compositingGroup() }
                 frame(area).opacity(0).overlay { Rectangle().stroke(.white, lineWidth: 1).frame(width: area.width, height: area.height).position(x: area.midX, y: area.midY) }
-                TimelineView(.animation(minimumInterval: 1 / export.plan.framesPerSecond, paused: !export.isPlaying)) { context in
+                TimelineView(.animation(minimumInterval: 1 / export.playbackRate, paused: !export.isPlaying)) { context in
                     Color.clear.onChange(of: context.date) { export.play(at: context.date) }
                 }
             }

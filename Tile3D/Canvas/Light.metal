@@ -69,10 +69,7 @@ fragment float4 occlusionFragment(FullscreenVaryings in [[stage_in]],
     float3 place = surface.a > 0.5 ? placeAt(view, in.position.xy, depth) : groundAt(view, in.position.xy, light);
 
     // Sixteen neighbors look in different directions. The blur that follows brings their answers together.
-    constexpr float pattern[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
-    uint2 cell = pixel & 3;
-    float turn = (pattern[cell.y * 4 + cell.x] + 0.5) / 16;
-    float jitter = (pattern[cell.x * 4 + (3 - cell.y)] + 0.5) / 16;
+    float turn = spread(pixel), jitter = spread(uint2(3 - (pixel.y & 3), pixel.x));
 
     float unit = unitsPerPixel(view, depth);
     float reach = min(light.occlusionRadius / unit, view.farthest);
@@ -265,9 +262,7 @@ struct GradientUniforms {
 fragment float4 gradientFragment(FullscreenVaryings in [[stage_in]], constant GradientUniforms &gradient [[buffer(0)]]) {
     float share = in.position.y / gradient.height, noise = dither(in.position.xy);
     if (gradient.tones > 0) {
-        constexpr float pattern[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
-        uint2 cell = uint2(in.position.xy) & 3;
-        share = saturate(floor(share * gradient.tones + (pattern[cell.y * 4 + cell.x] + 0.5) / 16) / gradient.tones);
+        share = saturate(floor(share * gradient.tones + spread(uint2(in.position.xy))) / gradient.tones);
         noise = 0;
     }
     float4 color = mix(gradient.top, gradient.bottom, share);

@@ -12,7 +12,7 @@ Every project starts with a sheet of tiles, or with one of your own. Place tiles
 * **Pixel** draws tile sheets, with layers, a palette and a live view of the model. It can also paint right on the model.
 * **Rig** adds bones and paints weights. Models work without a rig.
 * **Animate** poses the model and sets keyframes on a timeline.
-* **Export** writes GLB and FBX files, and renders large pictures with a transparent background.
+* **Export** writes GLB and FBX files for Blender, Godot, Unity, Unreal Engine and Haptic, and renders pictures, videos, GIFs and sprite sheets.
 
 ## Starting
 

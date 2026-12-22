@@ -40,16 +40,20 @@ nonisolated struct SceneOverlay {
     /// Bone whose weights are shown as colors.
     var weightBone: Int?
 
+    /// A line that starts where the last one ended joins it, so that see through paths have no dots at their corners.
     mutating func line(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ color: SIMD4<Float>, width: Float = 2, onTop: Bool = false) {
-        let line = LineInstance(start: a, end: b, color: color, width: width)
-        if onTop { topLines.append(line) } else { lines.append(line) }
+        let last = onTop ? topLines.last : lines.last
+        add(LineInstance(start: a, end: b, color: color, width: width, continues: last?.end == a && last?.color == color ? 1 : 0), onTop: onTop)
     }
 
     mutating func outline(_ points: [SIMD3<Float>], _ color: SIMD4<Float>, width: Float = 2, onTop: Bool = false) {
         for index in points.indices {
-            let line = LineInstance(start: points[index], end: points[(index + 1) % points.count], color: color, width: width, continues: 1)
-            if onTop { topLines.append(line) } else { lines.append(line) }
+            add(LineInstance(start: points[index], end: points[(index + 1) % points.count], color: color, width: width, continues: 1), onTop: onTop)
         }
+    }
+
+    private mutating func add(_ line: LineInstance, onTop: Bool) {
+        if onTop { topLines.append(line) } else { lines.append(line) }
     }
 
     mutating func fill(_ points: [SIMD3<Float>], _ color: SIMD4<Float>, onTop: Bool = false) {

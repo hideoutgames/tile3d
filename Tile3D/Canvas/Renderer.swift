@@ -26,6 +26,7 @@ private nonisolated struct MeshUniforms {
     var depthBias: Float = 0
     var isGrounded: Float = 0
     var lastLevel: Float = 0
+    var hasGlass: Int32 = 0
 }
 
 private nonisolated struct GridUniforms {
@@ -33,16 +34,17 @@ private nonisolated struct GridUniforms {
     var right: SIMD4<Float>
     var up: SIMD4<Float>
     var center: SIMD4<Float>
-    var viewer: SIMD4<Float>
+    var focus: SIMD4<Float>
     var lineColor: SIMD4<Float>
     var rightColor = SIMD4<Float>.zero
     var upColor = SIMD4<Float>.zero
+    var paneColor = SIMD4<Float>.zero
     var extent: Float
-    var fog: Float
+    var reach: Float
     var axisLength: Float
     var tilesPerUnit: Float
     var stepsPerUnit: Float = 0
-    var isWall: Float = 0
+    var belowFloor: Float = 1
 }
 
 private nonisolated struct BackdropUniforms {
@@ -69,11 +71,12 @@ final class Renderer {
     var layerTarget: ModelLayerTarget?
     private var framedPicture: MTLTexture?
 
-    private struct CachedMesh {
-        var revision: Revision
+    private struct MeshKey: Equatable {
+        var mesh: Revision
         var joints: [Int]
         var sheets: [UUID]
-        var mesh: SceneMesh?
+        /// Painting only matters when it makes holes or fills them.
+        var surfaces: [Revision]
     }
 
     private struct CachedTexture {
@@ -81,25 +84,11 @@ final class Renderer {
         var tileSize: Int
         var revision: Revision
         var texture: SheetTexture
+        var surfaces: Revision
     }
 
-    /// The faces of a layer with pixels that let light through.
-    private struct CachedGlass {
-        var revision: Revision
-        var sheets: [AnyHashable]
-        var faces: [GlassFace]
-    }
-
-    private struct GlassFace {
-        var index: UInt32
-        var sheet: UUID
-        var center: SIMD3<Float>
-        var bone: Int32
-    }
-
-    private var meshes: [UUID: CachedMesh] = [:]
+    private var meshes: [UUID: (key: MeshKey, mesh: SceneMesh?)] = [:]
     private var textures: [UUID: CachedTexture] = [:]
-    private var glass: [UUID: CachedGlass] = [:]
 
     init?() {
         guard let pipelines = RenderPipelines.shared, let queue = pipelines.device.makeCommandQueue(), let shadows = ShadowMaps(pipelines),
@@ -172,18 +161,18 @@ final class Renderer {
             hasMaps: frame.isLit && !bounds.isEmpty, showsGround: false)
         guard scene.hasMaps else { return scene }
 
-        scene.showsGround = frame.showsGround && frame.light.castsShadows
+        scene.showsGround = frame.light.castsShadows && frame.light.shadesGround
             && (frame.camera.isOrthographic ? frame.camera.back.y > 0.02 : frame.camera.position.y > ground)
         for index in scene.parts.indices { scene.parts[index].uniforms.isGrounded = 1 }
         let key = SolidKey(
             parts: scene.parts.map { .init(mesh: project.layers[$0.layer].mesh.revision, matrix: $0.uniforms.transform) },
             joints: scene.parts.contains { $0.mesh.hasJoints } ? joints : [],
             sheets: project.sheets.map(\.contentKey), light: light)
-        shadows.update(for: key, height: bounds.high.y - ground, commands: commands) { draw(scene, into: $0, glassForShadows: true) }
+        shadows.update(for: key, height: bounds.high.y - ground, commands: commands) { drawShape(of: scene, on: $0, tiles: $1, cutouts: $2) }
         var uniforms = uniforms(for: scene, window: mapWindow, width: mapWidth, height: mapHeight, lineScale: 1)
         scene.occlusion.update(
             for: key, camera: frame.camera, window: mapWindow, uniforms: &uniforms, shadow: shadows.shadow,
-            showsGround: scene.showsGround, commands: commands) { draw(scene, into: $0, glassForShadows: false) }
+            showsGround: scene.showsGround, commands: commands) { drawShape(of: scene, on: $0, tiles: $1, cutouts: $2) }
         return scene
     }
 
@@ -217,7 +206,7 @@ final class Renderer {
         let picture = frame.picture.flatMap { self.picture($0, of: frame, in: size, scale: scale) }
         guard let scene = prepare(frame, width: width, height: height, mapScale: scale > 1 ? 0.5 : 1, commands: commands),
               let pass = pass(), let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
-        encode(scene, width: width, height: height, lineScale: scale, into: encoder)
+        encode(scene, window: scene.window, width: width, height: height, lineScale: scale, into: encoder)
         if let framed = frame.picture, let picture { drawPicture(picture, framed, scale: scale, colors: frame.colors, on: encoder) }
         encoder.endEncoding()
     }
@@ -234,10 +223,15 @@ final class Renderer {
         return compose(frame, framed.style, width: pixels.width, height: pixels.height, detail: framed.pixelSize == nil ? 1 : 2, into: framedPicture)?.texture
     }
 
-    /// Draws a prepared scene, or the part of it that a window shows. Pictures get the model alone.
-    func encode(_ scene: Scene, window: SceneWindow? = nil, width: Int, height: Int, lineScale: Float, tones: Float = 0, isPicture: Bool = false, into encoder: MTLRenderCommandEncoder) {
+    /// Draws the model alone, or a part of it, for a picture that is put together from layers.
+    func encode(_ scene: Scene, part: CGRect? = nil, of size: CGSize = .zero, width: Int, height: Int, tones: Float = 0, into encoder: MTLRenderCommandEncoder) {
+        let window = part.map { scene.window.part($0, in: size) } ?? scene.window
+        encode(scene, window: window, width: width, height: height, lineScale: 1, tones: tones, isPicture: true, into: encoder)
+    }
+
+    private func encode(_ scene: Scene, window: SceneWindow, width: Int, height: Int, lineScale: Float, tones: Float = 0, isPicture: Bool = false, into encoder: MTLRenderCommandEncoder) {
         let frame = scene.frame
-        var uniforms = uniforms(for: scene, window: window ?? scene.window, width: width, height: height, lineScale: lineScale)
+        var uniforms = uniforms(for: scene, window: window, width: width, height: height, lineScale: lineScale)
         uniforms.tones = tones
         encoder.setVertexBytes(&uniforms, length: MemoryLayout<SceneUniforms>.stride, index: 1)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<SceneUniforms>.stride, index: 1)
@@ -245,7 +239,7 @@ final class Renderer {
         var mapView = scene.mapView
         encoder.setFragmentBytes(&mapView, length: MemoryLayout<ViewUniforms>.stride, index: 3)
         let occlusion = scene.occlusion
-        encoder.setFragmentTextures([shadows.shadow, occlusion.openness, occlusion.depth, occlusion.normals, shadows.contact], range: 1..<6)
+        encoder.setFragmentTextures([occlusion.openness, occlusion.depth, occlusion.normals, shadows.contact], range: 2..<6)
 
         if !isPicture {
             encoder.setDepthStencilState(pipelines.depthOff)
@@ -269,23 +263,20 @@ final class Renderer {
         var uniforms = part.uniforms
         uniforms.edgeWidth = lineScale * 0.5
         if uniforms.opacity < 1 {
-            encoder.setRenderPipelineState(pipelines.ghost)
             encoder.setDepthStencilState(pipelines.depthWrite)
-            draw(part.mesh, &uniforms, on: encoder)
+            draw(part.mesh, &uniforms, tiles: pipelines.ghost, cutouts: pipelines.ghost, on: encoder)
         }
-        encoder.setRenderPipelineState(pipelines.solid)
         encoder.setDepthStencilState(uniforms.opacity < 1 ? pipelines.depthRead : pipelines.depthWrite)
-        draw(part.mesh, &uniforms, on: encoder)
+        draw(part.mesh, &uniforms, tiles: pipelines.tiles, cutouts: pipelines.cutouts, on: encoder)
     }
 
-    /// Faces that are about to be placed. They hide each other, but nothing else.
-    private func drawPreview(_ scene: Scene, lineScale: Float, on encoder: MTLRenderCommandEncoder) {
-        let overlay = scene.frame.overlay, project = scene.frame.project
-        guard let preview = overlay.preview, let mesh = SceneMesh(preview, joints: [:], sheets: project.sheets, device: device) else { return }
-        let uniforms = MeshUniforms(opacity: overlay.previewOpacity, depthBias: 0.003)
-        drawSolid(Part(layer: 0, mesh: mesh, uniforms: uniforms), scene, lineScale: lineScale, on: encoder)
-        let faces = glassFaces(preview, in: project)
-        draw(faces.map { (0, $0) }, [Part(layer: 0, mesh: mesh, uniforms: uniforms)], joints: scene.jointBuffer, lineScale: lineScale, on: encoder)
+    /// Only the shape of the model, for the maps that light needs.
+    private func drawShape(of scene: Scene, on encoder: MTLRenderCommandEncoder, tiles: MTLRenderPipelineState, cutouts: MTLRenderPipelineState) {
+        for part in scene.parts {
+            bind(part.mesh, joints: scene.jointBuffer, on: encoder)
+            var uniforms = part.uniforms
+            draw(part.mesh, &uniforms, tiles: tiles, cutouts: cutouts, on: encoder)
+        }
     }
 
     private func bind(_ mesh: SceneMesh, joints: MTLBuffer, on encoder: MTLRenderCommandEncoder) {
@@ -294,48 +285,45 @@ final class Renderer {
         encoder.setVertexBuffer(mesh.points, offset: 0, index: 4)
     }
 
-    private func draw(_ mesh: SceneMesh, _ uniforms: inout MeshUniforms, on encoder: MTLRenderCommandEncoder) {
-        for batch in mesh.batches {
-            guard let sheet = textures[batch.sheet]?.texture else { continue }
-            uniforms.lastLevel = sheet.lastLevel
-            encoder.setVertexBytes(&uniforms, length: MemoryLayout<MeshUniforms>.stride, index: 2)
-            encoder.setFragmentBytes(&uniforms, length: MemoryLayout<MeshUniforms>.stride, index: 2)
-            encoder.setFragmentTexture(sheet.solid, index: 0)
-            encoder.setVertexBuffer(batch.order, offset: 0, index: 5)
-            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: batch.count * 6)
-        }
-    }
-
-    /// Only the shape of the model, for the maps that light needs.
-    private func draw(_ scene: Scene, into encoder: MTLRenderCommandEncoder, glassForShadows: Bool) {
-        for part in scene.parts {
-            bind(part.mesh, joints: scene.jointBuffer, on: encoder)
-            var uniforms = part.uniforms
-            encoder.setVertexBytes(&uniforms, length: MemoryLayout<MeshUniforms>.stride, index: 2)
-            for batch in part.mesh.batches {
-                guard let sheet = textures[batch.sheet]?.texture else { continue }
-                encoder.setFragmentTexture(sheet.solid, index: 0)
-                if glassForShadows {
-                    var hasGlass: Int32 = sheet.glass == nil ? 0 : 1
-                    encoder.setFragmentBytes(&hasGlass, length: 4, index: 0)
-                    encoder.setFragmentTexture(sheet.glass ?? sheet.solid, index: 1)
-                }
+    /// Draws tiles without holes first, so that they hide as much as possible of the others.
+    private func draw(
+        _ mesh: SceneMesh, _ uniforms: inout MeshUniforms, tiles: MTLRenderPipelineState, cutouts: MTLRenderPipelineState, on encoder: MTLRenderCommandEncoder
+    ) {
+        for (pipeline, isSolid) in [(tiles, true), (cutouts, false)] {
+            encoder.setRenderPipelineState(pipeline)
+            for batch in mesh.batches {
+                let faces = isSolid ? 0..<batch.solidCount : batch.solidCount..<batch.count
+                guard !faces.isEmpty, let sheet = textures[batch.sheet]?.texture else { continue }
+                uniforms.lastLevel = sheet.lastLevel
+                uniforms.hasGlass = sheet.glass == nil ? 0 : 1
+                encoder.setVertexBytes(&uniforms, length: MemoryLayout<MeshUniforms>.stride, index: 2)
+                encoder.setFragmentBytes(&uniforms, length: MemoryLayout<MeshUniforms>.stride, index: 2)
+                encoder.setFragmentTextures([sheet.solid, sheet.glass ?? sheet.solid], range: 0..<2)
                 encoder.setVertexBuffer(batch.order, offset: 0, index: 5)
-                encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: batch.count * 6)
+                encoder.drawPrimitives(type: .triangle, vertexStart: faces.lowerBound * 6, vertexCount: faces.count * 6)
             }
         }
     }
 
+    /// Faces that are about to be placed. They hide each other, but nothing else.
+    private func drawPreview(_ scene: Scene, lineScale: Float, on encoder: MTLRenderCommandEncoder) {
+        let overlay = scene.frame.overlay
+        guard let preview = overlay.preview,
+              let mesh = SceneMesh(preview, joints: [:], sheets: sheetTextures(of: scene.frame.project), device: device) else { return }
+        let part = Part(layer: 0, mesh: mesh, uniforms: MeshUniforms(opacity: overlay.previewOpacity, depthBias: 0.003))
+        drawSolid(part, scene, lineScale: lineScale, on: encoder)
+        draw(mesh.glass.map { (0, $0) }, [part], joints: scene.jointBuffer, lineScale: lineScale, on: encoder)
+    }
+
     // MARK: Glass
 
+    /// Everything that lets light through, from back to front.
     private func drawGlass(_ scene: Scene, lineScale: Float, on encoder: MTLRenderCommandEncoder) {
-        let project = scene.frame.project, camera = scene.frame.camera
-        guard textures.values.contains(where: { $0.texture.glass != nil }) else { return }
-        var faces: [(part: Int, face: GlassFace, depth: Float)] = []
+        let camera = scene.frame.camera
+        var faces: [(part: Int, face: SceneMesh.GlassFace, depth: Float)] = []
         for (index, part) in scene.parts.enumerated() {
-            for face in glassFaces(of: project.layers[part.layer], in: project) {
-                let joint = project.skeleton.index(of: face.bone < 0 ? nil : Int(face.bone)).map { scene.joints[$0] } ?? .identity
-                let center = part.uniforms.transform.transform(point: joint.transform(point: face.center))
+            for face in part.mesh.glass {
+                let center = part.uniforms.transform.transform(point: face.joint.map { scene.joints[$0].transform(point: face.center) } ?? face.center)
                 faces.append((index, face, camera.isOrthographic ? dot(center, camera.back) : -simd_distance(center, camera.position)))
             }
         }
@@ -344,10 +332,11 @@ final class Renderer {
     }
 
     /// Draws sorted faces, with as many as possible at once.
-    private func draw(_ faces: [(part: Int, face: GlassFace)], _ parts: [Part], joints: MTLBuffer, lineScale: Float, on encoder: MTLRenderCommandEncoder) {
+    private func draw(_ faces: [(part: Int, face: SceneMesh.GlassFace)], _ parts: [Part], joints: MTLBuffer, lineScale: Float, on encoder: MTLRenderCommandEncoder) {
         guard let order = pipelines.buffer(faces.map(\.face.index)) else { return }
         encoder.setRenderPipelineState(pipelines.glass)
         encoder.setDepthStencilState(pipelines.depthRead)
+        encoder.setFragmentTexture(shadows.shadow, index: 1)
         var start = 0
         while start < faces.count {
             let first = faces[start]
@@ -363,29 +352,6 @@ final class Renderer {
             encoder.setFragmentTexture(glass, index: 0)
             encoder.setVertexBuffer(order, offset: start * MemoryLayout<UInt32>.stride, index: 5)
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: (end - start) * 6)
-        }
-    }
-
-    private func glassFaces(of layer: ModelLayer, in project: Project) -> [GlassFace] {
-        let key: [AnyHashable] = project.sheets.flatMap { [AnyHashable($0.id)] + $0.contentKey }
-        if let cached = glass[layer.id], cached.revision == layer.mesh.revision, cached.sheets == key { return cached.faces }
-        let faces = glassFaces(layer.mesh, in: project)
-        glass[layer.id] = CachedGlass(revision: layer.mesh.revision, sheets: key, faces: faces)
-        return faces
-    }
-
-    private func glassFaces(_ mesh: Mesh, in project: Project) -> [GlassFace] {
-        let sheets = Dictionary(uniqueKeysWithValues: project.sheets.compactMap { sheet in
-            textures[sheet.id].flatMap { $0.texture.glass == nil ? nil : (sheet.id, $0.texture) }
-        })
-        guard !sheets.isEmpty else { return [] }
-        return mesh.faces.enumerated().compactMap { index, face in
-            guard let sheet = sheets[face.sheet] else { return nil }
-            let area = face.uvBounds
-            guard sheet.hasGlass(from: area.min, to: area.max) else { return nil }
-            let first = mesh.vertices[face[0]]
-            let strongest = (0..<4).max { first.weights[$0] < first.weights[$1] } ?? 0
-            return GlassFace(index: UInt32(index), sheet: face.sheet, center: mesh.center(of: index), bone: first.isWeighted ? first.bones[strongest] : -1)
         }
     }
 
@@ -444,76 +410,96 @@ final class Renderer {
 
     /// The floor is always there and never moves. Walls and the plane that tiles are drawn on come on top.
     private func drawGrids(_ frame: SceneFrame, on encoder: MTLRenderCommandEncoder) {
-        let camera = frame.camera, colors = frame.colors, plane = frame.plane
-        let isOnFloor = plane.isFloor, steps = frame.snapStep > 0 ? 1 / frame.snapStep : 0
+        let camera = frame.camera, colors = frame.colors, isOnFloor = frame.plane.isFloor, steps = frame.snapStep > 0 ? 1 / frame.snapStep : 0
         encoder.setRenderPipelineState(pipelines.grid)
 
-        func draw(origin: SIMD3<Float>, right: SIMD3<Float>, up: SIMD3<Float>, color: SIMD4<Float>, _ change: (inout GridUniforms) -> Void = { _ in }) {
-            let normal = cross(right, up), viewer = camera.isOrthographic ? camera.target : camera.position
-            let center = viewer - normal * dot(viewer - origin, normal)
-            // Without perspective nothing is far away, so only the edge of a very wide area fades.
-            let fog = camera.isOrthographic ? camera.visibleLength * 4 : camera.distance * 2
+        /// Shows the part of a grid around a place, and less of it the farther away it is.
+        func draw(
+            origin: SIMD3<Float>, right: SIMD3<Float>, up: SIMD3<Float>, color: SIMD4<Float>, around focus: SIMD3<Float>, reach: Float,
+            _ change: (inout GridUniforms) -> Void
+        ) {
+            let normal = cross(right, up)
             var grid = GridUniforms(
-                origin: SIMD4(origin, 1), right: SIMD4(right, 0), up: SIMD4(up, 0), center: SIMD4(center, 1),
-                viewer: SIMD4(camera.isOrthographic ? center : viewer, 1), lineColor: color,
-                extent: fog * 2.4, fog: fog, axisLength: camera.visibleLength, tilesPerUnit: 1 / max(frame.tileLength, 0.01))
+                origin: SIMD4(origin, 1), right: SIMD4(right, 0), up: SIMD4(up, 0), center: SIMD4(focus - normal * dot(focus - origin, normal), 1),
+                focus: SIMD4(focus, 1), lineColor: color, extent: reach * 2.4, reach: reach, axisLength: camera.visibleLength,
+                tilesPerUnit: 1 / max(frame.tileLength, 0.01))
             change(&grid)
             encoder.setVertexBytes(&grid, length: MemoryLayout<GridUniforms>.stride, index: 0)
             encoder.setFragmentBytes(&grid, length: MemoryLayout<GridUniforms>.stride, index: 0)
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
         }
 
+        // Like in fog, less is left to see the farther away it is from the viewer. Without perspective nothing is far
+        // away, so only the edge of a very wide area fades.
+        let viewer = camera.isOrthographic ? camera.target : camera.position
+        let sight = camera.isOrthographic ? camera.visibleLength * 4 : camera.distance * 2
         // The floor belongs to the scene, not to the object that is being edited.
         let scene = frame.project.sceneToCanvas
-        draw(origin: scene.translation, right: scene.transform(direction: .right), up: scene.transform(direction: -.forward), color: colors.grid) {
+        draw(origin: scene.translation, right: scene.transform(direction: .right), up: scene.transform(direction: -.forward), color: colors.grid,
+             around: camera.isOrthographic ? viewer * SIMD3(1, 0, 1) : viewer, reach: sight) {
             $0.rightColor = colors.axis(0).opacity(0.5)
             $0.upColor = colors.axis(2).opacity(0.5)
             if isOnFloor { $0.stepsPerUnit = steps }
         }
         if frame.showsVerticalGrid {
             for right in [SIMD3<Float>.right, .forward] {
-                draw(origin: .zero, right: right, up: .up, color: colors.grid.opacity(0.5)) { $0.isWall = 1 }
+                draw(origin: .zero, right: right, up: .up, color: colors.grid.opacity(0.5), around: viewer, reach: sight) { $0.belowFloor = 0 }
             }
         }
-        if !isOnFloor {
+        for (plane, opacity) in [(frame.fadingPlane, frame.fadingPlaneOpacity), (frame.plane, frame.planeOpacity)] {
+            guard let plane, !plane.isFloor, opacity > 0.01 else { continue }
             let axes = plane.axes(facing: camera), normal = plane.normal
             // Lines of planes that follow the axes meet those of the floor.
-            let origin = plane.orientation == .surface ? plane.origin : normal * dot(plane.origin, normal)
-            draw(origin: origin, right: axes.right, up: axes.up, color: colors.accent.opacity(0.45)) { $0.stepsPerUnit = steps }
+            let origin = plane.orientation == .surface ? plane.origin : normal * plane.height
+            draw(origin: origin, right: axes.right, up: axes.up, color: colors.accent.opacity(0.55 * opacity), around: plane.origin, reach: camera.visibleLength * 0.65) {
+                $0.paneColor = colors.accent.opacity(0.05 * opacity)
+                $0.stepsPerUnit = steps
+                $0.belowFloor = 0.4
+            }
         }
     }
 
     // MARK: Resources
 
+    private func sheetTextures(of project: Project) -> [(id: UUID, texture: SheetTexture)] {
+        project.sheets.compactMap { sheet in textures[sheet.id].map { (sheet.id, $0.texture) } }
+    }
+
     private func mesh(for layer: ModelLayer, in project: Project) -> SceneMesh? {
-        let bones = project.skeleton.bones.map(\.id), sheets = project.sheets.map(\.id)
-        if let cached = meshes[layer.id], cached.revision == layer.mesh.revision, cached.joints == bones, cached.sheets == sheets { return cached.mesh }
+        let bones = project.skeleton.bones.map(\.id)
+        let key = MeshKey(
+            mesh: layer.mesh.revision, joints: bones, sheets: project.sheets.map(\.id), surfaces: project.sheets.compactMap { textures[$0.id]?.surfaces })
+        if let cached = meshes[layer.id], cached.key == key { return cached.mesh }
         let joints = Dictionary(uniqueKeysWithValues: bones.enumerated().map { (Int32($1), UInt16($0)) })
-        let mesh = SceneMesh(layer.mesh, joints: joints, sheets: project.sheets, device: device)
-        meshes[layer.id] = CachedMesh(revision: layer.mesh.revision, joints: bones, sheets: sheets, mesh: mesh)
+        let mesh = SceneMesh(layer.mesh, joints: joints, sheets: sheetTextures(of: project), device: device)
+        meshes[layer.id] = (key, mesh)
         return mesh
     }
 
     private func update(_ sheet: Sheet, commands: MTLCommandBuffer) {
-        let key = sheet.contentKey
+        let key = sheet.contentKey, cached = textures[sheet.id]
+        if let cached, cached.key == key, cached.tileSize == sheet.tileSize { return }
         let image = sheet.composite
-        if let cached = textures[sheet.id], cached.tileSize == sheet.tileSize {
-            if cached.key == key { return }
-            // A stroke only changes a few pixels at a time.
-            if let area = image.area(changedSince: cached.revision), cached.texture.update(image, in: area, commands: commands) {
-                textures[sheet.id] = CachedTexture(key: key, tileSize: sheet.tileSize, revision: image.revision, texture: cached.texture)
+        // A stroke only changes a few pixels at a time.
+        if var cached, cached.tileSize == sheet.tileSize, let area = image.area(changedSince: cached.revision) {
+            let surfaces = cached.texture.surfaces
+            if cached.texture.update(image, in: area, commands: commands) {
+                (cached.key, cached.revision) = (key, image.revision)
+                if cached.texture.surfaces != surfaces { cached.surfaces = Revision() }
+                textures[sheet.id] = cached
                 return
             }
         }
         guard let texture = SheetTexture(sheet, on: pipelines, commands: commands) else { return }
-        textures[sheet.id] = CachedTexture(key: key, tileSize: sheet.tileSize, revision: image.revision, texture: texture)
+        let isSame = cached.map { $0.texture.surfaces == texture.surfaces && $0.tileSize == sheet.tileSize } ?? false
+        textures[sheet.id] = CachedTexture(
+            key: key, tileSize: sheet.tileSize, revision: image.revision, texture: texture, surfaces: isSame ? cached!.surfaces : Revision())
     }
 
     private func prune(_ project: Project) {
-        if meshes.count > project.layers.count || glass.count > project.layers.count {
+        if meshes.count > project.layers.count {
             let live = Set(project.layers.map(\.id))
             meshes = meshes.filter { live.contains($0.key) }
-            glass = glass.filter { live.contains($0.key) }
         }
         if textures.count > project.sheets.count {
             let live = Set(project.sheets.map(\.id))

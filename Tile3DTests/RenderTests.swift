@@ -83,6 +83,7 @@ struct GIFTests {
 }
 
 @MainActor
+@Suite(.timeLimit(.minutes(1)))
 struct RenderTests {
     private let size = CGSize(width: 1000, height: 700)
     private let area = CGRect(x: 40, y: 90, width: 560, height: 560)
@@ -126,6 +127,59 @@ struct RenderTests {
         #expect(image.width == 1024 && image.height == 768)
         #expect(image[2, 2] == .clear)
         #expect(image[512, 384].a == 255)
+    }
+
+    /// The frame on the canvas has to look like the file, with a pattern where the file is empty.
+    @Test(arguments: ["gradient", "color", "none", "outline", "low sun", "pixels", "flat"]) func canvasShowsWhatIsSaved(look: String) async throws {
+        let editor = makeEditor(moving()), export = editor.export!, colors = Look.colors()
+        export.clipID = editor.project.clips[0].id
+        export.clipFrame = 4
+        export.render.pictureSide = 1024
+        switch look {
+        case "color": (export.render.background, export.render.plainColor) = (.color, RGBA(r: 255, g: 200, b: 90, a: 255))
+        case "none": export.render.background = .none
+        case "outline": (export.render.background, export.render.hasOutline) = (.none, true)
+        case "low sun": (export.render.sunYaw, export.render.sunPitch) = (1.8, 0.4)
+        case "pixels": (export.render.isPixelated, export.render.hasOutline) = (true, true)
+        case "flat": export.render.isLit = false
+        default: break
+        }
+        let area = CGRect(x: 40, y: 90, width: 512, height: 512)
+        export.kind = .picture
+        export.place(area, in: size)
+        try await Task.sleep(for: .milliseconds(450))
+        let canvas = try Look.canvas(editor.sceneFrame(camera: editor.camera, colors: colors, size: size, isPreview: false), width: 1000, height: 700, scale: 2)
+        let shown = canvas.cropped(to: PixelRect(x: 80, y: 180, width: 1024, height: 1024))
+        export.start(named: "Test")
+        while export.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        let file = try #require(export.sharedFile).url, saved = try #require(PixelImage(data: Data(contentsOf: file)))
+        #expect(saved.width == 1024 && saved.height == 1024)
+
+        func byte(_ color: SIMD4<Float>) -> RGBA { RGBA(r: UInt8(color.x * 255), g: UInt8(color.y * 255), b: UInt8(color.z * 255), a: 255) }
+        let empty = [byte(colors.empty.0), byte(colors.empty.1)]
+        var different = 0
+        for y in 0..<1024 {
+            for x in 0..<1024 {
+                let expected = saved[x, y].over(empty[(x / 24 + y / 24) & 1]), color = shown[x, y]
+                let distance = max(abs(Int(expected.r) - Int(color.r)), abs(Int(expected.g) - Int(color.g)), abs(Int(expected.b) - Int(color.b)))
+                if distance > 10 { different += 1 }
+            }
+        }
+        // Only the edges differ a little, because the file has more samples there.
+        #expect(different < 1024 * 1024 / 200)
+    }
+
+    @Test func playingMovesTheMoment() {
+        let editor = makeEditor(moving()), export = editor.export!
+        export.kind = .picture
+        export.choose(clip: editor.project.clips[0].id)
+        #expect(export.isPlaying)
+        export.play(at: .now + 0.5)
+        #expect(abs(export.clipFrame - 6) < 0.2)
+        export.playsClip = false
+        #expect(!export.isPlaying)
+        export.choose(clip: nil)
+        #expect(!export.isPlaying && export.clipFrame == 0)
     }
 
     @Test func pixelArtHasHardPixels() async throws {
@@ -255,11 +309,14 @@ struct RenderTests {
             var camera = OrbitCamera()
             camera.isOrthographic = isOrthographic
             let points = Bounds(low: low, high: high).corners
-            camera.fit(points, into: area, of: size)
+            camera.fit(points, around: (low + high) / 2, into: area, of: size)
             let places = points.compactMap { camera.project($0, in: size) }
             let left = places.map(\.x).min()!, right = places.map(\.x).max()!, top = places.map(\.y).min()!, bottom = places.map(\.y).max()!
             #expect(left > area.minX - 2 && right < area.maxX + 2 && top > area.minY - 2 && bottom < area.maxY + 2)
             #expect(max((right - left) / area.width, (bottom - top) / area.height) > 0.98)
+            // Taps still find what they touch.
+            let ray = camera.ray(through: places[0], in: size)
+            #expect(simd_length(cross(points[0] - ray.origin, ray.direction)) < 0.01 * simd_distance(low, high))
         }
     }
 

@@ -67,18 +67,19 @@ nonisolated extension OrbitCamera {
         yaw += angle
     }
 
-    /// Moves back and sideways until all points fill an area of the view.
-    mutating func fit(_ points: [SIMD3<Float>], into area: CGRect, of size: CGSize) {
+    /// Moves back until all points fill an area of the view, and keeps circling the same place.
+    mutating func fit(_ points: [SIMD3<Float>], around center: SIMD3<Float>, into area: CGRect, of size: CGSize) {
         guard !points.isEmpty, area.width > 1, area.height > 1 else { return }
-        let sum = points.reduce(.zero, +)
-        target = sum / Float(points.count)
-        distance = max(points.map { simd_distance($0, target) }.max()! * 4, 1)
+        target = center
+        coveredHeight = 0
+        distance = max(points.map { simd_distance($0, center) }.max()! * 4, 1)
         // The closer the camera gets, the more the shape on screen changes, so this takes a few rounds.
         for _ in 0..<8 {
             let places = points.compactMap { project($0, in: size) }
             guard places.count == points.count else { return }
             let left = places.map(\.x).min()!, right = places.map(\.x).max()!, top = places.map(\.y).min()!, bottom = places.map(\.y).max()!
-            pan(by: CGPoint(x: area.midX - (left + right) / 2, y: area.midY - (top + bottom) / 2), in: size)
+            offset.x += Float((area.midX - (left + right) / 2) / size.width * 2)
+            offset.y += Float(((top + bottom) / 2 - area.midY) / size.height * 2)
             let factor = min(area.width / max(right - left, 1), area.height / max(bottom - top, 1))
             distance = min(max(distance / Float(factor), Self.distanceRange.lowerBound), Self.distanceRange.upperBound)
         }

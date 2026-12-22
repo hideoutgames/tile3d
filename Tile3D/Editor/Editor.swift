@@ -251,6 +251,7 @@ final class Editor {
                 next.distance = start.distance + (end.distance - start.distance) * eased
                 next.target = simd_mix(start.target, end.target, SIMD3(repeating: eased))
                 next.coveredHeight = start.coveredHeight + (end.coveredHeight - start.coveredHeight) * eased
+                next.offset = simd_mix(start.offset, end.offset, SIMD2(repeating: eased))
                 camera = next
                 if t >= 1 { break }
                 try? await Task.sleep(for: .milliseconds(8))
