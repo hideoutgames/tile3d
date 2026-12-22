@@ -18,38 +18,171 @@ struct ToolItem<Value: Hashable>: Identifiable {
 }
 
 /// A floating column of tools, one of which is active.
+///
+/// Related tools share one place. Tapping it brings back the one used last, and tapping it again or holding it shows the others.
 struct ToolPalette<Value: Hashable>: View {
-    let items: [ToolItem<Value>]
+    let groups: [[ToolItem<Value>]]
     @Binding var selection: Value
+    /// The last tool used in each group, by the first tool of the group.
+    @State private var latest: [Value: Value] = [:]
     @Namespace private var namespace
+
+    init(groups: [[ToolItem<Value>]], selection: Binding<Value>) {
+        self.groups = groups
+        _selection = selection
+    }
+
+    init(items: [ToolItem<Value>], selection: Binding<Value>) {
+        self.init(groups: items.map { [$0] }, selection: selection)
+    }
 
     var body: some View {
         VStack(spacing: 4) {
-            ForEach(items) { item in
-                Button {
-                    withAnimation(.snappy(duration: 0.22)) { selection = item.value }
-                } label: {
-                    Image(systemName: item.symbol)
-                        .font(.system(size: 19, weight: .medium))
-                        .symbolVariant(selection == item.value ? .fill : .none)
-                        .foregroundStyle(selection == item.value ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-                        .frame(width: Metrics.toolSize, height: Metrics.toolSize)
-                        .background {
-                            if selection == item.value {
-                                Circle().fill(.tint).matchedGeometryEffect(id: "selection", in: namespace)
-                            }
-                        }
-                        .contentShape(.circle)
+            ForEach(groups, id: \.first?.value) { group in
+                if let first = group.first {
+                    ToolButton(group: group, item: shown(in: group) ?? first, selection: $selection, namespace: namespace)
                 }
-                .buttonStyle(.plain)
-                .hoverEffect(.highlight)
-                .accessibilityLabel(Text(item.title))
-                .accessibilityAddTraits(selection == item.value ? .isSelected : [])
             }
         }
         .padding(5)
         .glassEffect(.regular.interactive(), in: .capsule)
+        .onChange(of: selection, initial: true) {
+            if let first = groups.first(where: { $0.contains { $0.value == selection } })?.first { latest[first.value] = selection }
+        }
     }
+
+    private func shown(in group: [ToolItem<Value>]) -> ToolItem<Value>? {
+        group.first { $0.value == selection } ?? group.first.flatMap { first in group.first { $0.value == latest[first.value] } }
+    }
+}
+
+private struct ToolButton<Value: Hashable>: View {
+    let group: [ToolItem<Value>]
+    let item: ToolItem<Value>
+    @Binding var selection: Value
+    let namespace: Namespace.ID
+
+    private var isSelected: Bool { selection == item.value }
+
+    var body: some View {
+        Group {
+            if group.count == 1 {
+                Button(action: select) { symbol }
+            } else if isSelected {
+                Menu { variants } label: { symbol }
+            } else {
+                Menu { variants } label: { symbol } primaryAction: { select() }
+            }
+        }
+        .buttonStyle(.plain)
+        .menuOrder(.fixed)
+        .hoverEffect(.highlight)
+        .accessibilityLabel(Text(item.title))
+        .accessibilityAddTraits(isSelected ? .isSelected : [])
+    }
+
+    private var variants: some View {
+        Picker("Tool", selection: Binding { selection } set: { value in withAnimation(.snappy(duration: 0.22)) { selection = value } }) {
+            ForEach(group) { item in
+                Label { Text(item.title) } icon: { Image(systemName: item.symbol) }.tag(item.value)
+            }
+        }
+        .pickerStyle(.inline)
+        .labelsHidden()
+    }
+
+    private var symbol: some View {
+        Image(systemName: item.symbol)
+            .font(.system(size: 19, weight: .medium))
+            .symbolVariant(isSelected ? .fill : .none)
+            .contentTransition(.symbolEffect(.replace))
+            .foregroundStyle(isSelected ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+            .frame(width: Metrics.toolSize, height: Metrics.toolSize)
+            .overlay(alignment: .bottomTrailing) {
+                if group.count > 1 {
+                    // A small corner, as a sign that there is more.
+                    CornerMark()
+                        .fill(isSelected ? AnyShapeStyle(.white.opacity(0.8)) : AnyShapeStyle(.tertiary))
+                        .frame(width: 5, height: 5)
+                        .padding(9)
+                }
+            }
+            .background {
+                if isSelected { Circle().fill(.tint).matchedGeometryEffect(id: "selection", in: namespace) }
+            }
+            .contentShape(.circle)
+    }
+
+    private func select() { withAnimation(.snappy(duration: 0.22)) { selection = item.value } }
+}
+
+private nonisolated struct CornerMark: Shape {
+    func path(in rect: CGRect) -> Path {
+        Path { path in
+            path.move(to: CGPoint(x: rect.maxX, y: rect.minY))
+            path.addLine(to: CGPoint(x: rect.maxX, y: rect.maxY))
+            path.addLine(to: CGPoint(x: rect.minX, y: rect.maxY))
+        }
+    }
+}
+
+/// The panel at the top trailing corner. It folds away to a small swatch, in every mode at once.
+///
+/// The first 46 points of the content are its header. Keep the trailing end of it free for the button that folds it.
+struct FoldingPanel<Content: View, Swatch: View>: View {
+    let title: LocalizedStringResource
+    var width = Metrics.panelWidth
+    @ViewBuilder let content: Content
+    @ViewBuilder let swatch: Swatch
+    private let settings = CanvasSettings.shared
+    @Namespace private var namespace
+
+    init(_ title: LocalizedStringResource, width: CGFloat = Metrics.panelWidth,
+         @ViewBuilder content: () -> Content, @ViewBuilder swatch: () -> Swatch) {
+        self.title = title
+        self.width = width
+        self.content = content()
+        self.swatch = swatch()
+    }
+
+    var body: some View {
+        GlassEffectContainer {
+            if settings.foldsPanels {
+                Button { fold(false) } label: {
+                    swatch
+                        .frame(width: 38, height: 38)
+                        .clipShape(.rect(cornerRadius: 12))
+                        .padding(7)
+                        .contentShape(.rect(cornerRadius: 19))
+                }
+                .buttonStyle(.plain)
+                .hoverEffect(.lift)
+                .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 19))
+                .glassEffectID("panel", in: namespace)
+                .accessibilityLabel(Text(title))
+                .accessibilityHint("Shows the panel")
+            } else {
+                VStack(spacing: 0) { content }
+                    .frame(width: width)
+                    .overlay(alignment: .topTrailing) {
+                        Button { fold(true) } label: {
+                            Image(systemName: "chevron.right")
+                                .font(.footnote.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .frame(width: 44, height: 46)
+                                .contentShape(.rect)
+                        }
+                        .buttonStyle(.plain)
+                        .padding(.trailing, 4)
+                        .accessibilityLabel("Fold Panel")
+                    }
+                    .glassPanel()
+                    .glassEffectID("panel", in: namespace)
+            }
+        }
+    }
+
+    private func fold(_ folds: Bool) { withAnimation(.snappy(duration: 0.3)) { settings.foldsPanels = folds } }
 }
 
 /// A plain symbol button for use inside a glass bar or panel.

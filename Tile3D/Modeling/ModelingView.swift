@@ -46,7 +46,7 @@ struct TilePanel: View {
 
     var body: some View {
         if let sheet = editor.activeSheet {
-            VStack(spacing: 0) {
+            FoldingPanel("Tiles") {
                 SheetMenu(editor: editor)
                     .padding(.horizontal, 8)
                 SheetCanvas(sheet: sheet, area: $modeling.brush.area)
@@ -68,9 +68,9 @@ struct TilePanel: View {
                 }
                 .padding(.horizontal, 10)
                 .padding(.vertical, 6)
+            } swatch: {
+                BrushPreview(sheet: sheet, brush: modeling.brush)
             }
-            .frame(width: Metrics.panelWidth)
-            .glassPanel()
         }
     }
 }
