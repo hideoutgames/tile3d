@@ -316,13 +316,10 @@ private struct RenderOptions: View {
     // MARK: Result
 
     @ViewBuilder private var pictureRows: some View {
-        if !export.clips.isEmpty {
-            OptionRow("Pose", isLast: plan.clip != nil) { clipPicker("Pose") }
-            if let clip = plan.clip {
-                Slider(value: $export.clipFrame, in: 0...Double(max(clip.frameCount, 1))) { Text("Frame") }
-                    .frame(height: 40)
-                    .overlay(alignment: .bottom) { Divider() }
-            }
+        animationRow
+        if let clip = plan.clip {
+            MomentPicker(export: export, clip: clip)
+            Divider()
         }
         OptionRow("Size", isLast: true) {
             shapePicker
@@ -331,9 +328,8 @@ private struct RenderOptions: View {
     }
 
     @ViewBuilder private var videoRows: some View {
-        if !export.clips.isEmpty {
-            OptionRow("Clip") { clipPicker("Clip") }
-        }
+        animationRow
+        if plan.clip != nil { Divider() }
         OptionRow("Turntable") {
             if plan.clip == nil || export.turnsClip {
                 Picker("Length", selection: $export.render.turnSeconds) {
@@ -374,16 +370,20 @@ private struct RenderOptions: View {
             }
             .fixedSize()
         }
-        if !export.clips.isEmpty {
-            OptionRow("Frames") {
-                clipPicker("Clip")
-                if plan.clip != nil {
-                    Picker("Frames", selection: $export.render.spriteFrames) {
-                        ForEach(RenderSettings.frameCounts, id: \.self) { Text($0, format: .number).tag($0) }
-                    }
-                    .fixedSize()
+        animationRow
+        if plan.clip != nil {
+            HStack {
+                Text("Frames per Direction")
+                Spacer()
+                Picker("Frames per Direction", selection: $export.render.spriteFrames) {
+                    ForEach(RenderSettings.frameCounts, id: \.self) { Text($0, format: .number).tag($0) }
                 }
+                .labelsHidden()
+                .fixedSize()
             }
+            .foregroundStyle(.secondary)
+            .frame(height: 40)
+            Divider()
         }
         OptionRow("Size", isLast: true) {
             Picker("Size", selection: $export.render.spriteSide) {
@@ -393,12 +393,17 @@ private struct RenderOptions: View {
         }
     }
 
-    private func clipPicker(_ title: LocalizedStringKey) -> some View {
-        Picker(title, selection: $export.clipID.animation(.snappy(duration: 0.2))) {
-            Text("None").tag(UUID?.none)
-            ForEach(export.clips) { Text($0.name).tag(Optional($0.id)) }
+    /// What belongs to the chosen animation follows right below, without a line in between.
+    @ViewBuilder private var animationRow: some View {
+        if !export.clips.isEmpty {
+            OptionRow("Animation", isLast: plan.clip != nil) {
+                Picker("Animation", selection: Binding { export.clipID } set: { export.choose(clip: $0) }.animation(.snappy(duration: 0.2))) {
+                    Text("None").tag(UUID?.none)
+                    ForEach(export.clips) { Text($0.name).tag(Optional($0.id)) }
+                }
+                .fixedSize()
+            }
         }
-        .fixedSize()
     }
 
     private var shapePicker: some View {
@@ -423,6 +428,30 @@ private struct RenderOptions: View {
         .buttonStyle(.plain)
         .fixedSize()
         .padding(.trailing, 14)
+    }
+}
+
+/// Plays the animation, or drags it to the moment that the picture shows.
+private struct MomentPicker: View {
+    @Bindable var export: ExportController
+    let clip: Clip
+
+    private var time: Duration { .seconds(export.clipFrame / Double(clip.framesPerSecond)) }
+
+    var body: some View {
+        HStack(spacing: 8) {
+            BarButton(title: export.playsClip ? "Pause" : "Play", symbol: export.playsClip ? "pause.fill" : "play.fill") { export.playsClip.toggle() }
+            Slider(value: Binding { export.clipFrame } set: { value in
+                export.playsClip = false
+                export.clipFrame = value
+            }, in: 0...Double(max(clip.frameCount, 1))) { Text("Time") }
+            Text(time, format: .units(allowed: [.seconds], width: .narrow, fractionalPart: .show(length: 2)))
+                .monospacedDigit()
+                .foregroundStyle(.secondary)
+                .frame(width: 52, alignment: .trailing)
+        }
+        .padding(.leading, -8)
+        .padding(.bottom, 6)
     }
 }
 

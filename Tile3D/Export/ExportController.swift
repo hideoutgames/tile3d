@@ -37,7 +37,9 @@ final class ExportController: CanvasController {
     }
 
     var render = ExportController.stored("export.render", RenderSettings()) { didSet { if render != oldValue { store("export.render", render) } } }
+    /// The animation that is shown, or nil for the model at rest.
     var clipID: UUID? { didSet { startTime = .now } }
+    /// The moment of the animation that a picture shows.
     var clipFrame = 0.0
     var turnsClip = false
 
@@ -146,11 +148,35 @@ final class ExportController: CanvasController {
     @ObservationIgnored private var startTime = Date.now
     private var step = 0
 
-    var isPlaying: Bool { (kind == .video || kind == .sprites) && !isWorking && !isEmpty }
+    /// Videos and sprites always move. A picture only does while someone looks for the right moment.
+    var isPlaying: Bool {
+        guard !isWorking, !isEmpty else { return false }
+        return kind == .video || kind == .sprites || kind == .picture && playsClip
+    }
+    /// Images per second of what is moving.
+    var playbackRate: Double { kind == .picture ? 30 : plan.framesPerSecond }
 
     func play(at time: Date) {
-        let plan = plan, next = Int(max(time.timeIntervalSince(startTime), 0) * plan.framesPerSecond) % max(plan.count, 1)
-        if next != step { step = next }
+        let plan = plan, seconds = max(time.timeIntervalSince(startTime), 0)
+        if kind == .picture, let clip = plan.clip {
+            clipFrame = (seconds * Double(clip.framesPerSecond)).truncatingRemainder(dividingBy: Double(max(clip.frameCount, 1)))
+        } else {
+            let next = Int(seconds * plan.framesPerSecond) % max(plan.count, 1)
+            if next != step { step = next }
+        }
+    }
+
+    /// Plays the animation of a picture from the moment that it shows. It stops where the picture should be.
+    var playsClip = false {
+        didSet { if playsClip, let clip = plan.clip { startTime = .now - clipFrame / Double(clip.framesPerSecond) } }
+    }
+
+    /// Shows what an animation looks like as soon as it is chosen.
+    func choose(clip id: UUID?) {
+        clipID = id
+        clipFrame = 0
+        playsClip = id != nil && !UIAccessibility.isReduceMotionEnabled
+        if isFitted, tab == .render { fitPicture() }
     }
 
     // MARK: Files
@@ -176,6 +202,7 @@ final class ExportController: CanvasController {
         var scene = SceneFrame(project: project, camera: editor.camera, plane: WorkPlane(), colors: CanvasColors(.current))
         scene.window = SceneWindow(area: pictureArea, in: canvasSize)
         job = id
+        playsClip = false
         task = Task {
             // Most files are ready before anyone could read a progress bar.
             let start = ContinuousClock.now, patience = Duration.milliseconds(250)
