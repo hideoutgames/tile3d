@@ -135,7 +135,7 @@ final class ExportController: CanvasController {
         if kind != .picture { points = (0..<16).flatMap { step in points.map { middle + ($0 - middle).turned(by: Float(step) / 16 * 2 * .pi) } } }
         editor.withCameraAnimation { camera in
             turn(&camera)
-            camera.fit(points, into: pictureArea.insetBy(dx: pictureArea.width * 0.1, dy: pictureArea.height * 0.1), of: canvasSize)
+            camera.fit(points, around: middle, into: pictureArea.insetBy(dx: pictureArea.width * 0.1, dy: pictureArea.height * 0.1), of: canvasSize)
             fittedCamera = camera
         }
         fitEnd = .now + 0.35
@@ -162,54 +162,62 @@ final class ExportController: CanvasController {
     }
 
     private(set) var work = Work.none
-    private var task: Task<Void, Never>?
-    var isWorking: Bool { task != nil }
+    private var job: UUID?
+    @ObservationIgnored private var task: Task<Void, Never>?
+    var isWorking: Bool { job != nil }
     var sharedFile: SharedFile?
     var errorMessage: String?
 
     /// Writes a file in the background, and shows the share sheet when it is ready.
     func start(named name: String) {
-        guard task == nil else { return }
+        guard job == nil else { return }
         // Everything that a file depends on stays the same while it is written.
-        let name = name.replacing("/", with: "-"), project = editor.project, model = model, plan = plan, start = ContinuousClock.now
+        let id = UUID(), name = name.replacing("/", with: "-"), project = editor.project, model = model, plan = plan
         var scene = SceneFrame(project: project, camera: editor.camera, plane: WorkPlane(), colors: CanvasColors(.current))
         scene.window = SceneWindow(area: pictureArea, in: canvasSize)
-        // Most files are ready before anyone could read a progress bar.
-        let patience = Duration.milliseconds(250)
+        job = id
         task = Task {
+            // Most files are ready before anyone could read a progress bar.
+            let start = ContinuousClock.now, patience = Duration.milliseconds(250)
+            @MainActor func report(_ share: Double?) {
+                if job == id, start.duration(to: .now) >= patience { work = .running(share) }
+            }
             let waiting = Task {
                 try await Task.sleep(for: patience)
-                if work == .none { work = .running(nil) }
-            }
-            defer {
-                waiting.cancel()
-                (task, work) = (nil, .none)
+                if work == .none { report(nil) }
             }
             do {
-                let folder = URL.temporaryDirectory.appending(path: "Export")
-                try? FileManager.default.removeItem(at: folder)
-                try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+                let folder = try Self.emptyFolder(id), url: URL
                 if plan.kind == .model {
-                    let url = folder.appending(path: "\(name).\(model.format.rawValue)")
+                    url = folder.appending(path: "\(name).\(model.format.rawValue)")
                     try await Self.writeModel(project, name: name, model, to: url)
-                    let thumbnail = Renderer.thumbnail(of: project, size: 256).map { UIImage(cgImage: $0.cgImage) }
-                    sharedFile = SharedFile(url: url, title: name, thumbnail: thumbnail)
                 } else {
-                    let writer = RenderWriter(plan: plan, scene: scene) { share in
-                        if start.duration(to: .now) > patience { self.work = .running(share) }
-                    }
-                    let url = try await writer.write(to: folder, name: name)
-                    try Task.checkCancellation()
-                    sharedFile = SharedFile(url: url, title: name)
+                    url = try await RenderWriter(plan: plan, scene: scene, report: report).write(to: folder, name: name)
                 }
-            } catch where error is CancellationError || Task.isCancelled {
+                try Task.checkCancellation()
+                let thumbnail = plan.kind == .model ? Renderer.thumbnail(of: project, size: 256).map { UIImage(cgImage: $0.cgImage) } : nil
+                sharedFile = SharedFile(url: url, title: name, thumbnail: thumbnail)
             } catch {
-                errorMessage = error.localizedDescription
+                if !Task.isCancelled { errorMessage = error.localizedDescription }
             }
+            waiting.cancel()
+            if job == id { (job, work) = (nil, .none) }
         }
     }
 
-    func cancel() { task?.cancel() }
+    /// Whatever is still on its way is dropped when it arrives.
+    func cancel() {
+        task?.cancel()
+        (task, job, work) = (nil, nil, .none)
+    }
+
+    /// Files stay for as long as another app may read them, which is until the next one.
+    private static func emptyFolder(_ id: UUID) throws -> URL {
+        let exports = URL.temporaryDirectory.appending(path: "Export"), folder = exports.appending(path: id.uuidString)
+        try? FileManager.default.removeItem(at: exports)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return folder
+    }
 
     @concurrent private nonisolated static func writeModel(_ project: Project, name: String, _ settings: ModelSettings, to url: URL) async throws {
         let data = switch settings.format {

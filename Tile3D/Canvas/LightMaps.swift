@@ -13,7 +13,7 @@ nonisolated struct ViewUniforms {
     init(_ camera: OrbitCamera, window: SceneWindow, width: Int, height: Int) {
         let projection = camera.projectionMatrix(aspect: window.viewAspect)
         let across = SIMD4(camera.right / projection.columns.0.x, 0), up = SIMD4(camera.up / projection.columns.1.y, 0)
-        let middle = across * window.center.x + up * (window.center.y - camera.coveredHeight)
+        let middle = across * (window.center.x - camera.offset.x) + up * (window.center.y - camera.coveredHeight - camera.offset.y)
         let x = across / window.scale.x, y = up / window.scale.y
         if camera.isOrthographic {
             origin = (SIMD4(camera.position, 0) + middle, x, y)
@@ -106,7 +106,8 @@ struct SolidKey: Equatable {
     var light: LightUniforms
 }
 
-typealias DrawModel = (MTLRenderCommandEncoder) -> Void
+/// Draws the shape of the model, with one pipeline for tiles without holes and one for the others.
+typealias DrawModel = (MTLRenderCommandEncoder, _ tiles: MTLRenderPipelineState, _ cutouts: MTLRenderPipelineState) -> Void
 
 /// What the sun sees, and what is close to the ground. Drawn again only when something has moved or changed.
 final class ShadowMaps {
@@ -138,23 +139,21 @@ final class ShadowMaps {
         self.key = key
 
         if let encoder = commands.encoder(depth: shadow, storesDepth: true) {
-            encoder.setRenderPipelineState(pipelines.shadow)
             encoder.setDepthStencilState(pipelines.depthWrite)
             encoder.setDepthClipMode(.clamp)
             var matrix = key.light.shadowMatrix
             encoder.setVertexBytes(&matrix, length: MemoryLayout<simd_float4x4>.stride, index: 1)
-            drawModel(encoder)
+            drawModel(encoder, pipelines.shadow, pipelines.shadowCutouts)
             encoder.endEncoding()
         }
         if let encoder = commands.encoder(contact, depth: contactDepth) {
-            encoder.setRenderPipelineState(pipelines.contact)
             encoder.setDepthStencilState(pipelines.depthWrite)
             encoder.setDepthClipMode(.clamp)
             var matrix = key.light.contactMatrix(depth: max(height, 0.1) * 1.01)
             var ground = SIMD2(key.light.contact.y, min(max(height * 0.5, 0.35), 1.5))
             encoder.setVertexBytes(&matrix, length: MemoryLayout<simd_float4x4>.stride, index: 1)
             encoder.setFragmentBytes(&ground, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
-            drawModel(encoder)
+            drawModel(encoder, pipelines.contact, pipelines.contact)
             encoder.endEncoding()
         }
         for (source, target, step) in [(contact, contactSpare, SIMD4<Float>(1, 0, 0, 0)), (contactSpare, contact, SIMD4<Float>(0, 1, 0, 0))] {
@@ -223,11 +222,10 @@ final class OcclusionMap {
 
         var view = uniforms.view, light = uniforms.light
         if let encoder = commands.encoder(normals, depth: depth, storesDepth: true) {
-            encoder.setRenderPipelineState(pipelines.surface)
             encoder.setDepthStencilState(pipelines.depthWrite)
             encoder.setFrontFacing(.counterClockwise)
             encoder.setVertexBytes(&uniforms.viewProjection, length: MemoryLayout<simd_float4x4>.stride, index: 1)
-            drawModel(encoder)
+            drawModel(encoder, pipelines.surface, pipelines.surfaceCutouts)
             if showsGround {
                 encoder.setRenderPipelineState(pipelines.groundSurface)
                 encoder.setVertexBytes(&uniforms, length: MemoryLayout<SceneUniforms>.stride, index: 1)

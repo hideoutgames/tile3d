@@ -14,10 +14,11 @@ final class RenderPipelines {
 
     let device: MTLDevice
 
-    let solid, glass, ghost: MTLRenderPipelineState
+    // Tiles with holes take longer to draw, so those without any have their own.
+    let tiles, cutouts, glass, ghost: MTLRenderPipelineState
     let backdrop, ground, grid: MTLRenderPipelineState
     let triangles, lines, points: MTLRenderPipelineState
-    let surface, groundSurface, shadow, contact: MTLRenderPipelineState
+    let surface, surfaceCutouts, groundSurface, shadow, shadowCutouts, contact: MTLRenderPipelineState
     let occlusion, smooth, blur: MTLRenderPipelineState
 
     // Pictures are put together from finished layers, so these need no depth.
@@ -31,12 +32,12 @@ final class RenderPipelines {
         self.device = device
 
         func pipeline(
-            _ vertex: String, _ fragment: String, color format: MTLPixelFormat? = RenderPipelines.colorFormat,
+            _ vertex: String, _ fragment: String?, color format: MTLPixelFormat? = RenderPipelines.colorFormat,
             samples: Int = RenderPipelines.sampleCount, hasDepth: Bool = true, blends: Bool = true, writesColor: Bool = true
         ) throws -> MTLRenderPipelineState {
             let descriptor = MTLRenderPipelineDescriptor()
             descriptor.vertexFunction = library.makeFunction(name: vertex)
-            descriptor.fragmentFunction = library.makeFunction(name: fragment)
+            descriptor.fragmentFunction = fragment.flatMap(library.makeFunction)
             descriptor.rasterSampleCount = samples
             if hasDepth { descriptor.depthAttachmentPixelFormat = RenderPipelines.depthFormat }
             if let format {
@@ -59,7 +60,8 @@ final class RenderPipelines {
             return device.makeDepthStencilState(descriptor: descriptor)!
         }
         do {
-            solid = try pipeline("meshVertex", "meshFragment")
+            tiles = try pipeline("meshVertex", "tileFragment")
+            cutouts = try pipeline("meshVertex", "cutoutFragment")
             glass = try pipeline("meshVertex", "glassFragment")
             ghost = try pipeline("meshVertex", "depthFragment", writesColor: false)
             backdrop = try pipeline("fullscreenVertex", "backdropFragment")
@@ -69,8 +71,10 @@ final class RenderPipelines {
             lines = try pipeline("lineVertex", "lineFragment")
             points = try pipeline("pointVertex", "pointFragment")
             surface = try pipeline("mapVertex", "surfaceFragment", color: Self.normalFormat, samples: 1, blends: false)
+            surfaceCutouts = try pipeline("mapVertex", "surfaceCutoutFragment", color: Self.normalFormat, samples: 1, blends: false)
             groundSurface = try pipeline("groundVertex", "groundSurfaceFragment", color: Self.normalFormat, samples: 1, blends: false)
-            shadow = try pipeline("mapVertex", "shadowFragment", color: nil, samples: 1)
+            shadow = try pipeline("mapVertex", nil, color: nil, samples: 1)
+            shadowCutouts = try pipeline("mapVertex", "shadowCutoutFragment", color: nil, samples: 1)
             contact = try pipeline("mapVertex", "contactFragment", color: Self.contactFormat, samples: 1, blends: false)
             occlusion = try pipeline("fullscreenVertex", "occlusionFragment", color: Self.occlusionFormat, samples: 1, hasDepth: false, blends: false)
             smooth = try pipeline("fullscreenVertex", "smoothFragment", color: Self.occlusionFormat, samples: 1, hasDepth: false, blends: false)

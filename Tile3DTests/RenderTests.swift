@@ -83,6 +83,7 @@ struct GIFTests {
 }
 
 @MainActor
+@Suite(.timeLimit(.minutes(1)))
 struct RenderTests {
     private let size = CGSize(width: 1000, height: 700)
     private let area = CGRect(x: 40, y: 90, width: 560, height: 560)
@@ -255,11 +256,14 @@ struct RenderTests {
             var camera = OrbitCamera()
             camera.isOrthographic = isOrthographic
             let points = Bounds(low: low, high: high).corners
-            camera.fit(points, into: area, of: size)
+            camera.fit(points, around: (low + high) / 2, into: area, of: size)
             let places = points.compactMap { camera.project($0, in: size) }
             let left = places.map(\.x).min()!, right = places.map(\.x).max()!, top = places.map(\.y).min()!, bottom = places.map(\.y).max()!
             #expect(left > area.minX - 2 && right < area.maxX + 2 && top > area.minY - 2 && bottom < area.maxY + 2)
             #expect(max((right - left) / area.width, (bottom - top) / area.height) > 0.98)
+            // Taps still find what they touch.
+            let ray = camera.ray(through: places[0], in: size)
+            #expect(simd_length(cross(points[0] - ray.origin, ray.direction)) < 0.01 * simd_distance(low, high))
         }
     }
 

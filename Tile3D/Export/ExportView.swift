@@ -39,6 +39,7 @@ struct ExportView: View {
         } swatch: {
             Image(systemName: "square.and.arrow.up").font(.system(size: 18, weight: .medium)).padding(.bottom, 2)
         }
+        .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { export.panelArea = $0 }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
         .onAppear { export.prepare() }
@@ -442,6 +443,7 @@ private struct Chip: View {
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
+        .accessibilityLabel(colors.map { UIColor(cgColor: $0.cgColor).accessibilityName }.formatted())
         .accessibilityAddTraits(isChosen ? .isSelected : [])
     }
 }
