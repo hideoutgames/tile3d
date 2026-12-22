@@ -74,8 +74,8 @@ private struct Compass: View {
         .frame(width: size, height: size)
         .padding(6)
         .contentShape(.circle)
-        .glassEffect(.regular, in: .circle)
-        .gesture(
+        // A drag that starts on a tip turns the view instead of tapping the tip.
+        .highPriorityGesture(
             DragGesture(minimumDistance: 4)
                 .onChanged { value in
                     editor.camera.orbit(by: CGPoint(x: (value.translation.width - turned.width) * 2, y: (value.translation.height - turned.height) * 2))
