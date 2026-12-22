@@ -79,7 +79,7 @@ extension Editor {
     func place(_ model: Project, name: String, along ray: Ray) {
         guard let piece = PlacedObject(model, pixelsPerUnit: project.pixelsPerUnit) else { return }
         let move = simd_float4x4(translation: offset(of: piece, along: ray))
-        modeling.clearSelection()
+        var placed: Set<UUID> = []
         change { project in
             // The empty object that a new project starts with makes room, and leaves its name to others.
             let unused = project.isUntouched ? project.activeObjectID : nil
@@ -90,13 +90,13 @@ extension Editor {
                 object.transform(by: move)
                 object.settleOrigin()
                 project.add(object)
+                placed.insert(object.id)
             }
             if let unused { project.removeObject(unused) }
         }
         mode = .model
         activeLayerID = project.layers.last?.id
-        // Ready to be moved. An object with several layers would come apart that way, and one with a rig would leave its bones.
-        if project.layers.count == 1, !project.hasRig { modeling.selectAll() }
+        modeling.select(objects: placed)
         if let bounds = project.bounds, !isInView(bounds) { focus() }
     }
 
@@ -196,8 +196,7 @@ nonisolated extension Project {
     mutating func adopt(_ incoming: [Sheet]) -> [UUID: UUID] {
         var map: [UUID: UUID] = [:]
         for sheet in incoming {
-            let pixels = sheet.composite.pixels
-            if let known = sheets.first(where: { $0.width == sheet.width && $0.height == sheet.height && $0.tileSize == sheet.tileSize && $0.composite.pixels == pixels }) {
+            if let known = self.sheet(like: sheet) {
                 map[sheet.id] = known.id
                 continue
             }
@@ -208,6 +207,12 @@ nonisolated extension Project {
             sheets.append(copy)
         }
         return map
+    }
+
+    /// A sheet of this project that shows exactly the same tiles.
+    func sheet(like other: Sheet) -> Sheet? {
+        let pixels = other.composite.pixels
+        return sheets.first { $0.width == other.width && $0.height == other.height && $0.tileSize == other.tileSize && $0.composite.pixels == pixels }
     }
 }
 

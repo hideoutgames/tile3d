@@ -46,7 +46,7 @@ struct ModelPictureView: View {
                 Image(uiImage: image)
                     .resizable()
                     .aspectRatio(contentMode: .fit)
-                    .padding(8)
+                    .padding(2)
                     .transition(.opacity)
             }
         }
@@ -69,5 +69,24 @@ struct CardButtonStyle: ButtonStyle {
             .opacity(configuration.isPressed ? 0.85 : 1)
             .animation(.snappy(duration: 0.18), value: configuration.isPressed)
             .hoverEffect(.lift)
+    }
+}
+
+/// Stands for a project that nobody has built anything in yet.
+struct EmptyFloor: View {
+    var body: some View {
+        Canvas { context, size in
+            let unit = min(size.width / 8, size.height / 5), middle = CGPoint(x: size.width / 2, y: size.height / 2)
+            func point(_ x: Double, _ z: Double) -> CGPoint {
+                CGPoint(x: middle.x + (x - z) * 0.866 * unit, y: middle.y + (x + z) * 0.5 * unit)
+            }
+            var lines = Path()
+            for step in 0...4 {
+                let a = Double(step) - 2
+                lines.addLines([point(a, -2), point(a, 2)])
+                lines.addLines([point(-2, a), point(2, a)])
+            }
+            context.stroke(lines, with: .style(.tertiary), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, lineJoin: .round))
+        }
     }
 }

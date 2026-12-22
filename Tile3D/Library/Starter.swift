@@ -32,20 +32,20 @@ nonisolated enum StarterFile {
 
 /// Whole models to start from.
 nonisolated enum StarterScene: String, Starter {
-    case cottage, island, tower, market, room, treasure, forest, hero
+    case cottage, tower, island, room, hero
 
     var title: LocalizedStringResource {
         switch self {
         case .cottage: "Cottage"
-        case .island: "Island"
         case .tower: "Tower"
-        case .market: "Market"
+        case .island: "Island"
         case .room: "Room"
-        case .treasure: "Treasure"
-        case .forest: "Forest"
         case .hero: "Hero"
         }
     }
+
+    /// The name that its picture is kept under.
+    var pictureKey: String { "scene.\(rawValue)" }
 }
 
 /// Objects for the library.
