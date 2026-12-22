@@ -234,4 +234,18 @@ nonisolated extension Project {
         for (target, pose) in poses { result[counterpart(of: target) ?? target] = pose.mirrored(across: skeleton.facing.mirrorAxis) }
         return result
     }
+
+    /// The same motion with the left and right side swapped.
+    func mirrored(_ clip: Clip) -> Clip {
+        var result = clip
+        result.tracks = clip.tracks.map { track in
+            var out = Track(target: counterpart(of: track.target) ?? track.target)
+            for var key in track.keys {
+                key.pose = key.pose.mirrored(across: skeleton.facing.mirrorAxis)
+                out.setKey(key)
+            }
+            return out
+        }
+        return result
+    }
 }
