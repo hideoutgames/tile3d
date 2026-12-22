@@ -177,7 +177,7 @@ extension SolidKind {
 }
 
 enum ElementKind: String, CaseIterable, Identifiable {
-    case point, edge, face
+    case point, edge, face, object
 
     var id: Self { self }
 
@@ -186,6 +186,16 @@ enum ElementKind: String, CaseIterable, Identifiable {
         case .point: "Points"
         case .edge: "Edges"
         case .face: "Tiles"
+        case .object: "Objects"
+        }
+    }
+
+    var symbol: String {
+        switch self {
+        case .point: "smallcircle.filled.circle"
+        case .edge: "line.diagonal"
+        case .face: "square"
+        case .object: "cube"
         }
     }
 }
@@ -194,6 +204,7 @@ struct ModelSelection: Equatable {
     var faces: Set<Int> = []
     var edges: Set<Edge> = []
     var points: Set<Int> = []
+    var objects: Set<UUID> = []
 
-    var isEmpty: Bool { faces.isEmpty && edges.isEmpty && points.isEmpty }
+    var isEmpty: Bool { faces.isEmpty && edges.isEmpty && points.isEmpty && objects.isEmpty }
 }

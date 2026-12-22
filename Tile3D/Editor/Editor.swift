@@ -101,7 +101,18 @@ final class Editor {
     /// The project as it was when the open change began.
     var projectBeforeChange: Project { openChange ?? document.project }
 
+    /// Counts up with every step, also when one is taken back.
+    private(set) var changeCount = 0
+
+    /// Takes the last step back without a word, to make it again in another way.
+    func takeBackLastChange() {
+        guard openChange == nil else { return }
+        undoManager?.undo()
+        refreshUndoState()
+    }
+
     private func registerUndo(_ before: Project) {
+        changeCount += 1
         let memory = ProjectMemory(before, comparedTo: document.project)
         undoManager?.registerUndo(withTarget: self) { editor in
             let current = editor.document.project
@@ -308,6 +319,8 @@ final class CanvasSettings {
     var snapPixels = CanvasSettings.stored("canvas.snap", 1) { didSet { store("canvas.snap", snapPixels) } }
     /// Building snaps by one whole tile of the active sheet, whatever its size is.
     var snapsToTile = CanvasSettings.stored("canvas.snapsToTile", true) { didSet { store("canvas.snapsToTile", snapsToTile) } }
+    /// The step for turning by hand, in degrees.
+    var turnDegrees = CanvasSettings.stored("canvas.turnDegrees", 15) { didSet { store("canvas.turnDegrees", turnDegrees) } }
     /// New tiles land on whole cells instead of snapping steps.
     var placesOnCells = CanvasSettings.stored("canvas.cells", true) { didSet { store("canvas.cells", placesOnCells) } }
 

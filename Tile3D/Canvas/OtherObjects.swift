@@ -8,6 +8,9 @@ extension SceneFrame {
             for layer in project.layers { layerTransforms[layer.id] = move * (layerTransforms[layer.id] ?? .identity) }
         }
         if !project.activeObject.isVisible { project.layers = [] }
+        // Where two tiles share a place, the later one in the list shows, whichever object is active.
+        let active = project.objectIndex(project.activeObjectID) ?? 0
+        var below: [ModelLayer] = []
         for (index, object) in project.objects.enumerated() where object.isVisible && object.id != project.activeObjectID {
             let offset = (index + 1) * 100_000, pose = objectPoses[object.id]
             var moves: [UUID: simd_float4x4] = [:]
@@ -25,9 +28,10 @@ extension SceneFrame {
                 layer.mesh = MovedBones.mesh(of: layer, by: offset, isPosed: pose != nil)
                 let own = moves[layer.id]
                 if let move = objectTransforms[object.id] { layerTransforms[layer.id] = move * (own ?? .identity) } else { layerTransforms[layer.id] = own }
-                project.layers.append(layer)
+                if index < active { below.append(layer) } else { project.layers.append(layer) }
             }
         }
+        project.layers.insert(contentsOf: below, at: 0)
     }
 }
 

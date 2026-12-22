@@ -4,6 +4,7 @@ import simd
 extension ModelingController {
     /// The place where a touch meets the model.
     struct Hit {
+        var object: UUID
         var layer: UUID
         var mesh: Mesh
         var face: Int
@@ -11,18 +12,23 @@ extension ModelingController {
         var point: SIMD3<Float>
         /// The side of the face that the viewer sees.
         var normal: SIMD3<Float>
+
+        init(_ layer: ModelLayer, of object: UUID, face: Int, at distance: Float, along ray: Ray) {
+            (self.object, self.layer, mesh, self.face, self.distance) = (object, layer.id, layer.mesh, face, distance)
+            point = ray.point(at: distance)
+            normal = layer.mesh.normal(of: face)
+            if dot(normal, ray.direction) > 0 { normal = -normal }
+        }
     }
 
+    /// The closest surface of the active object.
     func hit(_ touch: CanvasTouch) -> Hit? {
         let ray = touch.ray
         var best: (layer: ModelLayer, face: Int, distance: Float)?
         for layer in editor.project.layers where layer.isEditable {
             if let hit = layer.mesh.hit(ray), hit.distance < best?.distance ?? .infinity { best = (layer, hit.face, hit.distance) }
         }
-        guard let best else { return nil }
-        var normal = best.layer.mesh.normal(of: best.face)
-        if dot(normal, ray.direction) > 0 { normal = -normal }
-        return Hit(layer: best.layer.id, mesh: best.layer.mesh, face: best.face, distance: best.distance, point: ray.point(at: best.distance), normal: normal)
+        return best.map { Hit($0.layer, of: editor.project.activeObjectID, face: $0.face, at: $0.distance, along: ray) }
     }
 
     // MARK: State
@@ -35,12 +41,14 @@ extension ModelingController {
 
     /// Notes what belongs to the current version of the model.
     func remember() {
-        guard let revision = editor.activeLayer?.mesh.revision else { return }
+        guard elementKind != .object, let revision = editor.activeLayer?.mesh.revision else { return }
         knownSelections.set(selection, for: revision)
         if let draft { knownDrafts.set(draft, for: revision) }
     }
 
     func convertSelection(from old: ElementKind) {
+        if elementKind == .object { return selection = wholeObject(as: .object) }
+        if old == .object { return selection = selection.isEmpty ? ModelSelection() : wholeObject(as: elementKind) }
         guard let mesh = editor.activeLayer?.mesh, !selection.isEmpty else { return }
         let points = selectedVertices(in: mesh)
         var next = ModelSelection()
@@ -48,6 +56,7 @@ extension ModelingController {
         case .point: next.points = points
         case .edge: next.edges = Set(cache.uniqueEdges(of: mesh).filter { points.contains($0.a) && points.contains($0.b) })
         case .face: next.faces = Set(mesh.faces.indices.filter { mesh.faces[$0].indices.allSatisfy(points.contains) })
+        case .object: break
         }
         selection = next
     }
@@ -58,7 +67,8 @@ extension ModelingController {
         return result.filter { $0 < mesh.vertices.count }
     }
 
-    var selectionBounds: (min: SIMD3<Float>, max: SIMD3<Float>)? {
+    var selectionBounds: BoundingBox? {
+        if elementKind == .object { return objectBounds }
         guard !selection.isEmpty, let mesh = editor.activeLayer?.mesh else { return nil }
         let points = selectedVertices(in: mesh).map { mesh.position($0) }
         guard let first = points.first else { return nil }
@@ -76,7 +86,11 @@ extension ModelingController {
     func select(_ touch: CanvasTouch) {
         // Taps gather things until something is done with them. After that, a tap starts over.
         var next = isSelectionUsed ? ModelSelection() : selection
-        let hit = hit(touch)
+        var hit = hit(touch)
+        if let other = sceneHit(touch), other.object != editor.project.activeObjectID, !isNearSelectable(touch, blockedAt: other.distance) {
+            enter(other)
+            (hit, next) = (other, ModelSelection())
+        }
         if let hit, hit.layer != editor.activeLayer?.id {
             next = ModelSelection()
             editor.activeLayerID = hit.layer
@@ -101,10 +115,20 @@ extension ModelingController {
             } else {
                 next.points.formSymmetricDifference([point])
             }
+        case .object: break
         }
         repeatableMove = nil
         isSelectionUsed = false
         selection = next
+    }
+
+    /// Whether the finger is meant for a point or an edge of the active object, although something else is behind it.
+    private func isNearSelectable(_ touch: CanvasTouch, blockedAt blocked: Float) -> Bool {
+        switch elementKind {
+        case .point: nearestPoint(touch, blockedAt: blocked) != nil
+        case .edge: nearestEdge(touch, blockedAt: blocked) != nil
+        case .face, .object: false
+        }
     }
 
     private func isSecondTap(on element: AnyHashable) -> Bool {
@@ -153,19 +177,25 @@ extension ModelingController {
     // MARK: Dragging a box
 
     func beginSelecting(_ touch: CanvasTouch) {
-        if let gizmo, let handle = gizmo.handle(at: touch.location, camera: touch.camera, size: touch.size) {
-            return beginShaping(handle, gizmo, touch)
+        if let gizmo = handles(touch.camera, touch.size), let handle = gizmo.handle(at: touch.location, camera: touch.camera, size: touch.size) {
+            return movesOrigin ? beginOrigin(handle, gizmo, touch) : beginTransforming(handle, gizmo, touch)
         }
-        let map = selectsThrough ? nil : ScreenMap(editor.project.layers, active: editor.activeLayer?.id, camera: touch.camera, size: touch.size)
+        if selectsObjects {
+            objectSpots = objectSpots(touch)
+            stroke = .marquee(from: touch.location, to: touch.location, kept: selection, map: nil)
+            return
+        }
+        let map = selectsThrough ? nil : ScreenMap(visibleLayers, active: editor.activeLayer?.id, camera: touch.camera, size: touch.size)
         stroke = .marquee(from: touch.location, to: touch.location, kept: isSelectionUsed ? ModelSelection() : selection, map: map)
     }
 
     func moveMarquee(from: CGPoint, kept: ModelSelection, map: ScreenMap?, _ touch: CanvasTouch) {
         let to = touch.location
         stroke = .marquee(from: from, to: to, kept: kept, map: map)
+        let area = CGRect(x: min(from.x, to.x), y: min(from.y, to.y), width: abs(from.x - to.x), height: abs(from.y - to.y))
+        if elementKind == .object { return selectObjects(in: area, keeping: kept) }
         guard let layer = editor.activeLayer, layer.isEditable else { return }
         let mesh = layer.mesh
-        let area = CGRect(x: min(from.x, to.x), y: min(from.y, to.y), width: abs(from.x - to.x), height: abs(from.y - to.y))
         func isInside(_ point: SIMD3<Float>) -> Bool {
             guard let place = touch.camera.project(point, in: touch.size), area.contains(place) else { return false }
             return map?.isVisible(point) ?? true
@@ -177,6 +207,7 @@ extension ModelingController {
         case .point: next.points.formUnion(mesh.vertices.indices.filter { isInside(mesh.position($0)) })
         case .edge:
             next.edges.formUnion(cache.uniqueEdges(of: mesh).filter { isInside((mesh.position($0.a) + mesh.position($0.b)) / 2) })
+        case .object: break
         }
         guard next != selection else { return }
         repeatableMove = nil
@@ -204,6 +235,7 @@ extension ModelingController {
         case .face: selection = ModelSelection(faces: Set(mesh.faces.indices))
         case .edge: selection = ModelSelection(edges: Set(mesh.uniqueEdges))
         case .point: selection = ModelSelection(points: Set(mesh.vertices.indices))
+        case .object: selectAllObjects()
         }
     }
 
@@ -213,6 +245,11 @@ extension ModelingController {
         case .face: selection.faces = Set(mesh.faces.indices).subtracting(selection.faces)
         case .edge: selection.edges = Set(mesh.uniqueEdges).subtracting(selection.edges)
         case .point: selection.points = Set(mesh.vertices.indices).subtracting(selection.points)
+        case .object:
+            let old = selection.objects
+            selectAllObjects()
+            selection.objects.subtract(old)
+            followSelection()
         }
         repeatableMove = nil
         isSelectionUsed = false
@@ -225,6 +262,7 @@ extension ModelingController {
         case .face: selection.faces.formUnion(faces)
         case .edge: selection.edges.formUnion(faces.flatMap { mesh.faces[$0].edges })
         case .point: selection.points.formUnion(mesh.vertices(of: faces))
+        case .object: break
         }
         isSelectionUsed = false
     }
