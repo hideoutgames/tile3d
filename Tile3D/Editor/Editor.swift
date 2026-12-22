@@ -308,6 +308,9 @@ final class CanvasSettings {
     /// New tiles land on whole cells instead of snapping steps.
     var placesOnCells = CanvasSettings.stored("canvas.cells", true) { didSet { store("canvas.cells", placesOnCells) } }
 
+    /// Panels that stay open next to the work.
+    var showsLayers = CanvasSettings.stored("panel.layers", false) { didSet { store("panel.layers", showsLayers) } }
+    var showsLibrary = CanvasSettings.stored("panel.library", false) { didSet { store("panel.library", showsLibrary) } }
     /// The panel at the trailing edge is folded to a small swatch.
     var foldsPanels = CanvasSettings.stored("canvas.foldsPanels", false) { didSet { store("canvas.foldsPanels", foldsPanels) } }
 
