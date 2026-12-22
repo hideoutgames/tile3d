@@ -385,9 +385,27 @@ struct TimelineLayoutTests {
         #expect(layout.offset.x == 0)
     }
 
-    @Test func aMarqueeFindsKeysInItsRows() {
-        let area = CGRect(x: layout.x(of: 2) - 4, y: 62, width: 180, height: 50)
-        #expect(layout.keys(in: area, rows: [[0, 2, 6], [3], [2]]) == [0: [2, 6], 1: [3]])
+    @Test func aRangeTakesWholeRows() {
+        let rows = [[0, 2, 6], [3], [2, 20], [4]]
+        func keys(_ from: CGPoint, _ to: CGPoint) -> [Int: [Int]] {
+            let start = layout.place(at: from, rows: rows.count)
+            return layout.keys(from: start, to: layout.place(at: to, rows: rows.count, staysInTracks: start.row != nil), rows: rows)
+        }
+        func point(_ frame: Int, _ y: CGFloat) -> CGPoint { CGPoint(x: layout.x(of: frame), y: y) }
+        // Along one row, close to its lower edge and not quite straight.
+        #expect(keys(point(2, 88), point(6, 84)) == [0: [2, 6]])
+        // Down over three rows, and to the left just as well as to the right.
+        #expect(keys(point(2, 65), point(6, 125)) == [0: [2, 6], 1: [3], 2: [2]])
+        #expect(keys(point(6, 125), point(2, 65)) == [0: [2, 6], 1: [3], 2: [2]])
+        // Beyond the last row there is nothing more, and above the first one neither.
+        #expect(keys(point(0, 95), point(25, 900)) == [1: [3], 2: [2, 20], 3: [4]])
+        #expect(keys(point(2, 95), point(4, 10)) == [0: [2], 1: [3]])
+        // The row for all keys stands for every track.
+        #expect(keys(point(2, 40), point(4, 180)) == [0: [2], 1: [3], 2: [2], 3: [4]])
+        // Everything stays where it is while the timeline scrolls.
+        var scrolled = layout
+        scrolled.offset = CGPoint(x: 0, y: 30)
+        #expect(scrolled.place(at: CGPoint(x: 100, y: 65), rows: 4).row == 1)
     }
 }
 
@@ -435,6 +453,120 @@ struct AnimationControllerTests {
         let size = CGSize(width: 1210, height: 834)
         let place = editor.camera.project(point, in: size)!
         return CanvasTouch(location: CGPoint(x: place.x + moved.x, y: place.y + moved.y), size: size, camera: editor.camera)
+    }
+
+    // MARK: Timeline
+
+    /// The timeline with ready made walking, opened so that all tracks fit.
+    private func timeline() -> (KeyTimelineView, AnimationController) {
+        let project = RigidPartTests.rigged(Body.grown, .person), editor = Editor(document: ProjectDocument(project: project))
+        editor.undoManager = UndoManager()
+        editor.undoManager?.groupsByEvent = false
+        editor.mode = .animate
+        Self.editors.append(editor)
+        step(editor) { editor.animation.add(.walk) }
+        editor.animation.pause()
+        let view = KeyTimelineView(animation: editor.animation)
+        view.frame = CGRect(x: 0, y: 0, width: 1178, height: 60 + 30 * 14)
+        view.layoutIfNeeded()
+        return (view, editor.animation)
+    }
+
+    /// Where the key of a track is, or a place without one.
+    private func place(_ name: String, _ frame: Int, _ view: KeyTimelineView) throws -> CGPoint {
+        let row = try #require(view.animation.rows.firstIndex { $0.name == name })
+        return CGPoint(x: view.layout.x(of: frame), y: view.layout.middle(of: .track(row)))
+    }
+
+    @Test func aHeldFingerSelectsWhatItPasses() throws {
+        let (view, animation) = timeline(), spine = try place("Spine", 4, view), clip = animation.shownClip
+        func frames(_ name: String) -> [Int] {
+            let target = Humanoid.bone(name, in: animation.editor.project)
+            return animation.selectedKeys.filter { $0.target == target }.map(\.frame).sorted()
+        }
+        view.touchDown = CGPoint(x: spine.x + 9, y: spine.y + 6)
+        view.beginDrag(afterHold: true)
+        // A finger that stays in its row takes the key it held and every one that it passes.
+        view.continueDrag(to: CGPoint(x: view.layout.x(of: 15), y: spine.y - 5))
+        let row = try #require(clip.track(Humanoid.bone("Spine", in: animation.editor.project))).keys.map(\.frame)
+        #expect(frames("Spine") == row.filter { (4...15).contains($0) } && frames("Spine").count > 1 && frames("Head").isEmpty)
+        // Down to the next row, and back again.
+        let one = animation.selectedKeys
+        view.continueDrag(to: CGPoint(x: view.layout.x(of: 15), y: spine.y + 30))
+        #expect(!frames("Head").isEmpty && animation.selectedKeys.isSuperset(of: one))
+        view.continueDrag(to: CGPoint(x: view.layout.x(of: 15), y: spine.y))
+        #expect(animation.selectedKeys == one)
+        view.continueDrag(to: spine)
+        #expect(animation.selectedKeys == [KeyID(target: Humanoid.bone("Spine", in: animation.editor.project), frame: 4)])
+        view.continueDrag(to: CGPoint(x: view.layout.x(of: 15), y: spine.y))
+        view.endDrag()
+        // Nothing has moved, and nothing went into the history.
+        #expect(animation.selectedKeys == one && animation.shownClip.allKeys == clip.allKeys)
+
+        // The curve goes to all of them at once, and is one step.
+        let some = try #require(one.min { $0.frame < $1.frame })
+        step(animation.editor) { animation.changeClip { $0.setEasing(.linear, of: [some]) } }
+        #expect(animation.selectedEasing == nil)
+        step(animation.editor) { animation.setSelectedEasing(.overshoot) }
+        #expect(animation.selectedEasing == .overshoot && one.allSatisfy { animation.shownClip.key($0)?.easing == .overshoot })
+        #expect(animation.shownClip.tracks.flatMap(\.keys).count { $0.easing == .overshoot } == one.count)
+        animation.editor.undo()
+        #expect(animation.selectedEasing == nil)
+
+        // A tap on an empty place lets go of everything.
+        view.tap(at: CGPoint(x: view.layout.x(of: 1), y: spine.y))
+        #expect(animation.selectedKeys.isEmpty)
+    }
+
+    @Test func holdingKnowsWhatIsBelowTheFinger() throws {
+        let (view, animation) = timeline(), keys = animation.shownClip.allKeys, spine = Humanoid.bone("Spine", in: animation.editor.project)
+        func drag(from start: CGPoint, to end: CGPoint, afterHold: Bool) {
+            view.touchDown = start
+            view.beginDrag(afterHold: afterHold)
+            view.continueDrag(to: end)
+            view.endDrag()
+        }
+        let first = try place("Spine", 4, view), frame = view.layout.pointsPerFrame
+        // Without waiting, the key itself moves.
+        step(animation.editor) { drag(from: first, to: CGPoint(x: first.x + frame, y: first.y), afterHold: false) }
+        #expect(animation.shownClip.track(spine)?.key(at: 5) != nil && animation.shownClip.track(spine)?.key(at: 4) == nil)
+        animation.editor.undo()
+        #expect(animation.shownClip.allKeys == keys)
+        // One selected key can start a range, but several that are selected move together, also after waiting.
+        animation.selectKeys([KeyID(target: spine, frame: 4)])
+        drag(from: first, to: CGPoint(x: first.x + 7 * frame, y: first.y), afterHold: true)
+        let range = animation.selectedKeys
+        #expect(range.count > 1 && animation.shownClip.allKeys == keys)
+        step(animation.editor) { drag(from: first, to: CGPoint(x: first.x + frame, y: first.y), afterHold: true) }
+        #expect(animation.selectedKeys == Set(range.map { KeyID(target: $0.target, frame: $0.frame + 1) }) && animation.shownClip.allKeys != keys)
+        animation.editor.undo()
+        // In the row for all keys, a range means all tracks.
+        animation.selectKeys([])
+        let summary = view.layout.middle(of: .summary)
+        drag(from: CGPoint(x: view.layout.x(of: 5), y: summary), to: CGPoint(x: view.layout.x(of: 13), y: summary), afterHold: true)
+        #expect(animation.selectedKeys == keys.filter { (5...13).contains($0.frame) })
+        // The band between the grips moves everything as well.
+        step(animation.editor) { drag(from: CGPoint(x: view.layout.x(of: 9), y: summary), to: CGPoint(x: view.layout.x(of: 10), y: summary), afterHold: false) }
+        #expect(animation.selectedKeys.map(\.frame).min() == 7 && animation.shownClip.allKeys != keys)
+    }
+
+    @Test func aClosedProjectLeavesNothingRunning() async throws {
+        var controllers: [any CanvasController] = []
+        weak var closed: Editor?
+        do {
+            let editor = Editor(document: ProjectDocument(project: RigidPartTests.rigged(Body.grown, .person)))
+            editor.mode = .animate
+            editor.animation.add(.walk)
+            var frame = SceneFrame(project: editor.project, camera: editor.camera, plane: WorkPlane(), colors: CanvasColors(.current))
+            editor.animation.decorate(&frame, size: CGSize(width: 1100, height: 800))
+            editor.rigging.updateWeights()
+            #expect(editor.animation.isPlaying && editor.rigging.isWeighting)
+            // A view that is on its way out may still hold on to these.
+            controllers = [editor.animation, editor.rigging]
+            closed = editor
+        }
+        try await Task.sleep(for: .milliseconds(400))
+        #expect(closed == nil && controllers.count == 2)
     }
 
     @Test func pullingAHandMakesAClipAndUndoRemovesIt() throws {

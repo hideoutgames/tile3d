@@ -1,6 +1,6 @@
 import Foundation
 
-/// A model that comes with the app. It is saved without its sheet, which is always the tile set.
+/// A model that comes with the app. It is saved without the pictures of its sheets, which are part of the app too.
 nonisolated protocol Starter: RawRepresentable, CaseIterable, Identifiable, Hashable, Sendable where RawValue == String {
     var title: LocalizedStringResource { get }
 }
@@ -19,7 +19,7 @@ nonisolated enum StarterFile {
 
     static func read(_ data: Data) throws -> Project {
         var project = try JSONDecoder().decode(Project.self, from: (data as NSData).decompressed(using: .lzfse) as Data)
-        project.sheets = [.tileSet]
+        project.sheets = project.sheets.compactMap { sheet in [Sheet.tileSet, .hero].first { $0.id == sheet.id } }
         return project
     }
 

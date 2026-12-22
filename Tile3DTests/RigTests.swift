@@ -528,6 +528,7 @@ struct RigControllerTests {
         grouped(editor) { editor.change { $0.layers[0].mesh.apply(AutoWeights.Result(vertices: result[0], faces: $0.layers[0].mesh.faces.map { _ in -1 })) } }
         let before = editor.project.layers[0].mesh.vertices
         rig.tool = .paint
+        rig.brushSize = 48
         let head = editor.project.skeleton.bones[1].id
         rig.select(head)
         #expect(rig.canGrab(touch(SIMD3(0, 22, 2), editor)))
@@ -669,6 +670,30 @@ struct RigControllerTests {
         #expect(bones[1].head == bones[0].head * SIMD3(-1, 1, 1))
         grouped(editor) { rig.delete(bones[0].id) }
         #expect(editor.project.skeleton.isEmpty)
+    }
+
+    @Test func aTapPaintsOneBlockHoweverWideTheBrushIs() async throws {
+        let editor = makeEditor(Body.grown), rig = editor.rigging!
+        grouped(editor) { rig.fit(.person) }
+        try await finishWeights(editor)
+        let arm = try #require(editor.project.skeleton.bones.first { $0.name == "Upper Arm.L" }).id
+        rig.tool = .paint
+        rig.select(arm)
+        rig.brushSize = 130
+        func tiles() -> Set<Int> { Set(editor.project.layers[0].mesh.faces.indices.filter { editor.project.layers[0].mesh.faces[$0].bone == Int32(arm) }) }
+        let before = tiles()
+        // The block at the bottom of the chest, on the left side of the body.
+        let chest = SIMD3<Float>(2, 14, 4)
+        grouped(editor) { rig.tap(touch(chest, editor)) }
+        let mesh = editor.project.layers[0].mesh, new = tiles().subtracting(before)
+        #expect(!new.isEmpty && new.allSatisfy { simd_distance(mesh.center(of: $0) / Figure.pixel, SIMD3(2, 14, 2)) < 2.1 })
+        // A stroke uses the whole brush.
+        grouped(editor) {
+            rig.beginStroke(touch(chest, editor))
+            rig.moveStroke(touch(chest + SIMD3(0.5, 0.5, 0), editor))
+            rig.endStroke()
+        }
+        #expect(tiles().count > before.count + new.count + 4)
     }
 
     @Test func paintingTilesReachesTheOtherSide() async throws {

@@ -41,7 +41,7 @@ struct TileGridTests {
             let grid = TileGrid(recognizing: image)
             #expect(grid == TileGrid(tileSize: 16, spacing: spacing, margin: margin))
             let packed = grid.pack(image)
-            #expect(packed.width == 128 && packed.height == 256)
+            #expect(packed.width == Sheet.tileSet.width && packed.height == Sheet.tileSet.height)
             if fill == .clear { #expect(packed.pixels == Sheet.tileSet.composite.pixels) }
         }
     }
