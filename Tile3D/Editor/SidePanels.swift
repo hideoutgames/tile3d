@@ -28,7 +28,8 @@ struct SidePanels: View {
         let kinds = shown
         let frames = PanelLayout.frames(
             for: kinds.map(height), width: Metrics.panelWidth, in: CGRect(origin: .zero, size: frame.size),
-            below: (modePanel ?? lastModePanel)?.offsetBy(dx: -frame.minX, dy: -frame.minY))
+            // Other modes than Model either have a panel or none at all. What slides out while the mode changes does not count.
+            below: (modePanel ?? (editor.mode == .model ? lastModePanel : nil))?.offsetBy(dx: -frame.minX, dy: -frame.minY))
         ZStack(alignment: .topLeading) {
             Color.clear
             ForEach(Array(zip(kinds, frames)), id: \.0) { kind, place in

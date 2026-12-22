@@ -203,11 +203,15 @@ nonisolated struct Clip: Codable, Identifiable, Sendable {
     var name: String
     var frameCount = 24
     var framesPerSecond = 12
+    /// How fast the clip plays, without moving any key. At 1 it takes as long as its frames say.
+    var speed = 1.0
     /// Goes on from the last key to the first one.
     var loops = true
     var tracks: [Track] = []
 
-    var duration: Double { Double(frameCount) / Double(framesPerSecond) }
+    /// How many frames really pass in a second.
+    var rate: Double { Double(max(framesPerSecond, 1)) * speed }
+    var duration: Double { Double(frameCount) / rate }
 
     func track(_ target: TrackTarget) -> Track? { tracks.first { $0.target == target } }
 
@@ -223,6 +227,23 @@ nonisolated struct Clip: Codable, Identifiable, Sendable {
     }
 
     func pose(of target: TrackTarget, at time: Double) -> Pose { track(target)?.pose(at: time, loop: loops ? frameCount : nil) ?? .rest }
+}
+
+nonisolated extension Clip {
+    static let speedRange = 0.25...4.0
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        frameCount = try container.decode(Int.self, forKey: .frameCount)
+        framesPerSecond = try container.decode(Int.self, forKey: .framesPerSecond)
+        // Files from before clips had a speed of their own do not say it.
+        let speed = try container.decodeIfPresent(Double.self, forKey: .speed) ?? 1
+        self.speed = speed.isFinite ? min(max(speed, Self.speedRange.lowerBound), Self.speedRange.upperBound) : 1
+        loops = try container.decode(Bool.self, forKey: .loops)
+        tracks = try container.decode([Track].self, forKey: .tracks)
+    }
 }
 
 nonisolated extension Skeleton {

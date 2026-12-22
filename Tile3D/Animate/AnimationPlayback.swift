@@ -8,7 +8,33 @@ extension AnimationController {
         pause()
         loose = [:]
         time = min(max(frame, 0), Double(shownClip.frameCount))
-        sceneTime = time / Double(shownClip.framesPerSecond)
+        synchronize()
+    }
+
+    /// Brings all other objects to the moment that the playhead shows.
+    private func synchronize() {
+        sceneTime = time / shownClip.rate
+        starts = [:]
+    }
+
+    /// The frame that an object other than the active one shows of its clip.
+    func frame(of object: SceneObject) -> Double { clip(of: object)?.frame(after: sceneTime - starts[object.id, default: 0]) ?? 0 }
+
+    /// Everything between these two is one step to undo.
+    func beginSpeedDrag() {
+        speedBefore = shownClip.speed
+        editor.beginChange()
+    }
+
+    func endSpeedDrag() {
+        if shownClip.speed == speedBefore { editor.cancelChange() } else { editor.endChange() }
+    }
+
+    /// Plays faster or slower from here on. No key moves, and nobody jumps.
+    func setSpeed(_ speed: Double) {
+        guard speed != shownClip.speed else { return }
+        changeClip { $0.speed = speed }
+        if isPlaying { starts[editor.project.activeObjectID] = sceneTime - time / shownClip.rate } else { synchronize() }
     }
 
     func step(by frames: Int) { setTime(Double(frame + frames)) }
@@ -32,10 +58,10 @@ extension AnimationController {
 
     /// How the other objects stand right now.
     var otherPoses: [UUID: (TrackTarget) -> Pose] {
-        otherClips.mapValues { clip in
-            let frame = clip.frame(after: sceneTime), time = isPlaying && isStepped ? frame.rounded(.down) : frame
-            return { clip.pose(of: $0, at: time) }
-        }
+        Dictionary(uniqueKeysWithValues: otherClips.map { object, clip in
+            let frame = clip.frame(after: sceneTime - starts[object, default: 0]), time = isPlaying && isStepped ? frame.rounded(.down) : frame
+            return (object, { clip.pose(of: $0, at: time) })
+        })
     }
 
     func play() {
@@ -44,9 +70,11 @@ extension AnimationController {
         loose = [:]
         if time >= Double(shownClip.frameCount) { setTime(0) }
         isPlaying = true
-        clock.start { [weak self] seconds in
-            self?.advance(by: seconds)
-            return self?.isPlaying ?? false
+        // A view that is on its way out can keep this controller alive for longer than its project.
+        clock.start { [weak editor] seconds in
+            guard let animation = editor?.animation else { return false }
+            animation.advance(by: seconds)
+            return animation.isPlaying
         }
     }
 
@@ -58,7 +86,7 @@ extension AnimationController {
     }
 
     private func advance(by seconds: Double) {
-        let clip = shownClip, end = Double(clip.frameCount), next = time + seconds * Double(clip.framesPerSecond)
+        let clip = shownClip, end = Double(clip.frameCount), next = time + seconds * clip.rate
         sceneTime += seconds
         if next < end {
             time = next
@@ -76,6 +104,8 @@ final class PlaybackClock: NSObject {
     private var link: CADisplayLink?
     private var last: CFTimeInterval = 0
     private var tick: ((Double) -> Bool)?
+
+    var isRunning: Bool { link != nil }
 
     /// Calls `tick` with seconds until it returns false or `stop` is called.
     func start(_ tick: @escaping (Double) -> Bool) {

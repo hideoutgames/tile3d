@@ -55,7 +55,7 @@ struct ProjectFileTests {
     }
 
     /// Drawing the picture would make people wait in the middle of their work.
-    @Test func thePictureOnlyChangesWhenPeopleLeave() async throws {
+    @Test func thePictureWaitsUntilPeopleLeave() async throws {
         let project = try #require(StarterScene.tower.open())
         let item = try store.create(project, name: "Tower", preview: Renderer.thumbnail(of: project, size: 64))
         let picture = item.url.appending(path: ProjectPackage.previewFile), first = try Data(contentsOf: picture)
@@ -64,11 +64,14 @@ struct ProjectFileTests {
         let faces = session.file.document.project.allLayers.reduce(0) { $0 + $1.mesh.faces.count }
         addBlock(session.editor, at: SIMD3(0, 9, 0))
         try await Task.sleep(for: .milliseconds(50))
-        // This is what the system does from time to time.
+        // This is what the system does from time to time. An old picture would be worse than none, since the main menu draws missing ones.
         #expect(await withCheckedContinuation { answer in session.file.autosave { answer.resume(returning: $0) } })
-        #expect(try Data(contentsOf: picture) == first)
+        #expect((try? Data(contentsOf: picture)) == nil)
         #expect(try ProjectPackage.read(FileWrapper(url: item.url)).allLayers.reduce(0) { $0 + $1.mesh.faces.count } == faces + 6)
         #expect(!session.file.hasUnsavedChanges)
+        await store.reload()
+        let stopped = try #require(store.items.first)
+        while store.picture(of: stopped) == nil { try await Task.sleep(for: .milliseconds(20)) }
 
         await session.file.saveNow()
         let second = try Data(contentsOf: picture)

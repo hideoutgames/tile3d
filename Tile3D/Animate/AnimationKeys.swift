@@ -49,16 +49,6 @@ extension AnimationController {
         selectedKeys = keys
     }
 
-    /// Spreads the selected keys out from one of their ends until the other end reaches a frame.
-    func stretchKeys(from anchor: Int, end: Int, to frame: Int) {
-        guard let keyDrag, end != anchor else { return }
-        var moved = keyDrag.clip
-        let factor = Double(frame - anchor) / Double(end - anchor)
-        guard factor > 0, let keys = moved.stretchKeys(keyDrag.keys, from: anchor, by: factor), keys != selectedKeys else { return }
-        changeClip { $0.tracks = moved.tracks }
-        selectedKeys = keys
-    }
-
     /// How far the dragged keys have really moved.
     var keyDragOffset: Int {
         guard let before = keyDrag?.keys.map(\.frame).min(), let now = selectedKeys.map(\.frame).min() else { return 0 }
@@ -67,15 +57,17 @@ extension AnimationController {
 
     func endKeyDrag() {
         guard let keyDrag else { return }
-        self.keyDrag = nil
-        if selectedKeys == keyDrag.keys { editor.cancelChange() } else { editor.endChange() }
+        (self.keyDrag, stretch) = (nil, nil)
+        let clip = shownClip
+        if clip.allKeys == keyDrag.clip.allKeys, clip.frameCount == keyDrag.clip.frameCount { editor.cancelChange() } else { editor.endChange() }
     }
 
     func cancelKeyDrag() {
         guard let keyDrag else { return }
-        self.keyDrag = nil
+        (self.keyDrag, stretch) = (nil, nil)
         selectedKeys = keyDrag.keys
         editor.cancelChange()
+        time = min(time, Double(shownClip.frameCount))
     }
 
     func deleteSelectedKeys() {

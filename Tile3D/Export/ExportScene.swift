@@ -361,7 +361,7 @@ nonisolated struct ExportScene: Sendable {
     private mutating func addAnimations(_ clips: [Clip], prefix: String, scale: Float, rotation: ExportCurve.RotationStyle) {
         for clip in clips {
             var animation = Animation(
-                name: "", framesPerSecond: Double(max(1, clip.framesPerSecond)),
+                name: "", framesPerSecond: clip.rate,
                 frameCount: max(1, clip.frameCount), loops: clip.loops, channels: [])
             for track in clip.tracks {
                 for target in targets[track.target] ?? [] {

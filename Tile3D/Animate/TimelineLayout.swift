@@ -11,8 +11,12 @@ nonisolated struct TimelineLayout: Equatable, Sendable {
     static let keySize: CGFloat = 14
     /// From the outermost selected key to the grip that stretches the selection.
     static let gripOffset: CGFloat = 17
-    /// Room before the first frame and after the last one.
+    /// Room before the first frame.
     static let padding: CGFloat = 24
+    /// Room after the last frame, for the handle that makes the clip longer.
+    static let endPadding: CGFloat = 46
+    /// From the last frame to that handle.
+    static let endOffset: CGFloat = 30
     static let widestFrame: CGFloat = 72
 
     enum Row: Hashable, Sendable {
@@ -26,12 +30,14 @@ nonisolated struct TimelineLayout: Equatable, Sendable {
     /// 1 fits the whole clip.
     var zoom: CGFloat = 1
     var offset = CGPoint.zero
+    /// Points per frame while the length changes, whatever the zoom would make of it. The end stays below the finger.
+    var scale: CGFloat?
 
     var laneWidth: CGFloat { max(size.width - namesWidth, 1) }
-    private var fittedFrame: CGFloat { max(laneWidth - 2 * Self.padding, 1) / CGFloat(max(frameCount, 1)) }
+    var fittedFrame: CGFloat { max(laneWidth - Self.padding - Self.endPadding, 1) / CGFloat(max(frameCount, 1)) }
     var maximumZoom: CGFloat { max(Self.widestFrame / fittedFrame, 1) }
-    var pointsPerFrame: CGFloat { fittedFrame * min(max(zoom, 1), maximumZoom) }
-    var contentWidth: CGFloat { pointsPerFrame * CGFloat(frameCount) + 2 * Self.padding }
+    var pointsPerFrame: CGFloat { scale ?? fittedFrame * min(max(zoom, 1), maximumZoom) }
+    var contentWidth: CGFloat { pointsPerFrame * CGFloat(frameCount) + Self.padding + Self.endPadding }
 
     func contentHeight(rows: Int) -> CGFloat { Self.topHeight + CGFloat(rows) * Self.rowHeight }
 
@@ -72,16 +78,42 @@ nonisolated struct TimelineLayout: Equatable, Sendable {
             .min { $0.gap < $1.gap }?.frame
     }
 
-    /// Keys inside a rectangle, as row numbers with the frames in each.
-    func keys(in area: CGRect, rows: [[Int]]) -> [Int: [Int]] {
+    // MARK: Ranges
+
+    /// A place that stays the same while the timeline scrolls.
+    struct Place: Equatable, Sendable {
+        /// The number of a track, or nil in the row for all keys.
+        var row: Int?
+        var time: Double
+    }
+
+    /// The place under a finger. A drag that began in the tracks does not leave them.
+    func place(at point: CGPoint, rows: Int, staysInTracks: Bool = false) -> Place {
+        guard rows > 0, point.y >= Self.topHeight || staysInTracks else { return Place(time: time(at: point.x)) }
+        let y = min(max(point.y, Self.topHeight), max(size.height - 1, Self.topHeight))
+        return Place(row: min(max(Int((y - Self.topHeight + offset.y) / Self.rowHeight), 0), rows - 1), time: time(at: point.x))
+    }
+
+    /// Keys between two places, as row numbers with the frames in each. Rows count as a whole, so nobody has to follow
+    /// the line exactly. A range that begins in the row for all keys means every track.
+    func keys(from start: Place, to end: Place, rows: [[Int]]) -> [Int: [Int]] {
+        let reach = Double(4 / pointsPerFrame), first = min(start.time, end.time) - reach, last = max(start.time, end.time) + reach
         var result: [Int: [Int]] = [:]
         for (index, frames) in rows.enumerated() {
-            let y = middle(of: .track(index))
-            guard y >= area.minY, y <= area.maxY else { continue }
-            let inside = frames.filter { x(of: $0) >= area.minX && x(of: $0) <= area.maxX }
+            if let row = start.row, index < min(row, end.row ?? row) || index > max(row, end.row ?? row) { continue }
+            let inside = frames.filter { Double($0) >= first && Double($0) <= last }
             if !inside.isEmpty { result[index] = inside }
         }
         return result
+    }
+
+    /// The area that a range covers on screen.
+    func area(from start: Place, to end: Place) -> CGRect {
+        let left = x(of: min(start.time, end.time)) - 11, right = x(of: max(start.time, end.time)) + 11
+        guard let row = start.row else { return CGRect(x: left, y: Self.rulerHeight + 2, width: right - left, height: max(size.height - Self.rulerHeight - 4, 0)) }
+        let first = min(row, end.row ?? row), last = max(row, end.row ?? row), half = Self.rowHeight / 2 - 2
+        let top = middle(of: .track(first)) - half
+        return CGRect(x: left, y: top, width: right - left, height: middle(of: .track(last)) + half - top)
     }
 
     // MARK: Scrolling

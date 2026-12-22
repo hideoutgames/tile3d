@@ -11,8 +11,8 @@ struct KeyTimeline: UIViewRepresentable {
 
 /// Draws all keys in one pass. Only the playhead moves while a clip plays.
 ///
-/// One finger scrubs on the ruler and moves keys. Everywhere else it scrolls, and after a short press it selects keys in
-/// an area. Two fingers zoom.
+/// One finger scrubs on the ruler and moves keys. Everywhere else it scrolls. After a short rest it selects every key that
+/// it passes, and if it goes on resting on a key, the menu opens. Two fingers zoom.
 final class KeyTimelineView: UIView, UIScrollViewDelegate, UIGestureRecognizerDelegate, UIContextMenuInteractionDelegate {
     let animation: AnimationController
     /// Keeps the document alive for as long as something here can ask for it.
@@ -20,30 +20,43 @@ final class KeyTimelineView: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
     private let playhead = PlayheadView()
     private let playheadArea = UIView()
     /// These two only provide native scrolling. The content is drawn by this view.
-    private let laneScroller = LaneScroller()
-    private let nameScroller = UIScrollView()
+    let laneScroller = LaneScroller()
+    let nameScroller = UIScrollView()
 
-    private var zoom: CGFloat = 1
+    var zoom: CGFloat = 1
+    /// Points per frame while the length of the clip changes.
+    var scale: CGFloat? { didSet { setNeedsLayout() } }
     var drag = Drag.none { didSet { setNeedsDisplay() } }
-    private var pinch: (zoom: CGFloat, time: Double, offsetY: CGFloat, y: CGFloat)?
+    var pinch: (zoom: CGFloat, time: Double, offsetY: CGFloat, y: CGFloat)?
     private var shownSelection: TrackTarget?
     private var shownKeys = 0
     /// Where the last finger came down. A recognizer only knows the place where it began to see a movement.
-    private var touchDown = CGPoint.zero
-    private lazy var haptics = UISelectionFeedbackGenerator(view: self)
+    var touchDown = CGPoint.zero
+    /// Whether that was not a finger but a pointer.
+    var isPointer = false
+    /// Where the finger is right now, for when the timeline moves below it.
+    var dragPoint = CGPoint.zero
+    let edgeClock = PlaybackClock()
+    /// How long the finger has been at an edge.
+    var edgeTime = 0.0
+    lazy var haptics = UISelectionFeedbackGenerator(view: self)
+    lazy var holdHaptics = UIImpactFeedbackGenerator(style: .light, view: self)
 
-    private lazy var scrub = UILongPressGestureRecognizer(target: self, action: #selector(scrub(_:)))
-    private lazy var pan = UIPanGestureRecognizer(target: self, action: #selector(pan(_:)))
-    private lazy var tap = UITapGestureRecognizer(target: self, action: #selector(tap(_:)))
-    private lazy var press = UILongPressGestureRecognizer(target: self, action: #selector(press(_:)))
-    private lazy var pincher = UIPinchGestureRecognizer(target: self, action: #selector(pinch(_:)))
+    lazy var scrub = UILongPressGestureRecognizer(target: self, action: #selector(scrub(_:)))
+    lazy var pan = UIPanGestureRecognizer(target: self, action: #selector(pan(_:)))
+    lazy var tap = UITapGestureRecognizer(target: self, action: #selector(tap(_:)))
+    lazy var restedDrag = RestedDragRecognizer(target: self, action: #selector(pan(_:)))
+    lazy var pincher = UIPinchGestureRecognizer(target: self, action: #selector(pinch(_:)))
+    lazy var menu = UIContextMenuInteraction(delegate: self)
 
     enum Drag {
         case none, scrub
-        case keys(anchor: Int, start: CGFloat, offset: Int)
+        case select(from: TimelineLayout.Place, to: TimelineLayout.Place, kept: Set<KeyID>, adds: Bool)
+        case keys(anchor: Int, start: Double, offset: Int)
         /// Pulls one end of the selected keys while the other one stays.
         case stretch(anchor: Int, end: Int)
-        case marquee(from: CGPoint, to: CGPoint, kept: Set<KeyID>)
+        /// Pulls the end of the clip. The finger keeps its distance to it, in frames.
+        case length(distance: Double)
     }
 
     init(animation: AnimationController) {
@@ -72,12 +85,14 @@ final class KeyTimelineView: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
         scrub.minimumPressDuration = 0
         scrub.allowableMovement = .infinity
         pan.maximumNumberOfTouches = 1
-        press.minimumPressDuration = 0.25
-        for recognizer in [scrub, pan, tap, press, pincher] {
+        restedDrag.onRest = { [weak self] in self.map { $0.holdHaptics.impactOccurred(at: $0.touchDown) } }
+        // From here on, the finger does not mean the menu anymore.
+        restedDrag.onBegin = { [weak self] in self.map { $0.removeInteraction($0.menu) } }
+        for recognizer in [scrub, pan, tap, restedDrag, pincher] {
             recognizer.delegate = self
             addGestureRecognizer(recognizer)
         }
-        addInteraction(UIContextMenuInteraction(delegate: self))
+        addInteraction(menu)
 
         isAccessibilityElement = true
         accessibilityLabel = String(localized: "Timeline")
@@ -103,8 +118,11 @@ final class KeyTimelineView: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
     var layout: TimelineLayout {
         TimelineLayout(
             size: bounds.size, namesWidth: (TimelineLayout.namesWidth * openness).rounded(), frameCount: animation.shownClip.frameCount,
-            zoom: zoom, offset: laneScroller.contentOffset)
+            zoom: zoom, offset: laneScroller.contentOffset, scale: scale)
     }
+
+    /// Whether the end of the clip is on its way.
+    var isDraggingLength: Bool { if case .length = drag { true } else { false } }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -113,7 +131,9 @@ final class KeyTimelineView: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
         let height = layout.contentHeight(rows: rows.count)
         let lanes = CGRect(x: layout.namesWidth, y: 0, width: layout.laneWidth, height: bounds.height)
         let names = CGRect(x: 0, y: TimelineLayout.topHeight, width: layout.namesWidth, height: max(bounds.height - TimelineLayout.topHeight, 0))
-        set(laneScroller, frame: lanes, content: CGSize(width: layout.contentWidth, height: openness > 0 ? height : bounds.height))
+        // A clip that is being pulled longer needs a place to go.
+        let room = isDraggingLength ? layout.laneWidth : 0
+        set(laneScroller, frame: lanes, content: CGSize(width: layout.contentWidth + room, height: openness > 0 ? height : bounds.height))
         set(nameScroller, frame: names, content: CGSize(width: names.width, height: max(height - TimelineLayout.topHeight, 0)))
         playheadArea.frame = lanes
 
@@ -193,233 +213,8 @@ final class KeyTimelineView: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
         setNeedsDisplay()
     }
 
-    // MARK: Picking
-
-    struct Hit {
-        var frame: Int
-        var keys: Set<KeyID>
-    }
-
-    private func key(at point: CGPoint, reach: CGFloat = 22) -> Hit? {
-        let layout = layout, rows = animation.rows
-        guard point.x >= layout.namesWidth else { return nil }
-        switch layout.row(at: point.y, rows: rows.count) {
-        case .summary:
-            return layout.key(at: point.x, in: animation.shownClip.keyFrames, reach: reach)
-                .map { Hit(frame: $0, keys: animation.shownClip.keys(at: $0)) }
-        case .track(let index):
-            return layout.key(at: point.x, in: rows[index].frames, reach: reach)
-                .map { Hit(frame: $0, keys: [KeyID(target: rows[index].target, frame: $0)]) }
-        case .ruler, nil:
-            return nil
-        }
-    }
-
-    private func isOnRuler(_ point: CGPoint) -> Bool { point.y < TimelineLayout.rulerHeight && point.x >= layout.namesWidth }
-
-    /// The grip beside the selected keys under a finger, as the frame that stays and the one that moves.
-    private func grip(at point: CGPoint) -> (anchor: Int, end: Int)? {
-        guard let span = animation.selectedSpan, abs(point.y - layout.middle(of: .summary)) < TimelineLayout.summaryHeight / 2 + 4 else { return nil }
-        let left = layout.x(of: span.lowerBound) - TimelineLayout.gripOffset, right = layout.x(of: span.upperBound) + TimelineLayout.gripOffset
-        if abs(point.x - right) < 13 { return (span.lowerBound, span.upperBound) }
-        return abs(point.x - left) < 13 ? (span.upperBound, span.lowerBound) : nil
-    }
-
-    /// Whether a drag from here moves keys or the playhead instead of scrolling.
-    private func movesSomething(at point: CGPoint) -> Bool {
-        point.y < TimelineLayout.topHeight || key(at: point, reach: 18) != nil
-    }
-
-    // MARK: Gestures
-
-    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
-        let point = touch.location(in: self)
-        touchDown = point
-        switch recognizer {
-        case scrub: return isOnRuler(point)
-        case pan: return !isOnRuler(point) && point.x >= layout.namesWidth
-        case tap: return !isOnRuler(point)
-        case press: return point.x >= layout.namesWidth && !movesSomething(at: point)
-        default: return true
-        }
-    }
-
     override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
-        recognizer !== pan || movesSomething(at: touchDown)
-    }
-
-    func gestureRecognizer(_ first: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith second: UIGestureRecognizer) -> Bool {
-        // A pinch may begin while a finger scrubs, and takes over from scrolling.
-        (first === pincher || first === scrub) && second !== pan && second !== tap && second !== press
-    }
-
-    @objc private func scrub(_ recognizer: UILongPressGestureRecognizer) {
-        switch recognizer.state {
-        case .began:
-            haptics.prepare()
-            movePlayhead(to: recognizer.location(in: self).x)
-        case .changed: movePlayhead(to: recognizer.location(in: self).x)
-        default: break
-        }
-    }
-
-    /// Moves in whole frames. Keys can be felt on the way.
-    private func movePlayhead(to x: CGFloat) {
-        let frame = layout.frame(at: x)
-        guard Double(frame) != animation.time || animation.isPlaying else { return }
-        animation.setTime(Double(frame))
-        if animation.shownClip.keyFrames.contains(frame) { haptics.selectionChanged(at: CGPoint(x: x, y: TimelineLayout.rulerHeight)) }
-    }
-
-    @objc private func tap(_ recognizer: UITapGestureRecognizer) {
-        let point = recognizer.location(in: self), rows = animation.rows
-        let row = layout.row(at: point.y, rows: rows.count)
-        if case .track(let index) = row { animation.select(rows[index].target) }
-        if let hit = key(at: point) {
-            let isSelected = hit.keys.isSubset(of: animation.selectedKeys)
-            animation.setTime(Double(hit.frame))
-            animation.selectKeys(isSelected ? [] : hit.keys)
-        } else {
-            animation.selectKeys([])
-            if row == .summary, point.x >= layout.namesWidth { movePlayhead(to: point.x) }
-        }
-    }
-
-    @objc private func pan(_ recognizer: UIPanGestureRecognizer) {
-        let point = recognizer.location(in: self)
-        switch recognizer.state {
-        case .began:
-            haptics.prepare()
-            if let grip = grip(at: touchDown) {
-                animation.beginKeyDrag(animation.selectedKeys)
-                drag = .stretch(anchor: grip.anchor, end: grip.end)
-            } else if let hit = key(at: touchDown, reach: 18) {
-                animation.beginKeyDrag(hit.keys)
-                drag = .keys(anchor: hit.frame, start: touchDown.x, offset: 0)
-            } else {
-                drag = .scrub
-            }
-            continueDrag(to: point)
-        case .changed: continueDrag(to: point)
-        case .ended:
-            switch drag {
-            case .keys, .stretch: animation.endKeyDrag()
-            default: break
-            }
-            drag = .none
-        default:
-            switch drag {
-            case .keys, .stretch: animation.cancelKeyDrag()
-            default: break
-            }
-            drag = .none
-        }
-    }
-
-    /// Selects all keys in an area that starts where the finger rested.
-    @objc private func press(_ recognizer: UILongPressGestureRecognizer) {
-        let point = recognizer.location(in: self)
-        switch recognizer.state {
-        case .began:
-            haptics.selectionChanged(at: point)
-            drag = .marquee(from: point, to: point, kept: animation.selectedKeys)
-        case .changed: continueDrag(to: point)
-        case .ended: drag = .none
-        default:
-            if case .marquee(_, _, let kept) = drag { animation.selectKeys(kept) }
-            drag = .none
-        }
-    }
-
-    private func continueDrag(to point: CGPoint) {
-        let layout = layout, before = animation.selectedKeys
-        switch drag {
-        case .none: break
-        case .scrub: movePlayhead(to: point.x)
-        case .keys(let anchor, let start, _):
-            animation.dragKeys(by: Int(((point.x - start) / layout.pointsPerFrame).rounded()))
-            drag = .keys(anchor: anchor, start: start, offset: animation.keyDragOffset)
-            if animation.selectedKeys != before { haptics.selectionChanged(at: point) }
-        case .stretch(let anchor, let end):
-            let side: CGFloat = end > anchor ? -1 : 1
-            animation.stretchKeys(from: anchor, end: end, to: layout.frame(at: point.x + side * TimelineLayout.gripOffset))
-            if animation.selectedKeys != before { haptics.selectionChanged(at: point) }
-            setNeedsDisplay()
-        case .marquee(let from, _, let kept):
-            drag = .marquee(from: from, to: point, kept: kept)
-            let rows = animation.rows
-            let inside = layout.keys(in: CGRect(from: from, to: point), rows: rows.map(\.frames))
-            animation.selectKeys(Set(inside.flatMap { index, frames in frames.map { KeyID(target: rows[index].target, frame: $0) } }))
-        }
-    }
-
-    @objc private func pinch(_ recognizer: UIPinchGestureRecognizer) {
-        let point = recognizer.location(in: self)
-        switch recognizer.state {
-        case .began:
-            let layout = layout
-            pinch = (layout.zoom, layout.time(at: point.x), layout.offset.y, point.y)
-            // Let go of the ruler and of scrolling. From here on the pinch does both.
-            for other in [scrub, laneScroller.panGestureRecognizer] {
-                other.isEnabled = false
-                other.isEnabled = true
-            }
-        case .changed:
-            guard let pinch, recognizer.numberOfTouches > 1 else { return }
-            var next = layout
-            next.setZoom(pinch.zoom * recognizer.scale, keeping: pinch.time, at: point.x)
-            zoom = next.zoom
-            laneScroller.contentSize.width = next.contentWidth
-            let lowest = max(laneScroller.contentSize.height - laneScroller.bounds.height, 0)
-            laneScroller.contentOffset = CGPoint(x: next.offset.x, y: min(max(pinch.offsetY + pinch.y - point.y, 0), lowest))
-            setNeedsLayout()
-            setNeedsDisplay()
-        default:
-            pinch = nil
-        }
-    }
-
-    // MARK: Menu
-
-    func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
-        guard grip(at: location) == nil, let hit = key(at: location) else { return nil }
-        if !hit.keys.isSubset(of: animation.selectedKeys) { animation.selectKeys(hit.keys) }
-        return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [animation] _ in
-            let easings = Easing.allCases.map { easing in
-                UIAction(
-                    title: String(localized: easing.title), image: easing.picture,
-                    state: animation.selectedEasing == easing ? .on : .off) { _ in animation.setSelectedEasing(easing) }
-            }
-            return UIMenu(children: [
-                UIMenu(options: [.displayInline, .singleSelection], children: easings),
-                UIAction(title: String(localized: "Duplicate"), image: UIImage(systemName: "plus.square.on.square")) { _ in
-                    animation.duplicateSelectedKeys()
-                },
-                UIAction(title: String(localized: "Delete"), image: UIImage(systemName: "trash"), attributes: .destructive) { _ in
-                    animation.deleteSelectedKeys()
-                }
-            ])
-        }
-    }
-
-    /// Lifts just the key instead of the whole timeline.
-    func contextMenuInteraction(
-        _ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration, highlightPreviewForItemWithIdentifier identifier: any NSCopying
-    ) -> UITargetedPreview? {
-        let location = interaction.location(in: self)
-        guard let hit = key(at: location), let row = layout.row(at: location.y, rows: animation.rows.count) else { return nil }
-        let size = TimelineLayout.keySize + 8
-        let key = UIView(frame: CGRect(x: 0, y: 0, width: size, height: size))
-        let shape = CAShapeLayer()
-        shape.path = Self.diamond
-        shape.position = CGPoint(x: size / 2, y: size / 2)
-        shape.fillColor = UIColor.systemOrange.resolvedColor(with: traitCollection).cgColor
-        key.layer.addSublayer(shape)
-        let parameters = UIPreviewParameters()
-        parameters.backgroundColor = .clear
-        parameters.shadowPath = UIBezierPath()
-        return UITargetedPreview(view: key, parameters: parameters, target: UIPreviewTarget(
-            container: self, center: CGPoint(x: layout.x(of: hit.frame), y: layout.middle(of: row))))
+        recognizer !== pan || isPointer || movesSomething(at: touchDown)
     }
 
     // MARK: Accessibility
@@ -429,7 +224,7 @@ final class KeyTimelineView: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
 }
 
 /// Scrolls with one finger, except where a finger moves something else.
-private final class LaneScroller: UIScrollView {
+final class LaneScroller: UIScrollView {
     var allowsOneFinger: () -> Bool = { false }
 
     override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {

@@ -16,14 +16,8 @@ final class ProjectDocument {
 
 /// What gets written to disk.
 nonisolated struct SavedProject: Sendable {
-    enum Preview {
-        /// Keeps the picture that is on disk already.
-        case same
-        case new(PixelImage?)
-    }
-
     var project: Project
-    var preview: Preview
+    var preview: PixelImage?
 }
 
 /// The folder that a project is saved as: a JSON file, one PNG per pixel layer and a preview picture.
@@ -33,10 +27,6 @@ nonisolated enum ProjectPackage {
     static let previewFile = "Preview.png"
 
     static func write(_ project: Project, preview: PixelImage? = nil) throws -> FileWrapper {
-        try write(project, picture: preview?.pngData)
-    }
-
-    static func write(_ project: Project, picture: Data?) throws -> FileWrapper {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         var images: [String: FileWrapper] = [:]
@@ -47,7 +37,7 @@ nonisolated enum ProjectPackage {
             projectFile: FileWrapper(regularFileWithContents: try encoder.encode(project)),
             imagesFolder: FileWrapper(directoryWithFileWrappers: images)
         ]
-        if let picture { files[previewFile] = FileWrapper(regularFileWithContents: picture) }
+        if let preview { files[previewFile] = FileWrapper(regularFileWithContents: preview.pngData) }
         return FileWrapper(directoryWithFileWrappers: files)
     }
 

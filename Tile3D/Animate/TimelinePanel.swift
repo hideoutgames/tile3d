@@ -3,6 +3,8 @@ import SwiftUI
 /// Playback, keys and time in one floating panel at the bottom.
 struct TimelinePanel: View {
     let animation: AnimationController
+    /// Whether there is room for more than buttons.
+    @State private var isWide = false
 
     var body: some View {
         VStack(spacing: 0) {
@@ -10,7 +12,7 @@ struct TimelinePanel: View {
                 HStack(spacing: 0) {
                     ClipButtons(animation: animation)
                     Spacer()
-                    KeyButtons(animation: animation)
+                    KeyButtons(animation: animation, showsCount: isWide)
                 }
                 Transport(animation: animation)
             }
@@ -21,6 +23,7 @@ struct TimelinePanel: View {
                 .overlay(alignment: .top) { hint }
         }
         .padding(.bottom, Self.bottomPadding)
+        .onGeometryChange(for: Bool.self) { $0.size.width > 1000 } action: { isWide = $0 }
         .clipShape(.rect(cornerRadius: Metrics.panelRadius))
         .glassPanel()
     }
@@ -78,6 +81,7 @@ private struct ClipButtons: View {
         HStack(spacing: 0) {
             if animation.clip != nil {
                 menu
+                SpeedButton(animation: animation)
                 BarButton(title: "New Animation", symbol: "plus") { showsGallery = true }
                     .popover(isPresented: $showsGallery, arrowEdge: .bottom) { gallery }
             } else {
@@ -116,7 +120,7 @@ private struct ClipButtons: View {
                 .labelsHidden()
             }
             Section {
-                Button("Length and Speed", systemImage: "timer") { showsSettings = true }
+                Button("Settings", systemImage: "slider.horizontal.3") { showsSettings = true }
                 Button("Rename", systemImage: "pencil") {
                     name = animation.shownClip.name
                     isRenaming = true
@@ -151,9 +155,8 @@ private struct ClipButtons: View {
 
 private struct ClipSettings: View {
     @Bindable var animation: AnimationController
-    /// The clip when this opened. New lengths start from it, so keys come back when the clip grows again.
+    /// The clip when this opened. New lengths start from it, so that going back and forth changes nothing.
     @State private var original: Clip
-    @State private var stretchesKeys = false
 
     init(animation: AnimationController) {
         self.animation = animation
@@ -167,11 +170,11 @@ private struct ClipSettings: View {
                 Stepper(value: Binding { clip.frameCount } set: { setLength($0) }, in: Clip.frameRange) {
                     LabeledContent("Length", value: String(localized: "\(clip.frameCount) frames"))
                 }
-                Toggle("Stretch Keys", isOn: $stretchesKeys)
+                Toggle("Keys Follow Length", isOn: $animation.keysFollowLength)
             }
             Section {
-                Picker("Speed", selection: Binding { clip.framesPerSecond } set: { animation.setSpeed($0) }) {
-                    ForEach(Set(Clip.speeds + [clip.framesPerSecond]).sorted(), id: \.self) { Text("\($0) fps").tag($0) }
+                Picker("Frame Rate", selection: Binding { clip.framesPerSecond } set: { animation.setFrameRate($0) }) {
+                    ForEach(Set(Clip.frameRates + [clip.framesPerSecond]).sorted(), id: \.self) { Text("\($0) fps").tag($0) }
                 }
                 LabeledContent("Duration", value: Measurement(value: clip.duration, unit: UnitDuration.seconds)
                     .formatted(.measurement(width: .narrow, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(0...2)))))
@@ -181,19 +184,27 @@ private struct ClipSettings: View {
         }
         .frame(width: 330, height: 390)
         .scrollBounceBehavior(.basedOnSize)
-        .onChange(of: stretchesKeys) { original = animation.shownClip }
+        .onChange(of: animation.keysFollowLength) { original = animation.shownClip }
     }
 
-    private func setLength(_ frames: Int) { animation.setLength(frames, of: original, stretching: stretchesKeys) }
+    private func setLength(_ frames: Int) { animation.setLength(frames, of: original) }
 }
 
 /// Everything about keys and poses, and the switch for the taller timeline.
 private struct KeyButtons: View {
     @Bindable var animation: AnimationController
+    let showsCount: Bool
 
     var body: some View {
         HStack(spacing: 2) {
             if !animation.selectedKeys.isEmpty {
+                if showsCount, animation.selectedKeys.count > 1 {
+                    Text("\(animation.selectedKeys.count) Keys")
+                        .font(.footnote.weight(.medium))
+                        .monospacedDigit()
+                        .foregroundStyle(.secondary)
+                        .padding(.trailing, 6)
+                }
                 // The last one takes the place of the button that was here before, so it must not be the one that deletes.
                 BarButton(title: "Delete Keys", symbol: "trash") { animation.deleteSelectedKeys() }
                 BarButton(title: "Duplicate Keys", symbol: "plus.square.on.square") { animation.duplicateSelectedKeys() }
@@ -206,7 +217,9 @@ private struct KeyButtons: View {
                     .pickerStyle(.inline)
                     .labelsHidden()
                 } label: {
+                    // Faint when the selected keys do not have the same curve.
                     Image(uiImage: (animation.selectedEasing ?? .smooth).picture)
+                        .opacity(animation.selectedEasing == nil ? 0.4 : 1)
                         .frame(width: 40, height: 40)
                         .contentShape(.rect(cornerRadius: 12))
                 }
@@ -271,6 +284,11 @@ private struct PoseMenu: View {
                 Button("Hold Pose Until Here", systemImage: "arrow.right.to.line") { animation.holdPose() }
                     .disabled(!animation.canHoldPose)
             }
+            Section {
+                Button("Half the Time", systemImage: "hare") { animation.retime(by: 0.5) }
+                Button("Twice the Time", systemImage: "tortoise") { animation.retime(by: 2) }
+            }
+            .disabled(!animation.canRetime)
             Section {
                 Button("Copy Pose", systemImage: "document.on.document") { animation.copyPose() }
                 Button("Paste Pose", systemImage: "document.on.clipboard") { animation.pastePose() }

@@ -39,7 +39,7 @@ Older iPads have to fill many pixels with a small graphics chip, so a few rules 
 * A drag prepares what it needs once, when it begins. `MeshBuilder` adds tiles and shapes to a mesh, and `MeshPull` moves tiles out of it. Both give back a whole new mesh for every step, and only touch what changes.
 * A shape stays a `SolidDraft` for as long as it can be adjusted. It keeps the mesh from before, so the shape can be made again with another size.
 * `Transformation` is what a handle does: move, turn, stretch, scale or pull. It starts from how things were, which is why its amount can still be typed after the drag. The typed one replaces the drag and stays one step for undo.
-* Whole objects are only shown somewhere else while they are dragged. `Editor.transformObjects` changes them once, at the end, and remembers it for the next duplicate.
+* Whole objects and whole layers are only shown somewhere else while they are dragged. `Editor.transformObjects` and `Editor.transformLayers` change them once, at the end, together with their bones, motion and the points they turn around. Copies remember how they were moved in `sinceCopy`, so the next copy can go on the same way.
 * `DrawingPlane` decides what new things are drawn on. It follows the view only when that rests or is far past the border between two planes.
 * Quads are always split from their first to their third corner. `chooseDiagonals` turns the corners so that a bent tile looks best, which makes the canvas and every export agree.
 * Selections belong to a version of the mesh. That is how undo brings them back.
@@ -64,7 +64,9 @@ By default every tile follows one bone as a whole, which is `Face.bone`. The mes
 
 `Motion` poses a `Puppet` at every frame of a clip, and `KeyFinder` keeps the few keys that describe the same motion. After that it is a clip like any other. `Skeleton.reach` and `bend` pose limbs that are pulled, and pinned feet are pulled back to where they were.
 
-All objects play at the same time. `AnimationController.sceneTime` counts seconds, and every object finds the frame in the clip that it showed last.
+All objects play at the same time. `AnimationController.sceneTime` counts seconds, and every object finds the frame in the clip that it showed last. `Clip.rate` is how many frames really pass in a second. It includes the speed of the clip, so everything that turns frames into seconds has to use it.
+
+Dragging in the timeline always starts from the clip as it was when the finger came down. `ClipStretching` moves keys in proportion and stops before two of them meet. `RestedDragRecognizer` waits for a finger that rests and then moves, next to the menu of the system, which opens when the finger stays.
 
 ## Export
 

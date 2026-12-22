@@ -83,7 +83,10 @@ extension ModelingController {
             for id in movedLayers { frame.layerTransforms[id] = objectMove }
         }
         for contour in objectContours {
-            for (start, end) in contour.lines(frame.camera, moved: move) {
+            let lines = contour.lines(frame.camera, moved: move)
+            // The light rim comes first, so that it never covers a line.
+            for (start, end) in lines { frame.overlay.line(start, end, colors.halo.opacity(0.7), width: 6) }
+            for (start, end) in lines {
                 frame.overlay.line(start, end, colors.selection, width: 3.5)
                 // Hidden parts shine through a little.
                 frame.overlay.line(start, end, colors.selection.opacity(0.3), width: 2, onTop: true)
