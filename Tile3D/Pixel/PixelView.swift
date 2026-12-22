@@ -10,11 +10,9 @@ struct PixelView: View {
         pixels = editor.pixels
     }
 
-    private var groups: [[ToolItem<PixelTool>]] {
-        PixelTool.groups.compactMap { group in
-            let tools = pixels.paintsOnModel ? group.filter(\.worksOnModel) : group
-            return tools.isEmpty ? nil : tools.map { ToolItem(value: $0, title: $0.title, symbol: $0.symbol) }
-        }
+    private func palette(onModel: Bool) -> some View {
+        let groups = PixelTool.groups.map { group in onModel ? group.filter(\.worksOnModel) : group }.filter { !$0.isEmpty }
+        return ToolPalette(groups: groups.map { $0.map { ToolItem(value: $0, title: $0.title, symbol: $0.symbol) } }, selection: $pixels.tool)
     }
 
     /// Room for the bar with options below the corner.
@@ -23,7 +21,8 @@ struct PixelView: View {
     var body: some View {
         ZStack {
             HStack(spacing: 10) {
-                ToolPalette(groups: groups, selection: $pixels.tool)
+                // Every tool stays in its place, although some of them do not work on the model.
+                palette(onModel: false).hidden().overlay(alignment: .top) { palette(onModel: pixels.paintsOnModel) }
                 if pixels.usesBrush {
                     BrushSlider(pixels: pixels).transition(.move(edge: .leading).combined(with: .opacity))
                 }

@@ -137,8 +137,17 @@ final class PixelStageView: UIView {
         let link = CADisplayLink(target: self, selector: #selector(step))
         link.add(to: .main, forMode: .common)
         self.link = link
-        isUserInteractionEnabled = false
         setNeedsLayout()
+    }
+
+    /// Whoever starts to draw does not have to wait until both sides have arrived. A second tap on the corner does nothing.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if link != nil, event?.type == .touches {
+            if corner.contains(point) { return self }
+            stop()
+            layoutIfNeeded()
+        }
+        return super.hitTest(point, with: event)
     }
 
     private var progress: CGFloat {
@@ -147,14 +156,13 @@ final class PixelStageView: UIView {
     }
 
     @objc private func step() {
-        if CACurrentMediaTime() - startTime >= Self.duration { stop() }
-        setNeedsLayout()
+        if CACurrentMediaTime() - startTime >= Self.duration { stop() } else { setNeedsLayout() }
     }
 
     private func stop() {
         link?.invalidate()
         link = nil
-        isUserInteractionEnabled = true
+        setNeedsLayout()
     }
 
     /// The card in the corner, in line with the controls that float over the canvas.

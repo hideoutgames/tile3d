@@ -78,6 +78,8 @@ struct PaletteTests {
         let steps = PaletteSteps(found), slate = [found[12], found[13], found[11], found[14]]
         for (dark, light) in zip(slate, slate.dropFirst()) { #expect(steps.step(from: dark, lighter: true) == light) }
         #expect(steps.step(from: slate[2], lighter: false) == slate[1] && steps.step(from: slate[1], lighter: false) == slate[0])
+        // Orange gets darker as brown, although a gray is right below it.
+        #expect(steps.step(from: found[0], lighter: false) == found[2] && steps.step(from: found[2], lighter: false) == found[1])
     }
 
     @Test func shadingWalksAlongRampsInRows() {

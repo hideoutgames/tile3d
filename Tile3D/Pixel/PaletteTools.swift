@@ -87,16 +87,35 @@ nonisolated final class PaletteSteps {
         if let known = isLighter ? lighter[old] : darker[old] { return known }
         var solid = old
         solid.a = 255
-        let steps = colors.map { Step(from: solid.lab, to: $0.lab, isLighter: isLighter) }
-        // Whoever made the palette put the steps of a ramp next to each other, so those come first.
-        let ramps = places[solid].map { place in
-            ways.map { way in [place - way, place + way].filter { colors.indices.contains($0) && steps[$0].isOnRamp } }
-        }
-        let choices = ramps?.first { !$0.isEmpty } ?? colors.indices.filter { steps[$0].climb > Self.leastStep }
-        var result = choices.min { steps[$0].cost < steps[$1].cost }.map { colors[$0].color } ?? old
+        var result = places[solid].flatMap { nextOnRamp(from: $0, isLighter: isLighter) } ?? closest(to: solid, isLighter: isLighter) ?? old
         result.a = old.a
         if isLighter { lighter[old] = result } else { darker[old] = result }
         return result
+    }
+
+    /// Whoever made the palette put the steps of a ramp next to each other, so those come first. Where two ramps meet, the longer one counts.
+    private func nextOnRamp(from place: Int, isLighter: Bool) -> RGBA? {
+        for way in ways {
+            let lengths = [-way, way].map { (way: $0, length: length(from: place, way: $0, isLighter: isLighter)) }
+            if let best = lengths.max(by: { $0.length < $1.length }), best.length > 0 { return colors[place + best.way].color }
+        }
+        return nil
+    }
+
+    /// How many steps a ramp goes on.
+    private func length(from place: Int, way: Int, isLighter: Bool) -> Int {
+        var length = 0, place = place
+        while colors.indices.contains(place + way), Step(from: colors[place].lab, to: colors[place + way].lab, isLighter: isLighter).isOnRamp {
+            place += way
+            length += 1
+        }
+        return length
+    }
+
+    private func closest(to color: RGBA, isLighter: Bool) -> RGBA? {
+        let lab = color.lab
+        return colors.map { (color: $0.color, step: Step(from: lab, to: $0.lab, isLighter: isLighter)) }
+            .filter { $0.step.climb > Self.leastStep }.min { $0.step.cost < $1.step.cost }?.color
     }
 
     private struct Step {
@@ -104,17 +123,20 @@ nonisolated final class PaletteSteps {
         let climb: Float
         /// How far the hue moves, no matter how strong the colors are.
         let turn: Float
+        /// How much stronger or weaker the color gets.
+        let fade: Float
         let cost: Float
 
         init(from a: SIMD3<Float>, to b: SIMD3<Float>, isLighter: Bool) {
             climb = isLighter ? b.x - a.x : a.x - b.x
-            let old = SIMD2(a.y, a.z), new = SIMD2(b.y, b.z), fade = simd_length(old) - simd_length(new)
+            let old = SIMD2(a.y, a.z), new = SIMD2(b.y, b.z)
+            fade = abs(simd_length(old) - simd_length(new))
             turn = max(simd_distance_squared(old, new) - fade * fade, 0).squareRoot()
-            cost = climb + 2 * turn + 1.5 * abs(fade)
+            cost = climb + 2 * turn + 2 * fade
         }
 
         /// Whether it looks like the next color of the same ramp.
-        var isOnRamp: Bool { climb > 0.015 && climb < 0.22 && turn < 0.06 }
+        var isOnRamp: Bool { climb > 0.015 && climb < 0.22 && turn < 0.06 && fade < 0.09 }
     }
 }
 
