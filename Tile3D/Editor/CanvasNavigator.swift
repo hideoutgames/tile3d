@@ -8,9 +8,10 @@ struct CanvasNavigator: View {
     var body: some View {
         ZStack {
             Compass(editor: editor)
+                .padding(.trailing, editor.canvasController?.trailingInset ?? 0)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             if CanvasSettings.shared.showsJoystick {
-                Joystick { editor.camera.travel($0) }
+                Joystick(isActive: Bindable(editor).movesOrbitPoint) { editor.camera.travel($0) }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             }
         }
@@ -18,10 +19,12 @@ struct CanvasNavigator: View {
     }
 }
 
-/// Three axes that turn with the camera. Tapping one looks along it.
+/// Three axes that turn with the camera. Tapping one looks along it, dragging turns the view, and two taps show everything.
 private struct Compass: View {
     let editor: Editor
     private let size: CGFloat = 76
+    /// How much of the current drag has already turned the camera.
+    @State private var turned = CGSize.zero
 
     private struct Tip: Identifiable {
         let id: Int
@@ -71,10 +74,17 @@ private struct Compass: View {
         }
         .frame(width: size, height: size)
         .padding(6)
-        .glassEffect(.regular, in: .circle)
-        .contextMenu {
-            Button("Show Everything", systemImage: "arrow.up.left.and.arrow.down.right") { editor.focus() }
-        }
+        .contentShape(.circle)
+        // A drag that starts on a tip turns the view instead of tapping the tip.
+        .highPriorityGesture(
+            DragGesture(minimumDistance: 4)
+                .onChanged { value in
+                    editor.camera.orbit(by: CGPoint(x: (value.translation.width - turned.width) * 2, y: (value.translation.height - turned.height) * 2))
+                    turned = value.translation
+                }
+                .onEnded { _ in turned = .zero })
+        .onTapGesture(count: 2) { editor.focus() }
+        .accessibilityAction(named: "Show Everything") { editor.focus() }
     }
 
     private func look(along direction: SIMD3<Float>) {
@@ -94,9 +104,9 @@ private struct Compass: View {
 
 /// Moves the camera across the ground for as long as it is held.
 private struct Joystick: View {
+    @Binding var isActive: Bool
     let move: (SIMD2<Float>) -> Void
     @State private var offset = CGSize.zero
-    @State private var isActive = false
     private let radius: CGFloat = 36
 
     var body: some View {

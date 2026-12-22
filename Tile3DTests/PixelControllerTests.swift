@@ -1,0 +1,492 @@
+import Foundation
+import Testing
+import UIKit
+import simd
+@testable import Tile3D
+
+@MainActor
+struct PixelControllerTests {
+    private let red = RGBA(r: 255, g: 0, b: 0, a: 255)
+    private let size = CGSize(width: 1000, height: 800)
+
+    private func makeEditor(_ project: Project = .starter()) -> Editor {
+        let editor = Editor(document: ProjectDocument(project: project))
+        editor.mode = .pixel
+        editor.pixels.color = red
+        return editor
+    }
+
+    /// An empty sheet of 64 by 64 pixels with one drawn block.
+    private func makeSketch() -> Editor {
+        var project = Project.starter()
+        var image = PixelImage(width: 64, height: 64)
+        image.recolor(PixelMask(PixelRect(x: 2, y: 2, width: 4, height: 4))) { x, y, _ in RGBA(r: UInt8(x * 20), g: UInt8(y * 20), b: 200, a: 255) }
+        image.recolor(PixelMask(PixelRect(x: 20, y: 0, width: 1, height: 16))) { _, _, _ in .black }
+        project.sheets = [Sheet(name: "Sketch", image: image, tileSize: 16)]
+        return makeEditor(project)
+    }
+
+    /// Runs one undoable step the way the main run loop would.
+    private func step(_ editor: Editor, _ body: () -> Void) {
+        if editor.undoManager == nil {
+            editor.undoManager = UndoManager()
+            editor.undoManager?.groupsByEvent = false
+        }
+        editor.undoManager?.beginUndoGrouping()
+        body()
+        editor.undoManager?.endUndoGrouping()
+    }
+
+    private func image(_ editor: Editor) -> PixelImage { editor.project.sheets[0].layers[0].image }
+
+    private func drag(_ editor: Editor, _ points: [(Int, Int)]) {
+        let pixels = editor.pixels!
+        pixels.begin(at: PixelPoint(x: points[0].0, y: points[0].1))
+        for (x, y) in points.dropFirst() { pixels.move(to: PixelPoint(x: x, y: y)) }
+        pixels.end()
+    }
+
+    // MARK: Drawing
+
+    @Test func aStrokeChangesTheProjectOnceAndUndoesAtOnce() {
+        let editor = makeSketch(), pixels = editor.pixels!, before = image(editor)
+        step(editor) {
+            pixels.begin(at: PixelPoint(x: 30, y: 30))
+            pixels.move(to: PixelPoint(x: 40, y: 30))
+            #expect(image(editor).revision == before.revision)
+            #expect(pixels.shownSheet?.layers[0].image[35, 30] == red)
+            pixels.end()
+        }
+        #expect(image(editor)[35, 30] == red)
+        #expect(pixels.live == nil)
+        #expect(pixels.recentColors == [red])
+        editor.undo()
+        #expect(image(editor).pixels == before.pixels)
+        editor.redo()
+        #expect(image(editor)[35, 30] == red)
+    }
+
+    @Test func cancelledAndEmptyStrokesLeaveNoTrace() {
+        let editor = makeSketch(), pixels = editor.pixels!, before = image(editor)
+        // Without an open group, registering an undo step would fail the test.
+        editor.undoManager = UndoManager()
+        editor.undoManager?.groupsByEvent = false
+        pixels.begin(at: PixelPoint(x: 30, y: 30))
+        pixels.cancel()
+        pixels.tool = .eraser
+        drag(editor, [(40, 40), (50, 50)])
+        #expect(image(editor).revision == before.revision)
+    }
+
+    @Test func lockedAndHiddenLayersCannotBeDrawnOn() {
+        let editor = makeSketch()
+        editor.document.project.sheets[0].layers[0].isLocked = true
+        drag(editor, [(40, 40), (50, 50)])
+        #expect(image(editor)[45, 45] == .clear)
+    }
+
+    @Test func theTileInFocusProtectsEverythingElse() {
+        let editor = makeSketch(), pixels = editor.pixels!
+        pixels.focus(on: PixelPoint(x: 1, y: 1))
+        drag(editor, [(10, 20), (40, 20)])
+        #expect(image(editor)[15, 20] == .clear && image(editor)[16, 20] == red && image(editor)[31, 20] == red && image(editor)[32, 20] == .clear)
+        pixels.isRepeating = true
+        drag(editor, [(30, 25), (34, 25)])
+        #expect(image(editor)[31, 25] == red && image(editor)[18, 25] == red && image(editor)[34, 25] == .clear)
+        #expect(!pixels.canStep(x: 3, y: 0) && pixels.canStep(x: 1, y: 0))
+        pixels.step(x: 1, y: 0)
+        #expect(pixels.focus == PixelPoint(x: 2, y: 1))
+    }
+
+    @Test func fillAndReplaceRespectTheTile() {
+        let editor = makeSketch(), pixels = editor.pixels!
+        pixels.staysInTile = true
+        pixels.tool = .fill
+        drag(editor, [(17, 5)])
+        // Left of the black line only.
+        #expect(image(editor)[19, 15] == red && image(editor)[21, 5] == .clear && image(editor)[15, 5] == .clear && image(editor)[17, 16] == .clear)
+        pixels.tool = .replace
+        pixels.color = .white
+        drag(editor, [(20, 3)])
+        #expect(image(editor)[20, 15] == .white && image(editor)[19, 15] == red)
+    }
+
+    @Test func shapesFollowTheFingerWithoutLeavingAnythingBehind() {
+        let editor = makeSketch(), pixels = editor.pixels!, before = image(editor)
+        pixels.tool = .rectangle
+        pixels.begin(at: PixelPoint(x: 0, y: 0))
+        pixels.move(to: PixelPoint(x: 60, y: 60))
+        pixels.move(to: PixelPoint(x: 9, y: 9))
+        #expect(pixels.dragLabel == "10 × 10")
+        pixels.end()
+        let changed = image(editor).difference(from: before)
+        #expect(changed == PixelRect(x: 0, y: 0, width: 10, height: 10))
+        #expect(image(editor)[4, 4] == before[4, 4])
+        #expect(pixels.dragLabel == nil)
+    }
+
+    @Test func gradientsStayInTheShapeAndThePalette() {
+        let editor = makeSketch(), pixels = editor.pixels!
+        pixels.tool = .gradient
+        pixels.color = Palette.standard[0]
+        pixels.secondColor = Palette.standard[32]
+        drag(editor, [(2, 40), (2, 60)])
+        let allowed = Set(Palette.standard)
+        #expect(allowed.contains(image(editor)[2, 40]) && allowed.contains(image(editor)[2, 63]))
+        #expect(image(editor)[2, 38] == pixels.color && image(editor)[2, 63] == pixels.secondColor)
+        #expect(image(editor)[3, 3].b == 200)
+    }
+
+    // MARK: Selecting
+
+    @Test func floatingPixelsLeaveWhatIsBelowThemAlone() {
+        let editor = makeSketch(), pixels = editor.pixels!, before = image(editor)
+        pixels.tool = .select
+        drag(editor, [(2, 2), (5, 5)])
+        #expect(pixels.selection == PixelMask(PixelRect(x: 2, y: 2, width: 4, height: 4)))
+        // Across the black line and on to an empty place.
+        step(editor) { drag(editor, [(3, 3), (20, 3)]) }
+        #expect(image(editor)[20, 3] == before[3, 3] && image(editor)[3, 3] == .clear)
+        step(editor) { drag(editor, [(20, 3), (40, 3)]) }
+        #expect(image(editor)[20, 3] == .black)
+        #expect(image(editor)[40, 3] == before[3, 3])
+        #expect(pixels.selection?.bounds == PixelRect(x: 39, y: 2, width: 4, height: 4))
+        editor.undo()
+        #expect(pixels.selection?.bounds == PixelRect(x: 19, y: 2, width: 4, height: 4))
+        editor.undo()
+        #expect(pixels.selection?.bounds == PixelRect(x: 2, y: 2, width: 4, height: 4))
+        #expect(image(editor).pixels == before.pixels)
+    }
+
+    @Test func deletingFloatingPixelsUncoversWhatWasBelow() {
+        let editor = makeSketch(), pixels = editor.pixels!
+        pixels.tool = .select
+        drag(editor, [(2, 2), (5, 5)])
+        drag(editor, [(3, 3), (20, 3)])
+        pixels.deleteSelection()
+        #expect(image(editor)[20, 3] == .black && image(editor)[19, 3] == .clear && image(editor)[3, 3] == .clear)
+    }
+
+    @Test func scalingBackAndForthKeepsTheDetail() {
+        let editor = makeSketch(), pixels = editor.pixels!, before = image(editor)
+        pixels.tool = .select
+        drag(editor, [(2, 2), (5, 5)])
+        for corner in [(3, 3), (12, 12), (6, 6)] {
+            pixels.beginScaling(SelectionHandle(x: 1, y: 1))
+            pixels.move(to: PixelPoint(x: corner.0, y: corner.1))
+            pixels.end()
+        }
+        #expect(image(editor).pixels == before.pixels)
+        pixels.turnSelection()
+        #expect(image(editor)[5, 2] == before[2, 2])
+        pixels.flipSelection(horizontally: true)
+        #expect(image(editor)[2, 2] == before[2, 2] && image(editor)[2, 5] == before[5, 2])
+    }
+
+    @Test func tapsSelectATileAndDeselect() {
+        let editor = makeSketch(), pixels = editor.pixels!
+        pixels.tool = .select
+        drag(editor, [(20, 20)])
+        #expect(pixels.selection?.bounds == PixelRect(x: 16, y: 16, width: 16, height: 16))
+        drag(editor, [(50, 50)])
+        #expect(pixels.selection == nil)
+        pixels.tool = .wand
+        drag(editor, [(20, 4)])
+        #expect(pixels.selection?.bounds == PixelRect(x: 20, y: 0, width: 1, height: 16))
+        // The selection stays, and drawing only reaches what is selected.
+        pixels.tool = .pencil
+        drag(editor, [(18, 4), (22, 4)])
+        #expect(image(editor)[20, 4] == red && image(editor)[19, 4] == .clear && image(editor)[21, 4] == .clear)
+        #expect(editor.notice != nil)
+        pixels.deselect()
+        drag(editor, [(18, 6), (22, 6)])
+        #expect(image(editor)[19, 6] == red)
+    }
+
+    // MARK: Moving around
+
+    @Test func theMoveToolIsFirstAndNeverPaints() {
+        let editor = makeBlocks(), pixels = editor.pixels!, before = image(editor)
+        #expect(PixelController(editor: editor).tool == .move)
+        pixels.tool = .move
+        let place = touch(SIMD3(0.5, 0.5, 1), editor)
+        #expect(!pixels.canGrab(place))
+        pixels.tap(place)
+        #expect(pixels.lastTile == PixelPoint(x: 0, y: 0) && pixels.markedTile == PixelPoint(x: 0, y: 0))
+        #expect(image(editor).revision == before.revision)
+    }
+
+    @Test func thePencilKeepsDrawingWhileFingersMove() {
+        let editor = makeBlocks(), pixels = editor.pixels!
+        pixels.tool = .eraser
+        pixels.tool = .move
+        var place = touch(SIMD3(0.5, 0.5, 1), editor)
+        place.isPencil = true
+        pixels.tap(place)
+        #expect(pixels.drawingTool == .eraser)
+        #expect(image(editor).pixels.count { $0 == .clear } == 1)
+        // A double tap changes what the Pencil does, and leaves the finger alone.
+        editor.switchEraser()
+        #expect(pixels.tool == .move && pixels.drawingTool == .pencil)
+        pixels.tap(place)
+        #expect(image(editor).pixels.count { $0 == red } == 1)
+        editor.switchEraser()
+        #expect(pixels.tool == .move && pixels.drawingTool == .eraser)
+    }
+
+    @Test func choosingAColorMeansDrawing() {
+        let editor = makeSketch(), pixels = editor.pixels!
+        pixels.tool = .move
+        pixels.choose(.white)
+        #expect(pixels.tool == .pencil && pixels.color == .white)
+        pixels.tool = .fill
+        pixels.tool = .move
+        pixels.choose(red)
+        #expect(pixels.tool == .fill)
+        pixels.tool = .eraser
+        pixels.choose(.white)
+        #expect(pixels.tool == .eraser)
+        pixels.tool = .move
+        pixels.choose(red)
+        #expect(pixels.tool == .pencil)
+    }
+
+    @Test func toolsThatNeedTheSheetGiveWayOnTheModel() {
+        let editor = makeSketch(), pixels = editor.pixels!
+        pixels.tool = .lasso
+        pixels.paint(onModel: true)
+        #expect(pixels.tool == .move && pixels.drawingTool == .pencil)
+        pixels.paint(onModel: false)
+        #expect(pixels.drawingTool == .lasso)
+    }
+
+    @Test func theCornerFollowsTheBrush() {
+        var project = Project.starter()
+        let sheet = project.sheets[0].id
+        for x in 0..<2 {
+            let left = Float(x * 48), top = Float(32)
+            project.layers[0].mesh.setFace(
+                [SIMD3(Float(x), 0, 0), SIMD3(Float(x + 1), 0, 0), SIMD3(Float(x + 1), 1, 0), SIMD3(Float(x), 1, 0)],
+                uv: [SIMD2(left, top + 16), SIMD2(left + 16, top + 16), SIMD2(left + 16, top), SIMD2(left, top)], sheet: sheet)
+        }
+        let editor = makeEditor(project), pixels = editor.pixels!
+        pixels.paintsOnModel = true
+        pixels.tool = .pencil
+        editor.camera = OrbitCamera(target: SIMD3(1, 0.5, 0), yaw: 0, pitch: 0, distance: 4)
+        pixels.beginStroke(touch(SIMD3(0.3, 0.5, 0), editor))
+        pixels.moveStroke(touch(SIMD3(0.6, 0.5, 0), editor))
+        #expect(pixels.markedTile == PixelPoint(x: 0, y: 2))
+        pixels.moveStroke(touch(SIMD3(1.5, 0.5, 0), editor))
+        #expect(pixels.markedTile == PixelPoint(x: 3, y: 2))
+        pixels.endStroke()
+    }
+
+    @Test func placedPicturesFloatUntilTheyAreInPlace() {
+        let editor = makeSketch(), pixels = editor.pixels!, before = image(editor)
+        pixels.focus(on: PixelPoint(x: 1, y: 0))
+        pixels.place(PixelImage(width: 3, height: 3, fill: red))
+        #expect(pixels.tool == .select)
+        #expect(image(editor)[16, 0] == red && image(editor)[18, 2] == red && image(editor)[19, 0] == .clear)
+        drag(editor, [(17, 1), (18, 6)])
+        #expect(image(editor)[16, 0] == before[16, 0] && image(editor)[19, 7] == red)
+    }
+
+    @Test func movingWrapsWhileTheTileRepeats() {
+        let editor = makeSketch(), pixels = editor.pixels!
+        pixels.focus(on: PixelPoint(x: 0, y: 0))
+        pixels.isRepeating = true
+        pixels.selectAll()
+        drag(editor, [(8, 8), (20, 8)])
+        // Two pixels moved twelve to the right come back in on the left.
+        #expect(image(editor)[14, 2].b == 200 && image(editor)[1, 2].b == 200 && image(editor)[2, 2] == .clear)
+        #expect(image(editor).pixels.count { $0.b == 200 } == 16)
+    }
+
+    // MARK: Tiles and colors
+
+    @Test func tileActionsTouchEveryLayer() {
+        let editor = makeSketch(), pixels = editor.pixels!
+        editor.document.project.sheets[0].layers.append(PixelLayer(name: "", image: PixelImage(width: 64, height: 64)))
+        editor.document.project.sheets[0].layers[1].image[0, 0] = red
+        pixels.focus(on: PixelPoint(x: 0, y: 0))
+        pixels.turnTile()
+        #expect(editor.project.sheets[0].layers[1].image[15, 0] == red)
+        pixels.shiftTile(x: 1, y: 0)
+        #expect(editor.project.sheets[0].layers[1].image[0, 0] == red)
+        #expect(image(editor)[20, 3] == .black)
+        pixels.clearTile()
+        #expect(editor.project.sheets[0].layers.allSatisfy { $0.image[0, 0] == .clear })
+        #expect(image(editor)[20, 3] == .black)
+    }
+
+    @Test func adjustingShowsTheResultBeforeItCounts() {
+        let editor = makeSketch(), pixels = editor.pixels!, before = image(editor)
+        pixels.beginAdjusting()
+        pixels.adjustment?.brightness = -1
+        #expect(pixels.shownSheet?.layers[0].image[3, 3] == .black)
+        #expect(image(editor).revision == before.revision)
+        pixels.finishAdjusting(keeping: false)
+        #expect(pixels.shownSheet?.layers[0].image.revision == before.revision)
+        pixels.beginAdjusting()
+        pixels.adjustment?.brightness = -1
+        pixels.adjustment?.brightness = 0
+        pixels.adjustment?.hue = 0.5
+        // A touch on the canvas must not throw the adjustment away.
+        pixels.tool = .pencil
+        drag(editor, [(30, 30), (40, 40)])
+        pixels.finishAdjusting(keeping: true)
+        #expect(image(editor)[35, 35] == .clear)
+        #expect(image(editor)[3, 3] == ColorAdjustment(hue: 0.5).apply(to: before[3, 3]))
+        #expect(pixels.adjustment == nil && pixels.live == nil)
+    }
+
+    @Test func rampsAndMovesChangeThePalette() {
+        let editor = makeEditor(), pixels = editor.pixels!
+        editor.document.project.palette = [.black, .white]
+        pixels.color = .white
+        pixels.addRamp(from: .black, steps: 3)
+        #expect(editor.project.palette.count == 5 && editor.project.palette.first == .black && editor.project.palette.last == .white)
+        pixels.movePaletteColor(.white, before: .black)
+        #expect(editor.project.palette.first == .white)
+        pixels.movePaletteColor(.white, before: nil)
+        #expect(editor.project.palette.last == .white)
+        pixels.addColorToPalette()
+        #expect(editor.project.palette.count == 5)
+    }
+
+    @Test func undoingAShorterSheetDropsWhatIsGone() {
+        let editor = makeSketch(), pixels = editor.pixels!
+        step(editor) { editor.updateSheet(editor.project.sheets[0].id, name: "", tileSize: 16, columns: 4, rows: 8) }
+        pixels.focus(on: PixelPoint(x: 0, y: 7))
+        editor.undo()
+        #expect(pixels.focus == nil)
+    }
+
+    // MARK: Painting on the model
+
+    /// Two blocks side by side that mirror each other, all sides with the same tile.
+    private func makeBlocks() -> Editor {
+        var project = Project.starter()
+        let sheet = project.sheets[0].id
+        for x in [Float(-1), 0] {
+            project.layers[0].mesh.addBlock(at: SIMD3(x, 0, 0), size: 1, uv: { _ in [SIMD2(0, 16), SIMD2(16, 16), SIMD2(16, 0), SIMD2(0, 0)] }, sheet: sheet)
+        }
+        let editor = makeEditor(project)
+        editor.pixels.paintsOnModel = true
+        editor.pixels.tool = .pencil
+        editor.camera = OrbitCamera(target: SIMD3(0, 0.5, 0.5), yaw: 0, pitch: 0, distance: 5)
+        return editor
+    }
+
+    private func touch(_ point: SIMD3<Float>, _ editor: Editor) -> CanvasTouch {
+        CanvasTouch(location: editor.camera.project(point, in: size)!, size: size, camera: editor.camera)
+    }
+
+    @Test func aStrokeOnASharedTileOffersToMakeItUnique() throws {
+        let editor = makeBlocks(), pixels = editor.pixels!, before = editor.project
+        step(editor) {
+            pixels.beginStroke(touch(SIMD3(0.2, 0.5, 1), editor))
+            pixels.moveStroke(touch(SIMD3(0.8, 0.5, 1), editor))
+            pixels.endStroke()
+        }
+        #expect(image(editor).difference(from: before.sheets[0].layers[0].image).width >= 9)
+        let offer = try #require(pixels.offer)
+        #expect(offer.bystanders.count == 9)
+        step(editor) { pixels.acceptOffer() }
+        #expect(pixels.offer == nil)
+        #expect(image(editor).cropped(to: before.sheets[0].bounds).pixels == before.sheets[0].layers[0].image.pixels)
+        #expect(editor.project.sheets[0].height > before.sheets[0].height)
+        editor.undo()
+        editor.undo()
+        #expect(image(editor).pixels == before.sheets[0].layers[0].image.pixels)
+        #expect(editor.project.layers[0].mesh.faces == before.layers[0].mesh.faces)
+        #expect(editor.project.sheets[0].height == before.sheets[0].height)
+    }
+
+    @Test func theOfferGoesAwayAndDoesNotNag() {
+        let editor = makeBlocks(), pixels = editor.pixels!
+        for index in 0..<4 {
+            pixels.color = Palette.standard[index + 1]
+            pixels.tap(touch(SIMD3(0.5, 0.5, 1), editor))
+            #expect((pixels.offer != nil) == (index < 2))
+        }
+        pixels.makesUnique = true
+        pixels.color = .white
+        pixels.tap(touch(SIMD3(0.5, 0.5, 1), editor))
+        #expect(pixels.offer == nil)
+        #expect(Set(editor.project.layers[0].mesh.faces.map(\.pixelArea)).count == 2)
+    }
+
+    @Test func mirroringPaintsTheOtherSideOfTheModel() {
+        let editor = makeBlocks(), pixels = editor.pixels!
+        pixels.makesUnique = true
+        pixels.mirrorsHorizontally = true
+        pixels.tap(touch(SIMD3(0.25, 0.75, 1), editor))
+        let mesh = editor.project.layers[0].mesh, changed = mesh.faces.indices.filter { mesh.faces[$0].pixelArea.y >= 128 }
+        #expect(changed.count == 2)
+        #expect(Set(changed.map { mesh.center(of: $0).x }) == [-0.5, 0.5])
+        // Both faces read from left to right, so the dot is on opposite sides of their tiles.
+        let dots = changed.map { index -> Int in
+            let tile = image(editor).cropped(to: mesh.faces[index].pixelArea)
+            return tile.pixels.firstIndex(of: red)! % 16
+        }
+        #expect(dots.reduce(0, +) == 15)
+    }
+
+    @Test func restingAFingerPicksAColor() async throws {
+        let editor = makeBlocks(), pixels = editor.pixels!, before = image(editor)
+        let place = touch(SIMD3(0.5, 0.5, 1), editor)
+        pixels.beginStroke(place)
+        try await Task.sleep(for: .milliseconds(320))
+        #expect(pixels.loupe?.color == before[8, 8])
+        pixels.cancelStroke()
+        #expect(pixels.menu(place) == nil)
+        #expect(pixels.color == before[8, 8])
+        #expect(!pixels.isPicking && pixels.loupe == nil)
+        #expect(image(editor).revision == before.revision)
+    }
+
+    @Test func aSlowTapIsStillATap() {
+        let editor = makeBlocks(), pixels = editor.pixels!
+        let place = touch(SIMD3(0.5, 0.5, 1), editor)
+        // What the canvas does when a finger rests for a moment and lifts without moving.
+        pixels.beginStroke(place)
+        pixels.cancelStroke()
+        #expect(pixels.menu(place) == nil)
+        #expect(image(editor).pixels.count { $0 == red } == 1)
+    }
+
+    @Test func strokesMayStartNextToTheModel() {
+        let editor = makeBlocks(), pixels = editor.pixels!
+        var start = touch(SIMD3(3, 0.5, 1), editor), end = touch(SIMD3(0.2, 0.5, 1), editor)
+        (start.isPencil, end.isPencil) = (true, true)
+        pixels.beginStroke(start)
+        for step in 0...10 {
+            var next = start
+            next.location.x += (end.location.x - start.location.x) * Double(step) / 10
+            pixels.moveStroke(next)
+        }
+        pixels.endStroke()
+        #expect(image(editor).pixels.count { $0 == red } > 6)
+    }
+
+    @Test func fillingAFaceStaysOnItsTile() {
+        let editor = makeBlocks(), pixels = editor.pixels!
+        pixels.tool = .fill
+        pixels.tap(touch(SIMD3(0.5, 0.5, 1), editor))
+        #expect(image(editor).pixels.count { $0 == red } == 256)
+        #expect(image(editor)[16, 0] != red)
+    }
+
+    // MARK: Symbols
+
+    @Test func everySymbolExists() {
+        let names = PixelTool.allCases.map(\.symbol) + [
+            Symbols.flipHorizontally, Symbols.flipVertically, "square.grid.3x3.fill", "cube.fill", "arrow.up.left.and.down.right.magnifyingglass", "xmark.square", "plus.magnifyingglass", "square.grid.3x3", "repeat", "square.on.square.dashed",
+            "arrow.up.and.down.and.arrow.left.and.right", "square.split.2x2", "square.dashed", "arrow.left.arrow.right", "applepencil.gen1",
+            "checkmark.square", "drop.halffull", "paintpalette", "sun.max", "circle.lefthalf.filled", "rectangle.2.swap", "eyedropper", "checkerboard.shield",
+            "lock.square", "lock.square.fill", "link", "arrow.up.left.and.arrow.down.right", "rectangle.fill", "circle.fill", "cube", "scissors"
+        ]
+        for name in names { #expect(UIImage(systemName: name) != nil, "\(name)") }
+    }
+}

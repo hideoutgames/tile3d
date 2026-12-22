@@ -1,126 +1,294 @@
 import SwiftUI
 
-/// Saved 3D objects that can be placed into any model.
+/// Something the library can place: an object of one's own, or one that comes with the app.
+struct LibraryItem: Identifiable {
+    enum Source {
+        case saved(ShelfItem)
+        case starter(StarterObject)
+    }
+
+    let source: Source
+
+    var id: String {
+        switch source {
+        case .saved(let item): item.url.absoluteString
+        case .starter(let object): object.rawValue
+        }
+    }
+
+    var name: String {
+        switch source {
+        case .saved(let item): item.name
+        case .starter(let object): String(localized: object.title)
+        }
+    }
+
+    func open() -> Project? {
+        switch source {
+        case .saved(let item): try? Shelf.objects.open(item)
+        case .starter(let object): object.open()
+        }
+    }
+}
+
+/// The panel with objects that can be placed into any model. Tap one to place it, or pull it out to where it belongs.
+///
+/// It fills the size it is given. The last 44 points of its header stay free for the button that closes the panel.
 struct LibraryView: View {
     let editor: Editor
-    let close: () -> Void
     @State private var shelf = Shelf.objects
-    @State private var isNaming = false
-    @State private var name = ""
+    @State private var search = ""
+    @State private var isSearching = false
+    @State private var pulled: PulledObject?
+    @State private var size = CGSize.zero
     @State private var failed = false
+    @FocusState private var isSearchFocused: Bool
+
+    private var saved: [LibraryItem] { matching(shelf.items.map { LibraryItem(source: .saved($0)) }) }
+    private var starters: [LibraryItem] { matching(StarterObject.allCases.map { LibraryItem(source: .starter($0)) }) }
+
+    private func matching(_ items: [LibraryItem]) -> [LibraryItem] {
+        let words = search.split(separator: " ")
+        return items.filter { item in words.allSatisfy { item.name.localizedStandardContains($0) } }
+    }
 
     var body: some View {
-        PopoverPanel(title: "Library") {
-            Button("Save to Library", systemImage: "plus") {
-                name = editor.activeLayer?.name ?? ""
-                isNaming = true
-            }
-            .disabled(editor.objectToSave == nil)
-        } content: {
+        VStack(spacing: 0) {
+            header
+                .padding(.leading, 16)
+                .padding(.trailing, 44)
+                .frame(height: 46)
             ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 14), count: 3), spacing: 16) {
-                    ForEach(shelf.items) { item in
-                        ShelfTile(name: item.name, image: shelf.preview(of: item)) { place(item) }
-                            .shelfMenu(item, in: shelf)
+                VStack(alignment: .leading, spacing: 14) {
+                    if !saved.isEmpty {
+                        grid(saved)
+                        if !starters.isEmpty { Divider() }
                     }
+                    if !starters.isEmpty { grid(starters) }
                 }
-                .padding(16)
+                .padding(.horizontal, 12)
+                .padding(.bottom, 14)
+                .animation(.snappy(duration: 0.25), value: shelf.items)
             }
+            .scrollBounceBehavior(.basedOnSize)
             .overlay {
-                if shelf.items.isEmpty {
-                    ContentUnavailableView("No Objects", systemImage: "shippingbox", description: Text("Save models here to use them again."))
+                if saved.isEmpty, starters.isEmpty {
+                    Image(systemName: "magnifyingglass").font(.title2).foregroundStyle(.tertiary).accessibilityLabel("No Results")
                 }
             }
         }
-        .frame(width: 400, height: 440)
+        .coordinateSpace(.named(PulledObject.space))
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+        .overlay { pulledPicture }
         .onAppear { shelf.reload() }
-        .alert(editor.modeling.selection.faces.isEmpty ? "Save Model" : "Save Selection", isPresented: $isNaming) {
-            TextField("Name", text: $name)
-            Button("Cancel", role: .cancel) {}
-            Button("Save") {
-                guard let object = editor.objectToSave else { return }
-                do { try shelf.save(object, name: name) } catch { failed = true }
-            }
-        }
         .alert("The object can’t be saved.", isPresented: $failed) {}
     }
 
-    private func place(_ item: ShelfItem) {
-        guard let object = try? shelf.open(item) else { return }
-        editor.place(object, name: item.name)
-        close()
-    }
-}
+    // MARK: Header
 
-extension Editor {
-    /// The selected tiles, or everything visible, with only the sheets they use.
-    var objectToSave: Project? {
-        var object = project
-        if let mesh = modeling.selectedMesh {
-            var layer = ModelLayer(name: activeLayer?.name ?? "")
-            layer.mesh = mesh
-            object.layers = [layer]
+    @ViewBuilder private var header: some View {
+        if isSearching {
+            HStack(spacing: 4) {
+                TextField("Search", text: $search)
+                    .focused($isSearchFocused)
+                    .autocorrectionDisabled()
+                    .submitLabel(.search)
+                headerButton("End Search", "xmark.circle.fill") {
+                    search = ""
+                    isSearching = false
+                }
+                .foregroundStyle(.secondary)
+            }
         } else {
-            object.layers.removeAll { !$0.isVisible || $0.mesh.isEmpty }
+            HStack(spacing: 0) {
+                Text("Objects").font(.headline).lineLimit(1).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                headerButton("Search", "magnifyingglass") {
+                    isSearching = true
+                    isSearchFocused = true
+                }
+                headerButton("Save Selection", "plus", action: save).disabled(editor.objectToSave == nil)
+            }
         }
-        guard !object.isEmpty else { return nil }
-        let used = object.usedSheets
-        object.sheets.removeAll { !used.contains($0.id) }
-        object.skeleton = Skeleton()
-        object.clips = []
-        return object
     }
 
-    /// Adds a saved object as a new layer, selected and ready to be moved.
-    func place(_ object: Project, name: String) {
-        var mesh = Mesh()
-        for layer in object.layers { mesh.append(layer.mesh) }
-        guard let bounds = mesh.bounds else { return }
-        let tile = activeSheet.map(project.tileLength) ?? 1
-        // Keep the same pixel density, even when the object was made for another tile size.
-        let scale = Float(object.pixelsPerUnit) / Float(project.pixelsPerUnit)
-        let middle = SIMD3((bounds.min.x + bounds.max.x) / 2, bounds.min.y, (bounds.min.z + bounds.max.z) / 2) * scale
-        var place = SIMD3(camera.target.x, 0, camera.target.z)
-        // Stand next to the model instead of inside it.
-        if let model = project.bounds { place.x = model.max.x + (bounds.max.x - bounds.min.x) * scale / 2 + tile }
-        let offset = (place - middle).snapped(to: tile)
-        mesh.updateVertices(mesh.vertices.indices) { _, vertex in
-            vertex = Vertex(position: vertex.position * scale + offset)
-        }
-        change { project in
-            let map = project.adopt(object.sheets)
-            for face in mesh.faces.indices {
-                mesh.update(face: face) { $0.sheet = map[$0.sheet] ?? $0.sheet }
+    private func headerButton(_ title: LocalizedStringKey, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(title, systemImage: symbol, action: action)
+            .labelStyle(.iconOnly)
+            .font(.system(size: 15, weight: .semibold))
+            .buttonStyle(.borderless)
+            .frame(width: 38, height: 44)
+            .contentShape(.rect)
+    }
+
+    private func save() {
+        do { try editor.saveToLibrary() } catch { failed = true }
+    }
+
+    // MARK: Objects
+
+    private func grid(_ items: [LibraryItem]) -> some View {
+        LazyVGrid(columns: [GridItem(.adaptive(minimum: 62, maximum: 110), spacing: 10)], spacing: 10) {
+            ForEach(items) { item in
+                LibraryCard(item: item, isPulled: pulled?.item.id == item.id) { place(item) } pull: { move(item, $0) } drop: { drop(at: $0) }
             }
-            var layer = ModelLayer(name: name)
-            layer.mesh = mesh
-            project.layers.append(layer)
-            activeLayerID = layer.id
         }
-        mode = .model
-        modeling.tool = .select
-        modeling.elementKind = .face
-        modeling.selectAll()
-        focus()
+    }
+
+    private func place(_ item: LibraryItem) {
+        guard let object = item.open() else { return }
+        editor.place(object, name: item.name)
+    }
+
+    /// Shows the picture under the finger on the panel, and the object itself everywhere else.
+    @ViewBuilder private var pulledPicture: some View {
+        if let pulled {
+            LibraryPicture(item: pulled.item)
+                .frame(width: 84, height: 84)
+                .position(pulled.location)
+                .opacity(CGRect(origin: .zero, size: size).contains(pulled.location) ? 1 : 0)
+                .animation(.easeOut(duration: 0.15), value: CGRect(origin: .zero, size: size).contains(pulled.location))
+                .allowsHitTesting(false)
+        }
+    }
+
+    private func move(_ item: LibraryItem, _ touch: PullTouch) {
+        if pulled?.item.id != item.id {
+            guard let object = item.open() else { return }
+            pulled = PulledObject(item: item, object: object, location: touch.inPanel)
+        }
+        pulled?.location = touch.inPanel
+        guard let object = pulled?.object, !CGRect(origin: .zero, size: size).contains(touch.inPanel) else { return editor.placing = nil }
+        editor.placing = editor.preview(of: object, along: editor.ray(throughWindow: touch.inWindow))
+    }
+
+    private func drop(at touch: PullTouch?) {
+        defer {
+            pulled = nil
+            editor.placing = nil
+        }
+        guard let pulled, let touch, !CGRect(origin: .zero, size: size).contains(touch.inPanel) else { return }
+        editor.place(pulled.object, name: pulled.item.name, along: editor.ray(throughWindow: touch.inWindow))
     }
 }
 
-nonisolated extension Project {
-    /// Brings in sheets from another project. A sheet that is already here with the same content is used again.
-    mutating func adopt(_ incoming: [Sheet]) -> [UUID: UUID] {
-        var map: [UUID: UUID] = [:]
-        for sheet in incoming {
-            let pixels = sheet.composite.pixels
-            if let known = sheets.first(where: { $0.width == sheet.width && $0.height == sheet.height && $0.tileSize == sheet.tileSize && $0.composite.pixels == pixels }) {
-                map[sheet.id] = known.id
-                continue
-            }
-            var copy = sheet
-            if self.sheet(copy.id) != nil { copy.id = UUID() }
-            for layer in copy.layers.indices { copy.layers[layer].id = UUID() }
-            map[sheet.id] = copy.id
-            sheets.append(copy)
+/// An object on its way from the panel to the canvas.
+private struct PulledObject {
+    static let space = "library"
+
+    var item: LibraryItem
+    var object: Project
+    var location: CGPoint
+}
+
+private struct PullTouch {
+    var inPanel: CGPoint
+    var inWindow: CGPoint
+}
+
+private struct LibraryCard: View {
+    let item: LibraryItem
+    let isPulled: Bool
+    let place: () -> Void
+    let pull: (PullTouch) -> Void
+    let drop: (PullTouch?) -> Void
+
+    var body: some View {
+        Button(action: place) {
+            Backdrop()
+                .overlay { LibraryPicture(item: item) }
+                .aspectRatio(1, contentMode: .fit)
+                .clipShape(.rect(cornerRadius: 15))
+                .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(.primary.opacity(0.06)) }
+                .contentShape(.rect(cornerRadius: 15))
         }
-        return map
+        .buttonStyle(CardButtonStyle())
+        .opacity(isPulled ? 0.35 : 1)
+        .gesture(PullGesture(moved: pull, ended: drop))
+        .modifier(SavedItemMenu(item: item))
+        .help(item.name)
+        .accessibilityLabel(item.name)
+    }
+}
+
+private struct LibraryPicture: View {
+    let item: LibraryItem
+
+    var body: some View {
+        switch item.source {
+        case .saved(let saved): SavedPicture(image: Shelf.objects.preview(of: saved))
+        case .starter(let object): ModelPictureView(key: "object.\(object.rawValue)") { object.open() }
+        }
+    }
+}
+
+/// Starts with a sideways drag, so that up and down still scroll the panel.
+private struct PullGesture: UIGestureRecognizerRepresentable {
+    let moved: (PullTouch) -> Void
+    let ended: (PullTouch?) -> Void
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            guard let pan = gestureRecognizer as? UIPanGestureRecognizer else { return false }
+            let way = pan.translation(in: pan.view)
+            return abs(way.x) > abs(way.y)
+        }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let recognizer = UIPanGestureRecognizer()
+        recognizer.maximumNumberOfTouches = 1
+        recognizer.delegate = context.coordinator
+        return recognizer
+    }
+
+    func handleUIGestureRecognizerAction(_ recognizer: UIPanGestureRecognizer, context: Context) {
+        let touch = PullTouch(inPanel: context.converter.location(in: .named(PulledObject.space)), inWindow: context.converter.location(in: .global))
+        switch recognizer.state {
+        case .began, .changed: moved(touch)
+        case .ended: ended(touch)
+        default: ended(nil)
+        }
+    }
+}
+
+private struct SavedItemMenu: ViewModifier {
+    let item: LibraryItem
+
+    func body(content: Content) -> some View {
+        if case .saved(let saved) = item.source { content.shelfMenu(saved, in: .objects) } else { content }
+    }
+}
+
+extension View {
+    /// Rename, share and delete for a saved item.
+    func shelfMenu(_ item: ShelfItem, in shelf: Shelf) -> some View { modifier(ShelfMenu(item: item, shelf: shelf)) }
+}
+
+private struct ShelfMenu: ViewModifier {
+    let item: ShelfItem
+    let shelf: Shelf
+    @State private var isRenaming = false
+    @State private var name = ""
+
+    func body(content: Content) -> some View {
+        content
+            .contextMenu {
+                Section(item.name) {
+                    Button("Rename", systemImage: "pencil") {
+                        name = item.name
+                        isRenaming = true
+                    }
+                    ShareLink(item: item.url)
+                    Button("Delete", systemImage: "trash", role: .destructive) { shelf.delete(item) }
+                }
+            }
+            .alert("Rename", isPresented: $isRenaming) {
+                TextField("Name", text: $name)
+                Button("Cancel", role: .cancel) {}
+                Button("Rename") { shelf.rename(item, to: name) }
+            }
     }
 }

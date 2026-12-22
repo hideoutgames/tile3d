@@ -6,6 +6,8 @@ nonisolated struct LineInstance {
     var end: SIMD3<Float>
     var color: SIMD4<Float>
     var width: Float
+    /// 1 when another line ends at the start of this one.
+    var continues: Int32 = 0
 }
 
 nonisolated struct PointInstance {
@@ -38,13 +40,20 @@ nonisolated struct SceneOverlay {
     /// Bone whose weights are shown as colors.
     var weightBone: Int?
 
+    /// A line that starts where the last one ended joins it, so that see through paths have no dots at their corners.
     mutating func line(_ a: SIMD3<Float>, _ b: SIMD3<Float>, _ color: SIMD4<Float>, width: Float = 2, onTop: Bool = false) {
-        let line = LineInstance(start: a, end: b, color: color, width: width)
-        if onTop { topLines.append(line) } else { lines.append(line) }
+        let last = onTop ? topLines.last : lines.last
+        add(LineInstance(start: a, end: b, color: color, width: width, continues: last?.end == a && last?.color == color ? 1 : 0), onTop: onTop)
     }
 
     mutating func outline(_ points: [SIMD3<Float>], _ color: SIMD4<Float>, width: Float = 2, onTop: Bool = false) {
-        for index in points.indices { line(points[index], points[(index + 1) % points.count], color, width: width, onTop: onTop) }
+        for index in points.indices {
+            add(LineInstance(start: points[index], end: points[(index + 1) % points.count], color: color, width: width, continues: 1), onTop: onTop)
+        }
+    }
+
+    private mutating func add(_ line: LineInstance, onTop: Bool) {
+        if onTop { topLines.append(line) } else { lines.append(line) }
     }
 
     mutating func fill(_ points: [SIMD3<Float>], _ color: SIMD4<Float>, onTop: Bool = false) {
@@ -80,7 +89,14 @@ nonisolated struct CanvasColors: Sendable {
     var accent: SIMD4<Float>
     /// Marks selected parts. Differs from the accent so that it stands out on any tile.
     var selection: SIMD4<Float>
+    /// The canvas at the height of the horizon, above it and below it.
     var background: SIMD4<Float>
+    var sky: SIMD4<Float>
+    var ground: SIMD4<Float>
+    /// What shadows on the ground are made of. The alpha sets how deep they are.
+    var shadow: SIMD4<Float>
+    /// Stands for places that stay empty in a picture, in turn.
+    var empty: (SIMD4<Float>, SIMD4<Float>)
     var grid: SIMD4<Float>
     var label: SIMD4<Float>
     var red: SIMD4<Float>
@@ -90,10 +106,13 @@ nonisolated struct CanvasColors: Sendable {
     @MainActor init(_ traits: UITraitCollection) {
         accent = UIColor.tintColor.components(traits)
         selection = UIColor.systemOrange.components(traits)
-        background = UIColor(dynamicProvider: {
-            $0.userInterfaceStyle == .dark ? UIColor(white: 0.11, alpha: 1) : UIColor(white: 0.93, alpha: 1)
-        }).components(traits)
-        grid = UIColor.label.components(traits).opacity(traits.userInterfaceStyle == .dark ? 0.26 : 0.30)
+        let isDark = traits.userInterfaceStyle == .dark
+        background = isDark ? SIMD4(0.17, 0.175, 0.19, 1) : SIMD4(0.95, 0.95, 0.955, 1)
+        sky = isDark ? SIMD4(0.085, 0.09, 0.105, 1) : SIMD4(0.85, 0.865, 0.89, 1)
+        ground = isDark ? SIMD4(0.095, 0.1, 0.11, 1) : SIMD4(0.845, 0.85, 0.865, 1)
+        shadow = isDark ? SIMD4(0, 0, 0.01, 1.5) : SIMD4(0.05, 0.07, 0.16, 1)
+        empty = isDark ? (SIMD4(0.34, 0.34, 0.35, 1), SIMD4(0.29, 0.29, 0.3, 1)) : (SIMD4(0.96, 0.96, 0.965, 1), SIMD4(0.9, 0.9, 0.915, 1))
+        grid = UIColor.label.components(traits).opacity(isDark ? 0.24 : 0.30)
         label = UIColor.label.components(traits)
         red = UIColor.systemRed.components(traits)
         green = UIColor.systemGreen.components(traits)

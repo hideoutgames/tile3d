@@ -18,9 +18,30 @@ Tile3D is a document based SwiftUI app for iPad with a Metal canvas.
 
 Each mode has a controller and a view. The controller implements `CanvasController` to receive taps, drags and Pencil strokes from `SceneCanvasView`, and adds helper graphics in `decorate`. Fingers tap to act and drag to orbit. A drag that starts on something `canGrab` accepts edits instead, and so does any Pencil drag or a drag after a short press.
 
+## Canvas
+
+A `SceneFrame` describes one image with values only, and `Renderer` draws it when something has changed.
+
+* `SceneGeometry` keeps meshes and sheets on the graphics chip. Shaders read whole faces, so they know the exact part of the sheet that a tile shows and never touch its neighbors. Clear pixels live in a texture of their own and are drawn last, from back to front.
+* `LightMaps` holds the shadow map, a map of what is close to the ground, and a map of how open every visible place is. Each is drawn again only when something it depends on has changed.
+* Colors are drawn exactly as painted without light, and never brighter than that with it.
+* The shaders share `Scene.h`. Its structs have twins in Swift, so change both.
+
+## Pixels
+
+`PixelImage` remembers where its latest edits were. The merged layers of a sheet, the textures and the undo history all use this, so a stroke only costs as much as the pixels it touches. `ProjectMemory` is what an undo step keeps: the old project without the pictures, and only the changed part of each picture.
+
+While something is drawn, the result lives in `PixelController`, not in the project. `shownProject` is what the canvas and the model show. The project changes once, when the finger lifts.
+
+On the model, `Surface` finds the face below a finger, and the brush unfolds the faces around it into its own plane. `SurfaceStroke` keeps what was painted on each face, so the same stroke can be repeated on tiles that no other face shows.
+
+`SheetCanvasView` picks tiles. `PixelCanvasView` is for drawing, and one shader draws everything flat.
+
 ## Export
 
-`ExportScene` turns a project into neutral parts, joints, materials and curves. `GLBExporter` and `FBXExporter` only write it down. Pictures come from the same renderer as the canvas, drawn off screen.
+`ExportScene` turns a project into neutral parts, joints, materials and curves. `GLBExporter` and `FBXExporter` only write it down.
+
+Pictures come from the same renderer as the canvas. A `RenderPlan` says what is shown at every moment and how it looks. The canvas draws it inside the frame, and `RenderWriter` writes a copy of it as a picture, video, GIF or sprite sheet, so both always match.
 
 ## Interface rules
 

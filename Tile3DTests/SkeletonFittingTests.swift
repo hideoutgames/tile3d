@@ -441,7 +441,6 @@ struct MotionTests {
                     frame.apply { clip.pose(of: $0, at: time) }
                     frame.overlay.showsGrid = true
                     frame.plane.orientation = .floor
-                    frame.plane.update(for: frame.camera)
                 })
             }
         }

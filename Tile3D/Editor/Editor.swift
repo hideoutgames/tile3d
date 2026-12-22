@@ -32,10 +32,16 @@ final class Editor {
         }
     }
     var camera = OrbitCamera()
-    var previewCamera = OrbitCamera()
+
+    /// Leaves nothing but the canvas on screen.
+    var hidesTools = false
 
     var activeLayerID: UUID?
     var activeSheetID: UUID?
+    /// A library object that is being dragged over the canvas.
+    var placing: PlacingPreview?
+    /// Where the canvas is in the window.
+    @ObservationIgnored var canvasFrame = CGRect.zero
 
     private(set) var modeling: ModelingController!
     private(set) var pixels: PixelController!
@@ -54,7 +60,6 @@ final class Editor {
         animation = AnimationController(editor: self)
         export = ExportController(editor: self)
         frameModel()
-        previewCamera = camera
     }
 
     var project: Project { document.project }
@@ -95,14 +100,27 @@ final class Editor {
     var projectBeforeChange: Project { openChange ?? document.project }
 
     private func registerUndo(_ before: Project) {
+        let memory = ProjectMemory(before, comparedTo: document.project)
         undoManager?.registerUndo(withTarget: self) { editor in
             let current = editor.document.project
-            editor.document.project = before
+            editor.document.project = memory.restored(from: current)
+            editor.keepView(from: current.activeObject)
             editor.registerUndo(current)
             editor.validate()
         }
         refreshUndoState()
     }
+
+    /// A short message that shows up over the canvas and goes away by itself.
+    struct Notice: Identifiable {
+        let id = UUID()
+        var text: LocalizedStringResource
+        var symbol: String
+    }
+
+    var notice: Notice?
+    /// Where the canvas was touched last.
+    @ObservationIgnored var lastTouch = CGPoint(x: 400, y: 400)
 
     private(set) var canUndo = false
     private(set) var canRedo = false
@@ -117,12 +135,14 @@ final class Editor {
     func undo() {
         guard openChange == nil, let undoManager, undoManager.canUndo else { return }
         undoManager.undo()
+        notice = Notice(text: "Undo", symbol: "arrow.uturn.backward")
         refreshUndoState()
     }
 
     func redo() {
         guard openChange == nil, let undoManager, undoManager.canRedo else { return }
         undoManager.redo()
+        notice = Notice(text: "Redo", symbol: "arrow.uturn.forward")
         refreshUndoState()
     }
 
@@ -142,6 +162,20 @@ final class Editor {
         change { body(&$0.layers[index].mesh) }
     }
 
+    /// Goes to the eraser, or back from it to the tool used before.
+    func switchEraser() {
+        switch mode {
+        case .model:
+            let next = modeling.tool == .erase ? modelToolBeforeEraser : .erase
+            modelToolBeforeEraser = modeling.tool
+            modeling.tool = next
+        case .pixel: pixels.switchEraser()
+        case .rig, .animate, .export: break
+        }
+    }
+
+    @ObservationIgnored private var modelToolBeforeEraser = ModelTool.tile
+
     // MARK: Canvas
 
     var canvasController: (any CanvasController)? {
@@ -155,18 +189,45 @@ final class Editor {
     }
 
     func sceneFrame(camera: OrbitCamera, colors: CanvasColors, size: CGSize, isPreview: Bool) -> SceneFrame {
-        var frame = SceneFrame(project: project, camera: camera, plane: modeling.plane, isLit: CanvasSettings.shared.isLit, colors: colors)
+        let settings = CanvasSettings.shared
+        var frame = SceneFrame(
+            project: mode == .pixel ? pixels.shownProject : project, camera: camera, plane: mode == .model ? modeling.plane : WorkPlane(), isLit: settings.isLit, colors: colors)
+        frame.light.castsShadows = settings.showsShadows
+        frame.tileLength = activeSheet.map(project.tileLength) ?? 1
+        frame.overlay.showsGrid = settings.showsGrid && !isPreview
+        frame.showsVerticalGrid = settings.showsVerticalGrid
+        if isPreview { pixels.decoratePreview(&frame, size: size) }
         if !isPreview { canvasController?.decorate(&frame, size: size) }
+        if hidesTools {
+            frame.overlay = SceneOverlay()
+            frame.edgeOpacity = 0
+        }
+        placing?.add(to: &frame)
+        if movesOrbitPoint, !isPreview { addOrbitPoint(to: &frame, size: size) }
         return frame
     }
 
     func frameModel() {
-        camera.frame(project.bounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2)))
+        camera.frame(project.sceneBounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2)))
     }
 
     /// Fits the camera to the selection, or to the whole model.
     func focus() {
-        withCameraAnimation { $0.frame(modeling.selectionBounds ?? project.bounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2))) }
+        if mode == .pixel, !pixels.paintsOnModel { return pixels.showAll() }
+        withCameraAnimation { $0.frame(modeling.selectionBounds ?? project.sceneBounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2))) }
+    }
+
+    /// Shows the point that the camera circles, for as long as it is being moved.
+    var movesOrbitPoint = false
+
+    private func addOrbitPoint(to frame: inout SceneFrame, size: CGSize) {
+        let point = frame.camera.target, unit = frame.camera.unitsPerPoint(at: point, in: size)
+        let ring = (0..<32).map { step -> SIMD3<Float> in
+            let angle = Float(step) / 32 * 2 * .pi
+            return point + SIMD3(cos(angle), 0, sin(angle)) * 26 * unit
+        }
+        frame.overlay.outline(ring, frame.colors.accent, width: 2, onTop: true)
+        frame.overlay.point(point, frame.colors.accent, size: 11, border: .white, borderWidth: 2, onTop: true)
     }
 
     @ObservationIgnored private var cameraTask: Task<Void, Never>?
@@ -190,6 +251,7 @@ final class Editor {
                 next.distance = start.distance + (end.distance - start.distance) * eased
                 next.target = simd_mix(start.target, end.target, SIMD3(repeating: eased))
                 next.coveredHeight = start.coveredHeight + (end.coveredHeight - start.coveredHeight) * eased
+                next.offset = simd_mix(start.offset, end.offset, SIMD2(repeating: eased))
                 camera = next
                 if t >= 1 { break }
                 try? await Task.sleep(for: .milliseconds(8))
@@ -203,12 +265,46 @@ final class Editor {
 final class CanvasSettings {
     static let shared = CanvasSettings()
 
+    enum Appearance: String, CaseIterable, Identifiable {
+        case automatic, light, dark
+
+        var id: Self { self }
+
+        var title: LocalizedStringResource {
+            switch self {
+            case .automatic: "Automatic"
+            case .light: "Light"
+            case .dark: "Dark"
+            }
+        }
+
+        var scheme: ColorScheme? {
+            switch self {
+            case .automatic: nil
+            case .light: .light
+            case .dark: .dark
+            }
+        }
+    }
+
+    var appearance = Appearance(rawValue: CanvasSettings.stored("app.appearance", "")) ?? .automatic {
+        didSet { store("app.appearance", appearance.rawValue) }
+    }
+    /// How far the camera turns for the same drag. 1 is normal.
+    var turningSpeed = CanvasSettings.stored("canvas.turningSpeed", 1.0) { didSet { store("canvas.turningSpeed", turningSpeed) } }
     var isLit = CanvasSettings.stored("canvas.lit", true) { didSet { store("canvas.lit", isLit) } }
+    var showsShadows = CanvasSettings.stored("canvas.shadows", true) { didSet { store("canvas.shadows", showsShadows) } }
     var showsEdges = CanvasSettings.stored("canvas.edges", true) { didSet { store("canvas.edges", showsEdges) } }
     var showsGrid = CanvasSettings.stored("canvas.grid", true) { didSet { store("canvas.grid", showsGrid) } }
+    /// Grids that stand on the floor, in addition to the floor itself.
+    var showsVerticalGrid = CanvasSettings.stored("canvas.verticalGrid", false) { didSet { store("canvas.verticalGrid", showsVerticalGrid) } }
     var showsJoystick = CanvasSettings.stored("canvas.joystick", false) { didSet { store("canvas.joystick", showsJoystick) } }
+    /// One finger draws like the Pencil does, and two fingers turn the view.
+    var drawsWithFinger = CanvasSettings.stored("canvas.fingerDraws", false) { didSet { store("canvas.fingerDraws", drawsWithFinger) } }
     /// Snapping distance in sheet pixels. Zero turns snapping off.
     var snapPixels = CanvasSettings.stored("canvas.snap", 1) { didSet { store("canvas.snap", snapPixels) } }
+    /// Building snaps by one whole tile of the active sheet, whatever its size is.
+    var snapsToTile = CanvasSettings.stored("canvas.snapsToTile", true) { didSet { store("canvas.snapsToTile", snapsToTile) } }
     /// New tiles land on whole cells instead of snapping steps.
     var placesOnCells = CanvasSettings.stored("canvas.cells", true) { didSet { store("canvas.cells", placesOnCells) } }
 

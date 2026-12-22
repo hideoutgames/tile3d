@@ -1,35 +1,17 @@
+import Foundation
 import Observation
-import SwiftUI
 import UniformTypeIdentifiers
 
 extension UTType {
     nonisolated static let tile3DProject = UTType(exportedAs: "no.hideout.tile3d.project", conformingTo: .package)
 }
 
+/// Holds the project that a window shows.
 @Observable
-final class ProjectDocument: Document {
-    nonisolated static let readableContentTypes: [UTType] = [.tile3DProject]
-    nonisolated static let writableContentTypes: [UTType] = [.tile3DProject]
-
+final class ProjectDocument {
     var project: Project
 
-    init(project: Project = .starter()) {
-        self.project = project
-    }
-
-    nonisolated func reader(configuration: sending ReadConfiguration) -> sending FileWrapperDocumentReader<Project> {
-        FileWrapperDocumentReader(configuration) { try ProjectPackage.read($0) }
-    }
-
-    nonisolated func writer(configuration: sending WriteConfiguration) -> sending FileWrapperDocumentWriter<SavedProject> {
-        FileWrapperDocumentWriter(configuration) { saved, _ in try ProjectPackage.write(saved.project, preview: saved.preview) }
-    }
-
-    func snapshot(contentType: UTType) async throws -> sending SavedProject {
-        SavedProject(project: project, preview: Renderer.thumbnail(of: project))
-    }
-
-    func apply(snapshot: sending Project, previous: sending Project?) async throws { project = snapshot }
+    init(project: Project) { self.project = project }
 }
 
 /// What gets written to disk.
@@ -40,7 +22,7 @@ nonisolated struct SavedProject: Sendable {
 
 /// The folder that a project is saved as: a JSON file, one PNG per pixel layer and a preview picture.
 nonisolated enum ProjectPackage {
-    private static let projectFile = "Project.json"
+    static let projectFile = "Project.json"
     private static let imagesFolder = "Images"
     static let previewFile = "Preview.png"
 
@@ -64,7 +46,6 @@ nonisolated enum ProjectPackage {
             throw CocoaError(.fileReadCorruptFile)
         }
         var project = try JSONDecoder().decode(Project.self, from: data)
-        guard project.version <= Project.currentVersion else { throw CocoaError(.fileReadUnknown) }
         let images = wrapper.fileWrappers?[imagesFolder]?.fileWrappers ?? [:]
         for sheet in project.sheets.indices {
             let size = project.sheets[sheet]

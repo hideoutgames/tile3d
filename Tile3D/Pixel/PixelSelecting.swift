@@ -1,0 +1,183 @@
+import UIKit
+
+/// Selecting pixels, and moving, turning and scaling what is selected.
+extension PixelController {
+    // MARK: Touches
+
+    func beginSelecting(at point: PixelPoint) {
+        guard let image = layer?.image else { return }
+        if let selection, isInside(point, selection.bounds) {
+            guard checkLayer(layer) else { return }
+            action = .move(floating(selection, in: image), start: point)
+            return
+        }
+        switch drawingTool {
+        case .lasso:
+            selection = nil
+            lassoPath = [point]
+            action = .lasso
+        case .wand:
+            selectColor(at: point)
+        default:
+            action = .marquee(start: point, hadSelection: selection != nil)
+            selection = nil
+        }
+    }
+
+    private func selectColor(at point: PixelPoint) {
+        let region = selectable
+        guard let image = layer?.image, let spot = region.place(point.x, point.y) else { return selection = nil }
+        selection = wandStaysConnected ? PixelMask(connectedTo: spot, of: image, in: region) : PixelMask(image[spot.x, spot.y], of: image, in: region)
+    }
+
+    func beginScaling(_ handle: SelectionHandle) {
+        guard adjustment == nil, let selection, let image = layer?.image, isDrawable else { return }
+        action = .scale(floating(selection, in: image), handle)
+    }
+
+    func continueSelecting(to point: PixelPoint, isRegular: Bool) {
+        switch action {
+        case .marquee(let start, _):
+            let end = isRegular ? PixelImage.regularEnd(of: .rectangle, from: start, to: point) : point
+            let area = PixelRect(from: start, to: end).intersection(selectable.area)
+            selection = area.isEmpty ? nil : PixelMask(area)
+            dragLabel = area.isEmpty ? nil : "\(area.width) × \(area.height)"
+        case .lasso:
+            if lassoPath.last != point { lassoPath.append(point) }
+        case .move(var lift, let start):
+            lift.frame = lift.frame.moved(x: point.x - start.x, y: point.y - start.y)
+            dragLabel = "\(point.x - start.x), \(point.y - start.y)"
+            show(lift)
+        case .scale(var lift, let handle):
+            lift.frame = handle.frame(lift.frame, draggedTo: point, isRegular: isRegular)
+            dragLabel = "\(lift.frame.width) × \(lift.frame.height)"
+            show(lift)
+        default: break
+        }
+    }
+
+    func endSelecting() {
+        switch action {
+        case .marquee(let start, let hadSelection):
+            // A tap next to a selection removes it. Without one, it takes the whole tile.
+            guard selection == nil, dragLabel == nil, !hadSelection, let sheet, let spot = selectable.place(start.x, start.y) else { return }
+            selection = PixelMask(sheet.area(ofTile: sheet.tile(at: spot)).intersection(sheet.bounds))
+        case .lasso:
+            // A tap is no loop.
+            selection = lassoPath.count > 2 ? PixelMask(lasso: lassoPath, in: selectable.area) : nil
+            lassoPath = []
+        case .move(_, let start) where shownLift == nil && drawingTool == .wand:
+            selectColor(at: start)
+        case .move, .scale:
+            if let lift = shownLift { put(lift) }
+        default: break
+        }
+    }
+
+    /// The part of the sheet that can be selected right now.
+    private var selectable: PixelRegion {
+        let area = sheet.map { sheet in focus.map(sheet.area(ofTile:)) ?? sheet.bounds } ?? PixelRect(x: 0, y: 0, width: 0, height: 0)
+        return PixelRegion(area: area, wraps: focus != nil && isRepeating)
+    }
+
+    private func isInside(_ point: PixelPoint, _ area: PixelRect) -> Bool {
+        area.contains(point.x, point.y) || selectable.place(point.x, point.y).map { area.contains($0.x, $0.y) } ?? false
+    }
+
+    // MARK: Floating pixels
+
+    /// The selected pixels, lifted off their layer. Pixels that float already keep all their detail.
+    private func floating(_ selection: PixelMask, in image: PixelImage) -> Lift {
+        if let known = lifts[image.revision], known.selection == selection { return known }
+        let lift = Lift(selection, from: image)
+        lifts[image.revision] = lift
+        return lift
+    }
+
+    private func show(_ lift: Lift) {
+        shownLift = lift
+        selection = lift.selection
+        show(lift.result(in: selectable))
+    }
+
+    /// Puts the pixels down for now. They stay selected and can be picked up again.
+    private func put(_ lift: Lift) {
+        show(lift)
+        shownLift = nil
+        commit()
+        selection = lift.selection
+        if let revision = layer?.image.revision { lifts[revision] = lift }
+    }
+
+    private func editLift(_ body: (inout Lift) -> Void) {
+        guard let selection, let image = layer?.image, isDrawable else { return }
+        var lift = floating(selection, in: image)
+        body(&lift)
+        put(lift)
+    }
+
+    // MARK: Actions
+
+    func flipSelection(horizontally: Bool) { editLift { $0.flip(horizontally: horizontally) } }
+    func turnSelection() { editLift { $0.turn() } }
+    func moveSelection(x: Int, y: Int) { editLift { $0.frame = $0.frame.moved(x: x, y: y) } }
+
+    func scaleSelection(by factor: Int) {
+        editLift { $0.frame = PixelRect(x: $0.frame.x, y: $0.frame.y, width: $0.frame.width * factor, height: $0.frame.height * factor) }
+    }
+
+    func selectAll() {
+        guard let sheet else { return }
+        if !tool.selects { tool = .select }
+        selection = PixelMask(focus.map(sheet.area(ofTile:)) ?? sheet.bounds)
+    }
+
+    func deselect() { selection = nil }
+
+    /// Pixels that float are taken away without harming what is below them.
+    func deleteSelection() {
+        if let selection {
+            editImage { $0 = floating(selection, in: $0).base }
+        } else if focus != nil {
+            clearTile()
+        }
+    }
+
+    // MARK: Clipboard
+
+    private static let pictureType = "public.png"
+
+    /// Copies the selection, or the whole tile or sheet the way it looks.
+    func copySelection() {
+        guard let sheet, let layer else { return }
+        let image = selection.map(layer.image.cut) ?? sheet.composite.cropped(to: focus.map(sheet.area(ofTile:)) ?? sheet.bounds)
+        UIPasteboard.general.setData(image.pngData, forPasteboardType: Self.pictureType)
+        editor.notice = Editor.Notice(text: "Copied", symbol: "doc.on.doc")
+    }
+
+    func cutSelection() {
+        guard selection != nil else { return }
+        copySelection()
+        deleteSelection()
+    }
+
+    /// Puts the copied picture on the sheet, ready to be moved.
+    func paste() {
+        guard let data = UIPasteboard.general.data(forPasteboardType: Self.pictureType) ?? UIPasteboard.general.image?.pngData(),
+              let image = PixelImage(data: data) else { return }
+        place(image)
+    }
+
+    /// Lands on the given tile, or else on the one in focus, at the selection or in the middle of the view.
+    func place(_ image: PixelImage, on target: PixelPoint? = nil) {
+        guard let sheet, let base = layer?.image, checkLayer(layer) else { return }
+        if target != nil, focus == nil { selection = nil }
+        let tile = focus ?? target ?? selection.map { sheet.tile(at: PixelPoint(x: $0.bounds.x, y: $0.bounds.y)) } ?? visibleTile
+        let corner = focus == nil ? selection.map { PixelPoint(x: $0.bounds.x, y: $0.bounds.y) } : nil
+        let area = sheet.area(ofTile: tile), origin = corner ?? PixelPoint(x: area.x, y: area.y)
+        tool = .select
+        put(Lift(
+            base: base, image: image, mask: PixelMask(image.bounds),
+            frame: PixelRect(x: origin.x, y: origin.y, width: image.width, height: image.height)))
+    }
+}

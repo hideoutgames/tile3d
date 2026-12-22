@@ -84,6 +84,16 @@ nonisolated struct Skeleton: Codable, Sendable, Equatable {
 
     var isEmpty: Bool { bones.isEmpty }
 
+    /// Adds the bones of another object under other ids, only to draw both at once.
+    mutating func append(_ other: Skeleton, movingIDsBy offset: Int) {
+        bones += other.bones.map { bone in
+            var bone = bone
+            bone.id += offset
+            bone.parent = bone.parent.map { $0 + offset }
+            return bone
+        }
+    }
+
     var facing: Facing {
         get { direction ?? .front }
         set { direction = newValue }

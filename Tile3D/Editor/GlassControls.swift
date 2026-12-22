@@ -3,7 +3,7 @@ import SwiftUI
 /// Sizes shared by everything that floats over the canvas.
 enum Metrics {
     static let margin: CGFloat = 16
-    static let panelWidth: CGFloat = 244
+    static let panelWidth: CGFloat = 272
     static let panelRadius: CGFloat = 28
     static let toolSize: CGFloat = 44
 }
@@ -46,6 +46,11 @@ struct ToolPalette<Value: Hashable>: View {
         }
         .padding(5)
         .glassEffect(.regular.interactive(), in: .capsule)
+        .preference(key: QuickTools.self, value: QuickTools.Value(tools: groups.compactMap { group in
+            (shown(in: group) ?? group.first).map { item in
+                QuickTool(id: item.value, title: item.title, symbol: item.symbol, isSelected: item.value == selection) { selection = item.value }
+            }
+        }))
         .onChange(of: selection, initial: true) {
             if let first = groups.first(where: { $0.contains { $0.value == selection } })?.first { latest[first.value] = selection }
         }
@@ -185,6 +190,55 @@ struct FoldingPanel<Content: View, Swatch: View>: View {
     private func fold(_ folds: Bool) { withAnimation(.snappy(duration: 0.3)) { settings.foldsPanels = folds } }
 }
 
+/// A choice between a few things, drawn as one piece of glass.
+///
+/// A segmented control has a container of its own, which looks doubled inside glass.
+struct GlassPicker<Value: Hashable>: View {
+    let title: LocalizedStringResource
+    let items: [ToolItem<Value>]
+    @Binding var selection: Value
+    /// Shows the symbols instead of the titles.
+    var usesSymbols = false
+    var height: CGFloat = 50
+    @Namespace private var namespace
+
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(items) { item in
+                let isSelected = item.value == selection
+                Button {
+                    withAnimation(.snappy(duration: 0.22)) { selection = item.value }
+                } label: {
+                    label(item)
+                        .foregroundStyle(isSelected ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                        .padding(.horizontal, usesSymbols ? 12 : 15)
+                        .frame(height: height - 10)
+                        .background {
+                            if isSelected { Capsule().fill(.primary.opacity(0.09)).matchedGeometryEffect(id: "selection", in: namespace) }
+                        }
+                        .contentShape(.capsule)
+                }
+                .buttonStyle(.plain)
+                .hoverEffect(.highlight)
+                .accessibilityLabel(Text(item.title))
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .padding(5)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel(Text(title))
+    }
+
+    @ViewBuilder private func label(_ item: ToolItem<Value>) -> some View {
+        if usesSymbols {
+            Image(systemName: item.symbol).font(.system(size: 17, weight: .medium))
+        } else {
+            Text(item.title).font(.callout.weight(.medium)).lineLimit(1).fixedSize()
+        }
+    }
+}
+
 /// A plain symbol button for use inside a glass bar or panel.
 struct BarButton: View {
     let title: LocalizedStringResource
@@ -210,6 +264,7 @@ struct BarSymbol: View {
     var body: some View {
         Image(systemName: symbol)
             .font(.system(size: 17, weight: .medium))
+            .symbolVariant(isOn ? .fill : .none)
             .foregroundStyle(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
             .opacity(isEnabled ? 1 : 0.35)
             .frame(width: 40, height: 40)

@@ -11,6 +11,8 @@ nonisolated struct OrbitCamera: Sendable, Equatable {
     var isOrthographic = false
     /// The share of the view that a panel along the bottom covers. The scene shrinks into the free part above it.
     var coveredHeight: Float = 0
+    /// Moves the point of interest away from the middle of the view. At 1 it reaches the edge.
+    var offset = SIMD2<Float>.zero
 
     static let fieldOfView: Float = 0.7
     static let distanceRange: ClosedRange<Float> = 0.5...400
@@ -38,16 +40,19 @@ nonisolated struct OrbitCamera: Sendable, Equatable {
         pitch = min(max(pitch + Float(delta.y) * 0.006, -.pi / 2 + 0.001), .pi / 2 - 0.001)
     }
 
-    /// Moves the camera so that content follows the fingers.
+    /// Moves the point that the camera circles, so that content follows the fingers.
+    ///
+    /// The point slides along the floor and never drifts up or down with the tilt of the view. Only a view from the side moves it upward.
     mutating func pan(by delta: CGPoint, in size: CGSize) {
-        let scale = visibleHeight(in: size) / Float(max(size.height, 1))
-        target += (right * -Float(delta.x) + up * Float(delta.y)) * scale
+        let scale = visibleHeight(in: size) / Float(max(size.height, 1)), tilt = sin(pitch)
+        let ahead = SIMD3<Float>(-sin(yaw), 0, -cos(yaw))
+        target -= right * Float(delta.x) * scale
+        target += (abs(tilt) > 0.25 ? ahead / tilt : up) * Float(delta.y) * scale
     }
 
-    mutating func zoom(by factor: Float, toward point: CGPoint, in size: CGSize) {
-        let before = pointOnTargetPlane(point, in: size)
+    /// Moves straight toward the point that the camera circles, or away from it.
+    mutating func zoom(by factor: Float) {
         distance = min(max(distance / factor, Self.distanceRange.lowerBound), Self.distanceRange.upperBound)
-        target += before - pointOnTargetPlane(point, in: size)
     }
 
     /// Moves across the ground, relative to where the camera looks.
@@ -67,7 +72,7 @@ nonisolated struct OrbitCamera: Sendable, Equatable {
     var viewMatrix: simd_float4x4 { .look(from: position, right: right, up: up, back: back) }
 
     func projectionMatrix(aspect: Float) -> simd_float4x4 {
-        let lift = simd_float4x4(translation: SIMD3(0, coveredHeight, 0))
+        let lift = simd_float4x4(translation: SIMD3(offset.x, offset.y + coveredHeight, 0))
         if isOrthographic { return lift * .orthographic(height: visibleHeight(aspect: aspect), aspect: aspect, near: -far, far: far) }
         let fieldOfView = 2 * atan(visibleHeight(aspect: aspect) / 2 / distance)
         return lift * .perspective(fovY: fieldOfView, aspect: aspect, near: near, far: far)
@@ -80,18 +85,13 @@ nonisolated struct OrbitCamera: Sendable, Equatable {
     var depthUnit: Float { isOrthographic ? distance / (2 * far) : near }
 
     func ray(through point: CGPoint, in size: CGSize) -> Ray {
-        let x = Float(point.x / max(size.width, 1)) * 2 - 1
-        let y = 1 - Float(point.y / max(size.height, 1)) * 2 - coveredHeight
+        let x = Float(point.x / max(size.width, 1)) * 2 - 1 - offset.x
+        let y = 1 - Float(point.y / max(size.height, 1)) * 2 - coveredHeight - offset.y
         let halfHeight = visibleHeight(in: size) / 2
         let halfWidth = halfHeight * Float(size.width / max(size.height, 1))
         let onPlane = target + right * (x * halfWidth) + up * (y * halfHeight)
         if isOrthographic { return Ray(origin: onPlane + back * (distance * 2 + 200), direction: -back) }
         return Ray(origin: position, direction: simd_normalize(onPlane - position))
-    }
-
-    private func pointOnTargetPlane(_ point: CGPoint, in size: CGSize) -> SIMD3<Float> {
-        let ray = ray(through: point, in: size)
-        return ray.distance(toPlaneAt: target, normal: back).map(ray.point) ?? target
     }
 
     /// The view position of a point in space, or nil when it is behind the camera.
@@ -102,8 +102,8 @@ nonisolated struct OrbitCamera: Sendable, Equatable {
         let halfHeight = visibleHeight(in: size) / 2 * (isOrthographic ? 1 : depth / distance)
         let halfWidth = halfHeight * Float(size.width / max(size.height, 1))
         return CGPoint(
-            x: CGFloat(dot(local, right) / halfWidth + 1) / 2 * size.width,
-            y: CGFloat(1 - dot(local, up) / halfHeight - coveredHeight) / 2 * size.height)
+            x: CGFloat(1 + dot(local, right) / halfWidth + offset.x) / 2 * size.width,
+            y: CGFloat(1 - dot(local, up) / halfHeight - coveredHeight - offset.y) / 2 * size.height)
     }
 
     /// World units per point on screen at a place in the scene.

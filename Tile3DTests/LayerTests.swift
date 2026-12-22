@@ -107,7 +107,11 @@ struct LayerTreeTests {
     @Test func filesFromVersionOneLoad() throws {
         var project = Humanoid.project()
         project.clips = [Humanoid.walk(in: project)]
-        var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(project)) as? [String: Any])
+        let all = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(project)) as? [String: Any])
+        // There were no objects yet, so everything of the only one was on top.
+        var json = all.filter { !["objects", "activeObject"].contains($0.key) }
+        json.merge(try #require((all["objects"] as? [[String: Any]])?.first)) { old, _ in old }
+        json["version"] = 1
         var skeleton = try #require(json["skeleton"] as? [String: Any])
         for key in ["direction", "weightStyle", "isPainted", "center"] { skeleton[key] = nil }
         skeleton["bones"] = (skeleton["bones"] as? [[String: Any]])?.map { bone in bone.filter { $0.key != "role" } }

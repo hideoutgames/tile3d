@@ -84,6 +84,8 @@ final class RigController: CanvasController {
     var testPose: [Int: Pose] = [:]
     @ObservationIgnored var springTask: Task<Void, Never>?
     @ObservationIgnored var weightRun = 0
+    /// The bones that the weights of each object were worked out for.
+    @ObservationIgnored var solvedFor: [UUID: SolvedWeights] = [:]
     @ObservationIgnored var knownBones: Set<Int> = []
     @ObservationIgnored var cachedPieces: [UUID: (revision: Revision, pieces: [[Int]])] = [:]
     @ObservationIgnored var cachedColors: [UUID: (key: [AnyHashable], mesh: Mesh)] = [:]
@@ -97,7 +99,8 @@ final class RigController: CanvasController {
     // MARK: State
 
     var skeleton: Skeleton { editor.project.skeleton }
-    var snapStep: Float { editor.modeling.snapStep }
+    /// Joints sit between tiles, so they always snap by pixels.
+    var snapStep: Float { Float(CanvasSettings.shared.snapPixels) / Float(editor.project.pixelsPerUnit) }
 
     var selectedBone: Bone? { skeleton.bone(selection?.bone) }
     /// Whether a first joint is waiting for the other end of its bone.
@@ -136,6 +139,8 @@ final class RigController: CanvasController {
         if let renaming, !ids.contains(renaming) { self.renaming = nil }
         if ids.isEmpty, tool != .add { tool = .add }
         if tool == .paint, selection == nil { selectFirst() }
+        // Weights that were worked out after a change are not part of the history, so they do not come back with undo.
+        if let solved = solvedFor[editor.project.activeObjectID], solved != SolvedWeights(editor.project) { updateWeights() }
         guard tool == .add else { return }
         if let added {
             if let chainStart { trail.append(chainStart) }

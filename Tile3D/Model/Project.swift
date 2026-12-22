@@ -2,18 +2,52 @@ import Foundation
 import simd
 
 /// Everything a document contains.
-nonisolated struct Project: Codable, Sendable {
-    static let currentVersion = 1
+nonisolated struct Project: Sendable {
+    static let currentVersion = 2
 
-    var version = Project.currentVersion
     /// Sheet pixels per unit in space. Every tile keeps this pixel density.
     var pixelsPerUnit = 16
-    var layers: [ModelLayer]
+    /// Shared by all objects.
     var sheets: [Sheet]
     var palette: [RGBA]
-    /// Empty for models without a rig.
-    var skeleton = Skeleton()
-    var clips: [Clip] = []
+    /// Everything in the scene. There is always at least one.
+    var objects: [SceneObject]
+    /// The object that is being edited.
+    var activeObjectID: UUID
+
+    init(layers: [ModelLayer], sheets: [Sheet], palette: [RGBA]) {
+        let object = SceneObject(name: String(localized: "Object 1"), layers: layers)
+        (objects, activeObjectID, self.sheets, self.palette) = ([object], object.id, sheets, palette)
+    }
+
+    // MARK: The active object
+
+    private var active: Int { objects.count == 1 ? 0 : objects.firstIndex { $0.id == activeObjectID } ?? 0 }
+
+    var layers: [ModelLayer] {
+        get { objects[active].layers }
+        _modify {
+            let index = active
+            yield &objects[index].layers
+        }
+    }
+
+    /// Empty for objects without a rig.
+    var skeleton: Skeleton {
+        get { objects[active].skeleton }
+        _modify {
+            let index = active
+            yield &objects[index].skeleton
+        }
+    }
+
+    var clips: [Clip] {
+        get { objects[active].clips }
+        _modify {
+            let index = active
+            yield &objects[index].clips
+        }
+    }
 
     var hasRig: Bool { !skeleton.bones.isEmpty }
     var isEmpty: Bool { layers.allSatisfy(\.mesh.isEmpty) }
@@ -33,29 +67,31 @@ nonisolated struct Project: Codable, Sendable {
         return all.dropFirst().reduce(first) { (simd_min($0.min, $1.min), simd_max($0.max, $1.max)) }
     }
 
-    /// Points faces at another sheet while keeping the same tile numbers, even when the tile sizes differ.
+    /// Points faces at another sheet while keeping the same tile numbers, even when the tile sizes differ. The layers may belong to any object.
     mutating func swapSheet(_ old: UUID?, for new: UUID, inLayers layerIDs: Set<UUID>) {
         guard let target = sheet(new) else { return }
-        for layer in layers.indices where layerIDs.contains(layers[layer].id) {
-            for face in layers[layer].mesh.faces.indices {
-                let current = layers[layer].mesh.faces[face].sheet
-                guard current != new, old == nil || current == old, let source = sheet(current) else { continue }
-                let ratio = Float(target.tileSize) / Float(source.tileSize)
-                layers[layer].mesh.update(face: face) {
-                    $0.sheet = new
-                    $0.uv *= ratio
+        let sizes = Dictionary(uniqueKeysWithValues: sheets.map { ($0.id, Float($0.tileSize)) })
+        for object in objects.indices {
+            for layer in objects[object].layers.indices where layerIDs.contains(objects[object].layers[layer].id) {
+                objects[object].layers[layer].mesh.edit { _, faces in
+                    for face in faces.indices {
+                        let current = faces[face].sheet
+                        guard current != new, old == nil || current == old, let size = sizes[current] else { continue }
+                        faces[face].sheet = new
+                        faces[face].uv *= Float(target.tileSize) / size
+                    }
                 }
             }
         }
     }
 
-    /// Only the sheets that some layer uses.
-    var usedSheets: Set<UUID> { Set(layers.flatMap { $0.mesh.faces.map(\.sheet) }) }
+    /// Only the sheets that some object uses.
+    var usedSheets: Set<UUID> { Set(allLayers.flatMap { $0.mesh.faces.map(\.sheet) }) }
 
     /// The sheet that most of the model shows, or the first one.
     var mostUsedSheet: UUID? {
         var counts: [UUID: Int] = [:]
-        for layer in layers {
+        for layer in allLayers {
             for face in layer.mesh.faces { counts[face.sheet, default: 0] += 1 }
         }
         return sheets.max { counts[$0.id, default: 0] < counts[$1.id, default: 0] }.flatMap { counts[$0.id] == nil ? nil : $0.id } ?? sheets.first?.id
@@ -64,6 +100,43 @@ nonisolated struct Project: Codable, Sendable {
     static func starter() -> Project {
         let palette = Palette.standard
         return Project(layers: [ModelLayer(name: String(localized: "Layer 1"))], sheets: [.starter(palette: palette)], palette: palette)
+    }
+}
+
+nonisolated extension Project: Codable {
+    private enum CodingKeys: String, CodingKey {
+        case version, pixelsPerUnit, sheets, palette, objects, activeObject
+        // Files from before there were several objects.
+        case layers, skeleton, clips
+    }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        guard try container.decode(Int.self, forKey: .version) <= Project.currentVersion else { throw CocoaError(.fileReadUnknown) }
+        pixelsPerUnit = try container.decode(Int.self, forKey: .pixelsPerUnit)
+        sheets = try container.decode([Sheet].self, forKey: .sheets)
+        palette = try container.decode([RGBA].self, forKey: .palette)
+        if let stored = try container.decodeIfPresent([SceneObject].self, forKey: .objects), let first = stored.first {
+            let active = try container.decodeIfPresent(UUID.self, forKey: .activeObject)
+            objects = stored
+            activeObjectID = stored.contains { $0.id == active } ? active! : first.id
+        } else {
+            let object = SceneObject(
+                name: String(localized: "Object 1"), layers: try container.decode([ModelLayer].self, forKey: .layers),
+                skeleton: try container.decodeIfPresent(Skeleton.self, forKey: .skeleton) ?? Skeleton(),
+                clips: try container.decodeIfPresent([Clip].self, forKey: .clips) ?? [])
+            (objects, activeObjectID) = ([object], object.id)
+        }
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(Project.currentVersion, forKey: .version)
+        try container.encode(pixelsPerUnit, forKey: .pixelsPerUnit)
+        try container.encode(sheets, forKey: .sheets)
+        try container.encode(palette, forKey: .palette)
+        try container.encode(objects, forKey: .objects)
+        try container.encode(activeObjectID, forKey: .activeObject)
     }
 }
 
@@ -132,21 +205,6 @@ nonisolated struct Sheet: Codable, Identifiable, Sendable {
         layers.flatMap { [$0.image.revision, $0.isVisible, $0.opacity] as [AnyHashable] }
     }
 
-    /// All visible layers merged into one bitmap.
-    var composite: PixelImage {
-        let visible = layers.filter { $0.isVisible && $0.opacity > 0 }
-        if visible.count == 1, visible[0].opacity >= 1 { return visible[0].image }
-        var result = PixelImage(width: width, height: height)
-        result.edit { out in
-            for layer in visible {
-                for index in out.indices where layer.image.pixels[index].a > 0 {
-                    out[index] = layer.image.pixels[index].over(out[index], opacity: layer.opacity)
-                }
-            }
-        }
-        return result
-    }
-
     mutating func resize(width: Int, height: Int) {
         (self.width, self.height) = (width, height)
         for index in layers.indices { layers[index].image = layers[index].image.resized(width: width, height: height) }
@@ -173,11 +231,13 @@ nonisolated struct PixelLayer: Codable, Identifiable, Sendable {
     var name: String
     var isVisible = true
     var isLocked = false
+    /// Drawing only changes pixels that already have a color.
+    var locksAlpha = false
     var opacity: Float = 1
     /// Stored as a PNG next to the project file.
     var image: PixelImage
 
-    private enum CodingKeys: String, CodingKey { case id, name, isVisible, isLocked, opacity }
+    private enum CodingKeys: String, CodingKey { case id, name, isVisible, isLocked, locksAlpha, opacity }
 
     init(name: String, image: PixelImage) {
         (self.name, self.image) = (name, image)
@@ -189,6 +249,7 @@ nonisolated struct PixelLayer: Codable, Identifiable, Sendable {
         name = try container.decode(String.self, forKey: .name)
         isVisible = try container.decode(Bool.self, forKey: .isVisible)
         isLocked = try container.decode(Bool.self, forKey: .isLocked)
+        locksAlpha = try container.decodeIfPresent(Bool.self, forKey: .locksAlpha) ?? false
         opacity = try container.decode(Float.self, forKey: .opacity)
         image = PixelImage(width: 1, height: 1)
     }
