@@ -1,0 +1,202 @@
+import Foundation
+import simd
+
+/// Writes a project as a binary glTF 2.0 file. Space, units and texture origin are the same as in the app.
+nonisolated enum GLBExporter {
+    static func data(for project: Project, name: String, options: ExportOptions) throws -> Data {
+        let scene = try ExportScene(project, options: options, rotation: .quaternion)
+        var file = GLBFile()
+        for material in scene.materials { file.add(material, options: options) }
+        for part in scene.parts { file.add(part, of: scene) }
+        file.addSkeleton(of: scene)
+        for animation in scene.animations { file.add(animation, of: scene) }
+
+        let roots = scene.parts.indices.map { $0 } + (scene.joints.isEmpty ? [] : [scene.parts.count])
+        file.document.scenes = [GLTF.Scene(name: name, nodes: roots)]
+        if options.isUnlit { file.document.extensionsUsed = [GLTF.Material.Extensions.unlitName] }
+        return try file.encoded()
+    }
+}
+
+/// The document together with the binary data it points into.
+private nonisolated struct GLBFile {
+    var document = GLTF()
+    private var binary = Data()
+
+    // MARK: Data
+
+    private mutating func addView(_ bytes: Data, target: GLTF.BufferView.Target? = nil) -> Int {
+        // No value is wider than four bytes, so this alignment suits all of them.
+        binary.pad(with: 0)
+        document.bufferViews.append(GLTF.BufferView(byteOffset: binary.count, byteLength: bytes.count, target: target))
+        binary.append(bytes)
+        return document.bufferViews.count - 1
+    }
+
+    private mutating func addAccessor(_ bytes: Data, _ component: GLTF.Accessor.Component, _ type: GLTF.Accessor.Shape,
+                                      count: Int, target: GLTF.BufferView.Target? = nil) -> Int {
+        document.accessors.append(GLTF.Accessor(
+            bufferView: addView(bytes, target: target), componentType: component, count: count, type: type))
+        return document.accessors.count - 1
+    }
+
+    private mutating func addFloats(_ values: [Float], _ type: GLTF.Accessor.Shape, hasBounds: Bool = false,
+                                    target: GLTF.BufferView.Target? = nil) -> Int {
+        let index = addAccessor(values.bytes, .float, type, count: values.count / type.width, target: target)
+        if hasBounds {
+            let columns = (0..<type.width).map { stride(from: $0, to: values.count, by: type.width).map { Double(values[$0]) } }
+            document.accessors[index].min = columns.map { $0.min()! }
+            document.accessors[index].max = columns.map { $0.max()! }
+        }
+        return index
+    }
+
+    // MARK: Model
+
+    /// A material, its texture and its image share one index.
+    mutating func add(_ material: ExportScene.Material, options: ExportOptions) {
+        let index = document.materials.count
+        document.images.append(GLTF.Image(name: material.name, bufferView: addView(material.image.pngData)))
+        document.textures.append(GLTF.Texture(source: index))
+        let mode = switch material.alpha {
+        case .opaque: "OPAQUE"
+        case .mask: "MASK"
+        case .blend: "BLEND"
+        }
+        document.materials.append(GLTF.Material(
+            name: material.name, pbrMetallicRoughness: .init(baseColorTexture: .init(index: index)),
+            alphaMode: mode, alphaCutoff: material.alpha == .mask ? 0.5 : nil,
+            doubleSided: options.isDoubleSided, extensions: options.isUnlit ? .init() : nil))
+    }
+
+    /// A layer, its mesh and its node share one index.
+    mutating func add(_ part: ExportScene.Part, of scene: ExportScene) {
+        let groups = Dictionary(grouping: part.mesh.faces.indices) { scene.material(of: part.mesh.faces[$0].sheet) }
+        let primitives = groups.sorted { $0.key < $1.key }.map { material, faces in
+            addPrimitive(faces, of: part, material: material, image: scene.materials[material].image)
+        }
+        document.meshes.append(GLTF.Mesh(name: part.name, primitives: primitives))
+        document.nodes.append(GLTF.Node(
+            name: part.name, translation: part.origin == .zero ? nil : part.origin.numbers,
+            mesh: document.meshes.count - 1, skin: part.isSkinned ? 0 : nil))
+    }
+
+    private mutating func addPrimitive(_ faces: [Int], of part: ExportScene.Part, material: Int, image: PixelImage) -> GLTF.Primitive {
+        var positions: [Float] = [], normals: [Float] = [], uvs: [Float] = [], weights: [Float] = []
+        var joints: [UInt16] = []
+        var indices: [UInt32] = []
+        for index in faces {
+            let face = part.mesh.faces[index], normal = part.normals[index]
+            let first = UInt32(positions.count / 3)
+            for corner in 0..<face.count {
+                let position = part.mesh.position(face[corner]), uv = face.uv(at: corner)
+                positions += [position.x, position.y, position.z]
+                normals += [normal.x, normal.y, normal.z]
+                uvs += [uv.x / Float(image.width), uv.y / Float(image.height)]
+                guard part.isSkinned else { continue }
+                let influences = part.influences[face[corner]]
+                for slot in 0..<4 {
+                    joints.append(slot < influences.count ? UInt16(influences[slot].joint) : 0)
+                    weights.append(slot < influences.count ? influences[slot].weight : 0)
+                }
+            }
+            for (a, b, c) in face.triangles { indices += [first + UInt32(a), first + UInt32(b), first + UInt32(c)] }
+        }
+
+        var attributes = [
+            "POSITION": addFloats(positions, .vector3, hasBounds: true, target: .vertices),
+            "NORMAL": addFloats(normals, .vector3, target: .vertices),
+            "TEXCOORD_0": addFloats(uvs, .vector2, target: .vertices)
+        ]
+        if part.isSkinned {
+            attributes["JOINTS_0"] = addAccessor(joints.bytes, .uint16, .vector4, count: joints.count / 4, target: .vertices)
+            attributes["WEIGHTS_0"] = addFloats(weights, .vector4, target: .vertices)
+        }
+        // The highest short index is reserved, so it cannot name a vertex.
+        let isShort = positions.count / 3 <= Int(UInt16.max)
+        let indexAccessor = addAccessor(
+            isShort ? indices.map(UInt16.init).bytes : indices.bytes, isShort ? .uint16 : .uint32, .scalar,
+            count: indices.count, target: .indices)
+        return GLTF.Primitive(attributes: attributes, indices: indexAccessor, material: material)
+    }
+
+    // MARK: Rig
+
+    /// Adds a node for every joint after the nodes of the layers.
+    mutating func addSkeleton(of scene: ExportScene) {
+        guard !scene.joints.isEmpty else { return }
+        let first = scene.parts.count
+        for (index, joint) in scene.joints.enumerated() {
+            let offset = scene.offset(ofJoint: index)
+            let children = scene.joints.indices.filter { scene.joints[$0].parent == index }.map { first + $0 }
+            document.nodes.append(GLTF.Node(
+                name: joint.name, translation: offset == .zero ? nil : offset.numbers, children: children.isEmpty ? nil : children))
+        }
+        let matrices = scene.joints.flatMap { joint -> [Float] in
+            [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -joint.head.x, -joint.head.y, -joint.head.z, 1]
+        }
+        document.skins = [GLTF.Skin(
+            name: scene.joints[0].name, inverseBindMatrices: addFloats(matrices, .matrix4),
+            skeleton: first, joints: scene.joints.indices.map { first + $0 })]
+    }
+
+    // MARK: Animations
+
+    mutating func add(_ animation: ExportScene.Animation, of scene: ExportScene) {
+        var result = GLTF.Animation(name: animation.name)
+        var inputs: [[Float]: Int] = [:]
+        for (target, path, curve) in animation.channels {
+            let times = curve.frames.map { Float(animation.seconds(at: $0)) }
+            let input = inputs[times] ?? addFloats(times, .scalar, hasBounds: true)
+            inputs[times] = input
+            let output = switch path {
+            case .rotation: addFloats(curve.values.flatMap { [$0.x, $0.y, $0.z, $0.w] }, .vector4)
+            case .translation, .scale: addFloats(curve.values.flatMap { [$0.x, $0.y, $0.z] }, .vector3)
+            }
+            let node = switch target {
+            case .part(let index): index
+            case .joint(let index): scene.parts.count + index
+            }
+            let name = switch path {
+            case .translation: "translation"
+            case .rotation: "rotation"
+            case .scale: "scale"
+            }
+            result.channels.append(.init(sampler: result.samplers.count, target: .init(node: node, path: name)))
+            result.samplers.append(.init(input: input, interpolation: curve.isStepped ? "STEP" : "LINEAR", output: output))
+        }
+        document.animations = (document.animations ?? []) + [result]
+    }
+
+    // MARK: File
+
+    func encoded() throws -> Data {
+        var document = document
+        document.buffers = [GLTF.Buffer(byteLength: binary.count)]
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys, .withoutEscapingSlashes]
+        var json = try encoder.encode(document)
+        json.pad(with: UInt8(ascii: " "))
+        var chunk = binary
+        chunk.pad(with: 0)
+
+        var data = Data("glTF".utf8)
+        data.append(littleEndian: UInt32(2))
+        data.append(littleEndian: UInt32(12 + 8 + json.count + 8 + chunk.count))
+        for (type, content) in [("JSON", json), ("BIN\0", chunk)] {
+            data.append(littleEndian: UInt32(content.count))
+            data.append(contentsOf: type.utf8)
+            data.append(content)
+        }
+        return data
+    }
+}
+
+private nonisolated extension Data {
+    /// Fills up to a multiple of four bytes.
+    mutating func pad(with byte: UInt8) { append(contentsOf: repeatElement(byte, count: -count & 3)) }
+}
+
+private nonisolated extension SIMD3 where Scalar == Float {
+    var numbers: [Double] { [Double(x), Double(y), Double(z)] }
+}
