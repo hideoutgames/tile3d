@@ -31,7 +31,7 @@ struct Sculptor {
         add(corners, uv)
     }
 
-    private mutating func add(_ corners: [Point], _ uv: [SIMD2<Float>]) {
+    mutating func add(_ corners: [Point], _ uv: [SIMD2<Float>]) {
         mesh.setFace(corners.map { $0 * Self.pixel }, uv: uv, sheet: sheet)
     }
 
@@ -123,11 +123,7 @@ struct Sculptor {
         }
         for side in BlockSide.allCases {
             let skin = side == .top ? cap : side == .bottom ? base : skin
-            guard let skin else { continue }
-            let points = side.corners.map(corner)
-            let width = min(Int(max(simd_distance(points[0], points[1]), simd_distance(points[2], points[3])).rounded()), 16 - skin.dx)
-            let height = min(Int(((simd_distance(points[1], points[2]) + simd_distance(points[0], points[3])) / 2).rounded()), 16 - skin.dy)
-            quad(points, x: skin.column * 16 + skin.dx, y: skin.row * 16 + skin.dy, width: max(width, 1), height: max(height, 1))
+            if let skin { face(side.corners.map(corner), skin) }
         }
     }
 
@@ -137,8 +133,8 @@ struct Sculptor {
         let inner = [Point(low.x + inset, y, high.y - inset), Point(high.x - inset, y, high.y - inset), Point(high.x - inset, y, low.y + inset), Point(low.x + inset, y, low.y + inset)]
         for side in 0..<4 {
             let next = (side + 1) % 4
-            let width = Int(simd_distance(outer[side], outer[next]))
-            quad([outer[side], outer[next], inner[next], inner[side]], x: x, y: line, width: min(width, 16), height: max(Int(inset), 1))
+            // Every side reads from outside, so the picture turns with it.
+            face([outer[side], outer[next], inner[next], inner[side]], Skin(x / 16, line / 16, x % 16, line % 16), along: outer[next] - outer[side])
         }
     }
 
@@ -152,8 +148,7 @@ struct Sculptor {
 
     /// Two crossed pieces with a cut out picture, for plants.
     mutating func plant(_ foot: Point, _ skin: Skin, turned: Bool = false) {
-        let half: Float = 6
-        let a = turned ? Point(half, 0, half * 0.5) : Point(half, 0, half), b = turned ? Point(-half * 0.5, 0, half) : Point(-half, 0, half)
+        let angle: Float = turned ? 0.35 : .pi / 4, a = Point(cos(angle), 0, sin(angle)) * 8, b = Point(-a.z, 0, a.x)
         for side in [a, b] {
             quad([foot - side, foot + side, foot + side + Point(0, 16, 0), foot - side + Point(0, 16, 0)],
                  x: skin.column * 16, y: skin.row * 16, width: 16, height: 16)
@@ -200,6 +195,20 @@ struct Sculptor {
         var copy = other.mesh
         copy.updateVertices(copy.vertices.indices) { _, vertex in vertex.position = Self.turned(vertex.position, by: quarters) + place * Self.pixel }
         mesh.append(copy)
+    }
+
+    func moved(_ way: Point) -> Sculptor {
+        var copy = Sculptor()
+        copy.add(self, at: way)
+        return copy
+    }
+
+    /// Any angle around the vertical axis, counterclockwise as seen from above.
+    func rotated(_ angle: Float) -> Sculptor {
+        var copy = self
+        let turn = simd_quatf(angle: angle, axis: Point(0, 1, 0))
+        copy.mesh.updateVertices(copy.mesh.vertices.indices) { _, vertex in vertex.position = turn.act(vertex.position) }
+        return copy
     }
 
     static func turned(_ point: Point, by quarters: Int) -> Point {
