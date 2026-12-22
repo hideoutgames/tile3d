@@ -155,19 +155,19 @@ private struct ClipButtons: View {
 
 private struct ClipSettings: View {
     @Bindable var animation: AnimationController
-    /// The clip when this opened. New lengths start from it, so that going back and forth changes nothing.
-    @State private var original: Clip
+    /// New lengths start from here.
+    @State private var original: TimelineState
 
     init(animation: AnimationController) {
         self.animation = animation
-        _original = State(initialValue: animation.shownClip)
+        _original = State(initialValue: animation.state)
     }
 
     var body: some View {
         let clip = animation.shownClip
         Form {
             Section {
-                Stepper(value: Binding { clip.frameCount } set: { setLength($0) }, in: Clip.frameRange) {
+                Stepper(value: Binding { clip.frameCount } set: { animation.setLength($0, from: original) }, in: Clip.frameRange) {
                     LabeledContent("Length", value: String(localized: "\(clip.frameCount) frames"))
                 }
                 Toggle("Keys Follow Length", isOn: $animation.keysFollowLength)
@@ -184,10 +184,8 @@ private struct ClipSettings: View {
         }
         .frame(width: 330, height: 390)
         .scrollBounceBehavior(.basedOnSize)
-        .onChange(of: animation.keysFollowLength) { original = animation.shownClip }
+        .onChange(of: animation.keysFollowLength) { original = animation.state }
     }
-
-    private func setLength(_ frames: Int) { animation.setLength(frames, of: original) }
 }
 
 /// Everything about keys and poses, and the switch for the taller timeline.

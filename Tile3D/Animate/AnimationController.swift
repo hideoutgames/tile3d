@@ -82,7 +82,7 @@ final class AnimationController: CanvasController {
     var stroke = Stroke.none
     @ObservationIgnored var looseBeforeStroke: [TrackTarget: Pose] = [:]
     @ObservationIgnored var canvasHeight: CGFloat = 0
-    @ObservationIgnored var keyDrag: (clip: Clip, keys: Set<KeyID>)?
+    @ObservationIgnored var keyDrag: TimelineState?
     /// How long something is while one of its ends is dragged.
     var stretch: StretchLabel?
     @ObservationIgnored var speedBefore = 1.0

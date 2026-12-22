@@ -505,6 +505,19 @@ struct MotionTests {
         }
     }
 
+    /// Fast motion has keys on neighboring frames. It still has to get shorter, and nobody may sink into the ground for it.
+    @Test(arguments: Body.all.indices) func everyClipGetsShorter(index: Int) throws {
+        let body = Body.all[index], project = RigidPartTests.rigged(body.project, body.kind), size = project.bounds!.max.y / Figure.pixel
+        for motion in Motion.all(for: body.kind) {
+            let clip = try clip(motion, project), half = clip.retimed([], by: 0.5)
+            #expect(Double(half.length) < Double(clip.frameCount) * 0.87, "\(body.name) \(motion): \(half.length) of \(clip.frameCount)")
+            #expect(half.clip.allKeys.count == clip.allKeys.count)
+            guard [.person, .animal, .bird].contains(body.kind) else { continue }
+            func deepest(_ clip: Clip) -> Float { (0...clip.frameCount * 2).map { -height(project, clip, Double($0) / 2) }.max()! }
+            #expect(deepest(half.clip) < deepest(clip) + size * 0.025, "\(body.name) \(motion)")
+        }
+    }
+
     @Test func turnedModelsMoveTheSameWay() throws {
         let front = RigidPartTests.rigged(Body.dog(), .animal), side = RigidPartTests.rigged(Body.dog(facing: .right), .animal)
         let a = try clip(.walk, front), b = try clip(.walk, side)
