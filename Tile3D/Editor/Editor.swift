@@ -327,7 +327,7 @@ final class CanvasSettings {
     /// A duplicate is moved the way the object before it was moved.
     var repeatsMovement = CanvasSettings.stored("objects.repeatsMovement", true) { didSet { store("objects.repeatsMovement", repeatsMovement) } }
     /// Panels that stay open next to the work.
-    var showsLayers = CanvasSettings.stored("panel.layers", false) { didSet { store("panel.layers", showsLayers) } }
+    var showsLayers = CanvasSettings.stored("panel.layers", true) { didSet { store("panel.layers", showsLayers) } }
     var showsLibrary = CanvasSettings.stored("panel.library", false) { didSet { store("panel.library", showsLibrary) } }
     /// The panel at the trailing edge is folded to a small swatch.
     var foldsPanels = CanvasSettings.stored("canvas.foldsPanels", false) { didSet { store("canvas.foldsPanels", foldsPanels) } }

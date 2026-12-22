@@ -66,6 +66,39 @@ struct PixelControllerTests {
         #expect(image(editor)[35, 30] == red)
     }
 
+    /// A menu item that does nothing when it is tapped only leaves people guessing.
+    @Test func anOutlineIsOnlyOfferedWhereThereIsRoomForOne() {
+        let editor = makeSketch(), pixels = editor.pixels!
+        pixels.tool = .pencil
+        pixels.focus(on: PixelPoint(x: 2, y: 2))
+        #expect(!pixels.canOutline)
+        step(editor) { drag(editor, [(38, 38), (39, 38)]) }
+        #expect(pixels.canOutline)
+        pixels.color = .black
+        step(editor) { pixels.outlineShapes() }
+        let after = image(editor)
+        #expect(after[37, 38] == .black && after[40, 38] == .black && after[38, 37] == .black && after[38, 38] == red && after[37, 37].a == 0)
+        // Painted from edge to edge, there is no room around the shape any more.
+        step(editor) {
+            editor.change { $0.sheets[0].layers[0].image.recolor(PixelMask(PixelRect(x: 32, y: 32, width: 16, height: 16))) { _, _, _ in .black } }
+        }
+        #expect(!pixels.canOutline)
+    }
+
+    /// Painting on protected pixels does nothing, so it has to say why.
+    @Test func protectedPixelsStayEmpty() {
+        let editor = makeSketch(), pixels = editor.pixels!
+        pixels.tool = .pencil
+        editor.change { $0.sheets[0].layers[0].locksAlpha = true }
+        let before = image(editor)
+        step(editor) { drag(editor, [(40, 40), (42, 40)]) }
+        #expect(image(editor).pixels == before.pixels && editor.notice != nil)
+        #expect(!pixels.canOutline)
+        editor.notice = nil
+        step(editor) { drag(editor, [(3, 3), (4, 3)]) }
+        #expect(image(editor)[3, 3] == red && editor.notice == nil)
+    }
+
     @Test func cancelledAndEmptyStrokesLeaveNoTrace() {
         let editor = makeSketch(), pixels = editor.pixels!, before = image(editor)
         // Without an open group, registering an undo step would fail the test.
@@ -510,7 +543,7 @@ struct PixelControllerTests {
 
     @Test func everySymbolExists() {
         let names = PixelTool.allCases.map(\.symbol) + [
-            Symbols.flipHorizontally, Symbols.flipVertically, "square.grid.3x3.fill", "cube.fill", "arrow.up.left.and.down.right.magnifyingglass", "xmark.square", "plus.magnifyingglass", "square.grid.3x3", "repeat", "square.on.square.dashed",
+            Symbols.flipHorizontally, Symbols.flipVertically, Symbols.outline, "square.grid.3x3.fill", "cube.fill", "arrow.up.left.and.down.right.magnifyingglass", "xmark.square", "plus.magnifyingglass", "square.grid.3x3", "repeat", "square.on.square.dashed",
             "arrow.up.and.down.and.arrow.left.and.right", "square.split.2x2", "square.dashed", "arrow.left.arrow.right", "applepencil.gen1",
             "checkmark.square", "drop.halffull", "paintpalette", "sun.max", "circle.lefthalf.filled", "rectangle.2.swap", "eyedropper", "checkerboard.shield",
             "lock.square", "lock.square.fill", "link", "arrow.up.left.and.arrow.down.right", "rectangle.fill", "circle.fill", "cube", "scissors"

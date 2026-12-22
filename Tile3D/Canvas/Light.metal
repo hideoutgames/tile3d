@@ -1,270 +1,178 @@
 #include "Scene.h"
 
+/// Covers the whole image, behind everything else.
 vertex FullscreenVaryings fullscreenVertex(uint id [[vertex_id]]) {
     return { float4(id == 1 ? 3 : -1, id == 2 ? 3 : -1, 1, 1) };
 }
 
+/// Evenly spread places in a circle.
+constant float2 circle[8] = {
+    {0.250, 0.000}, {-0.319, 0.292}, {0.049, -0.557}, {0.402, 0.524}, {-0.739, -0.131}, {0.700, -0.445}, {-0.234, 0.870}, {-0.446, -0.859}
+};
+
 /// Averages a circle of the shadow map. Every pixel turns the circle a little, and blurring evens that out.
-static float sunlight(float3 place, float3 normal, float turn, constant Light &light, depth2d<float> shadowMap) {
+///
+/// The low map has the highest point of every sixteen pixels of the shadow map. Nothing on it that is in the way means full sun.
+static float sunlight(float3 place, float3 normal, float turn, constant Light &light, depth2d<float> shadowMap, texture2d<float> lowMap) {
     constexpr sampler compare(filter::linear, address::clamp_to_edge, compare_func::less_equal);
     constexpr sampler nearest(filter::nearest, address::clamp_to_edge);
     float slope = dot(normal, light.sun.xyz);
     if (slope <= 0.001) return 0;
 
     float3 start = place - light.shadowOrigin.xyz;
-    float range = light.shadowOrigin.w;
+    float range = light.shadowOrigin.w, mapLength = light.shadowTexel * shadowMap.get_width();
     float2 at = float2(dot(start, light.shadowRight.xyz), dot(start, light.shadowDown.xyz));
     float depth = -dot(start, light.sun.xyz) / range;
-    float mapLength = 1 / length(light.shadowRight.xyz);
     // The surface is flat, so its depth is known everywhere in the circle and it never shades itself.
-    float2 tilt = float2(dot(normal, light.shadowRight.xyz), dot(normal, light.shadowDown.xyz)) * mapLength * mapLength / (max(slope, 0.08) * range);
-    float slack = (light.shadowTexel * (0.6 + 1.2 * sqrt(1 - slope * slope) / max(slope, 0.08)) + 0.002) / range;
+    float steepness = max(slope, 0.08);
+    float2 tilt = float2(dot(normal, light.shadowRight.xyz), dot(normal, light.shadowDown.xyz)) * mapLength * mapLength / (steepness * range);
+    float slack = (light.shadowTexel * (0.6 + 1.2 * sqrt(1 - slope * slope) / steepness) + 0.002) / range;
+    float lowSlack = slack + (abs(tilt.x) + abs(tilt.y)) * 1.5 / lowMap.get_width();
+    float2 along = float2(cos(turn), sin(turn));
+    float2x2 spin = float2x2(along, float2(-along.y, along.x));
 
-    float widest = 1.6;
-    float2 circle[12];
-    for (int index = 0; index < 12; index++) {
-        float angle = index * 2.39996 + turn;
-        circle[index] = float2(cos(angle), sin(angle)) * sqrt((index + 0.5) / 12);
-    }
+    constexpr float widest = 1.6;
+    float2x2 search = spin * (min(widest, max(depth, 0.0) * range * light.softness + light.shadowTexel * 2) / mapLength);
     float blockers = 0, blockerDepth = 0;
-    float search = min(widest, max(depth, 0.0) * range * light.softness + light.shadowTexel * 2) / mapLength;
-    for (int index = 0; index < 12; index++) {
-        float2 step = circle[index] * search;
-        float found = shadowMap.sample(nearest, at + step);
-        if (found < depth + dot(step, tilt) - slack) {
-            blockers++;
-            blockerDepth += found;
-        }
+    for (int index = 0; index < 4; index++) {
+        // Four pixels at once.
+        float2 step = search * circle[index * 2];
+        float4 found = lowMap.gather(nearest, at + step);
+        float4 blocks = select(float4(0), float4(1), found < depth + dot(step, tilt) - lowSlack);
+        blockers += dot(blocks, 1);
+        blockerDepth += dot(blocks, found);
     }
     if (blockers == 0) return 1;
     float gap = max(depth - blockerDepth / blockers, 0.0) * range;
-    float radius = clamp(gap * light.softness, light.shadowTexel * 1.5, widest) / mapLength;
+    float2x2 radius = spin * (clamp(gap * light.softness, light.shadowTexel * 1.5, widest) / mapLength);
     float sum = 0;
-    for (int index = 0; index < 12; index++) {
-        float2 step = circle[index] * radius;
+    for (int index = 0; index < 8; index++) {
+        float2 step = radius * circle[index];
         sum += shadowMap.sample_compare(compare, at + step, saturate(depth + dot(step, tilt) - slack));
     }
-    return sum / 12;
+    return sum / 8;
 }
 
-/// The ground lies a little behind tiles that touch it, so its depth does not tell where it really is.
-static float3 groundAt(constant View &view, float2 pixel, constant Light &light) {
-    float2 at = float2(pixel.x / view.size.x * 2 - 1, 1 - pixel.y / view.size.y * 2);
-    float3 start = rayStart(view, at), along = rayDirection(view, at);
-    return start + along * ((light.contact.y - start.y) / min(along.y, -1e-5));
+/// The highest point in every sixteen pixels of the shadow map.
+fragment float lowFragment(FullscreenVaryings in [[stage_in]], depth2d<float> shadowMap [[texture(0)]]) {
+    constexpr sampler nearest(filter::nearest, address::clamp_to_edge);
+    float2 middle = floor(in.position.xy) * 4 + 2, scale = 1 / float2(shadowMap.get_width(), shadowMap.get_height());
+    float lowest = 1;
+    for (int index = 0; index < 4; index++) {
+        float4 four = shadowMap.gather(nearest, (middle + float2(index & 1 ? 1 : -1, index & 2 ? 1 : -1)) * scale);
+        lowest = min(lowest, min(min(four.x, four.y), min(four.z, four.w)));
+    }
+    return lowest;
 }
 
-/// How open every visible place is, and how much sun it gets.
-fragment float4 occlusionFragment(FullscreenVaryings in [[stage_in]],
-                                  constant View &view [[buffer(0)]],
-                                  constant Light &light [[buffer(1)]],
-                                  depth2d<float> depthMap [[texture(0)]],
-                                  texture2d<float> normalMap [[texture(1)]],
-                                  depth2d<float> shadowMap [[texture(2)]]) {
+/// Where the copies of the distances lie: every second pixel at the left, every fourth to its right and every eighth below that.
+static uint2 copyStart(uint level, uint2 size) { return level == 1 ? 0 : uint2((size.x + 1) / 2, level == 2 ? 0 : (size.y + 3) / 4); }
+
+/// Smaller copies of the distances. Places that are far apart are close together there, which is much faster to read.
+fragment float copiesFragment(FullscreenVaryings in [[stage_in]], texture2d<float> distanceMap [[texture(0)]]) {
+    uint2 pixel = uint2(in.position.xy), size = uint2(distanceMap.get_width(), distanceMap.get_height());
+    uint level = pixel.x < (size.x + 1) / 2 ? 1 : pixel.y < (size.y + 3) / 4 ? 2 : 3;
+    uint2 source = (pixel - copyStart(level, size)) << level;
+    return any(source >= size) ? 0 : distanceMap.read(source).x;
+}
+
+/// How open every visible place is, and how much sun it gets. The surface goes along, so that the blur has everything at hand.
+fragment uint2 occlusionFragment(FullscreenVaryings in [[stage_in]],
+                                 constant View &view [[buffer(0)]],
+                                 constant Light &light [[buffer(1)]],
+                                 texture2d<float> distanceMap [[texture(0)]],
+                                 texture2d<uint> facingMap [[texture(1)]],
+                                 texture2d<float> copies [[texture(2)]],
+                                 depth2d<float> shadowMap [[texture(3)]],
+                                 texture2d<float> lowMap [[texture(4)]]) {
     uint2 pixel = uint2(in.position.xy);
-    float depth = depthMap.read(pixel);
-    if (depth >= 1) return 1;
-    float4 surface = normalMap.read(pixel);
-    float3 normal = normalize(surface.xyz * 2 - 1);
-    float3 place = surface.a > 0.5 ? placeAt(view, in.position.xy, depth) : groundAt(view, in.position.xy, light);
+    uint surface = facingMap.read(pixel).x;
+    if (surface == 0) return 0;
+    float distance = distanceMap.read(pixel).x;
+    float3 normal = normalOf(surface), place = seenAt(view, in.position.xy, distance);
 
     // Sixteen neighbors look in different directions. The blur that follows brings their answers together.
     float turn = spread(pixel), jitter = spread(uint2(3 - (pixel.y & 3), pixel.x));
-
-    float unit = unitsPerPixel(view, depth);
-    float reach = min(light.occlusionRadius / unit, view.farthest);
+    float unit = unitsPerPixel(view, distance), reach = min(light.occlusionRadius / unit, view.farthest);
     float closed = 0;
     if (reach > 1.5) {
-        float radius = reach * unit;
-        constexpr int directions = 4, steps = 7;
-        for (int direction = 0; direction < directions; direction++) {
-            float angle = (direction + turn) * M_PI_2_F;
-            float2 along = float2(cos(angle), sin(angle));
+        constexpr uint steps = 4;
+        bool isWide = reach > 48;
+        uint2 size = uint2(view.size);
+        float limit = 1 / (reach * unit * reach * unit), angle = turn * M_PI_2_F;
+        float2 along = float2(cos(angle), sin(angle));
+        for (int direction = 0; direction < 4; direction++) {
             float highest = 0;
-            for (int step = 0; step < steps; step++) {
+            for (uint step = 0; step < steps; step++) {
                 float share = (step + jitter) / steps;
                 float2 at = in.position.xy + along * max(share * share * reach, step + 1.0);
                 if (any(at < 0) || any(at >= view.size)) break;
-                at = floor(at) + 0.5;
-                float found = depthMap.read(uint2(at));
-                if (found >= 1) continue;
-                float3 offset = placeAt(view, at, found) - place;
-                float squared = max(dot(offset, offset), 1e-8);
-                float rise = dot(offset, normal) / sqrt(squared) - 0.04;
-                highest = max(highest, rise * saturate(1 - squared / (radius * radius)));
+                uint level = isWide ? step : 0;
+                uint2 texel = uint2(at) >> level;
+                float other = level == 0 ? distanceMap.read(texel).x : copies.read(copyStart(level, size) + texel).x;
+                if (other == 0) continue;
+                float3 offset = seenAt(view, float2(texel << level) + 0.5, other) - place;
+                float squared = dot(offset, offset) + 1e-8;
+                highest = max(highest, (dot(offset, normal) * rsqrt(squared) - 0.04) * saturate(1 - squared * limit));
             }
             closed += highest * sqrt(highest);
+            along = float2(-along.y, along.x);
         }
-        closed /= directions;
+        closed /= 4;
     }
-    float sun = light.shadowStrength > 0 ? mix(1.0, sunlight(place, normal, turn * 2 * M_PI_F, light, shadowMap), 0.92 * light.shadowStrength) : 1;
-    float open = 1 - closed;
-    return float4(open * open, sun, 0, 1);
+    float sun = 1;
+    if (light.shadowStrength > 0) {
+        float3 spot = view.camera[3].xyz + fromCamera(view, place);
+        sun = mix(1.0, sunlight(spot, fromCamera(view, normal), turn * 2 * M_PI_F, light, shadowMap, lowMap), 0.92 * light.shadowStrength);
+    }
+    // Seven bits for how open it is, eight for the sun, one for the ground and two times eight for the direction.
+    float open = (1 - closed) * (1 - closed);
+    uint2 flat = uint2(round(folded(normal) * 255));
+    return uint2(as_type<uint>(distance), max(uint(round(open * 127)), 1u) << 25 | uint(round(sun * 255)) << 17 | uint(isGround(surface)) << 16 | flat.x << 8 | flat.y);
 }
 
-/// Averages neighbors on the same surface. The area matches the pattern above, so nothing of it remains.
-fragment float4 smoothFragment(FullscreenVaryings in [[stage_in]],
-                               constant View &view [[buffer(0)]],
-                               texture2d<float> occlusionMap [[texture(0)]],
-                               depth2d<float> depthMap [[texture(1)]],
-                               texture2d<float> normalMap [[texture(2)]]) {
-    int2 pixel = int2(in.position.xy);
-    float depth = depthMap.read(uint2(pixel));
-    if (depth >= 1) return 1;
-    float3 place = placeAt(view, in.position.xy, depth);
-    float4 surface = normalMap.read(uint2(pixel));
-    float3 normal = surface.xyz * 2 - 1;
-    float allowed = 0.004 + unitsPerPixel(view, depth);
-    int2 last = int2(view.size) - 1;
-    float2 sum = 0;
-    float total = 0;
-    for (int y = -2; y <= 2; y++) {
-        for (int x = -2; x <= 2; x++) {
-            int2 other = pixel + int2(x, y);
-            if (any(other < 0) || any(other > last)) continue;
-            float otherDepth = depthMap.read(uint2(other));
-            if (otherDepth >= 1) continue;
-            float4 otherSurface = normalMap.read(uint2(other));
-            if (abs(otherSurface.a - surface.a) > 0.5) continue;
-            float3 offset = placeAt(view, float2(other) + 0.5, otherDepth) - place;
-            float weight = (abs(x) == 2 ? 0.5 : 1) * (abs(y) == 2 ? 0.5 : 1)
-                * saturate(1.5 - abs(dot(offset, normal)) / allowed)
-                * saturate(dot(otherSurface.xyz * 2 - 1, normal) * 8 - 7);
-            sum += occlusionMap.read(uint2(other)).xy * weight;
+/// Averages sixteen neighbors on the same surface, so that nothing of the pattern above remains. The blue part of the
+/// result says whether all of them were on it.
+fragment half4 smoothFragment(FullscreenVaryings in [[stage_in]],
+                              constant View &view [[buffer(0)]],
+                              texture2d<uint> occlusionMap [[texture(0)]],
+                              texture2d<uint> facingMap [[texture(1)]]) {
+    int2 pixel = int2(in.position.xy), last = int2(view.size) - 1;
+    uint2 own = occlusionMap.read(uint2(pixel)).xy;
+    if (own.y == 0) return half4(1, 1, 0, 1);
+    float distance = as_type<float>(own.x);
+    float3 normal = normalOf(facingMap.read(uint2(pixel)).x);
+    Plane plane = Plane(view, seenAt(view, in.position.xy, distance), normal);
+    float limit = 1 / (0.004 + unitsPerPixel(view, distance));
+    int2 facing = int2(own.y >> 8 & 0xFF, own.y & 0xFF);
+    half2 sum = 0;
+    half total = 0;
+    for (int y = -2; y < 2; y++) {
+        for (int x = -2; x < 2; x++) {
+            int2 other = clamp(pixel + int2(x, y), int2(0), last);
+            uint2 found = occlusionMap.read(uint2(other)).xy;
+            int2 turned = abs(int2(found.y >> 8 & 0xFF, found.y & 0xFF) - facing);
+            if (found.y == 0 || ((found.y ^ own.y) & 0x10000) != 0 || max(turned.x, turned.y) > 5) continue;
+            float above = plane.above(view, other.x + 0.5, other.y + 0.5, as_type<float>(found.x)).x;
+            half weight = half(saturate(1.5 - abs(above) * limit));
+            sum += half2(half(found.y >> 25) / 127, half(found.y >> 17 & 0xFF) / 255) * weight;
             total += weight;
         }
     }
-    return total > 0 ? float4(sum / total, 0, 1) : occlusionMap.read(uint2(pixel));
+    // The own pixel always counts, so this never divides by zero.
+    return half4(sum / total, total > 15.5h ? 1 : 0, 1);
 }
 
 /// One direction of a wide blur.
-fragment float4 blurFragment(FullscreenVaryings in [[stage_in]], constant float4 &step [[buffer(0)]], texture2d<float> source [[texture(0)]]) {
-    constexpr sampler linearSampler(filter::linear, address::clamp_to_edge);
-    float2 size = float2(source.get_width(), source.get_height());
-    float4 sum = 0;
-    float total = 0;
-    for (int index = -12; index <= 12; index++) {
-        float weight = exp(-index * index / 50.0);
-        sum += source.sample(linearSampler, (in.position.xy + step.xy * index) / size) * weight;
+fragment half4 blurFragment(FullscreenVaryings in [[stage_in]], constant float4 &step [[buffer(0)]], texture2d<half> source [[texture(0)]]) {
+    constexpr sampler linearSampler(filter::linear, address::clamp_to_edge, coord::pixel);
+    half4 sum = 0;
+    half total = 0;
+    // Every sample lies between two pixels and covers both.
+    for (int index = -6; index <= 6; index++) {
+        half weight = half(exp(-index * index / 12.5));
+        sum += source.sample(linearSampler, in.position.xy + step.xy * (index * 2 + 0.5)) * weight;
         total += weight;
     }
     return sum / total;
-}
-
-// MARK: Ground
-
-struct GroundVaryings {
-    float4 position [[position]];
-    float3 place;
-};
-
-static float3 groundCorner(uint id, constant Light &light) {
-    constexpr float2 corners[6] = { {-1, -1}, {1, -1}, {-1, 1}, {1, -1}, {1, 1}, {-1, 1} };
-    float2 offset = corners[id] * light.contact.w;
-    return light.contact.xyz + float3(offset.x, 0, offset.y);
-}
-
-vertex GroundVaryings groundVertex(uint id [[vertex_id]], constant Uniforms &uniforms [[buffer(1)]]) {
-    GroundVaryings out;
-    out.place = groundCorner(id, uniforms.light);
-    out.position = uniforms.viewProjection * float4(out.place, 1);
-    // Tiles that lie on the ground stay in front of it.
-    out.position.z += 0.003 * uniforms.depthUnit;
-    return out;
-}
-
-/// The ground as one more surface that hides what is around it. No alpha tells it apart from the model.
-fragment float4 groundSurfaceFragment(GroundVaryings in [[stage_in]]) { return float4(0.5, 1, 0.5, 0); }
-
-/// Darkens whatever is behind the ground. Nothing else of the ground shows.
-fragment float4 groundFragment(GroundVaryings in [[stage_in]],
-                               constant Uniforms &uniforms [[buffer(1)]],
-                               constant float4 &tone [[buffer(2)]],
-                               constant float &fade [[buffer(4)]],
-                               texture2d<float> occlusionMap [[texture(2)]],
-                               depth2d<float> depthMap [[texture(3)]],
-                               texture2d<float> normalMap [[texture(4)]],
-                               texture2d<float> contactMap [[texture(5)]]) {
-    constexpr sampler linearSampler(filter::linear, address::clamp_to_edge);
-    float2 at = uniforms.occlusionArea.xy + in.position.xy * uniforms.occlusionArea.zw - 0.5;
-    float2 base = floor(at), part = at - base;
-    int2 last = int2(occlusionMap.get_width(), occlusionMap.get_height()) - 1;
-    float2 sum = 0;
-    float total = 0;
-    for (int index = 0; index < 4; index++) {
-        int2 step = int2(index & 1, index >> 1);
-        uint2 texel = uint2(clamp(int2(base) + step, int2(0), last));
-        bool isGround = depthMap.read(texel) < 1 && normalMap.read(texel).a < 0.5;
-        float weight = 1e-4 + (isGround ? (step.x ? part.x : 1 - part.x) * (step.y ? part.y : 1 - part.y) : 0);
-        sum += occlusionMap.read(texel).xy * weight;
-        total += weight;
-    }
-    sum /= total;
-    float2 offset = (in.place.xz - uniforms.light.contact.xz) / uniforms.light.contact.w;
-    float contact = contactMap.sample(linearSampler, offset * 0.5 + 0.5).x;
-    float open = sum.x * (1 - 0.55 * contact);
-    float3 full = daylight(float3(0, 1, 0), uniforms.light, 1, 1);
-    float3 now = withTones(daylight(float3(0, 1, 0), uniforms.light, open, sum.y), uniforms.tones);
-    float edge = 1 - smoothstep(0.8, 1.0, length(offset));
-    // Pictures without a background must not cut a shadow off at their edge.
-    if (fade > 0) {
-        float2 inside = min(in.position.xy, uniforms.viewport - in.position.xy) / (uniforms.viewport * fade);
-        edge *= smoothstep(0.0, 1.0, min(inside.x, inside.y));
-    }
-    float dark = saturate(1 - now.y / full.y) * edge * tone.a * uniforms.lighting;
-    return float4(tone.rgb, 1) * dark;
-}
-
-// MARK: Backdrop
-
-struct Backdrop {
-    float4 sky;
-    float4 horizon;
-    float4 ground;
-    /// The middle of the pool of light on the ground, and its size.
-    float4 pool;
-};
-
-/// Hides the steps between colors that are almost the same.
-static float dither(float2 pixel) {
-    return (fract(52.9829189 * fract(dot(pixel, float2(0.06711056, 0.00583715)))) - 0.5) / 255;
-}
-
-fragment float4 backdropFragment(FullscreenVaryings in [[stage_in]], constant Uniforms &uniforms [[buffer(1)]], constant Backdrop &backdrop [[buffer(2)]]) {
-    float2 at = float2(in.position.x / uniforms.viewport.x * 2 - 1, 1 - in.position.y / uniforms.viewport.y * 2);
-    float3 direction = normalize(rayDirection(uniforms.view, at));
-    // Without perspective every ray points the same way, so the height on screen takes over.
-    float rise = direction.y + (uniforms.view.isPerspective > 0 ? 0 : at.y * 0.3);
-    float3 color = mix(backdrop.horizon.rgb, backdrop.sky.rgb, smoothstep(0.0, 0.7, rise));
-    color = mix(color, backdrop.ground.rgb, smoothstep(0.0, 0.9, -rise));
-    float3 start = rayStart(uniforms.view, at);
-    float slope = direction.y;
-    if (abs(slope) > 1e-4) {
-        float far = (backdrop.pool.y - start.y) / slope;
-        if (far > 0 || uniforms.view.isPerspective <= 0) {
-            float2 offset = (start + direction * far).xz - backdrop.pool.xz;
-            float glow = exp(-dot(offset, offset) / (backdrop.pool.w * backdrop.pool.w));
-            color = mix(color, backdrop.horizon.rgb, glow * smoothstep(0.02, 0.35, abs(slope)));
-        }
-    }
-    return float4(color + dither(in.position.xy), 1);
-}
-
-struct GradientUniforms {
-    float4 top;
-    float4 bottom;
-    float height;
-    /// Draws this many flat tones with a pattern in between when above zero.
-    float tones;
-};
-
-/// A plain gradient for pictures.
-fragment float4 gradientFragment(FullscreenVaryings in [[stage_in]], constant GradientUniforms &gradient [[buffer(0)]]) {
-    float share = in.position.y / gradient.height, noise = dither(in.position.xy);
-    if (gradient.tones > 0) {
-        share = saturate(floor(share * gradient.tones + spread(uint2(in.position.xy))) / gradient.tones);
-        noise = 0;
-    }
-    float4 color = mix(gradient.top, gradient.bottom, share);
-    return float4(color.rgb + noise * (any(gradient.top != gradient.bottom) ? 1 : 0), 1) * color.a;
 }

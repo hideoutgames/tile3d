@@ -100,6 +100,7 @@ extension Renderer {
             encoder.endEncoding()
             result = large
         }
+        memory.finish(with: commands)
         commands.commit()
         if let layerTarget, layerTarget.width * layerTarget.height > 4_000_000 { self.layerTarget = nil }
         pictureOcclusion.shrink()
@@ -178,8 +179,8 @@ extension Renderer {
             let mapWidth = max(Int(Float(width) * shrink), 1), mapHeight = max(Int(Float(height) * shrink), 1)
             uniforms.width = outline.width * Float(max(mapWidth, mapHeight))
             guard let layer = ModelLayerTarget(pipelines, width: mapWidth, height: mapHeight),
-                  let rows = pipelines.texture(RenderPipelines.distanceFormat, width: mapWidth, height: mapHeight),
-                  let distances = pipelines.texture(RenderPipelines.distanceFormat, width: mapWidth, height: mapHeight),
+                  let rows = pipelines.texture(RenderPipelines.outlineFormat, width: mapWidth, height: mapHeight),
+                  let distances = pipelines.texture(RenderPipelines.outlineFormat, width: mapWidth, height: mapHeight),
                   let encoder = commands.makeRenderCommandEncoder(descriptor: layer.pass) else { return }
             encode(picture.scene, width: mapWidth, height: mapHeight, into: encoder)
             encoder.endEncoding()
@@ -222,7 +223,7 @@ extension Renderer {
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
     }
 
-    private func pass(_ target: MTLTexture, clears: Bool = true) -> MTLRenderPassDescriptor {
+    func pass(_ target: MTLTexture, clears: Bool = true) -> MTLRenderPassDescriptor {
         let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = target
         pass.colorAttachments[0].loadAction = clears ? .clear : .load
@@ -295,22 +296,43 @@ struct ModelLayerTarget {
     let width: Int
     let height: Int
     let resolved: MTLTexture
-    let pass = MTLRenderPassDescriptor()
+    let pass: MTLRenderPassDescriptor
 
     init?(_ pipelines: RenderPipelines, width: Int, height: Int) {
-        guard let color = pipelines.texture(RenderPipelines.colorFormat, width: width, height: height, usage: .renderTarget, storage: .memoryless, samples: RenderPipelines.sampleCount),
-              let depth = pipelines.texture(RenderPipelines.depthFormat, width: width, height: height, usage: .renderTarget, storage: .memoryless, samples: RenderPipelines.sampleCount),
-              let resolved = pipelines.texture(RenderPipelines.colorFormat, width: width, height: height) else { return nil }
-        (self.width, self.height, self.resolved) = (width, height, resolved)
+        guard let resolved = pipelines.texture(RenderPipelines.colorFormat, width: width, height: height),
+              let samples = SampleTarget(pipelines, width: width, height: height) else { return nil }
+        (self.width, self.height, self.resolved, pass) = (width, height, resolved, samples.pass(into: resolved, clears: true))
+    }
+}
+
+/// Several samples for every pixel, which give edges their smoothness. They never leave the graphics chip and need no memory.
+struct SampleTarget {
+    private let color: MTLTexture
+    private let depth: MTLTexture
+    var width: Int { color.width }
+    var height: Int { color.height }
+
+    init?(_ pipelines: RenderPipelines, width: Int, height: Int) {
+        func samples(_ format: MTLPixelFormat) -> MTLTexture? {
+            pipelines.texture(format, width: width, height: height, usage: .renderTarget, storage: .memoryless, samples: RenderPipelines.sampleCount)
+        }
+        guard let color = samples(RenderPipelines.colorFormat), let depth = samples(RenderPipelines.depthFormat) else { return nil }
+        (self.color, self.depth) = (color, depth)
+    }
+
+    /// Starts out empty, or with anything at all when the whole image gets covered.
+    func pass(into target: MTLTexture, clears: Bool) -> MTLRenderPassDescriptor {
+        let pass = MTLRenderPassDescriptor()
         pass.colorAttachments[0].texture = color
-        pass.colorAttachments[0].resolveTexture = resolved
-        pass.colorAttachments[0].loadAction = .clear
+        pass.colorAttachments[0].resolveTexture = target
+        pass.colorAttachments[0].loadAction = clears ? .clear : .dontCare
         pass.colorAttachments[0].clearColor = MTLClearColor(red: 0, green: 0, blue: 0, alpha: 0)
         pass.colorAttachments[0].storeAction = .multisampleResolve
         pass.depthAttachment.texture = depth
         pass.depthAttachment.loadAction = .clear
         pass.depthAttachment.clearDepth = 1
         pass.depthAttachment.storeAction = .dontCare
+        return pass
     }
 }
 
