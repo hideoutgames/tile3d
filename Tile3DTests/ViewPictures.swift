@@ -1,5 +1,6 @@
 import SwiftUI
 import Testing
+import simd
 import UIKit
 @testable import Tile3D
 
@@ -70,6 +71,22 @@ struct ViewPictures {
         try await ViewPicture.save("view-scene", size: CGSize(width: Metrics.panelWidth, height: 560), wait: .seconds(2), LayersView(editor: editor))
         editor.activate(editor.project.objects[1].id)
         try await ViewPicture.save("view-scene-dark", size: CGSize(width: Metrics.panelWidth, height: 300), style: .dark, wait: .seconds(2), LayersView(editor: editor))
+    }
+
+    @Test func export() async throws {
+        var project = RigidPartTests.rigged(Body.grown, .person)
+        project.objects[0].name = "Hero"
+        project.clips = [Clip(name: "Walk")]
+        var friend = project.activeObject.copied(named: "Friend")
+        friend.transform(by: simd_float4x4(translation: SIMD3(2, 0, 0)))
+        project.objects.append(friend)
+        let editor = self.editor(project)
+        editor.mode = .export
+        try await ViewPicture.save("view-export", size: CGSize(width: 340, height: 560), ExportView(editor: editor).padding(14))
+        editor.export.subject = .object(friend.id)
+        editor.export.kind = .sprites
+        try await ViewPicture.save("view-export-sprites", size: CGSize(width: 340, height: 660), style: .dark, ExportView(editor: editor).padding(14))
+        editor.export.kind = .model
     }
 
     /// The canvas of Animate mode with everything that it can show.

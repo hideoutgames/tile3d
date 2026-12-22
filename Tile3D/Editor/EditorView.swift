@@ -35,6 +35,7 @@ struct EditorView: View {
                         .padding(.horizontal, Metrics.margin)
                         .padding(.bottom, Metrics.margin)
                         .padding(.top, isNarrow ? 66 : 8)
+                        .onPreferenceChange(ModePanelFrame.self) { frame in MainActor.assumeIsolated { modePanel = frame } }
                     if !showsFlatSheet { CanvasNavigator(editor: editor).padding(Metrics.margin) }
                     SidePanels(editor: editor, modePanel: modePanel)
                         .padding(.horizontal, Metrics.margin)
@@ -43,7 +44,6 @@ struct EditorView: View {
                     if editor.mode == .model { CanvasTips(editor: editor).padding(.bottom, 84).frame(maxHeight: .infinity, alignment: .bottom) }
                 }
                 .transition(.opacity)
-                .onPreferenceChange(ModePanelFrame.self) { frame in MainActor.assumeIsolated { modePanel = frame } }
             }
         }
         .overlay(alignment: .top) {
@@ -103,7 +103,7 @@ struct EditorView: View {
         case .pixel: PixelView(editor: editor)
         case .rig: RigView(editor: editor)
         case .animate: AnimateView(editor: editor)
-        case .export: ExportView(editor: editor)
+        case .export: ExportView(export: editor.export, name: share.deletingPathExtension().lastPathComponent)
         }
     }
 

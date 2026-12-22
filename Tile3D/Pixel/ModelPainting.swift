@@ -64,12 +64,14 @@ extension PixelController {
         surface.update(editor.project)
         guard let spot = surface.spot(touch.ray) else { return }
         if editor.activeSheet?.id != spot.sheet { editor.activeSheetID = spot.sheet }
-        noteTile(at: spot.at.pixel)
+        noteTile(of: spot)
     }
 
-    private func noteTile(at pixel: PixelPoint) {
-        guard let tile = sheet?.tile(at: pixel), tile != lastTile else { return }
-        lastTile = tile
+    /// Marks the tile on the small sheet. A stroke may run on to other sheets, which do not show there.
+    private func noteTile(of spot: SurfaceSpot) {
+        guard let sheet, spot.sheet == sheet.id else { return }
+        let tile = sheet.tile(at: surfaceStroke?.place(of: spot) ?? spot.at.pixel)
+        if tile != lastTile { lastTile = tile }
     }
 
     func beginStroke(_ touch: CanvasTouch) {
@@ -99,7 +101,7 @@ extension PixelController {
             if let last = path.last { modelTouch.spots[hand] = last }
         }
         modelTouch.location = touch.location
-        if let spot = modelTouch.spots[0], let pixel = surfaceStroke?.place(of: spot) { noteTile(at: pixel) }
+        if let spot = modelTouch.spots[0] { noteTile(of: spot) }
     }
 
     func endStroke() {
@@ -159,7 +161,7 @@ extension PixelController {
             modelTouch.spots[hand] = find(touch.location, touch, hand: hand)
             surfaceStroke?.add([modelTouch.spots[hand]], on: surface, hand: hand)
         }
-        if let pixel = surfaceStroke?.place(of: spot) { noteTile(at: pixel) }
+        noteTile(of: spot)
     }
 
     /// Fills the connected pixels of the face below the finger.
@@ -231,40 +233,44 @@ extension PixelController {
     }
 
     func decorate(_ frame: inout SceneFrame, size: CGSize) {
-        let project = shownProject
-        if let offer {
-            for id in offer.bystanders {
-                guard let layer = project.layerIndex(id.layer) else { continue }
-                frame.overlay.outline(project.layers[layer].mesh.positions(of: id.face), frame.colors.selection.opacity(0.85), width: 2)
-            }
+        let shown = Dictionary(uniqueKeysWithValues: shownProject.shownLayers.map { ($0.layer.id, $0.layer.mesh) })
+        for id in offer?.bystanders ?? [] {
+            guard let mesh = shown[id.layer] else { continue }
+            frame.overlay.outline(mesh.positions(of: id.face), frame.colors.selection.opacity(0.85), width: 2)
         }
         let fill: SIMD4<Float>? = drawingTool.usesColor && !isPicking ? SIMD4(Float(color.r), Float(color.g), Float(color.b), 255) / 255 : nil
-        var border: [(SIMD3<Float>, SIMD3<Float>)] = []
+        var border: [(face: FaceID, a: SIMD3<Float>, b: SIMD3<Float>)] = []
         // While its size changes, the brush shows in the middle of the view.
         let middle = CGPoint(x: size.width / 2, y: size.height / 2)
         for (id, pixels) in isSizing ? footprint(at: middle, of: CanvasTouch(location: middle, size: size, camera: frame.camera)) : hovered {
-            guard let layer = project.layerIndex(id.layer) else { continue }
-            let mesh = project.layers[layer].mesh, all = Set(pixels)
+            guard let mesh = shown[id.layer] else { continue }
+            let all = Set(pixels)
             for pixel in pixels {
                 guard let corners = mesh.corners(of: pixel, on: id.face) else { continue }
                 if let fill { frame.overlay.fill(corners, fill) }
                 // Only the sides around all pixels together.
                 for (side, way) in [(0, -1), (1, 0), (0, 1), (-1, 0)].enumerated() where !all.contains(PixelPoint(x: pixel.x + way.0, y: pixel.y + way.1)) {
-                    border.append((corners[side], corners[(side + 1) % 4]))
+                    border.append((id, corners[side], corners[(side + 1) % 4]))
                 }
             }
         }
+        // Nothing separates two faces where the brush continues from one to the other.
+        border = border.filter { side in
+            !border.contains { $0.face != side.face && distance($0.a + $0.b, side.a + side.b) < 0.1 * distance(side.a, side.b) }
+        }
         // The light line shows on dark tiles, and the dark one around it on light tiles.
-        for (a, b) in border { frame.overlay.line(a, b, SIMD4(0, 0, 0, 0.5), width: 3.5) }
-        for (a, b) in border { frame.overlay.line(a, b, .white, width: 1.5) }
+        for side in border { frame.overlay.line(side.a, side.b, SIMD4(0, 0, 0, 0.5), width: 3.5) }
+        for side in border { frame.overlay.line(side.a, side.b, .white, width: 1.5) }
     }
 }
 
 private nonisolated extension Project {
     /// Takes over the pictures and the shape, and leaves names and settings alone.
     mutating func takePictures(from other: Project) {
-        for index in layers.indices {
-            if let layer = other.layerIndex(layers[index].id) { layers[index].mesh = other.layers[layer].mesh }
+        for object in objects.indices {
+            for layer in objects[object].layers.indices {
+                if let mesh = other.mesh(ofLayer: objects[object].layers[layer].id) { objects[object].layers[layer].mesh = mesh }
+            }
         }
         for index in sheets.indices {
             guard let sheet = other.sheet(sheets[index].id) else { continue }
@@ -277,6 +283,6 @@ private nonisolated extension Project {
 
     /// Changes whenever a tile or the shape of the model changes.
     var pictureKey: [AnyHashable] {
-        layers.map { AnyHashable($0.mesh.revision) } + layers.map { AnyHashable($0.id) } + sheets.flatMap(\.contentKey)
+        allLayers.flatMap { [AnyHashable($0.id), AnyHashable($0.mesh.revision)] } + sheets.flatMap(\.contentKey)
     }
 }

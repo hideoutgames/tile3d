@@ -19,6 +19,7 @@ import UIKit
         CanvasSettings.shared.placesOnCells = true
         CanvasSettings.shared.snapPixels = 1
         CanvasSettings.shared.snapsToTile = false
+        CanvasSettings.shared.repeatsMovement = true
         modeling.elementKind = .face
     }
 
@@ -353,23 +354,25 @@ import UIKit
         #expect(modeling.selection.isEmpty)
     }
 
-    @Test func copiesCanBeRepeated() {
+    @Test func copiesGoOnTheWayTheLastOneWasMoved() {
         buildBox(1, 1, 1)
         modeling.tool = .select
         modeling.selectAll()
         inOneStep { modeling.duplicateSelection() }
-        #expect(!modeling.canRepeat)
+        #expect(mesh.bounds!.max.x == 1)
         let gizmo = modeling.gizmo!, unit = editor.camera.unitsPerPoint(at: gizmo.center, in: Self.size)
         let handle = gizmo.center + SIMD3(80 * unit, 0, 0)
         drag(handle, handle + SIMD3(2, 0, 0))
-        #expect(modeling.canRepeat)
-        inOneStep { modeling.repeatCopy() }
-        inOneStep { modeling.repeatCopy() }
+        inOneStep { modeling.duplicateSelection() }
+        inOneStep { modeling.duplicateSelection() }
         #expect(mesh.faces.count == 24)
         #expect(mesh.bounds!.max.x == 7)
         editor.undo()
         #expect(mesh.faces.count == 18)
-        #expect(modeling.canRepeat)
+        CanvasSettings.shared.repeatsMovement = false
+        inOneStep { modeling.duplicateSelection() }
+        #expect(mesh.bounds!.max.x == 5)
+        CanvasSettings.shared.repeatsMovement = true
     }
 
     @Test func mirroringIsOneStep() {

@@ -14,9 +14,9 @@ nonisolated enum FBXExporter {
         let scene = try ExportScene(project, options: options, rotation: .euler)
         var file = FBXFile()
         let materials = file.addMaterials(of: scene)
-        let joints = file.addSkeleton(of: scene)
+        let joints = file.addJoints(of: scene)
         let parts = file.addParts(of: scene, materials: materials, joints: joints)
-        file.addBindPose(of: scene, parts: parts, joints: joints)
+        file.addRigs(of: scene, parts: parts, joints: joints)
         for animation in scene.animations { file.add(animation, parts: parts, joints: joints) }
         return file.encoded(name: name, animations: scene.animations)
     }
@@ -142,7 +142,7 @@ private nonisolated struct FBXFile {
         .property(name, name, "", "A", .double(value.x), .double(value.y), .double(value.z))
     }
 
-    /// Adds all layers and returns the ids of their models.
+    /// Adds all objects and layers, and returns the ids of their models.
     mutating func addParts(of scene: ExportScene, materials: [Int64], joints: [Int64]) -> [Int64] {
         var models: [Int64] = []
         for (index, part) in scene.parts.enumerated() {
@@ -160,7 +160,7 @@ private nonisolated struct FBXFile {
             let geometry = addGeometry(of: part, mesh: mesh, scene: scene, materials: used)
             connect(geometry, to: model)
             for material in used { connect(materials[material], to: model) }
-            if part.isSkinned { addSkin(of: part, geometry: geometry, scene: scene, joints: joints) }
+            if part.rig != nil { addSkin(of: part, geometry: geometry, scene: scene, joints: joints) }
         }
         return models
     }
@@ -244,7 +244,7 @@ private nonisolated struct FBXFile {
 
     // MARK: Rig
 
-    mutating func addSkeleton(of scene: ExportScene) -> [Int64] {
+    mutating func addJoints(of scene: ExportScene) -> [Int64] {
         var models: [Int64] = []
         for (index, joint) in scene.joints.enumerated() {
             let model = addModel(joint.name, type: "LimbNode", translation: scene.offset(ofJoint: index))
@@ -252,7 +252,7 @@ private nonisolated struct FBXFile {
                 .properties([.number("Size", 10)]),
                 FBXNode("TypeFlags", .string("Skeleton"))
             ])
-            connect(model, to: joint.parent.map { models[$0] } ?? Self.sceneID)
+            if let parent = joint.parent { connect(model, to: models[parent]) }
             connect(attribute, to: model)
             models.append(model)
         }
@@ -281,7 +281,7 @@ private nonisolated struct FBXFile {
                 FBXNode("Indexes", .int32s(member.vertices)),
                 FBXNode("Weights", .doubles(member.weights)),
                 // Files hold the mesh as seen from the bone here, not its place in the scene as the name suggests.
-                FBXNode("Transform", .doubles(Self.matrix(translation: -head))),
+                FBXNode("Transform", .doubles(Self.matrix(translation: part.origin - head))),
                 FBXNode("TransformLink", .doubles(Self.matrix(translation: head)))
             ])
             connect(cluster, to: skin)
@@ -289,20 +289,24 @@ private nonisolated struct FBXFile {
         }
     }
 
-    mutating func addBindPose(of scene: ExportScene, parts: [Int64], joints: [Int64]) {
-        guard !joints.isEmpty else { return }
-        let places = zip(parts, scene.parts).filter { $0.1.isSkinned }.map { ($0.0, $0.1.origin) }
-            + zip(joints, scene.joints).map { ($0.0, $0.1.head) }
-        _ = add("Pose", name: "Bind Pose", kind: "Pose", type: "BindPose", [
-            FBXNode("Type", .string("BindPose")),
-            FBXNode("Version", .int32(100)),
-            FBXNode("NbPoseNodes", .int32(Int32(places.count)))
-        ] + places.map { model, position in
-            FBXNode("PoseNode", children: [
-                FBXNode("Node", .int64(model)),
-                FBXNode("Matrix", .doubles(Self.matrix(translation: position)))
-            ])
-        })
+    /// Puts every skeleton into its object, and writes down where everything was when the bones took hold of it.
+    mutating func addRigs(of scene: ExportScene, parts: [Int64], joints: [Int64]) {
+        for (index, rig) in scene.rigs.enumerated() {
+            connect(joints[rig.joints.lowerBound], to: rig.part.map { parts[$0] } ?? Self.sceneID)
+            // Readers also look for everything that the bones hang from.
+            let places = scene.parts.indices.filter { $0 == rig.part || scene.parts[$0].rig == index }.map { (parts[$0], scene.parts[$0].origin) }
+                + rig.joints.map { (joints[$0], scene.joints[$0].head) }
+            _ = add("Pose", name: rig.part == nil ? "Bind Pose" : "\(rig.name) Bind Pose", kind: "Pose", type: "BindPose", [
+                FBXNode("Type", .string("BindPose")),
+                FBXNode("Version", .int32(100)),
+                FBXNode("NbPoseNodes", .int32(Int32(places.count)))
+            ] + places.map { model, position in
+                FBXNode("PoseNode", children: [
+                    FBXNode("Node", .int64(model)),
+                    FBXNode("Matrix", .doubles(Self.matrix(translation: position)))
+                ])
+            })
+        }
     }
 
     private static func matrix(translation t: SIMD3<Float>) -> [Double] {

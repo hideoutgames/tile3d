@@ -245,6 +245,55 @@ struct SurfaceTests {
         #expect(stroke.marks.values.first?.count == 3)
     }
 
+    // MARK: Several objects
+
+    /// A second wall of two tiles stands to the right. The middle of its object is where they meet.
+    private func scene(tile: PixelPoint = PixelPoint(x: 0, y: 0)) -> Project {
+        var project = wall(columns: 2), layer = wall(columns: 2) { _, _ in tile }.layers[0]
+        layer.id = UUID()
+        layer.mesh.updateVertices(layer.mesh.vertices.indices) { $1.position.x += 5 }
+        for face in layer.mesh.faces.indices { layer.mesh.update(face: face) { $0.sheet = project.sheets[0].id } }
+        project.objects.append(SceneObject(name: "Second", origin: SIMD3(6, 0, 0), layers: [layer]))
+        project.sheets[0].layers[0].image.clear(PixelRect(x: 48, y: 16, width: 16, height: 16))
+        return project
+    }
+
+    /// A place on the left tile of the second wall.
+    private var place: Ray { ray(CGPoint(x: 525, y: 47)) }
+
+    @Test func theBrushReachesOtherObjects() throws {
+        let project = scene(), surface = surface(project), second = project.objects[1].layers[0].id
+        let spot = try #require(surface.spot(place))
+        #expect(spot.layer == second && spot.at.pixel == PixelPoint(x: 4, y: 8))
+        #expect(surface.reflection(place)?.at.face != spot.at.face && surface.reflection(place)?.at.pixel == PixelPoint(x: 12, y: 8))
+        var hidden = project
+        hidden.objects[1].isVisible = false
+        #expect(self.surface(hidden).spot(place) == nil)
+
+        var stroke = stroke(project)
+        stroke.add([spot], on: surface)
+        #expect(Set(stroke.bystanders(limit: 10).map(\.layer)) == [project.layers[0].id, second])
+        let result = stroke.withUniqueTiles()
+        #expect(result.objects[0].layers[0].mesh.faces == project.objects[0].layers[0].mesh.faces)
+        let changed = zip(result.objects[1].layers[0].mesh.faces, project.objects[1].layers[0].mesh.faces).filter { $0 != $1 }
+        #expect(changed.count == 1 && changed.first?.0.pixelArea == PixelRect(x: 48, y: 16, width: 16, height: 16))
+        #expect(result.sheets[0].layers[0].image[48 + 4, 16 + 8] == red)
+    }
+
+    @Test func tilesOfOtherObjectsAreInUse() {
+        // The only empty tile is shown by the second object, so a face of the first one cannot have it.
+        var project = scene(tile: PixelPoint(x: 3, y: 1))
+        #expect(project.usedTiles(of: project.sheets[0]) == [PixelPoint(x: 0, y: 0), PixelPoint(x: 3, y: 1)])
+        #expect((project.makeUnique(FaceID(layer: project.layers[0].id, face: 0))?.y ?? 0) >= 128)
+    }
+
+    @Test func swappedTilesTakeEveryObjectAlong() {
+        var project = scene(tile: PixelPoint(x: 3, y: 1))
+        project.swapTiles(PixelPoint(x: 3, y: 1), PixelPoint(x: 5, y: 6), sheet: 0)
+        #expect(project.objects[1].layers[0].mesh.faces.allSatisfy { $0.pixelArea == PixelRect(x: 80, y: 96, width: 16, height: 16) })
+        #expect(project.objects[0].layers[0].mesh.faces.allSatisfy { $0.pixelArea == PixelRect(x: 0, y: 0, width: 16, height: 16) })
+    }
+
     // MARK: Tiles
 
     @Test func swappingTilesLeavesTheModelAsItLooks() {

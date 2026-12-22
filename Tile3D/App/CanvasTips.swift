@@ -35,7 +35,7 @@ private struct Watcher: View {
     let editor: Editor
     @State private var start: OrbitCamera?
 
-    private var tileCount: Int { editor.project.layers.reduce(0) { $0 + $1.mesh.faces.count } }
+    private var tileCount: Int { editor.project.allLayers.reduce(0) { $0 + $1.mesh.faces.count } }
 
     var body: some View {
         Color.clear

@@ -2,16 +2,9 @@ import SwiftUI
 
 /// Options for sharing the model and pictures of it.
 struct ExportView: View {
-    let editor: Editor
     @Bindable var export: ExportController
-    @Environment(\.documentConfiguration) private var document
-
-    init(editor: Editor) {
-        self.editor = editor
-        export = editor.export
-    }
-
-    private var name: String { document?.fileURL?.deletingPathExtension().lastPathComponent ?? String(localized: "Model") }
+    /// Files get the name of the project.
+    let name: String
 
     var body: some View {
         FoldingPanel("Export", width: 312) {
@@ -25,8 +18,9 @@ struct ExportView: View {
             .padding(.bottom, 4)
 
             VStack(spacing: 0) {
+                if export.hasChoice { subjectRow }
                 switch export.kind {
-                case .model: ModelOptions(editor: editor, export: export)
+                case .model: ModelOptions(export: export)
                 case .picture, .video, .sprites: RenderOptions(export: export)
                 }
             }
@@ -50,6 +44,23 @@ struct ExportView: View {
         }
     }
 
+    /// Which objects of the scene are exported.
+    private var subjectRow: some View {
+        OptionRow("Objects") {
+            Picker("Objects", selection: $export.subject) {
+                Text("All Together").tag(ExportSubject.scene)
+                if export.kind == .model { Text("One File Each").tag(ExportSubject.each) }
+                Section {
+                    ForEach(export.objects) { Text($0.name).tag(ExportSubject.object($0.id)) }
+                }
+            }
+            .fixedSize()
+        }
+        // In line with what is below, which is a list for models.
+        .padding(.horizontal, export.kind == .model ? 8 : 0)
+        .padding(.bottom, 6)
+    }
+
     @ViewBuilder private var exportButton: some View {
         ZStack {
             if case .running(let share) = export.work {
@@ -65,7 +76,7 @@ struct ExportView: View {
                 Button { export.start(named: name) } label: { Label("Export", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity) }
                     .buttonStyle(.glassProminent)
                     .controlSize(.large)
-                    .disabled(editor.project.isEmpty || export.isWorking)
+                    .disabled(export.isEmpty || export.isWorking)
             }
         }
         .frame(height: 50)
@@ -77,7 +88,6 @@ struct ExportView: View {
 
 /// The app that gets the model. What it gets is chosen to match, and can still be changed.
 private struct ModelOptions: View {
-    let editor: Editor
     @Bindable var export: ExportController
     @State private var showsDetails = false
 
@@ -128,10 +138,11 @@ private struct ModelOptions: View {
             .pickerStyle(.segmented)
             .frame(width: 130)
         }
-        if editor.project.hasRig {
+        let objects = export.exportedObjects
+        if objects.contains(where: \.hasRig) {
             OptionRow("Rig") { Toggle("Rig", isOn: $export.model.includesRig) }
         }
-        if !editor.project.clips.isEmpty {
+        if objects.contains(where: { !$0.clips.isEmpty }) {
             OptionRow("Animations") { Toggle("Animations", isOn: $export.model.includesAnimations) }
         }
         // FBX files cannot say this, so the app that opens them decides.
@@ -145,7 +156,7 @@ private struct ModelOptions: View {
             Stepper("Scale", value: $export.model.scale, in: 0.25...16, step: 0.25)
         }
         OptionRow("Triangles", isLast: true) {
-            Text(editor.project.layers.filter(\.isVisible).reduce(0) { $0 + $1.mesh.triangleCount }, format: .number)
+            Text(objects.flatMap(\.layers).filter(\.isVisible).reduce(0) { $0 + $1.mesh.triangleCount }, format: .number)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
         }

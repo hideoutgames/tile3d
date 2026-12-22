@@ -312,6 +312,7 @@ private struct ObjectMenu: View {
             Button("Copy", systemImage: "document.on.document") { editor.copyObject(id) }
             if list.canPaste { Button("Paste", systemImage: "document.on.clipboard") { editor.pasteObjects() } }
         }
+        Button("Save to Library", systemImage: "shippingbox") { editor.saveToLibrary(id) }
         Section { Button("Delete", systemImage: "trash", role: .destructive) { editor.deleteObject(id) } }
     }
 }

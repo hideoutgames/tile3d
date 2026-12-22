@@ -4,12 +4,22 @@ import simd
 
 enum ExportTab { case model, render }
 
-/// A finished file on its way to the share sheet.
+/// What is exported from a scene with several objects.
+enum ExportSubject: Hashable {
+    case scene
+    /// Every object in a file of its own.
+    case each
+    case object(UUID)
+}
+
+/// Finished files on their way to the share sheet, usually one.
 struct SharedFile: Identifiable, Equatable {
     let id = UUID()
-    var url: URL
+    var urls: [URL]
     var title: String
     var thumbnail: UIImage?
+
+    var url: URL { urls[0] }
 }
 
 /// Settings for exporting, and the canvas while they are being chosen.
@@ -43,17 +53,62 @@ final class ExportController: CanvasController {
     var clipFrame = 0.0
     var turnsClip = false
 
-    var clips: [Clip] { editor.project.clips }
-    var isEmpty: Bool { editor.project.isEmpty }
+    /// There is nothing to edit, so fingers only move the view.
+    var editsOnlyWhereGrabbed: Bool { true }
+
+    // MARK: Objects
+
+    /// Everything that can be exported by itself.
+    var objects: [SceneObject] { editor.project.objects.filter(\.hasVisibleTiles) }
+    /// With a single object there is nothing to choose.
+    var hasChoice: Bool { objects.count > 1 }
+
+    private var chosenSubject = ExportSubject.scene
+    var subject: ExportSubject {
+        get {
+            switch chosenSubject {
+            case .object(let id) where !hasChoice || !objects.contains { $0.id == id }: .scene
+            // Pictures show a single object or everything.
+            case .each where !hasChoice || tab == .render: .scene
+            default: chosenSubject
+            }
+        }
+        set {
+            guard newValue != subject else { return }
+            chosenSubject = newValue
+            startTime = .now
+            if isFitted, tab == .render { fitPicture() }
+        }
+    }
+
+    /// The part of the scene that is exported, right where it is. The animations to choose from are those of its active object.
+    var project: Project {
+        let project = editor.project
+        if case .object(let id) = subject { return project.focusing(on: id).solo }
+        guard project.clips.isEmpty, let moving = objects.first(where: { !$0.clips.isEmpty }) else { return project }
+        return project.focusing(on: moving.id)
+    }
+
+    var exportedObjects: [SceneObject] { project.objects.filter(\.hasVisibleTiles) }
+
+    var clips: [Clip] { project.clips }
+    var isEmpty: Bool { objects.isEmpty }
 
     var plan: RenderPlan {
-        let clip = editor.project.clipIndex(clipID).map { clips[$0] }
-        return RenderPlan(kind: kind, settings: render, clip: clip, clipFrame: clipFrame, turnsClip: turnsClip)
+        let project = project, clip = project.clips.first { $0.id == clipID }
+        var plan = RenderPlan(kind: kind, settings: render, clip: clip, clipFrame: clipFrame, turnsClip: turnsClip)
+        if clip != nil {
+            for object in project.objects where object.id != project.activeObjectID && object.isVisible {
+                plan.otherClips[object.id] = editor.animation.clip(of: object)
+            }
+        }
+        return plan
     }
 
     init(editor: Editor) { self.editor = editor }
 
     func decorate(_ frame: inout SceneFrame, size: CGSize) {
+        frame.project = project
         guard tab == .render else { return }
         frame.overlay = SceneOverlay()
         let plan = plan
@@ -131,13 +186,14 @@ final class ExportController: CanvasController {
 
     /// Puts the whole model in the middle of the picture, with room for everything it does.
     func fitPicture(from turn: (inout OrbitCamera) -> Void = { _ in }) {
-        guard let bounds = editor.project.bounds, pictureArea.width > 1 else { return }
-        let middle = (bounds.min + bounds.max) / 2, plan = plan, clip = plan.clip
-        var points = editor.project.outerPoints(plan.moments.map { moment in { clip?.pose(of: $0, at: moment) ?? .rest } })
+        let project = project
+        guard let bounds = project.sceneBounds, pictureArea.width > 1 else { return }
+        let middle = (bounds.min + bounds.max) / 2
+        var points = project.outerPoints(at: plan.moments(of: project.activeObjectID))
         if kind != .picture { points = (0..<16).flatMap { step in points.map { middle + ($0 - middle).turned(by: Float(step) / 16 * 2 * .pi) } } }
         editor.withCameraAnimation { camera in
             turn(&camera)
-            camera.fit(points, around: middle, into: pictureArea.insetBy(dx: pictureArea.width * 0.1, dy: pictureArea.height * 0.1), of: canvasSize)
+            camera.compose(points, around: middle, in: pictureArea.insetBy(dx: pictureArea.width * 0.1, dy: pictureArea.height * 0.1), of: canvasSize)
             fittedCamera = camera
         }
         fitEnd = .now + 0.35
@@ -198,7 +254,7 @@ final class ExportController: CanvasController {
     func start(named name: String) {
         guard job == nil else { return }
         // Everything that a file depends on stays the same while it is written.
-        let id = UUID(), name = name.replacing("/", with: "-"), project = editor.project, model = model, plan = plan
+        let id = UUID(), files = files(named: name), name = files[0].name, project = project, model = model, plan = plan
         var scene = SceneFrame(project: project, camera: editor.camera, plane: WorkPlane(), colors: CanvasColors(.current))
         scene.window = SceneWindow(area: pictureArea, in: canvasSize)
         job = id
@@ -214,21 +270,41 @@ final class ExportController: CanvasController {
                 if work == .none { report(nil) }
             }
             do {
-                let folder = try Self.emptyFolder(id), url: URL
+                let folder = try Self.emptyFolder(id)
+                var urls: [URL] = []
                 if plan.kind == .model {
-                    url = folder.appending(path: "\(name).\(model.format.rawValue)")
-                    try await Self.writeModel(project, name: name, model, to: url)
+                    for (index, file) in files.enumerated() {
+                        let url = folder.appending(path: "\(file.name).\(model.format.rawValue)")
+                        if files.count > 1 { report(Double(index) / Double(files.count)) }
+                        try await Self.writeModel(project, alone: file.object, name: file.name, model, to: url)
+                        try Task.checkCancellation()
+                        urls.append(url)
+                    }
                 } else {
-                    url = try await RenderWriter(plan: plan, scene: scene, report: report).write(to: folder, name: name)
+                    urls = [try await RenderWriter(plan: plan, scene: scene, report: report).write(to: folder, name: name)]
                 }
                 try Task.checkCancellation()
                 let thumbnail = plan.kind == .model ? Renderer.thumbnail(of: project, size: 256).map { UIImage(cgImage: $0.cgImage) } : nil
-                sharedFile = SharedFile(url: url, title: name, thumbnail: thumbnail)
+                sharedFile = SharedFile(urls: urls, title: files.count > 1 ? String(localized: "\(files.count) Models") : name, thumbnail: thumbnail)
             } catch {
                 if !Task.isCancelled { errorMessage = error.localizedDescription }
             }
             waiting.cancel()
             if job == id { (job, work) = (nil, .none) }
+        }
+    }
+
+    /// The files that will be written. An object on its own gives its name to its file.
+    private func files(named name: String) -> [(name: String, object: UUID?)] {
+        var names = UniqueNames()
+        func file(_ name: String, _ object: UUID? = nil) -> (name: String, object: UUID?) {
+            // Neither of these can be in the name of a file.
+            (names.next(name.replacing("/", with: "-").replacing(":", with: "-"), fallback: String(localized: "Model")), object)
+        }
+        switch subject {
+        case .scene: return [file(name)]
+        case .each: return objects.map { file($0.name, $0.id) }
+        case .object(let id): return [file(project.activeObject.name, id)]
         }
     }
 
@@ -246,7 +322,8 @@ final class ExportController: CanvasController {
         return folder
     }
 
-    @concurrent private nonisolated static func writeModel(_ project: Project, name: String, _ settings: ModelSettings, to url: URL) async throws {
+    @concurrent private nonisolated static func writeModel(_ project: Project, alone object: UUID?, name: String, _ settings: ModelSettings, to url: URL) async throws {
+        let project = object.map(project.isolating) ?? project
         let data = switch settings.format {
         case .glb: try GLBExporter.data(for: project, name: name, options: settings.options)
         case .fbx: try FBXExporter.data(for: project, name: name, options: settings.options)

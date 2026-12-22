@@ -43,6 +43,8 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
     private var imageKey: [AnyHashable] = []
     private var fittedSize = CGSize.zero
     private var shownLines: Lines?
+    /// Where the finger came down. A drag only begins some points later, and by then it may be over another tile.
+    private var landing = CGPoint.zero
     private var start = CGPoint.zero
     private var grip: Grip?
 
@@ -307,8 +309,7 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
         guard let source else { return }
         switch dragGesture.state {
         case .began:
-            let moved = dragGesture.translation(in: content)
-            start = CGPoint(x: place.x - moved.x, y: place.y - moved.y)
+            start = landing
             grip = grip(at: start)
             if grip != nil { source.beginDrag() }
             continueDrag(to: place)
@@ -361,10 +362,15 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
 
     override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
         guard recognizer === dragGesture else { return super.gestureRecognizerShouldBegin(recognizer) }
-        let moved = dragGesture.translation(in: content), place = dragGesture.location(in: content)
-        if grip(at: CGPoint(x: place.x - moved.x, y: place.y - moved.y)) != nil { return true }
+        let place = dragGesture.location(in: content), moved = CGPoint(x: place.x - landing.x, y: place.y - landing.y)
+        if grip(at: landing) != nil { return true }
         // Where the sheet can scroll, a drag scrolls. In all other directions it chooses several tiles.
         return abs(moved.x) > abs(moved.y) ? !overflows.horizontal : !overflows.vertical
+    }
+
+    func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        if recognizer === dragGesture, dragGesture.numberOfTouches == 0 { landing = touch.location(in: content) }
+        return true
     }
 
     func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {

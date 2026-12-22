@@ -19,7 +19,7 @@ private struct ShareAnchor: UIViewControllerRepresentable {
 
     func updateUIViewController(_ controller: UIViewController, context: Context) {
         guard let file, controller.presentedViewController == nil else { return }
-        let sheet = UIActivityViewController(activityItems: [SharedItem(file)], applicationActivities: nil)
+        let sheet = UIActivityViewController(activityItems: file.urls.map { SharedItem($0, of: file) }, applicationActivities: nil)
         sheet.popoverPresentationController?.sourceView = controller.view
         sheet.popoverPresentationController?.sourceRect = controller.view.bounds
         sheet.completionWithItemsHandler = { _, _, _, _ in self.file = nil }
@@ -29,19 +29,20 @@ private struct ShareAnchor: UIViewControllerRepresentable {
 }
 
 private final class SharedItem: NSObject, UIActivityItemSource {
+    private let url: URL
     private let file: SharedFile
 
-    init(_ file: SharedFile) { self.file = file }
+    init(_ url: URL, of file: SharedFile) { (self.url, self.file) = (url, file) }
 
-    func activityViewControllerPlaceholderItem(_ controller: UIActivityViewController) -> Any { file.url }
-    func activityViewController(_ controller: UIActivityViewController, itemForActivityType type: UIActivity.ActivityType?) -> Any? { file.url }
+    func activityViewControllerPlaceholderItem(_ controller: UIActivityViewController) -> Any { url }
+    func activityViewController(_ controller: UIActivityViewController, itemForActivityType type: UIActivity.ActivityType?) -> Any? { url }
 
     func activityViewControllerLinkMetadata(_ controller: UIActivityViewController) -> LPLinkMetadata? {
         // Pictures and videos bring their own preview.
         guard let thumbnail = file.thumbnail else { return nil }
         let data = LPLinkMetadata()
         data.title = file.title
-        data.originalURL = file.url
+        data.originalURL = url
         data.iconProvider = NSItemProvider(object: thumbnail)
         return data
     }

@@ -9,10 +9,11 @@ nonisolated enum GLBExporter {
         for image in scene.images { file.add(image) }
         for material in scene.materials { file.add(material, options: options) }
         for index in scene.parts.indices { file.addPart(index, of: scene) }
-        file.addSkeleton(of: scene)
+        file.addJoints(of: scene)
         for animation in scene.animations { file.add(animation, of: scene) }
 
-        let roots = scene.parts.indices.filter { scene.parts[$0].parent == nil } + (scene.joints.isEmpty ? [] : [scene.parts.count])
+        let roots = scene.parts.indices.filter { scene.parts[$0].parent == nil }
+            + scene.rigs.filter { $0.part == nil }.map { scene.parts.count + $0.joints.lowerBound }
         file.document.scenes = [GLTF.Scene(name: name, nodes: roots)]
         if options.isUnlit { file.document.extensionsUsed = [GLTF.Material.Extensions.unlitName] }
         return try file.encoded()
@@ -72,24 +73,30 @@ private nonisolated struct GLBFile {
             doubleSided: options.isDoubleSided, extensions: options.isUnlit ? .init() : nil))
     }
 
-    /// A layer and its node share one index.
+    /// A part and its node share one index. The nodes of joints come after them.
     mutating func addPart(_ index: Int, of scene: ExportScene) {
         let part = scene.parts[index], offset = scene.offset(ofPart: index)
         let children = scene.parts.indices.filter { scene.parts[$0].parent == index }
+            + scene.rigs.filter { $0.part == index }.map { scene.parts.count + $0.joints.lowerBound }
         var node = GLTF.Node(name: part.name, translation: offset == .zero ? nil : offset.numbers, children: children.isEmpty ? nil : children)
         if let mesh = part.mesh {
             let groups = Dictionary(grouping: mesh.faces.indices) { part.materials[$0] }
             let primitives = groups.sorted { $0.key < $1.key }.map { material, faces in
-                addPrimitive(faces, of: part, mesh: mesh, material: material, image: scene.images[scene.materials[material].image].image)
+                addPrimitive(
+                    faces, of: part, mesh: mesh, firstJoint: part.rig.map { scene.rigs[$0].joints.lowerBound }, material: material,
+                    image: scene.images[scene.materials[material].image].image)
             }
             document.meshes.append(GLTF.Mesh(name: part.name, primitives: primitives))
             node.mesh = document.meshes.count - 1
-            node.skin = part.isSkinned ? 0 : nil
+            node.skin = part.rig
         }
         document.nodes.append(node)
     }
 
-    private mutating func addPrimitive(_ faces: [Int], of part: ExportScene.Part, mesh: Mesh, material: Int, image: PixelImage) -> GLTF.Primitive {
+    /// Skins number their joints on their own, so `firstJoint` is the one that they call zero.
+    private mutating func addPrimitive(
+        _ faces: [Int], of part: ExportScene.Part, mesh: Mesh, firstJoint: Int?, material: Int, image: PixelImage
+    ) -> GLTF.Primitive {
         var positions: [Float] = [], normals: [Float] = [], uvs: [Float] = [], weights: [Float] = []
         var joints: [UInt16] = [], tints: [Float] = []
         let isTinted = faces.contains { mesh.faces[$0].isTinted }
@@ -107,10 +114,10 @@ private nonisolated struct GLBFile {
                     let tint = face.tint(at: corner)
                     tints += [tint.r, tint.g, tint.b].map { Self.linear(Float($0) / 255) } + [1]
                 }
-                guard part.isSkinned else { continue }
+                guard let firstJoint else { continue }
                 let influences = part.influences[face[corner]]
                 for slot in 0..<4 {
-                    joints.append(slot < influences.count ? UInt16(influences[slot].joint) : 0)
+                    joints.append(slot < influences.count ? UInt16(influences[slot].joint - firstJoint) : 0)
                     weights.append(slot < influences.count ? influences[slot].weight : 0)
                 }
             }
@@ -123,7 +130,7 @@ private nonisolated struct GLBFile {
             "TEXCOORD_0": addFloats(uvs, .vector2, target: .vertices)
         ]
         if isTinted { attributes["COLOR_0"] = addFloats(tints, .vector4, target: .vertices) }
-        if part.isSkinned {
+        if firstJoint != nil {
             attributes["JOINTS_0"] = addAccessor(joints.bytes, .uint16, .vector4, count: joints.count / 4, target: .vertices)
             attributes["WEIGHTS_0"] = addFloats(weights, .vector4, target: .vertices)
         }
@@ -141,9 +148,8 @@ private nonisolated struct GLBFile {
 
     // MARK: Rig
 
-    /// Adds a node for every joint after the nodes of the layers.
-    mutating func addSkeleton(of scene: ExportScene) {
-        guard !scene.joints.isEmpty else { return }
+    /// Adds a node for every joint, and a skin for every object with bones.
+    mutating func addJoints(of scene: ExportScene) {
         let first = scene.parts.count
         for (index, joint) in scene.joints.enumerated() {
             let offset = scene.offset(ofJoint: index)
@@ -151,12 +157,17 @@ private nonisolated struct GLBFile {
             document.nodes.append(GLTF.Node(
                 name: joint.name, translation: offset == .zero ? nil : offset.numbers, children: children.isEmpty ? nil : children))
         }
-        let matrices = scene.joints.flatMap { joint -> [Float] in
-            [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, -joint.head.x, -joint.head.y, -joint.head.z, 1]
+        guard !scene.rigs.isEmpty else { return }
+        document.skins = scene.rigs.map { rig in
+            let origin = scene.joints[rig.joints.lowerBound].head
+            let matrices = scene.joints[rig.joints].flatMap { joint -> [Float] in
+                let back = origin - joint.head
+                return [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, back.x, back.y, back.z, 1]
+            }
+            return GLTF.Skin(
+                name: rig.name, inverseBindMatrices: addFloats(matrices, .matrix4),
+                skeleton: first + rig.joints.lowerBound, joints: rig.joints.map { first + $0 })
         }
-        document.skins = [GLTF.Skin(
-            name: scene.joints[0].name, inverseBindMatrices: addFloats(matrices, .matrix4),
-            skeleton: first, joints: scene.joints.indices.map { first + $0 })]
     }
 
     // MARK: Animations

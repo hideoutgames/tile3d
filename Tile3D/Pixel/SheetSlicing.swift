@@ -100,11 +100,11 @@ nonisolated extension Face {
 }
 
 nonisolated extension Project {
-    /// The tiles of a sheet that the model shows.
+    /// The tiles of a sheet that any object shows.
     func usedTiles(of sheet: Sheet) -> Set<PixelPoint> {
         var result: Set<PixelPoint> = []
         var last: PixelRect?
-        for layer in layers {
+        for layer in allLayers {
             for face in layer.mesh.faces where face.sheet == sheet.id {
                 let area = face.pixelArea
                 if area == last { continue }
