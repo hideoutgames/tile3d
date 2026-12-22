@@ -53,6 +53,9 @@ extension PixelController {
         let region = region(from: point)
         if let place = region.place(point.x, point.y) {
             if lastTile != sheet.tile(at: place) { lastTile = sheet.tile(at: place) }
+            if layer?.locksAlpha == true, image[place.x, place.y].a == 0 {
+                editor.notice = Editor.Notice(text: "Empty Pixels Are Protected", symbol: "checkerboard.shield")
+            }
         } else if selection != nil {
             editor.notice = Editor.Notice(text: "Outside the Selection", symbol: "rectangle.dashed")
         }
@@ -161,14 +164,23 @@ extension PixelController {
 
     /// Draws a line in the current color around everything in the selection or tile.
     func outlineShapes() {
-        guard let image = layer?.image, let area = editedArea else { return }
-        var region = region(from: PixelPoint(x: area.bounds.x, y: area.bounds.y))
-        region.mask = selection
-        if focus == nil, selection == nil { region.area = area.bounds }
-        guard let edge = PixelMask(aroundShapesOf: image, in: region) else { return }
+        guard let edge = surroundings else { return }
         let color = color
         editImage { $0.recolor(edge) { _, _, _ in color } }
         noteUse(of: color)
+    }
+
+    /// Whether there is a shape with empty pixels around it. A tile that is painted from edge to edge has no room for an outline.
+    var canOutline: Bool { surroundings != nil }
+
+    /// The empty pixels right next to everything that is drawn in the edited area.
+    private var surroundings: PixelMask? {
+        guard let layer, !layer.locksAlpha, let area = editedArea else { return nil }
+        let image = layer.image
+        var region = region(from: PixelPoint(x: area.bounds.x, y: area.bounds.y))
+        region.mask = selection
+        if focus == nil, selection == nil { region.area = area.bounds }
+        return PixelMask(aroundShapesOf: image, in: region)
     }
 
     /// What actions without a finger apply to: the selection, the tile in focus or the whole sheet.
