@@ -86,16 +86,16 @@ struct SceneFrame {
 
 extension WorkPlane {
     /// Whether this is the floor that every grid starts from.
-    var isFloor: Bool { orientation != .surface && axis == .floor && abs(origin.y) < 1e-4 }
+    var isFloor: Bool { orientation == .floor && abs(origin.y) < 1e-4 }
 }
 
 extension SceneFrame {
     /// Shows the model in a pose instead of at rest.
     mutating func apply(_ pose: (TrackTarget) -> Pose) {
-        if project.hasRig { bones = project.skeleton.skinMatrices { pose(.bone($0)) } }
-        for layer in project.layers {
-            let pose = pose(.layer(layer.id))
-            if !pose.isRest { layerTransforms[layer.id] = layer.matrix(for: pose) }
+        if project.hasRig {
+            bones = project.skeleton.skinMatrices { pose(.bone($0)) }
+            for index in project.layers.indices { project.layers[index].mesh = RigidParts.mesh(of: project.layers[index]) }
         }
+        layerTransforms = project.layerMatrices { pose(.layer($0)) }
     }
 }

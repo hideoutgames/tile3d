@@ -78,6 +78,12 @@ nonisolated struct ModelLayer: Codable, Identifiable, Sendable {
     /// The point this layer turns around when it is animated on its own. Nil means the middle of the layer.
     var pivot: SIMD3<Float>?
 
+    /// The layer that this one follows when it is animated.
+    var parent: UUID?
+
+    /// Set for things that belong to the scene and not to the body, such as the ground below a character.
+    var ignoresBones: Bool?
+
     var isEditable: Bool { isVisible && !isLocked }
 
     var pivotPoint: SIMD3<Float> {

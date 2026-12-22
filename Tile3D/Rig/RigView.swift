@@ -13,22 +13,24 @@ struct RigView: View {
 
     var body: some View {
         ZStack {
-            ToolPalette(
-                items: RigTool.allCases.map { ToolItem(value: $0, title: $0.title, symbol: $0.symbol) },
-                selection: $rigging.tool)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-
             if editor.project.hasRig {
+                ToolPalette(
+                    items: RigTool.allCases.map { ToolItem(value: $0, title: $0.title, symbol: $0.symbol) },
+                    selection: $rigging.tool)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .transition(.move(edge: .leading).combined(with: .opacity))
                 BonePanel(editor: editor, rigging: rigging)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
-
-            bottomBar
+            GlassEffectContainer { bottomBar }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
         .animation(.snappy(duration: 0.25), value: rigging.tool)
-        .animation(.snappy(duration: 0.25), value: editor.project.hasRig)
+        .animation(.snappy(duration: 0.3), value: editor.project.hasRig)
+        .animation(.snappy(duration: 0.25), value: rigging.selection == nil)
+        .sensoryFeedback(.success, trigger: editor.project.hasRig) { $1 }
+        .onAppear { rigging.prepare() }
         .onChange(of: rigging.renaming) { _, id in name = editor.project.skeleton.bone(id)?.name ?? "" }
         .alert("Rename Bone", isPresented: Binding { rigging.renaming != nil } set: { if !$0 { rigging.renaming = nil } }) {
             TextField("Name", text: $name)
@@ -40,16 +42,17 @@ struct RigView: View {
     }
 
     @ViewBuilder private var bottomBar: some View {
-        if let hint {
-            Text(hint)
-                .font(.callout)
-                .padding(.horizontal, 12)
-                .glassBar()
-                .transition(.opacity)
+        if rigging.isStartingBone {
+            Hint("Tap where the bone ends")
+        } else if editor.project.isEmpty, !editor.project.hasRig {
+            Hint("Build a model to give it bones")
+        } else if !editor.project.hasRig {
+            SkeletonGallery(caption: "Pick a skeleton, or tap the model to place joints") { kind in
+                withAnimation(.snappy(duration: 0.35)) { rigging.fit(kind) }
+            }
         } else {
             switch rigging.tool {
-            case .select:
-                if let bone = rigging.selectedBone { BoneBar(rigging: rigging, bone: bone) }
+            case .select: BoneBar(rigging: rigging)
             case .add:
                 if rigging.isInChain {
                     Button("Start Elsewhere") { rigging.endChain() }
@@ -57,199 +60,179 @@ struct RigView: View {
                         .fontWeight(.medium)
                         .padding(.horizontal, 12)
                         .glassBar()
+                } else {
+                    Hint("Tap a joint to continue it")
                 }
             case .paint: BrushBar(rigging: rigging)
-            case .test: EmptyView()
+            case .test: if !rigging.hasTested { Hint("Drag a part of the model") }
             }
         }
-    }
-
-    private var hint: LocalizedStringResource? {
-        if rigging.isStartingBone { return "Tap where the bone ends" }
-        if !editor.project.hasRig { return rigging.tool == .add ? "Tap the model to place a joint" : "Add a bone first" }
-        if rigging.tool == .test {
-            if !rigging.hasWeights { return "Tap Auto Weights first" }
-            if !rigging.hasTested { return "Drag a part of the model" }
-        }
-        return nil
     }
 }
 
-/// All bones as a tree, and the button that lets the model follow them.
-private struct BonePanel: View {
-    let editor: Editor
-    let rigging: RigController
-    private let rowHeight: CGFloat = 44
+/// A short line about what to do next.
+struct Hint: View {
+    let text: LocalizedStringResource
+
+    init(_ text: LocalizedStringResource) { self.text = text }
 
     var body: some View {
-        let rows = editor.project.skeleton.tree
-        VStack(spacing: 6) {
-            ScrollViewReader { scroll in
-                ScrollView {
-                    VStack(spacing: 0) {
-                        ForEach(rows, id: \.bone.id) { row in
-                            BoneRow(rigging: rigging, bone: row.bone, depth: row.depth)
-                                .frame(height: rowHeight)
-                        }
-                    }
-                }
-                .frame(height: min(CGFloat(rows.count), 7.5) * rowHeight)
-                .scrollBounceBehavior(.basedOnSize)
-                .scrollIndicators(.hidden)
-                .clipShape(.rect(cornerRadius: 20))
-                .onChange(of: rigging.selection?.bone) { _, bone in withAnimation { scroll.scrollTo(bone) } }
+        Text(text)
+            .font(.callout)
+            .padding(.horizontal, 12)
+            .glassBar()
+            .transition(.opacity)
+    }
+}
+
+/// The ready made skeletons side by side.
+struct SkeletonGallery: View {
+    let caption: LocalizedStringResource
+    let pick: (SkeletonKind) -> Void
+
+    var body: some View {
+        VStack(spacing: 2) {
+            HStack(spacing: 2) {
+                ForEach(SkeletonKind.allCases) { SkeletonButton(kind: $0, pick: pick) }
             }
-            WeightsButton(rigging: rigging)
+            Text(caption)
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+                .padding(.bottom, 6)
         }
         .padding(8)
-        .frame(width: Metrics.panelWidth)
         .glassPanel()
-        .animation(.snappy(duration: 0.25), value: rows.count)
+        .transition(.opacity.combined(with: .scale(0.96, anchor: .bottom)))
     }
 }
 
-private struct BoneRow: View {
-    let rigging: RigController
-    let bone: Bone
-    let depth: Int
-
-    private var isSelected: Bool { rigging.selection?.bone == bone.id }
+struct SkeletonButton: View {
+    let kind: SkeletonKind
+    let pick: (SkeletonKind) -> Void
 
     var body: some View {
-        Button { rigging.select(bone.id) } label: {
-            Text(bone.name)
-                .fontWeight(isSelected ? .semibold : .regular)
-                .lineLimit(1)
-                .padding(.leading, 12 + CGFloat(min(depth, 7)) * 14)
-                .padding(.trailing, 12)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .background(isSelected ? AnyShapeStyle(.orange.opacity(0.22)) : AnyShapeStyle(.clear), in: .capsule)
-                .contentShape(.capsule)
+        Button { pick(kind) } label: {
+            VStack(spacing: 7) {
+                Image(systemName: kind.symbol)
+                    .font(.system(size: 25, weight: .medium))
+                    .frame(height: 30)
+                Text(kind.title)
+                    .font(.footnote.weight(.medium))
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.8)
+            }
+            .frame(width: 80, height: 74)
+            .contentShape(.rect(cornerRadius: 20))
         }
         .buttonStyle(.plain)
+        .contentShape(.hoverEffect, .rect(cornerRadius: 20))
         .hoverEffect(.highlight)
-        .accessibilityAddTraits(isSelected ? .isSelected : [])
-        .contextMenu { BoneActions(rigging: rigging, bone: bone) }
     }
 }
 
-/// Everything that can be done with a bone.
-private struct BoneActions: View {
-    let rigging: RigController
-    let bone: Bone
-
-    var body: some View {
-        Button("Rename", systemImage: "pencil") { rigging.renaming = bone.id }
-        ParentPicker(rigging: rigging, bone: bone)
-        Button("Mirror", systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right") { rigging.mirror(bone.id) }
-            .disabled(!rigging.canMirror(bone.id))
-        Divider()
-        Button("Delete", systemImage: "trash", role: .destructive) { rigging.delete(bone.id) }
+extension SkeletonKind {
+    var title: LocalizedStringResource {
+        switch self {
+        case .person: "Person"
+        case .animal: "Animal"
+        case .bird: "Bird"
+        case .chain: "Tail"
+        case .object: "Object"
+        }
     }
-}
 
-private struct ParentPicker: View {
-    let rigging: RigController
-    let bone: Bone
-
-    var body: some View {
-        Menu("Parent", systemImage: "arrow.turn.left.up") {
-            Picker("Parent", selection: Binding { bone.parent } set: { rigging.setParent(of: bone.id, to: $0) }) {
-                Text("None").tag(Int?.none)
-                ForEach(rigging.possibleParents(of: bone.id)) { Text($0.name).tag(Optional($0.id)) }
-            }
-            .pickerStyle(.inline)
-            .labelsHidden()
+    var symbol: String {
+        switch self {
+        case .person: "figure.stand"
+        case .animal: "dog"
+        case .bird: "bird"
+        case .chain: "point.bottomleft.forward.to.point.topright.scurvepath"
+        case .object: "cube"
         }
     }
 }
 
-private struct WeightsButton: View {
-    let rigging: RigController
-    @State private var isDone = false
-
-    var body: some View {
-        let needsWeights = rigging.needsWeights
-        Menu {
-            Button { rigging.addWeights(.rigid) } label: {
-                Text("Rigid")
-                Text("Blocks follow one bone")
-            }
-            Button { rigging.addWeights(.smooth) } label: {
-                Text("Smooth")
-                Text("Joints bend softly")
-            }
-        } label: {
-            Label("Auto Weights", systemImage: isDone ? "checkmark" : "wand.and.sparkles")
-                .contentTransition(.symbolEffect(.replace))
-                .fontWeight(.medium)
-                .foregroundStyle(needsWeights ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
-                .frame(maxWidth: .infinity)
-                .frame(height: 44)
-                .background(needsWeights ? AnyShapeStyle(.tint) : AnyShapeStyle(.fill.tertiary), in: .capsule)
-                .contentShape(.capsule)
-        }
-        .buttonStyle(.plain)
-        .disabled(rigging.isWeighting)
-        .onChange(of: rigging.weightRuns) {
-            withAnimation { isDone = true }
-            Task {
-                try? await Task.sleep(for: .seconds(1.2))
-                withAnimation { isDone = false }
-            }
-        }
-    }
-}
-
-/// What to do with the selected bone.
+/// What to do with the selected bone, and how the two sides of a body relate.
 private struct BoneBar: View {
     let rigging: RigController
-    let bone: Bone
 
     var body: some View {
         HStack(spacing: 2) {
-            BarButton(title: "Add Child", symbol: "plus") { rigging.extend(bone.id) }
-            BarButton(title: "Mirror", symbol: "arrow.left.and.right.righttriangle.left.righttriangle.right") { rigging.mirror(bone.id) }
-                .disabled(!rigging.canMirror(bone.id))
-            BarButton(title: "Delete", symbol: "trash") { rigging.delete(bone.id) }
-            Menu {
-                Button("Rename", systemImage: "pencil") { rigging.renaming = bone.id }
-                ParentPicker(rigging: rigging, bone: bone)
-            } label: {
-                BarSymbol(symbol: "ellipsis")
+            if let bone = rigging.selectedBone {
+                BothSidesButton(rigging: rigging)
+                BarButton(title: "Add Child", symbol: "plus") { rigging.extend(bone.id) }
+                BarButton(title: "Delete", symbol: "trash") { rigging.delete(bone.id) }
+                Menu {
+                    BoneActions(rigging: rigging, bone: bone)
+                } label: {
+                    BarSymbol(symbol: "ellipsis")
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("More")
+            } else {
+                if !rigging.hasNudged {
+                    Text("Drag any joint into place")
+                        .font(.callout)
+                        .padding(.leading, 12)
+                        .padding(.trailing, 6)
+                }
+                BothSidesButton(rigging: rigging)
+                if rigging.canTurn {
+                    BarButton(title: "Turn Skeleton", symbol: "arrow.trianglehead.clockwise.rotate.90") {
+                        withAnimation(.snappy(duration: 0.3)) { rigging.turn() }
+                    }
+                }
             }
-            .buttonStyle(.plain)
-            .accessibilityLabel("More")
         }
         .glassBar()
+        .transition(.opacity)
     }
 }
 
-/// How the brush changes weights.
+/// Lets the left and right side change together.
+private struct BothSidesButton: View {
+    @Bindable var rigging: RigController
+
+    var body: some View {
+        BarButton(title: "Both Sides", symbol: "arrow.left.and.right.righttriangle.left.righttriangle.right", isOn: rigging.editsBothSides) {
+            rigging.editsBothSides.toggle()
+        }
+        .sensoryFeedback(.selection, trigger: rigging.editsBothSides)
+    }
+}
+
+/// How a stroke changes what follows the selected bone.
 private struct BrushBar: View {
     @Bindable var rigging: RigController
     @State private var showsOptions = false
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
-            HStack(spacing: 14) {
+            HStack(spacing: 12) {
+                boneName
                 modes
-                sizeSlider.frame(width: 150)
-                strengthSlider.frame(width: 150).padding(.trailing, 10)
+                if hasSize { sizeSlider.frame(width: 140) }
+                if !rigging.isRigid { strengthSlider.frame(width: 140) }
+                BothSidesButton(rigging: rigging)
             }
             .glassBar()
             HStack(spacing: 4) {
+                boneName
                 modes
-                BarButton(title: "Brush", symbol: "slider.horizontal.3", isOn: showsOptions) { showsOptions.toggle() }
-                    .popover(isPresented: $showsOptions) {
-                        VStack(spacing: 20) {
-                            sizeSlider
-                            strengthSlider
+                if hasSize {
+                    BarButton(title: "Brush", symbol: "slider.horizontal.3", isOn: showsOptions) { showsOptions.toggle() }
+                        .popover(isPresented: $showsOptions) {
+                            VStack(spacing: 20) {
+                                sizeSlider
+                                if !rigging.isRigid { strengthSlider }
+                            }
+                            .padding(20)
+                            .frame(width: 280)
+                            .presentationCompactAdaptation(.popover)
                         }
-                        .padding(20)
-                        .frame(width: 280)
-                        .presentationCompactAdaptation(.popover)
-                    }
+                }
+                BothSidesButton(rigging: rigging)
             }
             .glassBar()
         }
@@ -257,15 +240,35 @@ private struct BrushBar: View {
         .padding(.horizontal, 96)
     }
 
-    private var modes: some View {
-        Picker("Brush", selection: $rigging.brushMode) {
-            Text("Add").tag(WeightBrush.Mode.add)
-            Text("Subtract").tag(WeightBrush.Mode.subtract)
-            Text("Smooth").tag(WeightBrush.Mode.smooth)
+    private var hasSize: Bool { !rigging.isRigid || rigging.tileScope == .tiles }
+
+    /// The color on the model that stands for the bone, with its name.
+    private var boneName: some View {
+        HStack(spacing: 7) {
+            Circle().fill(BoneColors.color(0, isSelected: true)).frame(width: 12, height: 12)
+            Text(rigging.selectedBone?.name ?? "").fontWeight(.medium).lineLimit(1).fixedSize()
         }
-        .pickerStyle(.segmented)
-        .frame(width: 240)
-        .padding(.leading, 6)
+        .padding(.leading, 10)
+        .accessibilityElement(children: .combine)
+    }
+
+    @ViewBuilder private var modes: some View {
+        if rigging.isRigid {
+            Picker("Brush", selection: $rigging.tileScope) {
+                Text("Tiles").tag(TileScope.tiles)
+                Text("Whole Part").tag(TileScope.part)
+            }
+            .pickerStyle(.segmented)
+            .frame(width: 190)
+        } else {
+            Picker("Brush", selection: $rigging.brushMode) {
+                Text("Add").tag(WeightBrush.Mode.add)
+                Text("Subtract").tag(WeightBrush.Mode.subtract)
+                Text("Smooth").tag(WeightBrush.Mode.smooth)
+            }
+            .pickerStyle(.segmented)
+            .frame(width: 230)
+        }
     }
 
     private var sizeSlider: some View {

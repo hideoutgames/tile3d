@@ -302,7 +302,9 @@ final class CanvasSettings {
     /// One finger draws like the Pencil does, and two fingers turn the view.
     var drawsWithFinger = CanvasSettings.stored("canvas.fingerDraws", false) { didSet { store("canvas.fingerDraws", drawsWithFinger) } }
     /// Snapping distance in sheet pixels. Zero turns snapping off.
-    var snapPixels = CanvasSettings.stored("canvas.snap", 16) { didSet { store("canvas.snap", snapPixels) } }
+    var snapPixels = CanvasSettings.stored("canvas.snap", 1) { didSet { store("canvas.snap", snapPixels) } }
+    /// Building snaps by one whole tile of the active sheet, whatever its size is.
+    var snapsToTile = CanvasSettings.stored("canvas.snapsToTile", true) { didSet { store("canvas.snapsToTile", snapsToTile) } }
     /// New tiles land on whole cells instead of snapping steps.
     var placesOnCells = CanvasSettings.stored("canvas.cells", true) { didSet { store("canvas.cells", placesOnCells) } }
 
