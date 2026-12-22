@@ -53,8 +53,7 @@ extension Piece {
         var part = Sculptor()
         for x in [Float(-19), 11] {
             part.cutout(PixelRect(x: 48, y: 464, width: 8, height: 16), origin: SIMD3(x, 0, 1), right: .right)
-            part.beam(SIMD3(x, 2, 1), SIMD3(8, 1, 1), .dark, without: [.back])
-            part.beam(SIMD3(x, 13, 1), SIMD3(8, 1, 1), .dark, without: [.back])
+            for y in [Float(2), 13] { part.beam(SIMD3(x > 0 ? x - 1 : x, y, 1), SIMD3(9, 1, 1), .dark, without: [.back]) }
         }
         return part
     }
@@ -143,7 +142,7 @@ extension Piece {
         for x in [Float(-9), 7] { part.beam(SIMD3(x, 0, 0), SIMD3(2, 34, 9), without: [.top, .bottom]) }
         part.beam(SIMD3(-10, 34, 0), SIMD3(20, 2, 10))
         part.beam(SIMD3(-7, 0, 1), SIMD3(14, 34, 1), .dark, without: [.left, .right, .top, .bottom, .back])
-        for (x, y, width, height) in [(Float(-7), Float(0), 2, 16), (9, 16, 16, 16), (-7, 16, 2, 16), (9, 32, 16, 2), (-7, 32, 2, 2)] {
+        for (x, y, width, height) in [(Float(9), Float(0), 16, 16), (-7, 0, 2, 16), (9, 16, 16, 16), (-7, 16, 2, 16), (9, 32, 16, 2), (-7, 32, 2, 2)] {
             part.picture(SIMD3(x, y, 0), right: -.right, up: .up, width: width, height: height, Wood.warm.boards.turned())
         }
         for y in [Float(0), 11, 23] { part.beam(SIMD3(-7, y, 2), SIMD3(14, 2, 6), without: [.left, .right, .back]) }

@@ -22,7 +22,7 @@ enum Room {
             ]),
             Thing("Fireplace", at: Point(20, 0, -39), [.init("Hearth", hearth.stones), .init("Mantel", hearth.mantel), .init("Chimney", hearth.chimney)]),
             Thing("Fire", at: Point(20, 2, -40), [
-                .init("Logs", Piece.hearthLogs()), .init("Flame 1", Piece.flame(Piece.flames[0]), at: Point(0, 1, -3)),
+                .init("Logs", Piece.hearthLogs()), .init("Glow", Piece.glow()), .init("Flame 1", Piece.flame(Piece.flames[0]), at: Point(0, 1, -3)),
                 .init("Flame 2", Piece.flame(Piece.flames[1]), at: Point(1, 2, 0)), .init("Flame 3", Piece.flame(Piece.flames[2]), at: Point(-2, 2, 2))
             ]),
             Thing("Firewood", at: Point(43.5, 0, -41), Piece.firewood()),
@@ -40,7 +40,7 @@ enum Room {
             Thing("Bouquet", at: Point(34, 24, -39), Piece.bouquet()),
             Thing("Painting", at: Point(20, 32, -41), Piece.painting()),
             Thing("Portrait", at: Point(-36, 25, -half), Piece.smallPainting()),
-            Thing("Shelf", at: Point(-half, 27, -5), quarters: isInside, [.init("Shelf", Piece.shelf()), .init("Crockery", Piece.crockery().moved(Point(0, 2, 0)))]),
+            Thing("Shelf", at: Point(-half, 27, -4), quarters: isInside, [.init("Shelf", Piece.shelf()), .init("Crockery", Piece.crockery().moved(Point(0, 2, 0)))]),
             Thing("Window", at: Point(-outer, 18, windowPlace), quarters: isOutside, [
                 .init("Frame", Piece.windowFrame(wall: 5)), .init("Panes", panes()), .init("Shutters", Piece.shutters()),
                 .init("Box", box.box.moved(Point(0, -8, 0))), .init("Flowers", box.flowers.moved(Point(0, -8, 0)))
@@ -129,8 +129,10 @@ enum Room {
         var part = Sculptor()
         let tall: Float = 44, far = -outer - 1
         // What the roof would lie on
-        part.beam(Point(far, tall, far), Point(7, 5, half - far), .dark)
-        part.beam(Point(far + 7, tall, far), Point(half - far - 7, 5, 7), .dark, without: [.left])
+        part.beam(Point(far, tall, far), Point(6, 5, half - far), .dark, without: [.right])
+        part.beam(Point(far + 6, tall, far), Point(half - far - 6, 5, 6), .dark, without: [.left, .front])
+        part.beam(Point(-half, tall, -half), Point(1, 5, half * 2), .dark, without: [.left, .back])
+        part.beam(Point(-half + 1, tall, -half), Point(half * 2 - 1, 5, 1), .dark, without: [.left, .back])
         // Posts outside, inside and at the ends
         for (z, wide) in [(far, Float(4)), (-8, 4), (44, 4)] { part.beam(Point(far, 2, z), Point(z == 44 ? 6 : 1, tall - 2, wide), .dark, without: z == 44 ? [.top, .right] : [.top, .bottom, .right]) }
         for (x, wide) in [(far + 1, Float(3)), (-20, 4), (44, 4)] { part.beam(Point(x, 2, far), Point(wide, tall - 2, x == 44 ? 6 : 1), .dark, without: x == 44 ? [.top, .front] : [.top, .bottom, .front]) }

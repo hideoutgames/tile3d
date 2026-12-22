@@ -96,8 +96,8 @@ extension Piece {
     /// A board on two brackets.
     static func shelf() -> Sculptor {
         var part = Sculptor()
-        part.beam(SIMD3(-9, 0, 0), SIMD3(18, 2, 7), without: [.back])
-        for x in [Float(-7), 5] {
+        part.beam(SIMD3(-8, 0, 0), SIMD3(16, 2, 7), without: [.back])
+        for x in [Float(-6), 4] {
             part.beam(SIMD3(x, -4, 0), SIMD3(2, 4, 2), .dark, without: [.back, .top])
             part.beam(SIMD3(x, -2, 2), SIMD3(2, 2, 3), .dark, without: [.back, .top])
         }
@@ -107,13 +107,12 @@ extension Piece {
     /// A jug, a jar and a bowl for a shelf.
     static func crockery() -> Sculptor {
         var part = Sculptor()
-        part.box(SIMD3(-8, 0, 1), SIMD3(5, 5, 5), around: .jug, top: .jugTop, without: [.bottom])
-        part.box(SIMD3(-7, 5, 2), SIMD3(3, 2, 3), around: .jug, top: .jugTop.moved(1, 1), without: [.bottom])
-        part.box(SIMD3(-3, 2, 3), SIMD3(1, 3, 1), around: .jug.moved(0, 1), top: .jug, bottom: .jug, without: [.left])
-        part.box(SIMD3(-1, 0, 2), SIMD3(4, 5, 4), around: .jar, without: [.bottom, .top])
-        part.box(SIMD3(-1.5, 5, 1.5), SIMD3(5, 1, 5), around: .jarTop, top: .jarTop, without: [.bottom])
-        part.box(SIMD3(5, 0, 1.5), SIMD3(3, 1, 3), around: .bowl.moved(1, 2), without: [.bottom, .top])
-        part.box(SIMD3(4, 1, 0.5), SIMD3(5, 2, 5), around: .bowl, top: .bowlTop, without: [.bottom])
+        part.box(SIMD3(-7.5, 0, 1), SIMD3(5, 5, 5), around: .jug, top: .jugTop, without: [.bottom])
+        part.box(SIMD3(-6.5, 5, 2), SIMD3(3, 2, 3), around: .jug, top: .jugTop.moved(1, 1), without: [.bottom])
+        part.box(SIMD3(-2, 0, 2), SIMD3(4, 5, 4), around: .jar, without: [.bottom, .top])
+        part.box(SIMD3(-2.5, 5, 1.5), SIMD3(5, 1, 5), around: .jarTop, top: .jarTop, without: [.bottom])
+        part.box(SIMD3(4, 0, 1.5), SIMD3(3, 1, 3), around: .bowl.moved(1, 2), without: [.bottom, .top])
+        part.box(SIMD3(3, 1, 0.5), SIMD3(5, 2, 5), around: .bowl, top: .bowlTop, without: [.bottom])
         return part
     }
 

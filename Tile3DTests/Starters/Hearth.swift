@@ -64,6 +64,13 @@ extension Piece {
         return part
     }
 
+    /// Light that falls on the stone in front of the fire.
+    static func glow() -> Sculptor {
+        var part = Sculptor()
+        part.picture(SIMD3(-12, 0.1, 10), right: .right, up: -.forward, width: 24, height: 6, .glow)
+        return part
+    }
+
     /// Logs on a bed of embers.
     static func hearthLogs() -> Sculptor {
         var part = Sculptor()

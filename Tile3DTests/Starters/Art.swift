@@ -25,7 +25,7 @@ struct Art {
 extension Art {
     // Fire and light
     static let dish = room(2, 0), brass = room(2, 0, 5), wax = room(2, 0, 11), waxTop = room(2, 0, 13), soot = room(3, 0)
-    static let embers = room(2, 3), ash = room(2, 3, 0, 9), logEnd = room(3, 3), bark = room(4, 5)
+    static let embers = room(2, 3), ash = room(2, 3, 0, 9), logEnd = room(3, 3), bark = room(4, 5), glow = room(0, 6)
     static let lantern = room(7, 3), lanternPlate = room(7, 3, 0, 8), iron = Art(Skin(3, 9, 4, 9)), spark = Art(Skin(6, 18, 10, 9))
     // Stone and clay
     static let lintel = room(2, 4), keystone = room(2, 4, 0, 4), trim = room(2, 4, 0, 10), slabEdge = room(0, 4, 0, 13), edge = room(0, 4)
