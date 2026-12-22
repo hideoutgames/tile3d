@@ -46,7 +46,6 @@ nonisolated enum ProjectPackage {
             throw CocoaError(.fileReadCorruptFile)
         }
         var project = try JSONDecoder().decode(Project.self, from: data)
-        guard project.version <= Project.currentVersion else { throw CocoaError(.fileReadUnknown) }
         let images = wrapper.fileWrappers?[imagesFolder]?.fileWrappers ?? [:]
         for sheet in project.sheets.indices {
             let size = project.sheets[sheet]

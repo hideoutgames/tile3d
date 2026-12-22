@@ -136,6 +136,8 @@ final class Renderer {
 
     /// Uploads what has changed and draws the maps that light needs. The margin is for windows that cut through the model.
     func prepare(_ frame: SceneFrame, width: Int, height: Int, mapScale: Float, mapMargin: Float = 0, isPicture: Bool = false, commands: MTLCommandBuffer) -> Scene? {
+        var frame = frame
+        frame.addOtherObjects()
         let project = frame.project
         for sheet in project.sheets { update(sheet, commands: commands) }
         prune(project)
@@ -161,7 +163,7 @@ final class Renderer {
         let mapWindow = window.expanded(by: mapMargin), mapSize = SIMD2(Float(width), Float(height)) * mapScale * (1 + 2 * mapMargin)
         let mapWidth = max(Int(mapSize.x), 1), mapHeight = max(Int(mapSize.y), 1)
         // The floor of the grid, or the lowest point of a model that reaches below it.
-        let ground = min(rest.low.y, 0)
+        let ground = min(rest.low.y, project.sceneToCanvas.translation.y)
         let light = LightUniforms(frame.light, around: bounds, ground: ground)
         var scene = Scene(
             frame: frame, parts: parts, joints: joints, jointBuffer: jointBuffer, light: light, window: window, mapWindow: mapWindow,
@@ -461,7 +463,9 @@ final class Renderer {
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
         }
 
-        draw(origin: .zero, right: .right, up: -.forward, color: colors.grid) {
+        // The floor belongs to the scene, not to the object that is being edited.
+        let scene = frame.project.sceneToCanvas
+        draw(origin: scene.translation, right: scene.transform(direction: .right), up: scene.transform(direction: -.forward), color: colors.grid) {
             $0.rightColor = colors.axis(0).opacity(0.5)
             $0.upColor = colors.axis(2).opacity(0.5)
             if isOnFloor { $0.stepsPerUnit = steps }

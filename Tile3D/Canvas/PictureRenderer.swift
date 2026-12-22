@@ -264,6 +264,7 @@ extension Renderer {
 
     /// A small picture of a whole project, or of its first sheet when there is no model yet.
     static func thumbnail(of project: Project, size: Int = 512) -> PixelImage? {
+        let project = project.merged()
         guard project.bounds != nil else { return project.sheets.first.map(\.composite) }
         var camera = OrbitCamera()
         let square = CGSize(width: size, height: size), margin = CGFloat(size) * 0.09

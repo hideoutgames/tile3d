@@ -102,6 +102,7 @@ final class Editor {
         undoManager?.registerUndo(withTarget: self) { editor in
             let current = editor.document.project
             editor.document.project = memory.restored(from: current)
+            editor.keepView(from: current.activeObject)
             editor.registerUndo(current)
             editor.validate()
         }
@@ -205,13 +206,13 @@ final class Editor {
     }
 
     func frameModel() {
-        camera.frame(project.bounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2)))
+        camera.frame(project.sceneBounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2)))
     }
 
     /// Fits the camera to the selection, or to the whole model.
     func focus() {
         if mode == .pixel, !pixels.paintsOnModel { return pixels.showAll() }
-        withCameraAnimation { $0.frame(modeling.selectionBounds ?? project.bounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2))) }
+        withCameraAnimation { $0.frame(modeling.selectionBounds ?? project.sceneBounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2))) }
     }
 
     /// Shows the point that the camera circles, for as long as it is being moved.
