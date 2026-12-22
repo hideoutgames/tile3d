@@ -1,47 +1,82 @@
 import Foundation
 import simd
 
-nonisolated extension Mesh {
-    /// Pulls faces out of the surface, or pushes them into it, and returns their new numbers.
-    ///
-    /// New sides are built in rows of whole tiles that continue the walls next to them. Walls that are in the way get
-    /// shorter. Faces that end up back to back vanish, so pushing through a wall leaves a hole.
-    @discardableResult
-    mutating func push(_ selected: Set<Int>, by offset: SIMD3<Float>, tile: Float) -> Set<Int> {
-        let selected = selected.filter(faces.indices.contains)
-        let distance = simd_length(offset)
-        guard distance > Self.weldDistance, !selected.isEmpty else { return selected }
-        let edges = EdgeTable(self)
+/// Pulls faces out of a surface, or pushes them into it, and grows outer edges.
+///
+/// New sides are built in rows of whole tiles that continue the walls next to them. Walls that are in the way get
+/// shorter. Faces that end up back to back vanish, so pushing through a wall leaves a hole.
+///
+/// A drag makes one of these when it starts and asks it for every step, because most of the work is always the same.
+nonisolated struct MeshPull {
+    let mesh: Mesh
+    private let edges: EdgeTable
+    private let tile: Float
+    private let faces: Set<Int>
+    private let selectedEdges: Set<Edge>
+    /// Sides that have to follow when the selection moves.
+    private let rim: [Rim]
+    /// Everything that stays where it is, and the numbers its faces had before.
+    private let still: MeshBuilder
+
+    init(_ mesh: Mesh, faces: Set<Int>, tile: Float) {
+        let faces = faces.filter(mesh.faces.indices.contains), edges = EdgeTable(mesh)
         var rim: [Rim] = []
-        for index in selected.sorted() {
-            let face = faces[index]
+        for index in faces.sorted() {
+            let face = mesh.faces[index]
             for corner in 0..<face.count {
                 let from = face[corner], to = face[(corner + 1) % face.count]
-                let isShared = edges.uses(of: Edge(from, to)).contains { $0.face != index && selected.contains($0.face) }
+                let isShared = edges.uses(of: Edge(from, to)).contains { $0.face != index && faces.contains($0.face) }
                 if !isShared { rim.append(Rim(from: from, to: to, owner: index)) }
             }
         }
-        var pull = Pull(mesh: self, edges: edges, offset: offset, distance: distance, tile: tile)
-        for edge in rim { pull.trim(edge, avoiding: selected) }
+        (self.mesh, self.edges, self.tile, self.faces, self.rim) = (mesh, edges, tile, faces, rim)
+        selectedEdges = []
+        still = MeshBuilder(mesh)
+    }
+
+    init(_ mesh: Mesh, edges selected: Set<Edge>, tile: Float) {
+        let edges = EdgeTable(mesh)
+        let sorted = selected.sorted { ($0.a, $0.b) < ($1.a, $1.b) }
+        rim = sorted.compactMap { edge in
+            guard let use = edges.uses(of: edge).first else { return nil }
+            let face = mesh.faces[use.face]
+            return Rim(from: face[use.corner], to: face[(use.corner + 1) % face.count], owner: use.face)
+        }
+        (self.mesh, self.edges, self.tile) = (mesh, edges, tile)
+        faces = []
+        selectedEdges = selected
+        still = MeshBuilder(mesh)
+    }
+
+    /// The mesh after a pull, and where the selection went.
+    func moved(by offset: SIMD3<Float>) -> (mesh: Mesh, faces: Set<Int>, edges: Set<Edge>) {
+        guard simd_length(offset) > Mesh.weldDistance, !rim.isEmpty || !faces.isEmpty else { return (mesh, faces, selectedEdges) }
+        var pull = Pull(mesh: mesh, edges: edges, offset: offset, tile: tile, builder: still)
+        if faces.isEmpty {
+            for edge in rim { pull.build(edge, continues: true) }
+            return pull.finish(edges: rim)
+        }
+        for edge in rim { pull.trim(edge, avoiding: faces) }
         for edge in rim { pull.build(edge, continues: false) }
-        return pull.finish(moving: selected, into: &self)
+        return pull.finish(faces: faces)
+    }
+}
+
+nonisolated extension Mesh {
+    /// Pulls faces and returns their new numbers.
+    @discardableResult
+    mutating func push(_ selected: Set<Int>, by offset: SIMD3<Float>, tile: Float) -> Set<Int> {
+        let result = MeshPull(self, faces: selected, tile: tile).moved(by: offset)
+        self = result.mesh
+        return result.faces
     }
 
     /// Grows new faces from the outer edges of a surface. Returns the new outer edges.
+    @discardableResult
     mutating func extend(_ selected: Set<Edge>, by offset: SIMD3<Float>, tile: Float) -> Set<Edge> {
-        let distance = simd_length(offset)
-        guard distance > Self.weldDistance else { return selected }
-        let edges = EdgeTable(self)
-        var pull = Pull(mesh: self, edges: edges, offset: offset, distance: distance, tile: tile)
-        var result: Set<Edge> = []
-        for edge in selected.sorted(by: { ($0.a, $0.b) < ($1.a, $1.b) }) {
-            guard let use = edges.uses(of: edge).first else { continue }
-            let face = faces[use.face]
-            let from = face[use.corner], to = face[(use.corner + 1) % face.count]
-            pull.build(Rim(from: from, to: to, owner: use.face), continues: true)
-            result.insert(Edge(pull.moved(from), pull.moved(to)))
-        }
-        return pull.finish(edges: result, into: &self)
+        let result = MeshPull(self, edges: selected, tile: tile).moved(by: offset)
+        self = result.mesh
+        return result.edges
     }
 
     /// The direction that continues the surface past an outer edge.
@@ -60,6 +95,7 @@ private nonisolated struct Rim {
     var owner: Int
 }
 
+/// One step of a pull.
 private nonisolated struct Pull {
     let mesh: Mesh
     let edges: EdgeTable
@@ -67,20 +103,20 @@ private nonisolated struct Pull {
     let distance: Float
     let tile: Float
     let direction: SIMD3<Float>
-    private var vertices: [Vertex]
-    private var added: [Face] = []
-    private var removed: Set<Int> = []
-    private var changed: [Int: Face] = [:]
+    /// Starts with the whole mesh. Its vertices and faces keep their numbers until the end.
+    private var builder: MeshBuilder
     /// Copies of a corner on its way, by row. The last row is where the corner ends up.
     private var copies: [SIMD2<Int>: Int] = [:]
+    private var removed: Set<Int> = []
     /// How much of the way was covered by walls that are now shorter, by edge.
     private var covered: [SIMD2<Int>: Float] = [:]
+    private var walls: [Face] = []
 
-    init(mesh: Mesh, edges: EdgeTable, offset: SIMD3<Float>, distance: Float, tile: Float) {
-        (self.mesh, self.edges, self.offset, self.distance) = (mesh, edges, offset, distance)
+    init(mesh: Mesh, edges: EdgeTable, offset: SIMD3<Float>, tile: Float, builder: MeshBuilder) {
+        (self.mesh, self.edges, self.offset, self.builder) = (mesh, edges, offset, builder)
+        distance = simd_length(offset)
         self.tile = tile > 0 ? tile : distance
         direction = offset / distance
-        vertices = mesh.vertices
     }
 
     private var rows: Int { min(max(Int((distance / tile - 1e-3).rounded(.up)), 1), 512) }
@@ -92,12 +128,11 @@ private nonisolated struct Pull {
         if let known = copies[key] { return known }
         var copy = mesh.vertices[vertex]
         copy.position += row == rows ? offset : direction * (Float(row) * tile)
-        vertices.append(copy)
-        copies[key] = vertices.count - 1
-        return vertices.count - 1
+        copies[key] = builder.add(copy)
+        return copies[key]!
     }
 
-    mutating func moved(_ vertex: Int) -> Int { copy(vertex, row: rows) }
+    private mutating func moved(_ vertex: Int) -> Int { copy(vertex, row: rows) }
 
     /// The wall that starts at an edge and runs along the way: its face, the corner where the edge starts, and its length.
     private func wall(from edge: Rim, along way: SIMD3<Float>, avoiding: Set<Int>) -> (face: Int, corner: Int, length: Float)? {
@@ -131,7 +166,8 @@ private nonisolated struct Pull {
                 shorter.set(FaceCorner.mix(face.corner((wall.corner + 1) % 4), face.corner((wall.corner + 2) % 4), share), at: (wall.corner + 1) % 4)
                 shorter[wall.corner] = moved(edge.to)
                 shorter[(wall.corner + 1) % 4] = moved(edge.from)
-                changed[wall.face] = shorter
+                removed.insert(wall.face)
+                walls.append(shorter)
                 left = 0
             }
         }
@@ -148,7 +184,8 @@ private nonisolated struct Pull {
             // Rows count from the edge, so a wall that was shortened first ends on a row unless tiles have odd sizes.
             guard end > done + Mesh.weldDistance else { continue }
             let share = (end - start) / tile
-            var face = Face(corners: SIMD4(repeating: -1), uv: .zero, sheet: pattern.sheet)
+            var face = Face(corners: SIMD4(repeating: -1), uv: .zero, sheet: pattern.source.sheet)
+            face.bone = pattern.source.bone
             let corners = [
                 (copy(edge.from, row: row), pattern.start.from), (copy(edge.to, row: row), pattern.start.to),
                 (copy(edge.to, row: row + 1), simd_mix(pattern.start.to, pattern.end.to, SIMD2(repeating: share))),
@@ -158,19 +195,19 @@ private nonisolated struct Pull {
                 face[slot] = corner.0
                 face.setUV(corner.1, at: slot)
             }
-            added.append(face)
+            walls.append(face)
         }
     }
 
     private typealias Side = (from: SIMD2<Float>, to: SIMD2<Float>)
 
     /// What one full row shows: the tile of the wall behind the edge, or else the tile of the face that moves.
-    private func pattern(for edge: Rim, continues: Bool) -> (sheet: UUID, start: Side, end: Side) {
+    private func pattern(for edge: Rim, continues: Bool) -> (source: Face, start: Side, end: Side) {
         let source = continues ? sourceBehind(edge) : wall(from: edge, along: -direction, avoiding: [edge.owner])
             .map { (face: $0.face, from: ($0.corner + 1) % 4, to: $0.corner, farFrom: ($0.corner + 2) % 4, farTo: ($0.corner + 3) % 4) }
         if let source {
             let face = mesh.faces[source.face]
-            return (face.sheet, (face.uv(at: source.farFrom), face.uv(at: source.farTo)), (face.uv(at: source.from), face.uv(at: source.to)))
+            return (face, (face.uv(at: source.farFrom), face.uv(at: source.farTo)), (face.uv(at: source.from), face.uv(at: source.to)))
         }
         // Lay the tile onto a wall of full height so that it reads upright.
         let owner = mesh.faces[edge.owner], area = owner.uvBounds
@@ -180,7 +217,7 @@ private nonisolated struct Pull {
             faces: [Face(corners: continues ? SIMD4(1, 0, 3, 2) : SIMD4(0, 1, 2, 3), uv: .zero, sheet: owner.sheet)])
         wall.fitTexture(of: 0, to: area)
         let uv = (0..<4).map { vertex in wall.faces[0].uv(at: wall.faces[0].indices.firstIndex(of: vertex)!) }
-        return (owner.sheet, (uv[0], uv[1]), (uv[3], uv[2]))
+        return (owner, (uv[0], uv[1]), (uv[3], uv[2]))
     }
 
     /// The face that an edge belongs to, when it runs straight on in the direction of the pull.
@@ -196,56 +233,28 @@ private nonisolated struct Pull {
 
     // MARK: Putting it together
 
-    private mutating func assemble(moving selected: Set<Int>, into mesh: inout Mesh) -> (faces: [Int?], vertices: [Int]) {
-        var kept: [Face] = [], oldFaces: [Int] = []
-        for (index, face) in self.mesh.faces.enumerated() where !removed.contains(index) && !selected.contains(index) {
-            kept.append(changed[index] ?? face)
-            oldFaces.append(index)
-        }
-        var builder = MeshBuilder(Mesh(vertices: self.mesh.vertices, faces: kept))
-        var map: [Int] = []
-        for (index, vertex) in vertices.enumerated() {
-            // Corners that were there before keep their number, even when two of them share a place.
-            map.append(index < self.mesh.vertices.count ? index : builder.vertex(vertex))
-        }
-        func placed(_ face: Face) -> Face {
-            var face = face
-            for corner in 0..<face.count { face[corner] = map[face[corner]] }
-            return face
-        }
-        // Walls that were shortened still point at copies.
-        for (slot, index) in oldFaces.enumerated() where changed[index] != nil {
-            builder.drop(slot)
-        }
-        var numbers = [Int?](repeating: nil, count: self.mesh.faces.count)
-        for (slot, index) in oldFaces.enumerated() where changed[index] == nil { numbers[index] = slot }
-        for (index, face) in changed.sorted(by: { $0.key < $1.key }) where !removed.contains(index) { numbers[index] = builder.add(placed(face), meeting: .join) }
-        for face in added { builder.add(placed(face), meeting: .join) }
+    mutating func finish(faces selected: Set<Int>) -> (mesh: Mesh, faces: Set<Int>, edges: Set<Edge>) {
+        // What moves has to be out of the way first, or it would meet itself.
+        for face in removed.union(selected) { builder.drop(face) }
+        for wall in walls { builder.add(wall, meeting: .join) }
+        var numbers: [Int] = []
         for index in selected.sorted() {
-            var face = self.mesh.faces[index]
+            var face = mesh.faces[index]
             for corner in 0..<face.count { face[corner] = moved(face[corner]) }
-            // Corners inside the selection were not copied yet.
-            while map.count < vertices.count { map.append(builder.vertex(vertices[map.count])) }
-            numbers[index] = builder.add(placed(face), meeting: .join)
+            if let number = builder.add(face, meeting: .join) { numbers.append(number) }
         }
-        let final = builder.faceMap
-        mesh = builder.mesh
-        return (numbers.map { $0.flatMap { final[$0] } }, map)
+        return (builder.mesh, builder.numbers(of: numbers), [])
     }
 
-    mutating func finish(moving selected: Set<Int>, into mesh: inout Mesh) -> Set<Int> {
-        let map = assemble(moving: selected, into: &mesh).faces
-        return Set(selected.compactMap { map[$0] })
-    }
-
-    mutating func finish(edges: Set<Edge>, into mesh: inout Mesh) -> Set<Edge> {
-        let places = edges.map { (vertices[$0.a].position, vertices[$0.b].position) }
-        _ = assemble(moving: [], into: &mesh)
-        var points = PointIndex(capacity: mesh.vertices.count)
-        for (index, vertex) in mesh.vertices.enumerated() { points.insert(index, at: vertex.position) }
-        return Set(places.compactMap { a, b in
-            guard let a = points.find(a), let b = points.find(b), a != b else { return nil }
+    mutating func finish(edges rim: [Rim]) -> (mesh: Mesh, faces: Set<Int>, edges: Set<Edge>) {
+        for wall in walls { builder.add(wall, meeting: .join) }
+        let ends = rim.map { (builder.vertices[moved($0.from)].position, builder.vertices[moved($0.to)].position) }
+        let mesh = builder.mesh
+        // Numbers may have changed at the end, but places have not.
+        let points = MeshBuilder(Mesh(vertices: mesh.vertices, faces: []))
+        return (mesh, [], Set(ends.compactMap { a, b in
+            guard let a = points.vertex(at: a), let b = points.vertex(at: b), a != b else { return nil }
             return Edge(a, b)
-        })
+        }))
     }
 }

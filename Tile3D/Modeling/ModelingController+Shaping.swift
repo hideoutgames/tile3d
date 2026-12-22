@@ -36,11 +36,15 @@ extension ModelingController {
     func beginShaping(_ handle: TransformGizmo.Handle, _ gizmo: TransformGizmo, _ touch: CanvasTouch) {
         guard let mesh = editor.activeLayer?.mesh else { return }
         editor.beginChange()
+        currentMove = .identity
         if case .pull(let index) = handle {
-            stroke = .pull(index, gizmo, start: touch.ray, base: mesh, kept: selection)
+            stroke = .pull(index, gizmo, start: touch.ray, meshPull(mesh))
         } else {
             let points = selectedVertices(in: mesh)
-            stroke = .gizmo(handle, gizmo, start: touch.ray, base: mesh, points: points.sorted(), faces: mesh.faces(using: points))
+            var faces = mesh.faces(using: points)
+            // Tiles that move or turn as a whole keep their shape.
+            if case .stretch = handle {} else { faces.removeAll { mesh.faces[$0].indices.allSatisfy(points.contains) } }
+            stroke = .gizmo(handle, gizmo, start: touch.ray, base: mesh, points: points.sorted(), faces: faces)
         }
     }
 
@@ -78,28 +82,29 @@ extension ModelingController {
 
     // MARK: Pulling
 
-    func pull(_ index: Int, _ gizmo: TransformGizmo, from start: Ray, base: Mesh, kept: ModelSelection, _ touch: CanvasTouch) {
+    func drag(_ pull: MeshPull, _ index: Int, _ gizmo: TransformGizmo, from start: Ray, _ touch: CanvasTouch) {
         let distance = settled(gizmo.distance(ofPull: index, from: start, to: touch.ray)), offset = gizmo.pulls[index] * distance
-        pull(base, kept, by: offset)
+        guard offset != currentMove.translation else { return }
+        apply(pull, by: offset)
         currentMove = simd_float4x4(translation: offset)
         dragLabel = pixels(distance)
     }
 
-    private func pull(_ base: Mesh, _ kept: ModelSelection, by offset: SIMD3<Float>) {
-        var mesh = base, next = kept
-        if !kept.faces.isEmpty {
-            next.faces = mesh.push(kept.faces, by: offset, tile: tileLength)
-        } else {
-            next.edges = mesh.extend(kept.edges, by: offset, tile: tileLength)
-        }
-        editor.changeMesh { $0 = mesh }
-        selection = next
+    private func meshPull(_ mesh: Mesh) -> MeshPull {
+        selection.faces.isEmpty
+            ? MeshPull(mesh, edges: selection.edges, tile: tileLength) : MeshPull(mesh, faces: selection.faces, tile: tileLength)
+    }
+
+    private func apply(_ pull: MeshPull, by offset: SIMD3<Float>) {
+        let result = pull.moved(by: offset)
+        editor.changeMesh { $0 = result.mesh }
+        selection = ModelSelection(faces: result.faces, edges: result.edges)
     }
 
     /// Pulls the selection out by one tile.
     func extrude() {
         guard let direction = gizmo?.pulls.first, let mesh = editor.activeLayer?.mesh else { return }
-        inOneStep { pull(mesh, selection, by: direction * tileLength) }
+        inOneStep { apply(meshPull(mesh), by: direction * tileLength) }
     }
 
     /// Snaps a distance, and holds on to whole tiles a little longer than to other steps.
@@ -116,7 +121,6 @@ extension ModelingController {
 
     func finishShaping() {
         if case .gizmo = stroke { weldSelection() }
-        remember(selection)
         isSelectionUsed = true
         if let move = repeatableMove { repeatableMove = currentMove * move }
         currentMove = .identity
@@ -129,7 +133,7 @@ extension ModelingController {
         editor.beginChange()
         body()
         editor.endChange()
-        remember(selection)
+        remember()
         isSelectionUsed = true
     }
 
@@ -174,7 +178,7 @@ extension ModelingController {
     func flipSelection() {
         let faces = selection.faces
         editor.changeMesh { $0.flip(faces) }
-        remember(selection)
+        remember()
     }
 
     /// Mirrors the selected tiles across an axis through their middle.
@@ -235,10 +239,13 @@ extension ModelingController {
 
     // MARK: Edges
 
+    /// Selected edges with a tile on one side only. Stays the same during a stroke, when nobody can use it.
     private var borderEdges: [Edge] {
         guard let mesh = editor.activeLayer?.mesh, elementKind == .edge, selection.edges.count < 512 else { return [] }
+        if isDrawing { return cache.borderEdges }
         let table = cache.edgeTable(of: mesh)
-        return selection.edges.filter { table.uses(of: $0).count == 1 }
+        cache.borderEdges = selection.edges.filter { table.uses(of: $0).count == 1 }
+        return cache.borderEdges
     }
 
     var canFill: Bool { !borderEdges.isEmpty }

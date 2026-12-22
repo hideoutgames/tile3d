@@ -16,8 +16,14 @@ final class ProjectDocument {
 
 /// What gets written to disk.
 nonisolated struct SavedProject: Sendable {
+    enum Preview {
+        /// Keeps the picture that is on disk already.
+        case same
+        case new(PixelImage?)
+    }
+
     var project: Project
-    var preview: PixelImage?
+    var preview: Preview
 }
 
 /// The folder that a project is saved as: a JSON file, one PNG per pixel layer and a preview picture.
@@ -27,6 +33,10 @@ nonisolated enum ProjectPackage {
     static let previewFile = "Preview.png"
 
     static func write(_ project: Project, preview: PixelImage? = nil) throws -> FileWrapper {
+        try write(project, picture: preview?.pngData)
+    }
+
+    static func write(_ project: Project, picture: Data?) throws -> FileWrapper {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         var images: [String: FileWrapper] = [:]
@@ -37,7 +47,7 @@ nonisolated enum ProjectPackage {
             projectFile: FileWrapper(regularFileWithContents: try encoder.encode(project)),
             imagesFolder: FileWrapper(directoryWithFileWrappers: images)
         ]
-        if let preview { files[previewFile] = FileWrapper(regularFileWithContents: preview.pngData) }
+        if let picture { files[previewFile] = FileWrapper(regularFileWithContents: picture) }
         return FileWrapper(directoryWithFileWrappers: files)
     }
 
@@ -46,7 +56,6 @@ nonisolated enum ProjectPackage {
             throw CocoaError(.fileReadCorruptFile)
         }
         var project = try JSONDecoder().decode(Project.self, from: data)
-        guard project.version <= Project.currentVersion else { throw CocoaError(.fileReadUnknown) }
         let images = wrapper.fileWrappers?[imagesFolder]?.fileWrappers ?? [:]
         for sheet in project.sheets.indices {
             let size = project.sheets[sheet]

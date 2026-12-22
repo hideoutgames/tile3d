@@ -73,6 +73,10 @@ struct SceneFrame {
     /// Model space matrices per bone, in skeleton order. Nil at rest.
     var bones: [simd_float4x4]?
     var layerTransforms: [UUID: simd_float4x4] = [:]
+    /// How other objects than the active one are posed. Those without an entry are at rest.
+    var objectPoses: [UUID: (TrackTarget) -> Pose] = [:]
+    /// Shows whole objects somewhere else while they are being dragged.
+    var objectTransforms: [UUID: simd_float4x4] = [:]
     /// Layers other than these are dimmed when set.
     var focusedLayer: UUID?
     /// How strongly the edges of tiles are drawn, from 0 to 1.

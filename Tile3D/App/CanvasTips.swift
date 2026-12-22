@@ -55,7 +55,7 @@ private struct Watcher: View {
 }
 
 private struct TurnTip: Tip {
-    var title: Text { Text("Drag to turn") }
+    var title: Text { CanvasSettings.shared.drawsWithFinger ? Text("Turn with two fingers") : Text("Drag to turn") }
     var image: Image? { Image(systemName: "rotate.3d") }
     var options: [any TipOption] { MaxDisplayCount(1) }
 }
@@ -70,7 +70,7 @@ private struct ZoomTip: Tip {
 private struct StrokeTip: Tip {
     @Parameter static var tiles: Int = 0
 
-    var title: Text { Text("Press, then drag to draw") }
+    var title: Text { CanvasSettings.shared.drawsWithFinger ? Text("Drag to draw") : Text("Press, then drag to draw") }
     var image: Image? { Image(systemName: "hand.draw") }
     var options: [any TipOption] { MaxDisplayCount(1) }
     var rules: [Rule] { #Rule(Self.$tiles) { $0 >= 4 } }

@@ -65,9 +65,10 @@ final class ProjectStore {
 
     // MARK: Changes
 
-    func create(_ project: Project, name: String) throws -> ProjectItem {
+    /// A picture that is known already is saved right away. Projects that nobody changes would never get one otherwise.
+    func create(_ project: Project, name: String, preview: PixelImage? = nil) throws -> ProjectItem {
         let url = freeURL(for: name)
-        try ProjectPackage.write(project).write(to: url, options: .atomic, originalContentsURL: nil)
+        try ProjectPackage.write(project, preview: preview).write(to: url, options: .atomic, originalContentsURL: nil)
         return insert(url)
     }
 
@@ -188,11 +189,18 @@ final class ProjectStore {
         if picture.date != item.modified {
             picture.date = item.modified
             Task {
-                guard let image = await Self.loadPicture(item.url) else { return }
-                picture.image = image
+                var image = await Self.loadPicture(item.url)
+                if image == nil { image = await Self.drawPicture(item.url) }
+                if let image { picture.image = image }
             }
         }
         return picture.image
+    }
+
+    /// For projects that were saved without a picture.
+    private static func drawPicture(_ url: URL) async -> UIImage? {
+        guard let project = try? await ProjectPackage.load(url), !project.isEmpty else { return nil }
+        return Renderer.thumbnail(of: project).map { UIImage(cgImage: $0.cgImage) }
     }
 
     @concurrent private nonisolated static func loadPicture(_ url: URL) async -> UIImage? {

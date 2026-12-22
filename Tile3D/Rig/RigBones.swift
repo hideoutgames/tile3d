@@ -162,10 +162,10 @@ extension RigController {
         }
         var added: Int?
         let mirrors = editsBothSides
-        // The first bone decides where the middle of the body is.
-        let center = skeleton.isEmpty ? ModelShape(riggedMeshes, facing: .front)?.place(.zero).x : skeleton.center
+        // The first bone decides how the body stands and where its middle is.
+        let shape = skeleton.isEmpty ? ModelShape(riggedMeshes, facing: .along(riggedMeshes)) : nil
         change { project in
-            project.skeleton.center = center
+            if let shape { (project.skeleton.facing, project.skeleton.center) = (shape.facing, shape.center) }
             added = project.skeleton.add(parent: parent, head: head, tail: position)
             if mirrors, let added { project.skeleton.mirror(added) }
         }
@@ -247,16 +247,17 @@ extension RigController {
     }
 
     func continueMove(_ move: JointMove, _ touch: CanvasTouch) {
-        let step = snapStep, axis = move.skeleton.facing.mirrorAxis
+        let step = snapStep
         var offset = move.gizmo.change(move.handle, from: move.start, to: touch.ray, camera: touch.camera, step: step).translation
         // A spine that belongs to both sides stays between them.
-        if editsBothSides, move.joints.values.allSatisfy(move.skeleton.isInMiddle) { offset[axis] = 0 }
+        let isCentered = editsBothSides && move.joints.values.allSatisfy(move.skeleton.isInMiddle)
+        if isCentered { offset = offset.across(move.skeleton.facing.side) }
         let isSingle = selection?.part != .whole
         var places = move.joints.mapValues { position in
             var next = position + offset
             // A single joint lands on the grid, but only along the directions it moves in.
             for axis in 0..<3 where isSingle && step > 0 && offset[axis] != 0 { next[axis] = (next[axis] / step).rounded() * step }
-            return next
+            return isCentered ? move.skeleton.centered(next) : next
         }
         let middle = move.skeleton.middle
         for (joint, twin) in move.twins { places[twin] = move.skeleton.mirrored(places[joint]!, middle: middle) }

@@ -598,6 +598,35 @@ struct RigControllerTests {
         grouped(editor) { rig.setWeightStyle(.rigid) }
         try await finishWeights(editor)
         #expect(!editor.project.keepsWeights && editor.project.layers[0].mesh.faces.map(\.bone) != painted)
+        // Nobody can work out again what was painted by hand, so undo has to bring it back.
+        editor.undo()
+        try await finishWeights(editor)
+        #expect(editor.project.keepsWeights && editor.project.layers[0].mesh.faces.map(\.bone) == painted)
+    }
+
+    @Test func undoBringsBackTheWeightsOfAMovedJoint() async throws {
+        let editor = makeEditor(Figure.project(rows: 6)), rig = editor.rigging!
+        grouped(editor) { rig.fit(.person) }
+        try await finishWeights(editor)
+        let before = editor.project.layers[0].mesh.faces.map(\.bone)
+        func elbow() -> SIMD3<Float> { editor.project.skeleton.bones.first { $0.name == "Forearm.L" }!.head / Figure.pixel }
+        let start = elbow()
+        grouped(editor) {
+            rig.beginStroke(touch(start, editor))
+            rig.moveStroke(touch(start + SIMD3(0, 4, 0), editor))
+            rig.endStroke()
+        }
+        try await finishWeights(editor)
+        #expect(elbow().y > start.y + 3)
+        let moved = editor.project.layers[0].mesh.faces.map(\.bone)
+        #expect(moved != before)
+        editor.undo()
+        try await finishWeights(editor)
+        #expect(elbow() == start)
+        #expect(editor.project.layers[0].mesh.faces.map(\.bone) == before)
+        editor.redo()
+        try await finishWeights(editor)
+        #expect(editor.project.layers[0].mesh.faces.map(\.bone) == moved)
     }
 
     @Test func bothSidesMoveTogether() async throws {

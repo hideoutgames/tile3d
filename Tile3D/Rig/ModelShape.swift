@@ -144,6 +144,9 @@ nonisolated struct ModelShape: Sendable {
 
     // MARK: Reading
 
+    /// Where the plane between left and right is, the way a skeleton keeps it.
+    var center: Float { dot(origin, facing.side) }
+
     /// Takes a place found here back to the model.
     func place(_ point: SIMD3<Float>) -> SIMD3<Float> { facing.turn.act(point) + origin }
 
@@ -214,5 +217,28 @@ nonisolated struct ModelShape: Sendable {
             result[min(Int((point.place[axis] - low) / step), count - 1)].places.append(point.place)
         }
         return result
+    }
+}
+
+nonisolated extension Facing {
+    /// The upright direction that the walls of a model look in, at most an eighth of a turn away from the front.
+    /// Models are built from blocks, so this tells how far one was turned after it was built.
+    static func along(_ meshes: [Mesh]) -> Facing {
+        var sum = SIMD2<Float>.zero, total: Float = 0
+        for mesh in meshes {
+            for face in mesh.faces {
+                let points = face.indices.map(mesh.position), across = cross(points[2] - points[0], points[points.count - 1] - points[1])
+                let size = simd_length(SIMD2(across.x, across.z))
+                guard size > 1e-9 else { continue }
+                // Four times the angle is the same for all four walls of a block.
+                let angle = atan2(across.x, across.z) * 4
+                sum += SIMD2(cos(angle), sin(angle)) * size
+                total += size
+            }
+        }
+        // Something round looks everywhere.
+        guard simd_length(sum) > total * 0.4 else { return .front }
+        let yaw = atan2(sum.y, sum.x) / 4
+        return abs(yaw) < 0.01 ? .front : Facing(forward: SIMD3(sin(yaw), 0, cos(yaw)))
     }
 }

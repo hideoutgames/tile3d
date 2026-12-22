@@ -7,12 +7,16 @@ struct EditorView: View {
     let share: URL
     let close: () -> Void
     @State private var width: CGFloat = 1200
-    @State private var showsLayers = false
-    @State private var showsLibrary = false
+    @State private var modePanel: CGRect?
+    @Bindable private var settings = CanvasSettings.shared
     @State private var isSavingTemplate = false
     @State private var templateName = ""
     @State private var showsOptions = false
     @Environment(\.preferredPencilDoubleTapAction) private var pencilTap
+
+    init(editor: Editor, share: URL, close: @escaping () -> Void) {
+        (self.editor, self.share, self.close) = (editor, share, close)
+    }
 
     /// Without room for everything in one row, the modes get a row of their own.
     private var isNarrow: Bool { width < 1000 }
@@ -32,17 +36,21 @@ struct EditorView: View {
                         .padding(.bottom, Metrics.margin)
                         .padding(.top, isNarrow ? 66 : 8)
                     if !showsFlatSheet { CanvasNavigator(editor: editor).padding(Metrics.margin) }
+                    SidePanels(editor: editor, modePanel: modePanel)
+                        .padding(.horizontal, Metrics.margin)
+                        .padding(.top, isNarrow ? 66 : 8)
+                        .padding(.bottom, panelsBottom)
                     if editor.mode == .model { CanvasTips(editor: editor).padding(.bottom, 84).frame(maxHeight: .infinity, alignment: .bottom) }
                 }
                 .transition(.opacity)
+                .onPreferenceChange(ModePanelFrame.self) { frame in MainActor.assumeIsolated { modePanel = frame } }
             }
         }
-        // Naming something must not push the tools around.
-        .ignoresSafeArea(.keyboard)
         .overlay(alignment: .top) {
             if isNarrow, !editor.hidesTools { modePicker.padding(.top, 8) }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .background { KeyboardGuard { editor.keyboardEdge = $0 } }
         .overlay(alignment: .top) { CanvasLabel(editor: editor).padding(.top, isNarrow ? 70 : 12) }
         .toolbar { toolbar }
         .toolbarRole(.editor)
@@ -80,6 +88,11 @@ struct EditorView: View {
         } catch {
             editor.notice = Editor.Notice(text: "Could Not Save", symbol: "exclamationmark.triangle")
         }
+    }
+
+    /// Side panels end above the view compass, or above the small picture in Pixel mode.
+    private var panelsBottom: CGFloat {
+        editor.mode == .pixel ? PixelStage.cornerSize.height + Metrics.margin + 12 : 116 + (editor.canvasController?.bottomInset ?? 0)
     }
 
     private var showsFlatSheet: Bool { editor.mode == .pixel && !editor.pixels.paintsOnModel }
@@ -124,13 +137,9 @@ struct EditorView: View {
         }
         ToolbarSpacer(.fixed, placement: .topBarTrailing)
         ToolbarItemGroup(placement: .topBarTrailing) {
-            Button("Layers", systemImage: "square.3.layers.3d") { showsLayers.toggle() }
-                .popover(isPresented: $showsLayers) {
-                    if editor.mode == .pixel { PixelLayersView(editor: editor) } else { LayersView(editor: editor) }
-                }
+            Toggle("Layers", systemImage: "square.3.layers.3d", isOn: $settings.showsLayers)
             if editor.mode == .model {
-                Button("Library", systemImage: "shippingbox") { showsLibrary.toggle() }
-                    .popover(isPresented: $showsLibrary) { LibraryView(editor: editor) { showsLibrary = false } }
+                Toggle("Library", systemImage: "shippingbox", isOn: $settings.showsLibrary)
             }
             Button("View", systemImage: "slider.horizontal.3") { showsOptions.toggle() }
                 .popover(isPresented: $showsOptions) { ViewOptions(editor: editor) { setToolsHidden(true) } }

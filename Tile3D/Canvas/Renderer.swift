@@ -129,7 +129,7 @@ final class Renderer {
 
     private var meshes: [UUID: (key: MeshKey, mesh: SceneMesh?)] = [:]
     private var textures: [UUID: CachedTexture] = [:]
-    private var joints = Listed<Int>()
+    private var bones: [UUID: Listed<Int>] = [:]
     private var surfaces = Listed<ListedSheet>()
     private var holes = Listed<ListedSheet>()
 
@@ -146,9 +146,11 @@ final class Renderer {
 
     /// One layer the way it is drawn in this image.
     fileprivate struct Part {
-        var layer: Int
         var mesh: SceneMesh
+        var revision = Revision()
         var uniforms: MeshUniforms
+        /// Where the joints of its object begin.
+        var firstJoint = 0
     }
 
     /// A scene that is ready to be drawn, whole or in pieces.
@@ -177,26 +179,30 @@ final class Renderer {
         let project = frame.project
         for sheet in project.sheets { update(sheet, commands: commands) }
         prune(project)
-        self.joints.update(project.skeleton.bones.map(\.id))
         surfaces.update(project.sheets.compactMap { sheet in textures[sheet.id].map { ListedSheet(id: sheet.id, revision: $0.surfaces) } })
         holes.update(project.sheets.compactMap { sheet in textures[sheet.id].map { ListedSheet(id: sheet.id, revision: $0.holes) } })
 
-        let joints = frame.bones ?? project.skeleton.bones.map { _ in .identity }
-        guard let jointPlace = memory.store(joints.isEmpty ? [.identity] : joints) else { return nil }
-        let weightJoint = project.skeleton.index(of: frame.overlay.weightBone).map { Int32($0) } ?? -1
-        var parts: [Part] = [], bounds = Bounds(), rest = Bounds()
-        for (index, layer) in project.layers.enumerated() where layer.isVisible {
-            guard let mesh = mesh(for: layer, in: project) else { continue }
-            var uniforms = MeshUniforms(transform: frame.layerTransforms[layer.id] ?? .identity, weightJoint: weightJoint)
-            uniforms.hasJoints = mesh.hasJoints ? 1 : 0
-            // Where two layers have the same surface, the upper one shows.
-            uniforms.depthBias = Float(index) / Float(project.layers.count) * 0.0015
-            if let focused = frame.focusedLayer, focused != layer.id { uniforms.opacity = 0.35 }
-            if frame.edgeOpacity > 0 { uniforms.edgeColor = frame.colors.label.opacity(frame.edgeOpacity) }
-            bounds.add(mesh.bounds(moved: uniforms.transform, joints: joints))
-            rest.add(mesh.rest)
-            parts.append(Part(layer: index, mesh: mesh, uniforms: uniforms))
+        let bodies = frame.bodies, count = bodies.reduce(0) { $0 + $1.layers.count }
+        var parts: [Part] = [], joints: [simd_float4x4] = [], bounds = Bounds(), rest = Bounds(), number: Float = 0
+        parts.reserveCapacity(count)
+        for body in bodies {
+            let weightJoint = frame.overlay.weightBone.flatMap { body.object == project.activeObjectID ? body.bones.firstIndex(of: $0) : nil }
+            for layer in body.layers {
+                // Where two layers have the same surface, the upper one shows.
+                number += 1
+                guard let mesh = mesh(for: layer, of: body, in: project) else { continue }
+                var uniforms = MeshUniforms(transform: body.moves[layer.id] ?? .identity, weightJoint: Int32(weightJoint ?? -1))
+                uniforms.hasJoints = mesh.hasJoints ? 1 : 0
+                uniforms.depthBias = number * max(0.0015 / Float(count), 2.5e-5)
+                if let focused = frame.focusedLayer, focused != layer.id { uniforms.opacity = 0.35 }
+                if frame.edgeOpacity > 0 { uniforms.edgeColor = frame.colors.label.opacity(frame.edgeOpacity) }
+                bounds.add(mesh.bounds(moved: uniforms.transform, joints: body.joints))
+                rest.add(mesh.rest)
+                parts.append(Part(mesh: mesh, revision: layer.mesh.revision, uniforms: uniforms, firstJoint: joints.count))
+            }
+            joints += body.joints
         }
+        guard let jointPlace = memory.store(joints.isEmpty ? [.identity] : joints) else { return nil }
 
         let window = frame.window ?? SceneWindow(aspect: Float(width) / Float(max(height, 1)))
         let mapWindow = window.expanded(by: mapMargin), mapSize = SIMD2(Float(width), Float(height)) * mapScale * (1 + 2 * mapMargin)
@@ -214,7 +220,7 @@ final class Renderer {
             && (frame.camera.isOrthographic ? frame.camera.back.y > 0.02 : frame.camera.position.y > ground)
         for index in scene.parts.indices { scene.parts[index].uniforms.isGrounded = 1 }
         let key = SolidKey(
-            parts: scene.parts.map { .init(mesh: project.layers[$0.layer].mesh.revision, matrix: $0.uniforms.transform) },
+            parts: scene.parts.map { .init(mesh: $0.revision, matrix: $0.uniforms.transform) },
             joints: scene.parts.contains { $0.mesh.hasJoints } ? joints : [],
             sheets: holes.revision, light: frame.light, bounds: bounds, ground: ground)
         shadows.update(for: key, size: shadowSize, commands: commands) { drawShape(of: scene, on: $0, tiles: $1, cutouts: $2) }
@@ -326,7 +332,7 @@ final class Renderer {
     }
 
     private func drawSolid(_ part: Part, _ scene: Scene, lineScale: Float, on encoder: MTLRenderCommandEncoder) {
-        bind(part.mesh, joints: scene.jointPlace, on: encoder)
+        bind(part, joints: scene.jointPlace, on: encoder)
         var uniforms = part.uniforms
         uniforms.edgeWidth = lineScale * 0.5
         encoder.setDepthStencilState(pipelines.depthWrite)
@@ -351,16 +357,17 @@ final class Renderer {
     /// Only the shape of the model, for the maps that light needs.
     private func drawShape(of scene: Scene, on encoder: MTLRenderCommandEncoder, tiles: MTLRenderPipelineState, cutouts: MTLRenderPipelineState) {
         for part in scene.parts {
-            bind(part.mesh, joints: scene.jointPlace, on: encoder)
+            bind(part, joints: scene.jointPlace, on: encoder)
             var uniforms = part.uniforms
             draw(part.mesh, \.solid, &uniforms, tiles, on: encoder)
             draw(part.mesh, \.cutouts, &uniforms, cutouts, on: encoder)
         }
     }
 
-    private func bind(_ mesh: SceneMesh, joints: FrameMemory.Place, on encoder: MTLRenderCommandEncoder) {
+    private func bind(_ part: Part, joints: FrameMemory.Place, on encoder: MTLRenderCommandEncoder) {
+        let mesh = part.mesh
         encoder.setVertexBuffer(mesh.points, offset: 0, index: 0)
-        encoder.setVertexBuffer(joints.buffer, offset: joints.offset, index: 3)
+        encoder.setVertexBuffer(joints.buffer, offset: joints.offset + (mesh.hasJoints ? part.firstJoint : 0) * MemoryLayout<simd_float4x4>.stride, index: 3)
         // Nothing reads these without joints, but something has to be there.
         encoder.setVertexBuffer(mesh.influences ?? mesh.corners, offset: 0, index: 4)
         encoder.setVertexBuffer(mesh.corners, offset: 0, index: 5)
@@ -390,7 +397,7 @@ final class Renderer {
         let overlay = scene.frame.overlay
         guard let preview = overlay.preview,
               let mesh = SceneMesh(preview, joints: [:], sheets: sheetTextures(of: scene.frame.project), memory: memory) else { return }
-        let part = Part(layer: 0, mesh: mesh, uniforms: MeshUniforms(opacity: overlay.previewOpacity, depthBias: 0.003))
+        let part = Part(mesh: mesh, uniforms: MeshUniforms(opacity: overlay.previewOpacity, depthBias: 0.003))
         drawSolid(part, scene, lineScale: lineScale, on: encoder)
         draw(mesh.glass.map { (0, $0) }, [part], joints: scene.jointPlace, lineScale: lineScale, on: encoder)
         mesh.buffers.forEach(memory.retire)
@@ -404,7 +411,7 @@ final class Renderer {
         var faces: [(part: Int, face: SceneMesh.GlassFace, depth: Float)] = []
         for (index, part) in scene.parts.enumerated() {
             for face in part.mesh.glass {
-                let center = part.uniforms.transform.transform(point: face.joint.map { scene.joints[$0].transform(point: face.center) } ?? face.center)
+                let center = part.uniforms.transform.transform(point: face.joint.map { scene.joints[part.firstJoint + $0].transform(point: face.center) } ?? face.center)
                 faces.append((index, face, camera.isOrthographic ? dot(center, camera.back) : -simd_distance(center, camera.position)))
             }
         }
@@ -438,7 +445,7 @@ final class Renderer {
             var uniforms = part.uniforms
             uniforms.edgeWidth = lineScale * 0.5
             uniforms.tileSize = Float(sheet.tileSize)
-            bind(part.mesh, joints: joints, on: encoder)
+            bind(part, joints: joints, on: encoder)
             encoder.setVertexBytes(&uniforms, length: MemoryLayout<MeshUniforms>.stride, index: 2)
             encoder.setFragmentBytes(&uniforms, length: MemoryLayout<MeshUniforms>.stride, index: 2)
             encoder.setFragmentTexture(glass, index: 0)
@@ -582,10 +589,11 @@ final class Renderer {
         project.sheets.compactMap { sheet in textures[sheet.id].map { (sheet.id, $0.texture) } }
     }
 
-    private func mesh(for layer: ModelLayer, in project: Project) -> SceneMesh? {
-        let key = MeshKey(mesh: layer.mesh.revision, joints: joints.revision, sheets: surfaces.revision), cached = meshes[layer.id]
+    private func mesh(for layer: ModelLayer, of body: SceneBody, in project: Project) -> SceneMesh? {
+        bones[body.object, default: Listed()].update(body.bones)
+        let key = MeshKey(mesh: layer.mesh.revision, joints: bones[body.object]!.revision, sheets: surfaces.revision), cached = meshes[layer.id]
         if let cached, cached.key == key { return cached.mesh }
-        let numbers = Dictionary(uniqueKeysWithValues: joints.elements.enumerated().map { (Int32($1), UInt16($0)) })
+        let numbers = Dictionary(uniqueKeysWithValues: body.bones.enumerated().map { (Int32($1), UInt16($0)) })
         let old = cached.flatMap { $0.key.joints == key.joints && $0.key.sheets == key.sheets ? $0.mesh : nil }
         let mesh = SceneMesh(layer.mesh, joints: numbers, sheets: sheetTextures(of: project), memory: memory, after: old)
         meshes[layer.id] = (key, mesh)
@@ -615,9 +623,13 @@ final class Renderer {
     }
 
     private func prune(_ project: Project) {
-        if meshes.count > project.layers.count {
-            let live = Set(project.layers.map(\.id))
+        if meshes.count > project.objects.reduce(0, { $0 + $1.layers.count }) {
+            let live = Set(project.objects.flatMap { $0.layers.map(\.id) })
             meshes = meshes.filter { live.contains($0.key) }
+        }
+        if bones.count > project.objects.count {
+            let live = Set(project.objects.map(\.id))
+            bones = bones.filter { live.contains($0.key) }
         }
         if textures.count > project.sheets.count {
             let live = Set(project.sheets.map(\.id))

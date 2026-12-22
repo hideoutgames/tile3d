@@ -12,6 +12,7 @@ struct RootView: View {
 
     var body: some View {
         HomeView(namespace: namespace, open: open, openFile: { open(ProjectStore.shared.add($0)) })
+            .environment(\.isCovered, session != nil)
             .fullScreenCover(item: $session) { session in
                 EditorScreen(session: session, close: close)
                     .navigationTransition(.zoom(sourceID: session.source, in: namespace))
@@ -22,7 +23,8 @@ struct RootView: View {
             .onChange(of: session) { old, _ in old?.close() }
             .onOpenURL { url in
                 close()
-                open(ProjectStore.shared.add(url))
+                // The main menu turns pictures into new projects.
+                if !url.isPicture { open(ProjectStore.shared.add(url)) }
             }
             .alert("The project can’t be opened.", isPresented: $failed) {}
             .task {
@@ -54,6 +56,11 @@ struct RootView: View {
         session = nil
         last = nil
     }
+}
+
+extension EnvironmentValues {
+    /// Whether an open project hides the main menu. The menu stays alive below it, so it has to stop moving by itself.
+    @Entry var isCovered = false
 }
 
 /// The editor with its bar at the top.

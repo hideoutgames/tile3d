@@ -126,22 +126,27 @@ nonisolated extension Skeleton {
         return add(parent: id, head: bone.tail, tail: bone.tail + (bone.tail - bone.head))
     }
 
-    /// Where the plane between left and right stands, along the axis across the model.
+    /// How far the plane between left and right is away from the middle of the scene, toward the left side of the model.
     var middle: Float {
         if let center { return center }
-        let axis = facing.mirrorAxis
+        let side = facing.side
         let pairs = bones.compactMap { bone -> Float? in
             guard BoneSide(name: bone.name) == .left, let other = bones.first(where: { $0.name == BoneSide.swapped(bone.name) }) else { return nil }
-            return (bone.head[axis] + other.head[axis]) / 2
+            return dot(bone.head + other.head, side) / 2
         }
         return pairs.isEmpty ? 0 : pairs.reduce(0, +) / Float(pairs.count)
     }
 
     /// The same place on the other side of the model.
     func mirrored(_ point: SIMD3<Float>, middle: Float? = nil) -> SIMD3<Float> {
-        var result = point
-        result[facing.mirrorAxis] = 2 * (middle ?? self.middle) - point[facing.mirrorAxis]
-        return result
+        let side = facing.side
+        return point + side * (2 * ((middle ?? self.middle) - dot(point, side)))
+    }
+
+    /// The closest place between left and right.
+    func centered(_ point: SIMD3<Float>) -> SIMD3<Float> {
+        let side = facing.side
+        return point + side * (middle - dot(point, side))
     }
 
     /// The joint on the other side that belongs to this one, if both sides look the same right now.

@@ -44,6 +44,12 @@ enum ModelTool: Hashable {
 
     var isShape: Bool { self == .block || solid != nil }
 
+    /// Tools that put something on the plane that is drawn on.
+    var places: Bool {
+        if case .draw = self { return true }
+        return isShape
+    }
+
     /// Tools that belong together share one place in the palette. Shapes have a gallery of their own.
     static func groups(shape: ModelTool) -> [[ModelTool]] {
         [

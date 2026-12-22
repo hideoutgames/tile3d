@@ -38,6 +38,26 @@ struct BrushRing {
     var reached: [SIMD3<Float>] = []
 }
 
+/// The bones that weights were worked out for.
+struct SolvedWeights {
+    private let skeleton: Skeleton
+
+    init(_ project: Project) { skeleton = project.skeleton }
+
+    /// Whether the weights still fit. Moving, turning or resizing a whole object does not change them.
+    func fit(_ other: Skeleton) -> Bool {
+        guard skeleton.weightStyle == other.weightStyle, skeleton.bones.map(\.id) == other.bones.map(\.id),
+              skeleton.bones.map(\.parent) == other.bones.map(\.parent) else { return false }
+        let old = skeleton.bones.flatMap { [$0.head, $0.tail] }, new = other.bones.flatMap { [$0.head, $0.tail] }
+        let size = skeleton.size, scale = size > 0 ? other.size / size : 1
+        return old.indices.allSatisfy { index in
+            [0, max(index - 1, 0), old.count - 1].allSatisfy { mark in
+                abs(simd_distance(old[index], old[mark]) * scale - simd_distance(new[index], new[mark])) < other.size * 2e-3
+            }
+        }
+    }
+}
+
 /// How the model follows its bones.
 extension RigController {
     var isRigid: Bool { editor.project.weightStyle == .rigid }
@@ -54,9 +74,10 @@ extension RigController {
             let results = await Self.solve(project)
             guard let self, run == weightRun else { return }
             isWeighting = false
-            // The result only fits the bones it was made for.
-            guard skeleton.bones.map(\.id) == project.skeleton.bones.map(\.id) else { return }
+            // The result only fits the object and the bones it was made for.
+            guard editor.project.activeObjectID == project.activeObjectID, skeleton.bones.map(\.id) == project.skeleton.bones.map(\.id) else { return }
             editor.amend { $0.apply(results, for: project.layers, onlyMissing: keepsWeights) }
+            solvedFor[project.activeObjectID] = SolvedWeights(editor.project)
         }
     }
 
@@ -67,6 +88,8 @@ extension RigController {
         editor.change { project in
             project.skeleton.weightStyle = style
             project.skeleton.isPainted = false
+            // Taking the old weights away here puts them into the history, where painted ones have to be.
+            for index in project.layers.indices { project.layers[index].mesh.removeWeights() }
         }
         updateWeights()
     }

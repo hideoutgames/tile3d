@@ -13,11 +13,13 @@ struct ModelBar: View {
                 switch modeling.tool {
                 case .select: SelectionBar(editor: editor, modeling: modeling)
                 case .draw:
-                    PlaneBar(modeling: modeling)
+                    DirectionPicker(modeling: modeling)
+                    HeightStepper(modeling: modeling)
                     SnapButton(editor: editor)
                 case .block: ShapeButton(editor: editor, modeling: modeling)
                 case .solid(let kind):
                     ShapeButton(editor: editor, modeling: modeling)
+                    if kind == .plane || kind == .wall { DirectionPicker(modeling: modeling) }
                     SolidBar(kind: kind, modeling: modeling)
                     SnapButton(editor: editor)
                 case .cut: SnapButton(editor: editor)
@@ -38,9 +40,26 @@ struct ModelBar: View {
     private var reachesCompass: Bool { (room + width) / 2 > room - 96 }
 }
 
-/// Which way new tiles face, and how far their grid is from the middle of the world.
-private struct PlaneBar: View {
-    @Bindable var modeling: ModelingController
+/// Which plane new things are drawn on. Auto follows the view.
+private struct DirectionPicker: View {
+    let modeling: ModelingController
+
+    var body: some View {
+        GlassPicker(
+            title: "Direction",
+            items: [
+                ToolItem(value: DrawingPlane.Direction.automatic, title: "Auto", symbol: ""),
+                ToolItem(value: .floor, title: "Floor", symbol: ""),
+                ToolItem(value: .front, title: "Front", symbol: ""),
+                ToolItem(value: .side, title: "Side", symbol: "")
+            ],
+            selection: Binding { modeling.drawingPlane.direction } set: { modeling.choose($0) })
+    }
+}
+
+/// How far the plane is from the middle of the world.
+private struct HeightStepper: View {
+    let modeling: ModelingController
 
     private var height: Double { Double(modeling.plane.height / modeling.tileLength) }
 
@@ -53,15 +72,6 @@ private struct PlaneBar: View {
     }
 
     var body: some View {
-        GlassPicker(
-            title: "Direction",
-            items: [
-                ToolItem(value: WorkPlane.Orientation.floor, title: "Floor", symbol: ""),
-                ToolItem(value: .front, title: "Front", symbol: ""),
-                ToolItem(value: .side, title: "Side", symbol: "")
-            ],
-            selection: $modeling.plane.orientation)
-
         HStack(spacing: 0) {
             BarButton(title: "Back", symbol: "minus") { move(-1) }
             HStack(spacing: 5) {
@@ -80,7 +90,7 @@ private struct PlaneBar: View {
     }
 
     private func move(_ steps: Float) {
-        modeling.plane.origin += modeling.plane.normal * steps * (modeling.placingStep > 0 ? modeling.placingStep : modeling.tileLength)
+        modeling.drawingPlane.move(by: steps * (modeling.placingStep > 0 ? modeling.placingStep : modeling.tileLength))
     }
 }
 

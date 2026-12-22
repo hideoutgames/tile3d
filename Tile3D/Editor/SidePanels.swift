@@ -1,0 +1,135 @@
+import SwiftUI
+
+/// Panels that are switched on in the bar at the top and stay open while people work.
+struct SidePanels: View {
+    let editor: Editor
+    /// Where the panel of the current mode is, on screen.
+    let modePanel: CGRect?
+    @Bindable private var settings = CanvasSettings.shared
+    @State private var frame = CGRect.zero
+
+    private enum Kind { case layers, library }
+
+    init(editor: Editor, modePanel: CGRect?) {
+        self.editor = editor
+        self.modePanel = modePanel
+    }
+
+    private var shown: [Kind] {
+        (settings.showsLayers ? [.layers] : []) + (settings.showsLibrary && editor.mode == .model ? [.library] : [])
+    }
+
+    var body: some View {
+        let kinds = shown
+        let frames = PanelLayout.frames(
+            for: kinds.map(height), width: Metrics.panelWidth, in: CGRect(origin: .zero, size: frame.size),
+            below: modePanel?.offsetBy(dx: -frame.minX, dy: -frame.minY))
+        ZStack(alignment: .topLeading) {
+            Color.clear
+            ForEach(Array(zip(kinds, frames)), id: \.0) { kind, place in
+                let place = PanelLayout.lifted(place, above: editor.keyboardEdge.map { $0 - PanelLayout.gap - frame.minY })
+                panel(kind)
+                    .frame(width: place.width, height: place.height)
+                    .offset(x: place.minX, y: place.minY)
+                    .transition(.scale(scale: 0.94, anchor: .topTrailing).combined(with: .opacity))
+            }
+        }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+        .animation(.snappy(duration: 0.28), value: kinds)
+        .animation(.snappy(duration: 0.28), value: modePanel)
+        .animation(.snappy(duration: 0.28), value: settings.foldsPanels)
+        .animation(.snappy(duration: 0.28), value: editor.keyboardEdge)
+    }
+
+    @ViewBuilder private func panel(_ kind: Kind) -> some View {
+        switch kind {
+        case .layers:
+            ToolPanel(close: { settings.showsLayers = false }) {
+                if editor.mode == .pixel { PixelLayersView(editor: editor) } else { LayersView(editor: editor) }
+            }
+        case .library:
+            ToolPanel(close: { settings.showsLibrary = false }) { LibraryView(editor: editor) }
+        }
+    }
+
+    private func height(of kind: Kind) -> PanelLayout.Height {
+        switch kind {
+        case .layers:
+            let rows = editor.mode == .pixel ? editor.pixels.sheet?.layers.count ?? 1 : editor.project.layers.count + editor.project.objects.count
+            let ideal = editor.mode == .pixel ? CGFloat(rows) * 57 + 118 : CGFloat(rows) * 44 + 54
+            return PanelLayout.Height(least: 170, ideal: min(max(ideal, 170), 420))
+        case .library:
+            return PanelLayout.Height(least: 230, ideal: 460)
+        }
+    }
+}
+
+/// A floating panel with a button that closes it. The last 44 points of the first 46 belong to that button.
+private struct ToolPanel<Content: View>: View {
+    let close: () -> Void
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        content
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            .clipShape(.rect(cornerRadius: Metrics.panelRadius))
+            .overlay(alignment: .topTrailing) {
+                Button("Close", systemImage: "xmark", action: close)
+                    .labelStyle(.iconOnly)
+                    .buttonStyle(.plain)
+                    .font(.footnote.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .frame(width: 44, height: 46)
+                    .contentShape(.rect)
+                    .hoverEffect(.highlight)
+                    .padding(.trailing, 4)
+            }
+            .glassPanel()
+    }
+}
+
+/// Finds room for panels at the trailing edge: below the panel of the mode, or in columns beside it.
+nonisolated struct PanelLayout {
+    struct Height: Equatable {
+        /// With less than this, the panel moves to a column of its own.
+        var least: CGFloat
+        var ideal: CGFloat
+    }
+
+    static let gap: CGFloat = 12
+
+    static func frames(for heights: [Height], width: CGFloat, in area: CGRect, below panel: CGRect?) -> [CGRect] {
+        var result: [CGRect] = []
+        var x = area.maxX - width, y = panel.map { max($0.maxY + gap, area.minY) } ?? area.minY
+        for (index, height) in heights.enumerated() {
+            if area.maxY - y < height.least, y > area.minY {
+                // A wide panel of the mode pushes the next column farther away.
+                x = min(x, panel?.minX ?? x) - gap - width
+                y = area.minY
+            }
+            var room = area.maxY - y
+            if index + 1 < heights.count {
+                let next = heights[index + 1].least + gap
+                if room - next >= height.least { room -= next }
+            }
+            let frame = CGRect(x: x, y: y, width: width, height: max(min(height.ideal, room), 0))
+            result.append(frame)
+            y = frame.maxY + gap
+        }
+        return result
+    }
+
+    /// Moves a panel up, and makes it shorter when it has to be, so that the keyboard does not cover it.
+    static func lifted(_ frame: CGRect, above edge: CGFloat?) -> CGRect {
+        guard let edge, frame.maxY > edge else { return frame }
+        let height = min(frame.height, max(edge, 0))
+        return CGRect(x: frame.minX, y: max(edge - height, 0), width: frame.width, height: height)
+    }
+}
+
+/// Tells the editor where the panel of the current mode is.
+struct ModePanelFrame: PreferenceKey {
+    static let defaultValue: CGRect? = nil
+
+    static func reduce(value: inout CGRect?, nextValue: () -> CGRect?) { value = nextValue() ?? value }
+}

@@ -90,25 +90,27 @@ import UIKit
         #expect(modeling.plane == WorkPlane())
     }
 
-    @Test func theGridOnlyMovesWhenSomeoneMovesIt() {
+    @Test func aChosenGridStaysWhereItIs() {
         buildBox(2, 2, 2)
-        for tool in [ModelTool.tile, .solid(.box), .select] {
-            modeling.tool = tool
-            for (yaw, pitch) in [(Float(0), Float(0)), (1.5, 0.1), (3, 1.4), (0.6, 0.6)] {
-                editor.camera.yaw = yaw
-                editor.camera.pitch = pitch
-                let frame = editor.sceneFrame(camera: editor.camera, colors: CanvasColors(.current), size: Self.size, isPreview: false)
-                #expect(frame.plane == WorkPlane())
-            }
-            if tool != .select { tap(SIMD3(1.5, 1.5, 2)) }
-            #expect(modeling.plane == WorkPlane())
+        modeling.tool = .tile
+        modeling.choose(.floor)
+        for (yaw, pitch) in [(Float(0), Float(0)), (1.5, 0.1), (3, 1.4), (0.6, 0.6)] {
+            editor.camera.yaw = yaw
+            editor.camera.pitch = pitch
+            let frame = editor.sceneFrame(camera: editor.camera, colors: CanvasColors(.current), size: Self.size, isPreview: false)
+            #expect(frame.plane == WorkPlane())
         }
+        tap(SIMD3(1.5, 1.5, 2))
+        #expect(modeling.plane == WorkPlane())
     }
 
     @Test func aWallStandsWhereTheFloorIsTouched() {
         modeling.tool = .draw(.rectangle)
         drag(SIMD3(0.5, 0, 2.5), SIMD3(3.5, 0, 0.5))
-        modeling.plane.orientation = .front
+        modeling.drawingPlane.lastPlace = nil
+        editor.camera.target.z = 0.2
+        modeling.choose(.front)
+        #expect(modeling.plane.height == 0)
         tap(SIMD3(1.5, 0, 1.9))
         #expect(mesh.faces { center, normal in simd_distance(center, SIMD3(1.5, 0.5, 2)) < 1e-3 && abs(normal.z) > 0.9 }.count == 1)
         // The next row goes on top of it.
@@ -119,7 +121,8 @@ import UIKit
     @Test func aPlaneInFrontOfTheModelIsUsed() {
         buildBox(2, 2, 2)
         modeling.tool = .tile
-        modeling.plane.origin.y = 3
+        modeling.choose(.floor)
+        modeling.drawingPlane.move(by: 3)
         tap(SIMD3(1.5, 3, 1.5))
         #expect(mesh.faces { center, _ in center == SIMD3(1.5, 3, 1.5) }.count == 1)
     }
@@ -157,6 +160,57 @@ import UIKit
         // A tap close to the right side of a cell puts the wall there.
         tap(SIMD3(5.9, 0, 0.5))
         #expect(mesh.faces { center, normal in center == SIMD3(6, 0.5, 0.5) && normal.x > 0.99 }.count == 1)
+    }
+
+    @Test func thingsAreDrawnUprightInAViewFromTheSide() throws {
+        editor.camera = OrbitCamera(target: SIMD3(1.5, 1.5, 1.2), yaw: 0, pitch: 0, distance: 12)
+        modeling.tool = .solid(.arch)
+        modeling.choose(.automatic)
+        #expect(modeling.plane.orientation == .front)
+        drag(SIMD3(0.5, 0.5, 1), SIMD3(3.5, 3.5, 1))
+        var solid = try #require(modeling.draft?.solid)
+        #expect(solid.size == SIMD3(4, 4, 1))
+        #expect(solid.origin == SIMD3(0, 0, 1))
+        #expect(solid.turns == 0)
+        // A plane lies in the view, and a wall is drawn from corner to corner.
+        modeling.tool = .solid(.wall)
+        drag(SIMD3(5.5, 0.5, 1), SIMD3(6.5, 2.5, 1))
+        solid = try #require(modeling.draft?.solid)
+        #expect(solid.size == SIMD3(2, 3, 0))
+        modeling.tool = .solid(.plane)
+        drag(SIMD3(-3.5, 0.5, 1), SIMD3(-2.5, 1.5, 1))
+        solid = try #require(modeling.draft?.solid)
+        #expect(solid.facing == .front)
+        #expect(solid.size == SIMD3(2, 2, 0))
+        // Boxes begin on the plane and come toward the viewer.
+        modeling.tool = .solid(.box)
+        tap(SIMD3(-5.5, 0.5, 1))
+        #expect(modeling.draft?.solid.origin == SIMD3(-6, 0, 1))
+        #expect(modeling.draft?.side == .front)
+    }
+
+    @Test func nothingSinksBelowTheFloor() {
+        editor.camera = OrbitCamera(target: SIMD3(1.5, 0.5, 0), yaw: 0, pitch: 0.2, distance: 12)
+        modeling.tool = .tile
+        modeling.choose(.automatic)
+        #expect(modeling.plane == WorkPlane(.front))
+        // The floor in front of the upright plane. The tile stands where the finger is.
+        tap(SIMD3(1.5, 0, 3.1))
+        #expect(mesh.bounds!.min == SIMD3(1, 0, 3))
+        #expect(mesh.bounds!.max == SIMD3(2, 1, 3))
+        #expect(modeling.plane.height == 3)
+        modeling.tool = .solid(.stairs)
+        tap(SIMD3(4.5, 0, 5.2))
+        #expect(modeling.draft?.solid.origin.y == 0)
+    }
+
+    @Test func theSkyIsAPlaceToo() {
+        editor.camera = OrbitCamera(target: SIMD3(1.5, 0.5, 1.5), yaw: 0, pitch: 0.4, distance: 12)
+        modeling.tool = .tile
+        #expect(modeling.plane.isFloor)
+        inOneStep { modeling.tap(touch(CGPoint(x: Self.size.width / 2, y: 4))) }
+        #expect(mesh.faces.count == 1)
+        #expect(abs(mesh.normal(of: 0).z) > 0.99)
     }
 
     @Test func shapesStandOnTheSideOfAWall() {
