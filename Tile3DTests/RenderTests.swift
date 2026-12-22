@@ -186,7 +186,13 @@ struct RenderTests {
         #expect(missing() < 0)
         editor.camera.yaw = 0.1
         #expect(missing() > 0)
-        export.keepFitted()
+        // Nothing moves on its own as long as a finger rests on the canvas.
+        editor.canvasFingers = 1
+        let waiting = Task { await export.keepFitted() }
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(missing() > 0)
+        editor.canvasFingers = 0
+        await waiting.value
         try await Task.sleep(for: .milliseconds(450))
         #expect(missing() < 0 && export.isFitted)
 
@@ -194,7 +200,7 @@ struct RenderTests {
         editor.camera.zoom(by: 3)
         let camera = editor.camera
         editor.camera.yaw += 1
-        export.keepFitted()
+        await export.keepFitted()
         try await Task.sleep(for: .milliseconds(450))
         #expect(editor.camera.distance == camera.distance && !export.isFitted)
     }
