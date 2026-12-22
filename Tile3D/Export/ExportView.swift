@@ -57,9 +57,8 @@ struct ExportView: View {
             Picker("Objects", selection: $export.subject) {
                 Text("All Together").tag(ExportSubject.scene)
                 if export.kind == .model { Text("One File Each").tag(ExportSubject.each) }
-                Section {
-                    ForEach(export.objects) { Text($0.name).tag(ExportSubject.object($0.id)) }
-                }
+                Divider()
+                ForEach(export.objects) { Text($0.name).tag(ExportSubject.object($0.id)) }
             }
             .fixedSize()
         }
@@ -413,15 +412,42 @@ private struct RenderOptions: View {
 
     /// What belongs to the chosen animation follows right below, without a line in between.
     @ViewBuilder private var animationRow: some View {
-        if !export.clips.isEmpty {
+        let moving = export.movingObjects
+        if !moving.isEmpty {
             OptionRow("Animation", isLast: plan.clip != nil) {
-                Picker("Animation", selection: Binding { export.clipID } set: { export.choose(clip: $0) }.animation(.snappy(duration: 0.2))) {
-                    Text("None").tag(UUID?.none)
-                    ForEach(export.clips) { Text($0.name).tag(Optional($0.id)) }
+                if moving.count > 1 {
+                    clipMenu(moving)
+                } else {
+                    Picker("Animation", selection: Binding { export.clipID } set: { export.choose(clip: $0) }.animation(.snappy(duration: 0.2))) {
+                        Text("None").tag(UUID?.none)
+                        ForEach(export.clips) { Text($0.name).tag(Optional($0.id)) }
+                    }
+                    .fixedSize()
                 }
-                .fixedSize()
             }
         }
+    }
+
+    /// One animation for every object that has any. They all play together.
+    private func clipMenu(_ objects: [SceneObject]) -> some View {
+        let clips = plan.clips
+        return Menu {
+            Toggle("None", isOn: Binding { clips.isEmpty } set: { if $0 { export.choose(clip: nil) } }.animation(.snappy(duration: 0.2)))
+            ForEach(objects) { object in
+                Section(object.name) {
+                    Picker(object.name, selection: Binding { clips[object.id]?.id } set: { export.choose(clip: $0, of: object.id) }.animation(.snappy(duration: 0.2))) {
+                        ForEach(object.clips) { Text($0.name).tag(Optional($0.id)) }
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                }
+            }
+        } label: {
+            MenuLabel(clips.isEmpty ? String(localized: "None") : objects.compactMap { clips[$0.id]?.name }.formatted(.list(type: .and, width: .narrow)))
+        }
+        .menuOrder(.fixed)
+        .buttonStyle(.plain)
+        .padding(.trailing, 14)
     }
 
     private var shapePicker: some View {
@@ -437,15 +463,26 @@ private struct RenderOptions: View {
                 ForEach(sides, id: \.self) { Text(size($0).title).tag($0) }
             }
         } label: {
-            HStack(spacing: 5) {
-                Text(plan.size.title).monospacedDigit().foregroundStyle(Color.primary)
-                Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.medium)).foregroundStyle(.tint)
-            }
+            MenuLabel(plan.size.title)
         }
         .menuOrder(.fixed)
         .buttonStyle(.plain)
         .fixedSize()
         .padding(.trailing, 14)
+    }
+}
+
+/// Looks like the button of a picker.
+private struct MenuLabel: View {
+    let title: String
+
+    init(_ title: String) { self.title = title }
+
+    var body: some View {
+        HStack(spacing: 5) {
+            Text(title).monospacedDigit().lineLimit(1).foregroundStyle(Color.primary)
+            Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.medium)).foregroundStyle(.tint)
+        }
     }
 }
 

@@ -47,11 +47,11 @@ final class ExportController: CanvasController {
     }
 
     var render = ExportController.stored("export.render", RenderSettings()) { didSet { if render != oldValue { store("export.render", render) } } }
-    /// The animation that is shown, or nil for the model at rest.
-    var clipID: UUID? { didSet { startTime = .now } }
+    /// Whether animations are shown, or everything at rest.
+    private var isMoving = false { didSet { startTime = .now } }
     /// The moment of the animation that a picture shows.
     var clipFrame = 0.0
-    var turnsClip = false
+    var turnsClip = false { didSet { if turnsClip != oldValue, isFitted, tab == .render { fitPicture() } } }
 
     // MARK: Objects
 
@@ -86,12 +86,35 @@ final class ExportController: CanvasController {
 
     var exportedObjects: [SceneObject] { project.objects.filter(\.hasVisibleTiles) }
 
-    var clips: [Clip] { project.clips }
     var isEmpty: Bool { objects.isEmpty }
 
+    // MARK: Animations
+
+    /// Every exported object with animations. In a scene they all move together.
+    var movingObjects: [SceneObject] { exportedObjects.filter { !$0.clips.isEmpty } }
+    /// The object whose animation decides about time.
+    private var leader: SceneObject? {
+        let moving = movingObjects
+        return moving.first { $0.id == project.activeObjectID } ?? moving.first
+    }
+
+    /// The animations of the leading object.
+    var clips: [Clip] { leader?.clips ?? [] }
+    /// The one that is shown, or nil for everything at rest. Animate mode and Export show the same ones.
+    var clipID: UUID? {
+        get { isMoving ? leader.flatMap { editor.animation.clip(of: $0)?.id } : nil }
+        set {
+            if let newValue, let leader { editor.animation.show(newValue, of: leader.id) }
+            isMoving = newValue != nil
+        }
+    }
+
     var plan: RenderPlan {
-        let clip = editor.project.clipIndex(clipID).map { clips[$0] }
-        return RenderPlan(kind: kind, settings: render, clip: clip, clipFrame: clipFrame, turnsClip: turnsClip)
+        var plan = RenderPlan(kind: kind, settings: render, clipFrame: clipFrame, turnsClip: turnsClip)
+        guard isMoving else { return plan }
+        plan.leader = leader?.id
+        for object in movingObjects { plan.clips[object.id] = editor.animation.clip(of: object) }
+        return plan
     }
 
     init(editor: Editor) { self.editor = editor }
@@ -109,10 +132,11 @@ final class ExportController: CanvasController {
 
     /// Starts with the pose that was last shown while animating.
     func prepare() {
-        let animation = editor.animation!
-        guard animation.clip?.id != lastClipID || animation.time != lastClipFrame else { return }
-        (lastClipID, lastClipFrame) = (animation.clip?.id, animation.time)
-        (clipID, clipFrame) = (lastClipID, lastClipFrame)
+        let animation = editor.animation!, clip = leader.flatMap(animation.clip)
+        guard clip?.id != lastClipID || animation.time != lastClipFrame else { return }
+        (lastClipID, lastClipFrame) = (clip?.id, animation.time)
+        isMoving = clip != nil
+        clipFrame = leader?.id == editor.project.activeObjectID ? animation.time : clip?.frame(after: animation.sceneTime) ?? 0
     }
 
     @ObservationIgnored private var lastClipID: UUID?
@@ -175,10 +199,10 @@ final class ExportController: CanvasController {
 
     /// Puts the whole model in the middle of the picture, with room for everything it does.
     func fitPicture(from turn: (inout OrbitCamera) -> Void = { _ in }) {
-        guard let bounds = project.bounds, pictureArea.width > 1 else { return }
-        let middle = (bounds.min + bounds.max) / 2, plan = plan, clip = plan.clip
-        var points = project.outerPoints(plan.moments.map { moment in { clip?.pose(of: $0, at: moment) ?? .rest } })
-        if kind != .picture { points = (0..<16).flatMap { step in points.map { middle + ($0 - middle).turned(by: Float(step) / 16 * 2 * .pi) } } }
+        guard let bounds = project.sceneBounds, pictureArea.width > 1 else { return }
+        let middle = (bounds.min + bounds.max) / 2, plan = plan
+        var points = project.outerPoints(ofObjects: plan.poses)
+        if plan.isTurning { points = (0..<16).flatMap { step in points.map { middle + ($0 - middle).turned(by: Float(step) / 16 * 2 * .pi) } } }
         editor.withCameraAnimation { camera in
             turn(&camera)
             camera.fit(points, around: middle, into: pictureArea.insetBy(dx: pictureArea.width * 0.1, dy: pictureArea.height * 0.1), of: canvasSize)
@@ -215,9 +239,10 @@ final class ExportController: CanvasController {
         didSet { if playsClip, let clip = plan.clip { startTime = .now - clipFrame / Double(clip.framesPerSecond) } }
     }
 
-    /// Shows what an animation looks like as soon as it is chosen.
-    func choose(clip id: UUID?) {
-        clipID = id
+    /// Shows what an animation looks like as soon as it is chosen. Without an object it is one of the leading object.
+    func choose(clip id: UUID?, of object: UUID? = nil) {
+        if let id, let object { editor.animation.show(id, of: object) } else { clipID = id }
+        isMoving = id != nil
         clipFrame = 0
         playsClip = id != nil && !UIAccessibility.isReduceMotionEnabled
         if isFitted, tab == .render { fitPicture() }

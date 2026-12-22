@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import simd
 
 nonisolated extension SIMD3 where Scalar == Float {
@@ -28,6 +29,15 @@ private nonisolated struct Outermost<Value> {
 }
 
 nonisolated extension Project {
+    /// The same for all visible objects of a scene, each in poses of its own.
+    func outerPoints(ofObjects poses: (UUID) -> [(TrackTarget) -> Pose]) -> [SIMD3<Float>] {
+        var result = Outermost<SIMD3<Float>>()
+        for object in objects where object.isVisible {
+            for point in focusing(on: object.id).outerPoints(poses(object.id)) { result.add(point, point) }
+        }
+        return result.values
+    }
+
     /// A few points that tell how much room the visible model needs in some poses, seen from any side.
     func outerPoints(_ poses: [(TrackTarget) -> Pose]) -> [SIMD3<Float>] {
         // Everything that follows the same bone keeps its shape, so only its own outermost points matter.
@@ -41,9 +51,9 @@ nonisolated extension Project {
         }
         var result = Outermost<SIMD3<Float>>()
         for pose in poses {
-            let bones = skeleton.skinMatrices { pose(.bone($0)) }
+            let bones = skeleton.skinMatrices { pose(.bone($0)) }, places = layerMatrices { pose(.layer($0)) }
             for part in parts {
-                let matrix = part.layer.matrix(for: pose(.layer(part.layer.id)))
+                let matrix = places[part.layer.id] ?? .identity
                 for vertex in part.vertices {
                     var position = SIMD3<Float>.zero, total: Float = 0
                     for slot in 0..<4 where vertex.weights[slot] > 0 {

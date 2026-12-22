@@ -29,6 +29,19 @@ enum ViewPicture {
     }
 }
 
+/// Takes other objects in hand while the list is on screen: the last one, and then the first one with its many layers.
+private struct FollowingList: View {
+    let editor: Editor
+
+    var body: some View {
+        LayersView(editor: editor).task {
+            editor.activate(editor.project.objects.last!.id)
+            try? await Task.sleep(for: .seconds(1))
+            editor.activate(editor.project.objects[2].id)
+        }
+    }
+}
+
 @MainActor
 @Suite(.serialized, .enabled(if: ViewPicture.folder != nil))
 struct ViewPictures {
@@ -70,6 +83,9 @@ struct ViewPictures {
         editor.updateObject(editor.project.objects[2].id) { $0.isVisible = false }
         try await ViewPicture.save("view-scene", size: CGSize(width: Metrics.panelWidth, height: 560), wait: .seconds(2), LayersView(editor: editor))
         editor.activate(editor.project.objects[1].id)
+        for _ in 0..<3 { editor.duplicateObject(editor.project.activeObjectID) }
+        try await ViewPicture.save("view-scene-copies", size: CGSize(width: Metrics.panelWidth, height: 230), wait: .seconds(2), LayersView(editor: editor))
+        try await ViewPicture.save("view-scene-follows", size: CGSize(width: Metrics.panelWidth, height: 230), wait: .seconds(3), FollowingList(editor: editor))
         try await ViewPicture.save("view-scene-dark", size: CGSize(width: Metrics.panelWidth, height: 300), style: .dark, wait: .seconds(2), LayersView(editor: editor))
     }
 
@@ -87,6 +103,28 @@ struct ViewPictures {
         editor.export.kind = .sprites
         try await ViewPicture.save("view-export-sprites", size: CGSize(width: 340, height: 660), style: .dark, ExportView(editor: editor).padding(14))
         editor.export.kind = .model
+    }
+
+    /// A project to open in the simulator, with two animated characters and a crate.
+    @Test func scene() throws {
+        func object(_ name: String, _ body: Project, _ kind: SkeletonKind, _ motions: [Motion], at place: SIMD3<Float>, turned degrees: Float, in project: inout Project) {
+            var body = RigidPartTests.rigged(body, kind)
+            let meshes = body.layers.map(\.mesh)
+            body.clips = motions.compactMap { $0.clip(named: String(localized: $0.title), skeleton: body.skeleton, meshes: meshes) }
+            var object = body.activeObject.copied(named: name)
+            object.transform(by: simd_float4x4(translation: place, rotation: simd_quatf(angle: degrees * .pi / 180, axis: .up)))
+            project.objects.append(object)
+            project.sheets += body.sheets
+        }
+        var project = Project.starter()
+        object("Hero", Body.grown, .person, [.walk, .wave], at: .zero, turned: 0, in: &project)
+        object("Dog", Body.dog(), .animal, [.run, .idle], at: SIMD3(2.2, 0, 0.3), turned: 30, in: &project)
+        object("Crate", Body.all.last!.project, .object, [], at: SIMD3(-1.6, 0, 0), turned: 0, in: &project)
+        project.objects.removeFirst()
+        project.sheets.removeFirst()
+        project.activeObjectID = project.objects[0].id
+        let url = URL(filePath: ViewPicture.folder!).appending(path: "Motion Scene.tile3d")
+        try ProjectPackage.write(project).write(to: url, options: .atomic, originalContentsURL: nil)
     }
 
     /// The canvas of Animate mode with everything that it can show.
