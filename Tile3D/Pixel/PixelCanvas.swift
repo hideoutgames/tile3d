@@ -40,6 +40,7 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
         var height: Int
         var focus: PixelPoint?
         var isRepeating: Bool
+        var showAllCount: Int
     }
 
     /// A move of the view in progress, described by the sheet pixel in its middle.
@@ -93,7 +94,8 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
             if let focus = controller.focus { brightArea = sheet.area(ofTile: focus) } else if dimming == 0 { brightArea = nil }
             renderer?.draw(SheetScene(
                 sheet: sheet, offset: offset, scale: scale, focus: brightArea, dimming: dimming, repeating: repeating,
-                barHeight: safeAreaInsets.top, traits: traitCollection), in: self)
+                barHeight: editor.hidesTools ? 0 : safeAreaInsets.top, showsGrid: CanvasSettings.shared.showsGrid && !editor.hidesTools,
+                showsFrame: !editor.hidesTools, traits: traitCollection), in: self)
             overlay.update(for: self, sheet: sheet)
             let area = clearArea, middle = sheet.tile(at: pixel(at: CGPoint(x: area.midX, y: area.midY)))
             controller.visibleTile = PixelPoint(x: min(max(middle.x, 0), sheet.columns - 1), y: min(max(middle.y, 0), sheet.rows - 1))
@@ -106,6 +108,7 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
 
     /// Room that floating controls leave for the drawing.
     var clearArea: CGRect {
+        if editor.hidesTools { return bounds.insetBy(dx: 40, dy: 40) }
         let isNarrow = bounds.width < 1000
         let right = CanvasSettings.shared.foldsPanels ? 90 : Metrics.panelWidth + 40
         return bounds.inset(by: safeAreaInsets).inset(by: UIEdgeInsets(top: isNarrow ? 128 : 66, left: 92, bottom: 86, right: right))
@@ -113,7 +116,8 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
 
     /// Shows a new sheet at once and flies to a new tile.
     private func arrange(_ sheet: Sheet) {
-        let wanted = Fitted(sheet: sheet.id, width: sheet.width, height: sheet.height, focus: controller.focus, isRepeating: controller.isRepeating && controller.focus != nil)
+        let wanted = Fitted(sheet: sheet.id, width: sheet.width, height: sheet.height, focus: controller.focus, isRepeating: controller.isRepeating && controller.focus != nil,
+            showAllCount: controller.showAllCount)
         let area = clearArea
         guard wanted != fitted || area != fittedArea else { return }
         // Turning the iPad needs a new place at once, while folding a panel or choosing a tile leaves time to follow.

@@ -122,6 +122,7 @@ extension PixelController {
         surface.update(editor.project)
         guard adjustment == nil, let spot = surface.spot(touch.ray) else { return }
         if editor.activeSheet?.id != spot.sheet { editor.activeSheetID = spot.sheet }
+        guard checkLayer(layer) else { return }
         let project = editor.project
         let layers = project.sheets.compactMap { sheet in
             sheet.drawingLayer(sheet.id == spot.sheet ? activeLayerID : nil).flatMap { $0.isVisible && !$0.isLocked ? (sheet.id, $0.id) : nil }
@@ -208,20 +209,22 @@ extension PixelController {
             }
         }
         let fill: SIMD4<Float>? = tool.usesColor && !isPicking ? SIMD4(Float(color.r), Float(color.g), Float(color.b), 255) / 255 : nil
+        var border: [(SIMD3<Float>, SIMD3<Float>)] = []
         for (id, pixels) in hovered {
             guard let layer = project.layerIndex(id.layer) else { continue }
             let mesh = project.layers[layer].mesh, all = Set(pixels)
             for pixel in pixels {
                 guard let corners = mesh.corners(of: pixel, on: id.face) else { continue }
                 if let fill { frame.overlay.fill(corners, fill) }
-                // Only the border around all pixels together, with a dark line below that shows on light tiles.
-                let sides = [(0, -1), (1, 0), (0, 1), (-1, 0)]
-                for (side, way) in sides.enumerated() where !all.contains(PixelPoint(x: pixel.x + way.0, y: pixel.y + way.1)) {
-                    frame.overlay.line(corners[side], corners[(side + 1) % 4], SIMD4(0, 0, 0, 0.55), width: 4)
-                    frame.overlay.line(corners[side], corners[(side + 1) % 4], .white, width: 1.5)
+                // Only the sides around all pixels together.
+                for (side, way) in [(0, -1), (1, 0), (0, 1), (-1, 0)].enumerated() where !all.contains(PixelPoint(x: pixel.x + way.0, y: pixel.y + way.1)) {
+                    border.append((corners[side], corners[(side + 1) % 4]))
                 }
             }
         }
+        // The light line shows on dark tiles, and the dark one around it on light tiles.
+        for (a, b) in border { frame.overlay.line(a, b, SIMD4(0, 0, 0, 0.5), width: 3.5) }
+        for (a, b) in border { frame.overlay.line(a, b, .white, width: 1.5) }
     }
 }
 

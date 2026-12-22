@@ -117,12 +117,12 @@ struct PixelControllerTests {
         pixels.begin(at: PixelPoint(x: 0, y: 0))
         pixels.move(to: PixelPoint(x: 60, y: 60))
         pixels.move(to: PixelPoint(x: 9, y: 9))
-        #expect(pixels.sizeLabel == "10 × 10")
+        #expect(pixels.dragLabel == "10 × 10")
         pixels.end()
         let changed = image(editor).difference(from: before)
         #expect(changed == PixelRect(x: 0, y: 0, width: 10, height: 10))
         #expect(image(editor)[4, 4] == before[4, 4])
-        #expect(pixels.sizeLabel == nil)
+        #expect(pixels.dragLabel == nil)
     }
 
     @Test func gradientsStayInTheShapeAndThePalette() {

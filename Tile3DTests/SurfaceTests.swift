@@ -176,7 +176,7 @@ struct SurfaceTests {
         #expect(Set(stroke.bystanders(limit: 10).map(\.face)) == [1, 2])
     }
 
-    @Test func uniqueTilesLeaveOtherFacesAlone() throws {
+    @Test func uniqueTilesLeaveOtherFacesAlone() {
         let project = wall(columns: 3)
         let surface = surface(project)
         var stroke = stroke(project)
@@ -186,7 +186,7 @@ struct SurfaceTests {
         #expect(new.height > old.height && new.width == old.width)
         #expect(new.layers[0].image.cropped(to: old.bounds).pixels == old.layers[0].image.pixels)
         #expect(result.layers[0].mesh.faces[0] == project.layers[0].mesh.faces[0])
-        let area = try #require(result.layers[0].mesh.faces[1].pixelArea)
+        let area = result.layers[0].mesh.faces[1].pixelArea
         #expect(area.width == 16 && area.y >= old.height)
         #expect(new.layers[0].image.cropped(to: area).pixels.count { $0 == red } == 1)
         #expect(result.faces(sharingTileWith: FaceID(layer: result.layers[0].id, face: 1)).isEmpty)

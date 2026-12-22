@@ -48,6 +48,8 @@ struct LoupeView: View {
                 Circle().stroke(.white, lineWidth: 1).padding(7)
             }
         }
+        // Without this, the ring would throw a shadow on the pixels inside of it.
+        .compositingGroup()
         .shadow(color: .black.opacity(0.3), radius: 10, y: 4)
     }
 }

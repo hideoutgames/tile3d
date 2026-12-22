@@ -5,11 +5,11 @@ using namespace metal;
 struct SheetUniforms {
     /// Top left corner in device pixels, device pixels per sheet pixel, device pixels per point.
     float4 place;
-    /// Width and height of the sheet and size of its tiles.
+    /// Width and height of the sheet, size of its tiles, and whether the tile in focus has a frame.
     float4 size;
     /// The tile that is being worked on.
     float4 focus;
-    /// How much everything else is dimmed, how much the tile repeats, and the height of the bar at the top.
+    /// How much everything else is dimmed, how much the tile repeats, the height of the bar at the top, and whether the grid shows.
     float4 look;
     float4 background;
     float4 lightSquare;
@@ -92,7 +92,7 @@ fragment float4 sheetFragment(SheetVaryings in [[stage_in]],
         if (hasFocus && !inFocus) fine = 0;
         float coarse = sheetLines(point / tileSize, scale * tileSize, unit) * smoothstep(5.0, 12.0, scale * tileSize / unit) * 0.4;
         if (hasFocus && (inFocus || repeats)) coarse = 0;
-        color = mix(color, line, max(fine, coarse));
+        color = mix(color, line, max(fine, coarse) * view.look.w);
     }
     if (hasFocus && !inFocus) {
         float dim = repeats ? mix(1.0, 0.0, view.look.y) : 1.0;
@@ -106,7 +106,7 @@ fragment float4 sheetFragment(SheetVaryings in [[stage_in]],
         float coverage = saturate(distance + 0.5) * saturate(width - distance + 0.5);
         float2 toCorner = min(abs(fromFocus), abs(fromFocus - view.focus.zw)) / view.focus.zw;
         float corners = step(max(toCorner.x, toCorner.y), 0.14);
-        color = mix(color, view.frame.rgb, coverage * view.look.x * mix(1.0, corners, view.look.y) * 0.85);
+        color = mix(color, view.frame.rgb, coverage * view.size.w * view.look.x * mix(1.0, corners, view.look.y) * 0.85);
     }
     // Fades out below the title, which has to stay readable on any drawing.
     color = mix(color, view.background.rgb, 0.85 * (1.0 - smoothstep(0.45, 1.15, in.position.y / max(view.look.z, 1.0))));

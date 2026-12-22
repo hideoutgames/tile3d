@@ -59,6 +59,8 @@ final class PixelController: CanvasController {
     var isRepeating = false
     /// Marks the tiles that the model shows.
     var showsUsedTiles = false
+    /// Counts how often the whole sheet was asked for, so that the canvas shows it again after it was moved.
+    private(set) var showAllCount = 0
     /// The next tile that is tapped trades places with this one.
     var swapSource: PixelPoint?
 
@@ -79,7 +81,7 @@ final class PixelController: CanvasController {
         didSet { if adjustment != nil { showAdjustment() } }
     }
     /// How large the shape or selection is that is being drawn.
-    var sizeLabel: String?
+    var dragLabel: String?
 
     // MARK: Painting on the model
 
@@ -144,6 +146,18 @@ final class PixelController: CanvasController {
         hovered = [:]
     }
 
+    func showAll() {
+        focus = nil
+        showAllCount += 1
+    }
+
+    /// Says why nothing can be drawn. Returns whether there is a layer to draw on.
+    func checkLayer(_ layer: PixelLayer?) -> Bool {
+        guard let layer, layer.isLocked || !layer.isVisible else { return layer != nil }
+        editor.notice = layer.isLocked ? Editor.Notice(text: "Layer Is Locked", symbol: "lock") : Editor.Notice(text: "Layer Is Hidden", symbol: "eye.slash")
+        return false
+    }
+
     private func surfaceChanged() {
         finish()
         if paintsOnModel, !tool.worksOnModel { tool = .pencil }
@@ -176,7 +190,7 @@ final class PixelController: CanvasController {
         lassoPath = []
         shownLift = nil
         loupe = nil
-        sizeLabel = nil
+        dragLabel = nil
         if adjustment != nil { adjustment = nil }
     }
 

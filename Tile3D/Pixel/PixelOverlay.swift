@@ -6,6 +6,8 @@ import UIKit
 final class PixelOverlay {
     var onStep: ((Int, Int) -> Void)?
 
+    /// Holds all of the following, so that they can be hidden together.
+    private let layers = CALayer()
     private let used = CAShapeLayer()
     private let swapLayer = CAShapeLayer()
     private let selectionBack = CAShapeLayer()
@@ -34,8 +36,9 @@ final class PixelOverlay {
             layer.actions = Dictionary(uniqueKeysWithValues: ["path", "hidden", "lineWidth", "fillColor", "strokeColor", "bounds", "position"].map { ($0, NSNull()) })
             layer.fillColor = nil
             layer.lineJoin = .round
-            view.layer.addSublayer(layer)
+            layers.addSublayer(layer)
         }
+        view.layer.addSublayer(layers)
         for (layer, color, width) in [(selectionBack, UIColor.black, 2), (selectionFront, .white, 2), (hover, .white, 1.5)] as [(CAShapeLayer, UIColor, CGFloat)] {
             layer.strokeColor = color.cgColor
             layer.lineWidth = width
@@ -68,7 +71,9 @@ final class PixelOverlay {
 
     func update(for view: PixelCanvasView, sheet: Sheet) {
         let controller = view.controller, accent = view.tintColor.cgColor
-        let transform = view.pixelTransform
+        let transform = view.pixelTransform, isHidden = view.editor.hidesTools
+        layers.isHidden = isHidden
+        for step in steps { step.button.alpha = isHidden ? 0 : 1 }
 
         showUsedTiles(controller.showsUsedTiles ? sheet : nil, in: view)
 

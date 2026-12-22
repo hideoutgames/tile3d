@@ -7,7 +7,7 @@ extension PixelController {
     func beginSelecting(at point: PixelPoint) {
         guard let image = layer?.image else { return }
         if let selection, isInside(point, selection.bounds) {
-            guard isDrawable else { return }
+            guard checkLayer(layer) else { return }
             action = .move(floating(selection, in: image), start: point)
             return
         }
@@ -41,16 +41,16 @@ extension PixelController {
             let end = isRegular ? PixelImage.regularEnd(of: .rectangle, from: start, to: point) : point
             let area = PixelRect(from: start, to: end).intersection(selectable.area)
             selection = area.isEmpty ? nil : PixelMask(area)
-            sizeLabel = area.isEmpty ? nil : "\(area.width) × \(area.height)"
+            dragLabel = area.isEmpty ? nil : "\(area.width) × \(area.height)"
         case .lasso:
             if lassoPath.last != point { lassoPath.append(point) }
         case .move(var lift, let start):
             lift.frame = lift.frame.moved(x: point.x - start.x, y: point.y - start.y)
-            sizeLabel = "\(point.x - start.x), \(point.y - start.y)"
+            dragLabel = "\(point.x - start.x), \(point.y - start.y)"
             show(lift)
         case .scale(var lift, let handle):
             lift.frame = handle.frame(lift.frame, draggedTo: point, isRegular: isRegular)
-            sizeLabel = "\(lift.frame.width) × \(lift.frame.height)"
+            dragLabel = "\(lift.frame.width) × \(lift.frame.height)"
             show(lift)
         default: break
         }
@@ -60,7 +60,7 @@ extension PixelController {
         switch action {
         case .marquee(let start, let hadSelection):
             // A tap next to a selection removes it. Without one, it takes the whole tile.
-            guard selection == nil, sizeLabel == nil, !hadSelection, let sheet, let spot = selectable.place(start.x, start.y) else { return }
+            guard selection == nil, dragLabel == nil, !hadSelection, let sheet, let spot = selectable.place(start.x, start.y) else { return }
             selection = PixelMask(sheet.area(ofTile: sheet.tile(at: spot)).intersection(sheet.bounds))
         case .lasso:
             // A tap is no loop.
@@ -152,6 +152,7 @@ extension PixelController {
         guard let sheet, let layer else { return }
         let image = selection.map(layer.image.cut) ?? sheet.composite.cropped(to: focus.map(sheet.area(ofTile:)) ?? sheet.bounds)
         UIPasteboard.general.setData(image.pngData, forPasteboardType: Self.pictureType)
+        editor.notice = Editor.Notice(text: "Copied", symbol: "doc.on.doc")
     }
 
     func cutSelection() {
@@ -169,7 +170,7 @@ extension PixelController {
 
     /// Lands on the given tile, or else on the one in focus, at the selection or in the middle of the view.
     func place(_ image: PixelImage, on target: PixelPoint? = nil) {
-        guard let sheet, let base = layer?.image, isDrawable else { return }
+        guard let sheet, let base = layer?.image, checkLayer(layer) else { return }
         if target != nil, focus == nil { selection = nil }
         let tile = focus ?? target ?? selection.map { sheet.tile(at: PixelPoint(x: $0.bounds.x, y: $0.bounds.y)) } ?? visibleTile
         let corner = focus == nil ? selection.map { PixelPoint(x: $0.bounds.x, y: $0.bounds.y) } : nil

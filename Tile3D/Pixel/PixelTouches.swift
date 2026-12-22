@@ -24,6 +24,8 @@ struct PixelTouch {
 
 extension PixelCanvasView {
     private static let holdDelay = Duration.milliseconds(380)
+    /// A second finger that lands this soon was meant to land together with the first.
+    private static let gatherTime: TimeInterval = 0.15
     private static let doubleTapDelay = Duration.milliseconds(260)
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
@@ -37,7 +39,9 @@ extension PixelCanvasView {
             }
             touch.active.append(new)
         }
-        guard let first = touch.active.first else { return }
+        // A palm that lands during a Pencil stroke changes nothing, and must not start the stroke again.
+        guard touches.contains(where: touch.active.contains), let first = touch.active.first else { return }
+        editor.lastTouch = first.location(in: self)
         becomeFirstResponder()
         touch.mostFingers = max(touch.mostFingers, touch.active.count)
         overlay.hideHover()
@@ -47,6 +51,7 @@ extension PixelCanvasView {
             touch.lastMiddle = touch.start
             if finishDoubleTap() { return }
             touch.action = .waiting
+            guard canEdit else { return }
             if controller.isPicking {
                 touch.action = .pick
                 pick(at: touch.start)
@@ -57,9 +62,12 @@ extension PixelCanvasView {
             }
         } else if touch.action == .pick {
             return
-        } else if touch.action != .draw || first.timestamp - touch.startTime < 0.2 && !touch.hasMoved {
-            // A second finger that arrives late makes shapes regular instead.
-            if touch.action == .draw { controller.cancel() }
+        } else if touch.action != .draw || first.type != .pencil && (event?.timestamp ?? 0) - touch.startTime < Self.gatherTime {
+            // A second finger that arrives later makes shapes regular instead.
+            if touch.action == .draw {
+                controller.cancel()
+                touch.hasMoved = false
+            }
             touch.holdTimer?.cancel()
             touch.action = .navigate
             touch.lastMiddle = middle
@@ -77,7 +85,7 @@ extension PixelCanvasView {
             guard hypot(place.x - touch.start.x, place.y - touch.start.y) > 6 else { return }
             touch.holdTimer?.cancel()
             touch.hasMoved = true
-            if isElsewhere(touch.start) || first.type != .pencil && movesWithOneFinger && !canGrabSelection(at: touch.start) {
+            if !canEdit || isElsewhere(touch.start) || first.type != .pencil && movesWithOneFinger && !canGrabSelection(at: touch.start) {
                 touch.action = .navigate
                 touch.lastMiddle = place
             } else {
@@ -94,8 +102,10 @@ extension PixelCanvasView {
         }
     }
 
+    /// Without tools on screen, touches only move the view.
+    private var canEdit: Bool { !editor.hidesTools }
     /// Whoever draws with the Pencil has a finger free to move the sheet.
-    private var movesWithOneFinger: Bool { controller.hasPencil }
+    private var movesWithOneFinger: Bool { controller.hasPencil && !CanvasSettings.shared.drawsWithFinger }
 
     private func navigate() {
         let place = middle, gap = spread, isFirst = !touch.hasMoved
@@ -125,7 +135,7 @@ extension PixelCanvasView {
 
     private func finishTouch(isTap: Bool) {
         switch touch.action {
-        case .waiting: tap(at: touch.start)
+        case .waiting: if canEdit { tap(at: touch.start) }
         case .draw: controller.end()
         case .pick: controller.endPicking(keeping: true)
         case .navigate where isTap && touch.mostFingers == 2: editor.undo()
@@ -273,7 +283,7 @@ extension PixelCanvasView {
     }
 
     @objc private func hover(_ recognizer: UIHoverGestureRecognizer) {
-        guard recognizer.state == .began || recognizer.state == .changed, touch.action == .idle else { return overlay.hideHover() }
+        guard recognizer.state == .began || recognizer.state == .changed, touch.action == .idle, canEdit else { return overlay.hideHover() }
         overlay.showHover(at: pixel(at: recognizer.location(in: self)), in: self)
     }
 
@@ -325,7 +335,7 @@ extension PixelCanvasView: UIDropInteractionDelegate {
     func dropInteraction(_ interaction: UIDropInteraction, performDrop session: any UIDropSession) {
         guard let provider = session.items.first?.itemProvider, let sheet = controller.sheet else { return }
         let tile = sheet.tile(at: pixel(at: session.location(in: self)))
-        _ = provider.loadDataRepresentation(for: .image) { data, _ in
+        _ = provider.loadDataRepresentation(for: .image) { [weak self] data, _ in
             guard let image = data.flatMap(PixelImage.init(data:)) else { return }
             Task { @MainActor [weak self] in
                 guard let self, let sheet = controller.sheet else { return }

@@ -12,6 +12,9 @@ struct SheetScene {
     var repeating: CGFloat
     /// The height of the bar at the top, below which the sheet fades out.
     var barHeight: CGFloat
+    var showsGrid = true
+    /// Marks the tile in focus.
+    var showsFrame = true
     var traits: UITraitCollection
 }
 
@@ -65,8 +68,8 @@ final class SheetRenderer {
         func gray(_ white: Float) -> SIMD4<Float> { SIMD4(white, white, white, 1) }
         var uniforms = SheetUniforms(
             place: SIMD4(Float(scene.offset.x) * unit, Float(scene.offset.y) * unit, Float(scene.scale) * unit, unit),
-            size: SIMD4(Float(scene.sheet.width), Float(scene.sheet.height), Float(scene.sheet.tileSize), 0),
-            focus: focus, look: SIMD4(Float(scene.dimming), Float(scene.repeating), Float(scene.barHeight) * unit, 0),
+            size: SIMD4(Float(scene.sheet.width), Float(scene.sheet.height), Float(scene.sheet.tileSize), scene.showsFrame ? 1 : 0),
+            focus: focus, look: SIMD4(Float(scene.dimming), Float(scene.repeating), Float(scene.barHeight) * unit, scene.showsGrid ? 1 : 0),
             background: gray(isDark ? 0.11 : 0.93), lightSquare: gray(isDark ? 0.25 : 0.97), darkSquare: gray(isDark ? 0.20 : 0.88),
             frame: gray(isDark ? 1 : 0))
         encoder.setRenderPipelineState(pipeline)

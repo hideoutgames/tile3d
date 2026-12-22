@@ -176,7 +176,8 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
             if touch.type == .pencil, !touches.active.isEmpty { resetTouches(cancelling: true) }
             touches.active.append(touch)
         }
-        guard let first = touches.active.first else { return }
+        // A palm that lands during a Pencil stroke changes nothing, and must not start the stroke again.
+        guard new.contains(where: touches.active.contains), let first = touches.active.first else { return }
         editor.lastTouch = first.location(in: self)
         touches.mostFingers = max(touches.mostFingers, touches.active.count)
         switch touches.active.count {

@@ -9,13 +9,6 @@ struct PixelBar: View {
 
     var body: some View {
         VStack(spacing: 10) {
-            if let label = pixels.sizeLabel {
-                Text(label)
-                    .font(.callout.weight(.medium).monospacedDigit())
-                    .padding(.horizontal, 14)
-                    .frame(height: 34)
-                    .glassEffect()
-            }
             if let offer = pixels.offer { OfferBar(count: offer.bystanders.count, accept: pixels.acceptOffer) }
             GlassEffectContainer(spacing: 12) {
                 HStack(spacing: 12) { content }

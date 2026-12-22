@@ -48,7 +48,7 @@ extension PixelController {
         // Colors that are being adjusted have to be kept or dropped first.
         guard adjustment == nil, let image = layer?.image, let sheet else { return }
         if tool.selects { return beginSelecting(at: point) }
-        guard isDrawable else { return }
+        guard checkLayer(layer) else { return }
         let region = region(from: point)
         if let place = region.place(point.x, point.y) { lastTile = sheet.tile(at: place) }
         live = editor.project
@@ -88,7 +88,7 @@ extension PixelController {
     func end() {
         defer {
             action = .none
-            sizeLabel = nil
+            dragLabel = nil
         }
         switch action {
         case .none: return
@@ -137,7 +137,7 @@ extension PixelController {
         let area = live!.sheets[place.sheet].layers[place.layer].image.stamp(points, tip: tip, ink: ink, symmetry: symmetry, over: base, in: region(from: start))
         action = .shape(shape, start: start, end: end, drawn: area)
         let size = PixelRect(from: start, to: end)
-        sizeLabel = "\(size.width) × \(size.height)"
+        dragLabel = "\(size.width) × \(size.height)"
     }
 
     private func drawGradient(from start: PixelPoint, to end: PixelPoint, in mask: PixelMask) {

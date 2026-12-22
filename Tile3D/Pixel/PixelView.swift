@@ -26,7 +26,7 @@ struct PixelView: View {
             ToolPalette(groups: groups, selection: $pixels.tool)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
 
-            SurfaceBar(editor: editor, pixels: pixels)
+            SurfaceBar(editor: editor, pixels: pixels, isNarrow: isNarrow)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
 
             VStack(alignment: .trailing, spacing: 12) {
@@ -54,6 +54,7 @@ struct PixelView: View {
 private struct SurfaceBar: View {
     let editor: Editor
     @Bindable var pixels: PixelController
+    let isNarrow: Bool
 
     var body: some View {
         GlassEffectContainer(spacing: 12) {
@@ -64,7 +65,7 @@ private struct SurfaceBar: View {
                 }
                 .pickerStyle(.segmented)
                 .disabled(editor.project.isEmpty && !pixels.paintsOnModel)
-                .frame(width: 168)
+                .frame(width: isNarrow ? 136 : 168)
                 .padding(.horizontal, 6)
                 .glassBar()
 

@@ -152,7 +152,7 @@ private struct UndoButtons: View {
 private struct CanvasLabel: View {
     let editor: Editor
 
-    private var dragLabel: String? { editor.canvasController?.dragLabel }
+    private var dragLabel: String? { editor.mode == .pixel ? editor.pixels.dragLabel : editor.canvasController?.dragLabel }
     private var isShown: Bool { dragLabel != nil || editor.notice != nil }
 
     var body: some View {

@@ -207,6 +207,7 @@ final class Editor {
 
     /// Fits the camera to the selection, or to the whole model.
     func focus() {
+        if mode == .pixel, !pixels.paintsOnModel { return pixels.showAll() }
         withCameraAnimation { $0.frame(modeling.selectionBounds ?? project.bounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2))) }
     }
 
