@@ -442,7 +442,7 @@ private struct SelectedProjectsBar: View {
         }
         .glassBar()
         .animation(.snappy(duration: 0.2), value: items.count)
-        .alert("Delete ^[\(items.count) Project](inflect: true)?", isPresented: $isDeleting) {
+        .alert(items.count == 1 ? "Delete 1 Project?" : "Delete \(items.count) Projects?", isPresented: $isDeleting) {
             Button("Cancel", role: .cancel) {}
             Button("Delete", role: .destructive) {
                 do { for item in items { try store.delete(item) } } catch { failed("The projects can’t be deleted.") }
