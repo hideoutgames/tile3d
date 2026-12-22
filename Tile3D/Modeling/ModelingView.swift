@@ -5,6 +5,7 @@ struct ModelingView: View {
     let editor: Editor
     @Bindable var modeling: ModelingController
     @State private var size = CGSize(width: 1000, height: 800)
+    private let settings = CanvasSettings.shared
 
     init(editor: Editor) {
         self.editor = editor
@@ -20,6 +21,8 @@ struct ModelingView: View {
 
     private var showsTiles: Bool { modeling.tool.usesBrush || modeling.editsTexture }
     private var isNarrow: Bool { size.width < 1000 }
+    /// Whether some panel covers the upper right.
+    private var hasPanel: Bool { showsTiles || settings.showsLayers || settings.showsLibrary }
 
     /// For a connected keyboard. The menu bar has the ones that work in several modes.
     private var shortcuts: some View {
@@ -49,7 +52,7 @@ struct ModelingView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
 
             AmountBar(modeling: modeling)
-                .padding(.trailing, showsTiles && isNarrow ? Metrics.panelWidth + 12 : 0)
+                .padding(.trailing, isNarrow && hasPanel ? Metrics.panelWidth + 12 : 0)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .background { shortcuts }

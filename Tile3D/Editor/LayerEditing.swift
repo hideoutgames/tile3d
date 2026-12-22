@@ -29,7 +29,7 @@ extension Editor {
     private func change(around id: UUID, _ body: (inout Project) -> Void) {
         guard let object = project.object(ofLayer: id)?.id else { return }
         change { $0.within(object, body) }
-        modeling.clearSelection()
+        modeling.layersChanged()
     }
 
     func updateLayer(_ id: UUID, _ body: (inout ModelLayer) -> Void) {
@@ -92,7 +92,7 @@ extension Editor {
                 project.layers[index].pivot = project.naturalPivot(ofLayer: id, on: parent)
             }
         }
-        modeling.clearSelection()
+        modeling.layersChanged()
         if target != source.id { activateLayer(id) }
         validate()
         rigging.updateWeights(onlyMissing: true)

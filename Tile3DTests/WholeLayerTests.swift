@@ -184,6 +184,31 @@ import UIKit
         for (old, new) in zip(turned, try shown(wheel.id)) { #expect(simd_distance(matrix.transform(point: old), new) < 1e-3) }
     }
 
+    /// Showing and hiding does not touch the mesh, but it does change what there is to see.
+    @Test func theOutlineFollowsWhatIsVisible() throws {
+        let body = layer("Body", at: .zero), arm = layer("Arm", at: SIMD3(1, 0, 0), under: body.id)
+        setLayers([body, arm])
+        let object = project.activeObjectID
+        modeling.select(objects: [object])
+        #expect(modeling.objectContours.count == 2)
+        inOneStep { editor.toggleLayer(arm.id) }
+        #expect(modeling.selection.objects == [object])
+        #expect(modeling.objectContours.count == 1)
+        #expect(modeling.objectBounds?.max.x == 1)
+        editor.undo()
+        #expect(modeling.selection.objects == [object])
+        #expect(modeling.objectContours.count == 2)
+        // The same for a layer. When it is locked itself, there is nothing left to take hold of.
+        modeling.select(layers: [body.id])
+        #expect(modeling.objectContours.count == 2)
+        inOneStep { editor.updateLayer(arm.id) { $0.isLocked = true } }
+        #expect(modeling.selection.layers == [body.id])
+        #expect(modeling.objectContours.count == 1)
+        inOneStep { editor.updateLayer(body.id) { $0.isLocked = true } }
+        #expect(modeling.selection.layers == [body.id])
+        #expect(modeling.objectGizmo(editor.camera, Self.size) == nil)
+    }
+
     // MARK: Copies
 
     /// Petals inside of one object, each 45 degrees farther around the middle of the flower.
