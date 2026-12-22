@@ -660,11 +660,7 @@ final class AnimationController: CanvasController {
         frame.plane.update(for: frame.camera)
         frame.tileLength = editor.activeSheet.map(project.tileLength) ?? 1
         frame.overlay.showsGrid = CanvasSettings.shared.showsGrid
-        if project.hasRig { frame.bones = project.skeleton.skinMatrices { pose(.bone($0)) } }
-        for layer in project.layers {
-            let pose = pose(.layer(layer.id))
-            if !pose.isRest { frame.layerTransforms[layer.id] = layer.matrix(for: pose) }
-        }
+        frame.apply(pose)
         // Only the model shows while it plays.
         guard !isPlaying else { return }
 
@@ -691,14 +687,14 @@ final class AnimationController: CanvasController {
             return (id: bone.id, head: matrix.transform(point: bone.head), tail: matrix.transform(point: bone.tail))
         }
         for bone in bones.sorted(by: { dot($0.head, camera.back) < dot($1.head, camera.back) }) {
-            BoneGraphics.draw(
-                from: bone.head, to: bone.tail, isSelected: selection == .bone(bone.id),
-                into: &frame.overlay, camera: camera, size: size, colors: colors)
+            BoneShape(head: bone.head, tail: bone.tail).draw(
+                into: &frame.overlay, camera: camera, size: size,
+                color: selection == .bone(bone.id) ? colors.selection : BoneShape.color, outline: BoneShape.outline)
         }
         for handle in handles(matrices) {
             var isActive = false
             if case .limb(let bone, _, _, _) = stroke { isActive = bone == handle.bone }
-            BoneGraphics.drawHandle(at: handle.point, isActive: isActive, into: &frame.overlay, colors: colors)
+            frame.overlay.point(handle.point, isActive ? colors.selection : .white, size: 15, border: colors.accent, borderWidth: 3, onTop: true)
         }
     }
 

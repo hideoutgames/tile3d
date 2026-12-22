@@ -8,6 +8,9 @@ nonisolated struct BoneShape: Sendable {
         var normal: SIMD3<Float>
     }
 
+    static let color = SIMD4<Float>(0.93, 0.94, 0.96, 0.95)
+    static let outline = SIMD4<Float>(0, 0, 0, 0.45)
+
     var head: SIMD3<Float>
     var tail: SIMD3<Float>
 

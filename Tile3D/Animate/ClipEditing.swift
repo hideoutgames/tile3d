@@ -155,19 +155,6 @@ nonisolated extension Clip {
     }
 }
 
-nonisolated enum MirroredName {
-    private static let pairs = [(".L", ".R"), ("_L", "_R"), (".l", ".r"), ("_l", "_r")]
-
-    /// The name of the same part on the other side, or nil for parts in the middle.
-    static func counterpart(of name: String) -> String? {
-        for (left, right) in pairs {
-            if name.hasSuffix(left) { return name.dropLast(2) + right }
-            if name.hasSuffix(right) { return name.dropLast(2) + left }
-        }
-        return nil
-    }
-}
-
 nonisolated extension Project {
     /// Everything that can be animated, with its name: bones first, then layers.
     var animatedParts: [(target: TrackTarget, name: String)] {
@@ -178,10 +165,10 @@ nonisolated extension Project {
     func counterpart(of target: TrackTarget) -> TrackTarget? {
         switch target {
         case .bone(let id):
-            guard let name = skeleton.bone(id)?.name, let other = MirroredName.counterpart(of: name) else { return nil }
+            guard let name = skeleton.bone(id)?.name, let other = BoneSide.swapped(name) else { return nil }
             return skeleton.bones.first { $0.name == other }.map { .bone($0.id) }
         case .layer(let id):
-            guard let index = layerIndex(id), let other = MirroredName.counterpart(of: layers[index].name) else { return nil }
+            guard let index = layerIndex(id), let other = BoneSide.swapped(layers[index].name) else { return nil }
             return layers.first { $0.name == other }.map { .layer($0.id) }
         }
     }

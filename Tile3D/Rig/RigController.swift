@@ -668,7 +668,7 @@ final class RigController: CanvasController {
         let camera = frame.camera, accent = frame.colors.selection
         // Painting needs a clear view of the colors on the model.
         let strength: Float = tool == .paint ? 0.35 : 1
-        let outline = SIMD4<Float>(0, 0, 0, 0.45)
+        let outline = BoneShape.outline
         func depth(_ bone: Bone) -> Float { dot((bone.head + bone.tail) / 2, camera.back) }
         for bone in bones.sorted(by: { depth($0) < depth($1) }) {
             let isSelected = bone.id == selection?.bone
@@ -679,7 +679,7 @@ final class RigController: CanvasController {
                     frame.overlay.line(end, bone.head, frame.colors.label.opacity(0.35 * strength), width: 1.5, onTop: true)
                 }
             }
-            let color = isSelected ? accent.opacity(tool == .paint ? 0.75 : 1) : SIMD4(0.93, 0.94, 0.96, 0.95 * strength)
+            let color = isSelected ? accent.opacity(tool == .paint ? 0.75 : 1) : BoneShape.color.opacity(strength)
             BoneShape(head: bone.head, tail: bone.tail)
                 .draw(into: &frame.overlay, camera: camera, size: size, color: color, outline: outline.opacity(isSelected ? 1 : strength))
         }

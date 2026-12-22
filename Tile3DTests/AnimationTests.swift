@@ -110,9 +110,9 @@ struct ClipEditingTests {
 
 struct MirrorTests {
     @Test func namesHaveTwoSides() {
-        #expect(MirroredName.counterpart(of: "Arm.L") == "Arm.R")
-        #expect(MirroredName.counterpart(of: "leg_r") == "leg_l")
-        #expect(MirroredName.counterpart(of: "Spine") == nil)
+        #expect(BoneSide.swapped("Arm.L") == "Arm.R")
+        #expect(BoneSide.swapped("leg_r") == "leg_l")
+        #expect(BoneSide.swapped("Spine") == nil)
     }
 
     @Test func mirroredPoseMovesTheMirroredPoint() {

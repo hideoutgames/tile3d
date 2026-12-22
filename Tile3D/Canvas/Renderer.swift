@@ -42,6 +42,17 @@ struct SceneFrame {
     var colors: CanvasColors
 }
 
+extension SceneFrame {
+    /// Shows the model in a pose instead of at rest.
+    mutating func apply(_ pose: (TrackTarget) -> Pose) {
+        if project.hasRig { bones = project.skeleton.skinMatrices { pose(.bone($0)) } }
+        for layer in project.layers {
+            let pose = pose(.layer(layer.id))
+            if !pose.isRest { layerTransforms[layer.id] = layer.matrix(for: pose) }
+        }
+    }
+}
+
 private nonisolated struct Uniforms {
     var viewProjection: simd_float4x4
     var cameraPosition: SIMD4<Float>

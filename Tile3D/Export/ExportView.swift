@@ -42,7 +42,7 @@ struct ExportView: View {
             .glassPanel()
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
         }
-        .onAppear { export.updateThumbnail() }
+        .onAppear { export.prepare() }
     }
 
     // MARK: Model
@@ -89,6 +89,20 @@ struct ExportView: View {
         OptionRow("Size") {
             Picker("Size", selection: $export.resolution) {
                 ForEach(ExportController.resolutions, id: \.self) { Text("\($0.formatted(.number.grouping(.never))) px").tag($0) }
+            }
+        }
+        if !editor.project.clips.isEmpty {
+            OptionRow("Pose") {
+                Picker("Pose", selection: $export.pictureClipID.animation(.snappy(duration: 0.2))) {
+                    Text("None").tag(UUID?.none)
+                    ForEach(editor.project.clips) { Text($0.name).tag(Optional($0.id)) }
+                }
+            }
+            if let clip = export.pictureClip {
+                OptionRow("Frame") {
+                    Slider(value: $export.pictureFrame, in: 0...Double(max(clip.frameCount, 1))) { Text("Frame") }
+                        .frame(width: 170)
+                }
             }
         }
         OptionRow("Background", isLast: true) {

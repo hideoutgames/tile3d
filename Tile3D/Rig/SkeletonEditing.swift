@@ -21,8 +21,15 @@ nonisolated enum BoneSide: String, Sendable {
     }
 
     /// The same name for the other side, or nil when the name has no side.
+    ///
+    /// Also knows other common ways to write a side, such as `_l`.
     static func swapped(_ name: String) -> String? {
-        BoneSide(name: name).map { name.dropLast($0.rawValue.count) + $0.opposite.rawValue }
+        let pairs = [(".L", ".R"), ("_L", "_R"), (".l", ".r"), ("_l", "_r")]
+        for (left, right) in pairs {
+            if name.hasSuffix(left) { return name.dropLast(2) + right }
+            if name.hasSuffix(right) { return name.dropLast(2) + left }
+        }
+        return nil
     }
 }
 

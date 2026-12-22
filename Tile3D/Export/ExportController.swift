@@ -58,6 +58,9 @@ final class ExportController: CanvasController {
     var shape = PictureShape.square
     /// Pixels along the longer side.
     var resolution = 2048
+    /// The clip whose pose is shown, or nil for the model at rest.
+    var pictureClipID: UUID?
+    var pictureFrame = 0.0
     var hasBackground = false
     var background = Color.white
     /// The part of the canvas that ends up in the picture.
@@ -69,16 +72,22 @@ final class ExportController: CanvasController {
 
     init(editor: Editor) { self.editor = editor }
 
-    func decorate(_ frame: inout SceneFrame, size: CGSize) { frame.overlay = SceneOverlay() }
+    func decorate(_ frame: inout SceneFrame, size: CGSize) {
+        frame.overlay = SceneOverlay()
+        if tab == .render, let clip = pictureClip { frame.apply { clip.pose(of: $0, at: pictureFrame) } }
+    }
+
+    /// Starts with the pose that was last shown while animating.
+    func prepare() {
+        thumbnail = Renderer.thumbnail(of: editor.project, size: 256).map { Image(decorative: $0.cgImage, scale: 2) }
+        pictureClipID = editor.animation.clip?.id
+        pictureFrame = editor.animation.time
+    }
 
     // MARK: Model
 
     func modelFile(named name: String) -> ModelFile {
         ModelFile(project: editor.project, name: name, format: format, options: options)
-    }
-
-    func updateThumbnail() {
-        thumbnail = Renderer.thumbnail(of: editor.project, size: 256).map { Image(decorative: $0.cgImage, scale: 2) }
     }
 
     // MARK: Picture
@@ -93,6 +102,8 @@ final class ExportController: CanvasController {
             camera.pan(by: CGPoint(x: area.midX - size.width / 2, y: area.midY - size.height / 2), in: size)
         }
     }
+
+    var pictureClip: Clip? { editor.project.clipIndex(pictureClipID).map { editor.project.clips[$0] } }
 
     var pictureSize: (width: Int, height: Int) {
         let aspect = shape.aspect, long = CGFloat(resolution)
