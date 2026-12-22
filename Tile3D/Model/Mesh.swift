@@ -152,6 +152,12 @@ nonisolated struct Mesh: Sendable {
         self.faces = faces
     }
 
+    /// Direct access for operations that change a lot at once.
+    mutating func edit(_ body: (inout [Vertex], inout [Face]) -> Void) {
+        body(&vertices, &faces)
+        changed()
+    }
+
     var isEmpty: Bool { faces.isEmpty }
     var triangleCount: Int { faces.reduce(0) { $0 + $1.count - 2 } }
 
@@ -212,34 +218,23 @@ nonisolated struct Mesh: Sendable {
         return result
     }
 
-    /// The closest face that a ray hits.
+    /// The closest face that a ray hits. Looks at every face, which takes less time than keeping a search tree up to date.
     func hit(_ ray: Ray) -> (face: Int, distance: Float)? {
-        var best: (face: Int, distance: Float)?
-        for (index, face) in faces.enumerated() {
-            let a = vertices[face[0]].position, b = vertices[face[1]].position, c = vertices[face[2]].position
-            var distance = ray.distance(toTriangle: a, b, c)
-            if distance == nil, face.count == 4 {
-                distance = ray.distance(toTriangle: a, c, vertices[face[3]].position)
-            }
-            if let distance, distance < best?.distance ?? .infinity { best = (index, distance) }
-        }
-        return best
-    }
-
-    /// Faces that share a vertex, directly or through other faces.
-    func connected(to start: Int) -> Set<Int> {
-        var byVertex: [Int: [Int]] = [:]
-        for (index, face) in faces.enumerated() {
-            for vertex in face.indices { byVertex[vertex, default: []].append(index) }
-        }
-        var result: Set<Int> = [start]
-        var queue = [start]
-        while let face = queue.popLast() {
-            for vertex in faces[face].indices {
-                for next in byVertex[vertex] ?? [] where result.insert(next).inserted { queue.append(next) }
+        var best = -1, nearest = Float.infinity
+        vertices.withUnsafeBufferPointer { vertices in
+            faces.withUnsafeBufferPointer { faces in
+                for index in faces.indices {
+                    let corners = faces[index].corners
+                    let a = vertices[Int(corners.x)].position, c = vertices[Int(corners.z)].position
+                    var distance = ray.distance(toTriangle: a, vertices[Int(corners.y)].position, c)
+                    if distance == nil, corners.w >= 0 {
+                        distance = ray.distance(toTriangle: a, c, vertices[Int(corners.w)].position)
+                    }
+                    if let distance, distance < nearest { (best, nearest) = (index, distance) }
+                }
             }
         }
-        return result
+        return best < 0 ? nil : (best, nearest)
     }
 
     func vertex(at position: SIMD3<Float>) -> Int? {
@@ -285,21 +280,6 @@ nonisolated struct Mesh: Sendable {
         return faces.count - 1
     }
 
-    /// Adds the six sides of a block. Sides that touch an existing face cancel out, so nothing is hidden inside.
-    mutating func addBlock(at corner: SIMD3<Float>, size: Float, uv: (BlockSide) -> [SIMD2<Float>], sheet: UUID) {
-        var covered: [Int] = []
-        for side in BlockSide.allCases {
-            let points = side.corners.map { corner + $0 * size }
-            let existing = points.compactMap { vertex(at: $0) }
-            if existing.count == 4, let match = face(using: Set(existing)) {
-                covered.append(match)
-            } else {
-                setFace(points, uv: uv(side), sheet: sheet)
-            }
-        }
-        removeFaces(Set(covered))
-    }
-
     mutating func update(face index: Int, _ change: (inout Face) -> Void) {
         guard faces.indices.contains(index) else { return }
         change(&faces[index])
@@ -317,7 +297,7 @@ nonisolated struct Mesh: Sendable {
         removeFaces(Set(affected))
     }
 
-    private mutating func removeUnusedVertices() {
+    mutating func removeUnusedVertices() {
         var map = [Int](repeating: -1, count: vertices.count)
         var kept: [Vertex] = []
         for index in faces.indices {
@@ -375,10 +355,13 @@ nonisolated struct Mesh: Sendable {
     @discardableResult
     mutating func weld() -> (vertices: [Int], faces: [Int?]) {
         var target = Array(vertices.indices)
-        var seen: [SIMD3<Int32>: Int] = [:]
+        var seen = PointIndex(capacity: vertices.count)
         for index in vertices.indices {
-            let key = SIMD3<Int32>((vertices[index].position / Self.weldDistance).rounded(.toNearestOrAwayFromZero))
-            if let first = seen[key] { target[index] = first } else { seen[key] = index }
+            if let first = seen.find(vertices[index].position) {
+                target[index] = first
+            } else {
+                seen.insert(index, at: vertices[index].position)
+            }
         }
         var faceMap = [Int?](repeating: nil, count: faces.count)
         var result: [Face] = []
@@ -419,74 +402,6 @@ nonisolated struct Mesh: Sendable {
         changed()
     }
 
-    /// Pulls faces outward and builds the sides between the old and new place. Face numbers stay the same.
-    mutating func extrude(_ selected: Set<Int>, by offset: SIMD3<Float>) {
-        struct Directed: Hashable { let from: Int, to: Int }
-        var directed: [Directed: Int] = [:]
-        for index in selected {
-            let face = faces[index]
-            for corner in 0..<face.count {
-                directed[Directed(from: face[corner], to: face[(corner + 1) % face.count])] = index
-            }
-        }
-        var lifted: [Int: Int] = [:]
-        for vertex in vertices(of: selected).sorted() {
-            var copy = vertices[vertex]
-            copy.position += offset
-            lifted[vertex] = vertices.count
-            vertices.append(copy)
-        }
-        for (edge, owner) in directed.sorted(by: { ($0.value, $0.key.from) < ($1.value, $1.key.from) })
-        where directed[Directed(from: edge.to, to: edge.from)] == nil {
-            let area = faces[owner].uvBounds
-            faces.append(Face(
-                corners: SIMD4(Int32(edge.from), Int32(edge.to), Int32(lifted[edge.to]!), Int32(lifted[edge.from]!)),
-                uv: .zero, sheet: faces[owner].sheet))
-            fitTexture(of: faces.count - 1, to: area)
-        }
-        for index in selected {
-            for corner in 0..<faces[index].count { faces[index][corner] = lifted[faces[index][corner]]! }
-        }
-        // Weld keeps face order, but reused places could merge. Only tidy up unused points here.
-        removeUnusedVertices()
-    }
-
-    /// Grows a new face from every edge, continuing the surface it belongs to. Returns the new outer edges.
-    mutating func extrude(_ edges: Set<Edge>, by offset: SIMD3<Float>?) -> Set<Edge> {
-        var lifted: [Int: Int] = [:]
-        var added: [(Int, Int)] = []
-        var offsets: [Int: SIMD3<Float>] = [:]
-        var plans: [(from: Int, to: Int, owner: Int)] = []
-        for edge in edges {
-            guard let owner = faces.firstIndex(where: { $0.edges.contains(edge) }) else { continue }
-            let face = faces[owner]
-            guard let corner = (0..<face.count).first(where: { Edge(face[$0], face[($0 + 1) % face.count]) == edge }) else { continue }
-            let from = face[corner], to = face[(corner + 1) % face.count]
-            let along = (position(to) - position(from)).normalizedOrZero
-            let outward = offset ?? cross(along, normal(of: owner)).normalizedOrZero
-            for vertex in [from, to] where offsets[vertex] == nil || dot(offsets[vertex]!, outward) < 0.99 {
-                offsets[vertex] = (offsets[vertex] ?? .zero) + outward
-            }
-            plans.append((from, to, owner))
-        }
-        for plan in plans {
-            for vertex in [plan.from, plan.to] where lifted[vertex] == nil {
-                var copy = vertices[vertex]
-                copy.position += offsets[vertex]!
-                lifted[vertex] = vertices.count
-                vertices.append(copy)
-            }
-            let area = faces[plan.owner].uvBounds
-            faces.append(Face(
-                corners: SIMD4(Int32(plan.to), Int32(plan.from), Int32(lifted[plan.from]!), Int32(lifted[plan.to]!)),
-                uv: .zero, sheet: faces[plan.owner].sheet))
-            fitTexture(of: faces.count - 1, to: area)
-            added.append((lifted[plan.from]!, lifted[plan.to]!))
-        }
-        changed()
-        return Set(added.map { Edge($0.0, $0.1) })
-    }
-
     // MARK: Texture
 
     /// The directions on a face that a viewer would call right and up.
@@ -508,7 +423,7 @@ nonisolated struct Mesh: Sendable {
         }
     }
 
-    private mutating func fitTexture(of index: Int, to area: (min: SIMD2<Float>, max: SIMD2<Float>)) {
+    mutating func fitTexture(of index: Int, to area: (min: SIMD2<Float>, max: SIMD2<Float>)) {
         let size = area.max - area.min
         setTexture(of: index, sheet: faces[index].sheet) {
             SIMD2(area.min.x + $0.x * size.x, area.max.y - $0.y * size.y)
@@ -522,22 +437,6 @@ nonisolated struct Mesh: Sendable {
             for corner in 0..<old.count { faces[index].setUV(old.uv(at: (corner + 1) % old.count), at: corner) }
         }
         changed()
-    }
-}
-
-nonisolated enum BlockSide: CaseIterable, Sendable {
-    case top, bottom, front, back, right, left
-
-    /// Counterclockwise corners of a unit cube side, starting bottom left as seen from outside.
-    var corners: [SIMD3<Float>] {
-        switch self {
-        case .top: [SIMD3(0, 1, 1), SIMD3(1, 1, 1), SIMD3(1, 1, 0), SIMD3(0, 1, 0)]
-        case .bottom: [SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(1, 0, 1), SIMD3(0, 0, 1)]
-        case .front: [SIMD3(0, 0, 1), SIMD3(1, 0, 1), SIMD3(1, 1, 1), SIMD3(0, 1, 1)]
-        case .back: [SIMD3(1, 0, 0), SIMD3(0, 0, 0), SIMD3(0, 1, 0), SIMD3(1, 1, 0)]
-        case .right: [SIMD3(1, 0, 1), SIMD3(1, 0, 0), SIMD3(1, 1, 0), SIMD3(1, 1, 1)]
-        case .left: [SIMD3(0, 0, 0), SIMD3(0, 0, 1), SIMD3(0, 1, 1), SIMD3(0, 1, 0)]
-        }
     }
 }
 

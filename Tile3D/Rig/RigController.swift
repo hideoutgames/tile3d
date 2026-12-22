@@ -97,7 +97,8 @@ final class RigController: CanvasController {
     // MARK: State
 
     var skeleton: Skeleton { editor.project.skeleton }
-    var snapStep: Float { editor.modeling.snapStep }
+    /// Joints sit between tiles, so they always snap by pixels.
+    var snapStep: Float { Float(CanvasSettings.shared.snapPixels) / Float(editor.project.pixelsPerUnit) }
 
     var selectedBone: Bone? { skeleton.bone(selection?.bone) }
     /// Whether a first joint is waiting for the other end of its bone.

@@ -132,21 +132,6 @@ nonisolated struct Sheet: Codable, Identifiable, Sendable {
         layers.flatMap { [$0.image.revision, $0.isVisible, $0.opacity] as [AnyHashable] }
     }
 
-    /// All visible layers merged into one bitmap.
-    var composite: PixelImage {
-        let visible = layers.filter { $0.isVisible && $0.opacity > 0 }
-        if visible.count == 1, visible[0].opacity >= 1 { return visible[0].image }
-        var result = PixelImage(width: width, height: height)
-        result.edit { out in
-            for layer in visible {
-                for index in out.indices where layer.image.pixels[index].a > 0 {
-                    out[index] = layer.image.pixels[index].over(out[index], opacity: layer.opacity)
-                }
-            }
-        }
-        return result
-    }
-
     mutating func resize(width: Int, height: Int) {
         (self.width, self.height) = (width, height)
         for index in layers.indices { layers[index].image = layers[index].image.resized(width: width, height: height) }
@@ -173,11 +158,13 @@ nonisolated struct PixelLayer: Codable, Identifiable, Sendable {
     var name: String
     var isVisible = true
     var isLocked = false
+    /// Drawing only changes pixels that already have a color.
+    var locksAlpha = false
     var opacity: Float = 1
     /// Stored as a PNG next to the project file.
     var image: PixelImage
 
-    private enum CodingKeys: String, CodingKey { case id, name, isVisible, isLocked, opacity }
+    private enum CodingKeys: String, CodingKey { case id, name, isVisible, isLocked, locksAlpha, opacity }
 
     init(name: String, image: PixelImage) {
         (self.name, self.image) = (name, image)
@@ -189,6 +176,7 @@ nonisolated struct PixelLayer: Codable, Identifiable, Sendable {
         name = try container.decode(String.self, forKey: .name)
         isVisible = try container.decode(Bool.self, forKey: .isVisible)
         isLocked = try container.decode(Bool.self, forKey: .isLocked)
+        locksAlpha = try container.decodeIfPresent(Bool.self, forKey: .locksAlpha) ?? false
         opacity = try container.decode(Float.self, forKey: .opacity)
         image = PixelImage(width: 1, height: 1)
     }

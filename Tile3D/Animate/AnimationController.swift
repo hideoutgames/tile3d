@@ -657,7 +657,6 @@ final class AnimationController: CanvasController {
         }
         frame.plane.orientation = .floor
         frame.plane.origin = .zero
-        frame.plane.update(for: frame.camera)
         frame.tileLength = editor.activeSheet.map(project.tileLength) ?? 1
         frame.overlay.showsGrid = CanvasSettings.shared.showsGrid
         frame.apply(pose)

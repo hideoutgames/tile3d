@@ -32,7 +32,6 @@ final class Editor {
         }
     }
     var camera = OrbitCamera()
-    var previewCamera = OrbitCamera()
 
     /// Leaves nothing but the canvas on screen.
     var hidesTools = false
@@ -61,7 +60,6 @@ final class Editor {
         animation = AnimationController(editor: self)
         export = ExportController(editor: self)
         frameModel()
-        previewCamera = camera
     }
 
     var project: Project { document.project }
@@ -102,9 +100,10 @@ final class Editor {
     var projectBeforeChange: Project { openChange ?? document.project }
 
     private func registerUndo(_ before: Project) {
+        let memory = ProjectMemory(before, comparedTo: document.project)
         undoManager?.registerUndo(withTarget: self) { editor in
             let current = editor.document.project
-            editor.document.project = before
+            editor.document.project = memory.restored(from: current)
             editor.registerUndo(current)
             editor.validate()
         }
@@ -169,16 +168,12 @@ final class Editor {
             let next = modeling.tool == .erase ? modelToolBeforeEraser : .erase
             modelToolBeforeEraser = modeling.tool
             modeling.tool = next
-        case .pixel:
-            let next = pixels.tool == .eraser ? pixelToolBeforeEraser : .eraser
-            pixelToolBeforeEraser = pixels.tool
-            pixels.tool = next
+        case .pixel: pixels.switchEraser()
         case .rig, .animate, .export: break
         }
     }
 
     @ObservationIgnored private var modelToolBeforeEraser = ModelTool.tile
-    @ObservationIgnored private var pixelToolBeforeEraser = PixelTool.pencil
 
     // MARK: Canvas
 
@@ -195,11 +190,12 @@ final class Editor {
     func sceneFrame(camera: OrbitCamera, colors: CanvasColors, size: CGSize, isPreview: Bool) -> SceneFrame {
         let settings = CanvasSettings.shared
         var frame = SceneFrame(
-            project: project, camera: camera, plane: mode == .model ? modeling.plane : WorkPlane(), isLit: settings.isLit, colors: colors)
+            project: mode == .pixel ? pixels.shownProject : project, camera: camera, plane: mode == .model ? modeling.plane : WorkPlane(), isLit: settings.isLit, colors: colors)
         frame.light.castsShadows = settings.showsShadows
         frame.tileLength = activeSheet.map(project.tileLength) ?? 1
         frame.overlay.showsGrid = settings.showsGrid && !isPreview
         frame.showsVerticalGrid = settings.showsVerticalGrid
+        if isPreview { pixels.decoratePreview(&frame, size: size) }
         if !isPreview { canvasController?.decorate(&frame, size: size) }
         if hidesTools {
             frame.overlay = SceneOverlay()
@@ -216,6 +212,7 @@ final class Editor {
 
     /// Fits the camera to the selection, or to the whole model.
     func focus() {
+        if mode == .pixel, !pixels.paintsOnModel { return pixels.showAll() }
         withCameraAnimation { $0.frame(modeling.selectionBounds ?? project.bounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2))) }
     }
 
@@ -303,7 +300,9 @@ final class CanvasSettings {
     /// One finger draws like the Pencil does, and two fingers turn the view.
     var drawsWithFinger = CanvasSettings.stored("canvas.fingerDraws", false) { didSet { store("canvas.fingerDraws", drawsWithFinger) } }
     /// Snapping distance in sheet pixels. Zero turns snapping off.
-    var snapPixels = CanvasSettings.stored("canvas.snap", 16) { didSet { store("canvas.snap", snapPixels) } }
+    var snapPixels = CanvasSettings.stored("canvas.snap", 1) { didSet { store("canvas.snap", snapPixels) } }
+    /// Building snaps by one whole tile of the active sheet, whatever its size is.
+    var snapsToTile = CanvasSettings.stored("canvas.snapsToTile", true) { didSet { store("canvas.snapsToTile", snapsToTile) } }
     /// New tiles land on whole cells instead of snapping steps.
     var placesOnCells = CanvasSettings.stored("canvas.cells", true) { didSet { store("canvas.cells", placesOnCells) } }
 

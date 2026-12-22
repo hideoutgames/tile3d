@@ -1,0 +1,82 @@
+import SwiftUI
+import simd
+
+extension ModelingController {
+    /// Selected tiles show their place on the sheet, where it can be moved.
+    var editsTexture: Bool { tool == .select && !selection.faces.isEmpty }
+
+    private var texturedFaces: [Int] {
+        guard editsTexture, let mesh = editor.activeLayer?.mesh, let sheet = editor.activeSheet?.id else { return [] }
+        return selection.faces.filter { $0 < mesh.faces.count && mesh.faces[$0].sheet == sheet }
+    }
+
+    /// The part of the active sheet that the selected tiles show together.
+    var textureArea: TextureArea? { editor.activeLayer?.mesh.textureArea(of: texturedFaces) }
+
+    /// What each selected tile shows, without repeating the same place.
+    var textureOutlines: [[SIMD2<Float>]] {
+        guard let mesh = editor.activeLayer?.mesh else { return [] }
+        var seen: Set<SIMD8<Float>> = []
+        return texturedFaces.prefix(2000).compactMap { index in
+            let face = mesh.faces[index]
+            return seen.insert(face.uv).inserted ? (0..<face.count).map { face.uv(at: $0) } : nil
+        }
+    }
+
+    // MARK: Changing
+
+    private func changeTexture(_ body: (inout Mesh, Set<Int>) -> Void) {
+        let faces = selection.faces
+        guard !faces.isEmpty else { return }
+        editor.changeMesh { body(&$0, faces) }
+        remember(selection)
+    }
+
+    func turnTexture() { changeTexture { $0.turnTexture(of: $1) } }
+    func mirrorTexture(vertically: Bool) { changeTexture { $0.mirrorTexture(of: $1, vertically: vertically) } }
+
+    /// Stretches the texture so that every selected tile shows whole tiles of the sheet.
+    func fitTexture() {
+        let project = editor.project
+        changeTexture { mesh, faces in
+            for (sheet, group) in Dictionary(grouping: faces, by: { mesh.faces[$0].sheet }) {
+                if let size = project.sheet(sheet)?.tileSize { mesh.fitTexture(of: group, tileSize: size) }
+            }
+        }
+    }
+
+    /// Gives the texture the same number of pixels per unit as everywhere else.
+    func matchTexture() {
+        let project = editor.project
+        changeTexture { mesh, faces in
+            mesh.matchPixels(of: faces, pixelsPerUnit: Float(project.pixelsPerUnit)) { id in
+                project.sheet(id).map { SIMD2(Float($0.width), Float($0.height)) }
+            }
+        }
+    }
+
+    /// Shows the chosen tile on everything that is selected.
+    func paintSelection() {
+        noteTile()
+        changeTexture { paint($1, in: &$0) }
+    }
+
+    // MARK: Dragging on the sheet
+
+    func beginTextureDrag() { editor.beginChange() }
+
+    /// Moves or stretches what the selected tiles show, starting from how it was when the drag began.
+    func dragTexture(from old: TextureArea, to new: TextureArea) {
+        guard let index = editor.project.layerIndex(editor.activeLayer?.id), let sheet = editor.activeSheet?.id else { return }
+        var mesh = editor.projectBeforeChange.layers[index].mesh
+        mesh.moveTexture(of: selection.faces.filter { mesh.faces[$0].sheet == sheet }, from: old, to: new)
+        editor.changeMesh { $0 = mesh }
+        dragLabel = new.size == old.size ? nil : "\(Int(new.size.x.rounded())) × \(Int(new.size.y.rounded())) px"
+    }
+
+    func endTextureDrag() {
+        remember(selection)
+        editor.endChange()
+        dragLabel = nil
+    }
+}

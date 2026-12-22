@@ -429,11 +429,9 @@ struct LookPictures {
         frame.camera = Look.camera(Look.castle(), pitch: 0.2)
         frame.plane.orientation = .front
         frame.plane.origin = SIMD3(0, 0, 3)
-        frame.plane.update(for: frame.camera)
         try Look.save(Look.canvas(frame), "grid-front")
         frame.plane.orientation = .floor
         frame.plane.origin = SIMD3(0, 2, 0)
-        frame.plane.update(for: frame.camera)
         try Look.save(Look.canvas(frame), "grid-raised")
         frame = Look.frame(.starter(), OrbitCamera())
         frame.overlay.showsGrid = true
