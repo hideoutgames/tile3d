@@ -163,7 +163,7 @@ final class ShadowMaps {
             var matrix = light.contactMatrix(depth: max(height, 0.1) * 1.01), ground = SIMD2(key.ground, min(max(height * 0.5, 0.35), 1.5))
             encoder.setVertexBytes(&matrix, length: MemoryLayout<simd_float4x4>.stride, index: 1)
             encoder.setFragmentBytes(&ground, length: MemoryLayout<SIMD2<Float>>.stride, index: 0)
-            drawModel(encoder, pipelines.contact, pipelines.contact)
+            drawModel(encoder, pipelines.contact, pipelines.contactCutouts)
             encoder.endEncoding()
         }
         for (source, target, step) in [(maps.contact, maps.contactSpare, SIMD4<Float>(1, 0, 0, 0)), (maps.contactSpare, maps.contact, SIMD4<Float>(0, 1, 0, 0))] {

@@ -5,6 +5,11 @@ vertex FullscreenVaryings fullscreenVertex(uint id [[vertex_id]]) {
     return { float4(id == 1 ? 3 : -1, id == 2 ? 3 : -1, 1, 1) };
 }
 
+/// Covers the whole image in front of everything else. Whatever comes later is hidden there.
+vertex FullscreenVaryings coverVertex(uint id [[vertex_id]]) {
+    return { float4(id == 1 ? 3 : -1, id == 2 ? 3 : -1, 0, 1) };
+}
+
 /// Looks at twice as many places, for images that stay on screen.
 constant bool isFine [[function_constant(0)]];
 

@@ -22,7 +22,7 @@ final class RenderPipelines {
     let tiles, cutouts, fadedTiles, fadedCutouts, glass, ghost: MTLRenderPipelineState
     let setting, ground, grid: MTLRenderPipelineState
     let triangles, lines, points: MTLRenderPipelineState
-    let surface, surfaceCutouts, groundSurface, shadow, shadowCutouts, contact: MTLRenderPipelineState
+    let surface, surfaceCutouts, groundSurface, shadow, shadowCutouts, contact, contactCutouts: MTLRenderPipelineState
     let low, copies, occlusion, fineOcclusion, smooth, blur: MTLRenderPipelineState
     let shrink: MTLRenderPipelineState
 
@@ -89,7 +89,8 @@ final class RenderPipelines {
             groundSurface = try pipeline("groundVertex", "groundSurfaceFragment", color: Self.distanceFormat, second: Self.facingFormat, samples: 1, blends: false)
             shadow = try pipeline("shadowVertex", nil, color: nil, samples: 1)
             shadowCutouts = try pipeline("cutoutVertex", "shadowCutoutFragment", color: nil, samples: 1)
-            contact = try pipeline("cutoutVertex", "contactFragment", color: Self.contactFormat, samples: 1, blends: false)
+            contact = try pipeline("surfaceVertex", "contactFragment", color: Self.contactFormat, samples: 1, blends: false)
+            contactCutouts = try pipeline("cutoutVertex", "contactCutoutFragment", color: Self.contactFormat, samples: 1, blends: false)
             low = try pipeline("fullscreenVertex", "lowFragment", color: Self.distanceFormat, samples: 1, hasDepth: false, blends: false)
             copies = try pipeline("fullscreenVertex", "copiesFragment", color: Self.distanceFormat, samples: 1, hasDepth: false, blends: false)
             func occlusion(isFine: Bool) throws -> MTLRenderPipelineState {
@@ -112,8 +113,8 @@ final class RenderPipelines {
             outline = try layer("outlineFragment")
             pixelOutline = try layer("pixelOutlineFragment")
             copy = try layer("copyFragment")
-            canvasCopy = try pipeline("fullscreenVertex", "copyFragment")
-            canvasChecker = try pipeline("fullscreenVertex", "checkerFragment")
+            canvasCopy = try pipeline("coverVertex", "copyFragment")
+            canvasChecker = try pipeline("coverVertex", "checkerFragment")
             enlarge = try pipeline("fullscreenVertex", "enlargeFragment", samples: 1, hasDepth: false, blends: false)
         } catch {
             assertionFailure("Pipelines failed to build: \(error)")
