@@ -33,6 +33,8 @@ final class Editor {
     }
     var camera = OrbitCamera()
 
+    /// The upper edge of the keyboard in the window, or nil without one.
+    var keyboardEdge: CGFloat?
     /// Leaves nothing but the canvas on screen.
     var hidesTools = false
 

@@ -36,7 +36,7 @@ nonisolated struct SkeletonFitter {
     fileprivate init(shape: ModelShape, pixel: Float) {
         (self.shape, self.pixel) = (shape, pixel)
         skeleton.facing = shape.facing
-        skeleton.center = shape.place(.zero)[shape.facing.mirrorAxis]
+        skeleton.center = shape.center
     }
 
     fileprivate mutating func fit(_ kind: SkeletonKind) -> Skeleton {
@@ -57,8 +57,9 @@ nonisolated struct SkeletonFitter {
     /// The model seen from its front, as far as its shape gives that away.
     fileprivate static func shape(of meshes: [Mesh], _ kind: SkeletonKind, facing: Facing?) -> ModelShape? {
         if let facing { return ModelShape(meshes, facing: facing) }
-        guard let front = ModelShape(meshes, facing: .front) else { return nil }
-        guard kind != .chain, kind != .object, let side = ModelShape(meshes, facing: .right) else { return front }
+        let ahead = Facing.along(meshes)
+        guard let front = ModelShape(meshes, facing: ahead) else { return nil }
+        guard kind != .chain, kind != .object, let side = ModelShape(meshes, facing: ahead.next) else { return front }
         // Bodies look the same on their left and right, but not at their front and back.
         let spread = spread(front)
         let facesAlongX: Bool = if abs(front.symmetry - side.symmetry) > 0.12 {
@@ -70,7 +71,7 @@ nonisolated struct SkeletonFitter {
         }
         let shape = facesAlongX ? side : front
         guard looksBack(shape, kind) else { return shape }
-        return ModelShape(meshes, facing: facesAlongX ? .left : .back)
+        return ModelShape(meshes, facing: shape.facing.next.next)
     }
 
     /// How far the surface lies from its middle on average. Unlike the size, a long stick hardly changes this.
@@ -106,8 +107,10 @@ nonisolated struct SkeletonFitter {
     /// Joints land on half pixels, except across the model, where both sides have to match.
     private func tidy(_ place: Place) -> Place {
         let point = shape.place(place)
+        // The pixels of a model that stands at an angle are not those of the scene.
+        guard let across = shape.facing.mirrorAxis else { return point }
         var result = point.snapped(to: pixel / 2)
-        result[shape.facing.mirrorAxis] = point[shape.facing.mirrorAxis]
+        result[across] = point[across]
         return result
     }
 

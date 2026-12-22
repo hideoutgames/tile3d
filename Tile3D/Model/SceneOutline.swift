@@ -1,0 +1,95 @@
+import Foundation
+
+/// The scene as a list: objects, and below each one its layers.
+nonisolated extension Project {
+    struct OutlineRow: Hashable, Sendable {
+        enum Item: Hashable, Sendable {
+            case object(UUID)
+            case layer(UUID)
+
+            var id: UUID {
+                switch self {
+                case .object(let id), .layer(let id): id
+                }
+            }
+        }
+
+        var item: Item
+        /// The object that this is, or that it belongs to.
+        var object: UUID
+        /// 0 for objects.
+        var depth: Int
+        var hasChildren: Bool
+    }
+
+    /// Every row that is not inside of something folded.
+    func outline(folded: Set<UUID>) -> [OutlineRow] {
+        objects.flatMap { object -> [OutlineRow] in
+            let head = OutlineRow(item: .object(object.id), object: object.id, depth: 0, hasChildren: !object.layers.isEmpty)
+            guard !folded.contains(object.id) else { return [head] }
+            let view = focusing(on: object.id)
+            return [head] + view.layerTree.compactMap { row in
+                guard !view.ancestors(ofLayer: row.id).contains(where: folded.contains) else { return nil }
+                return OutlineRow(item: .layer(row.id), object: object.id, depth: row.depth + 1, hasChildren: row.hasChildren)
+            }
+        }
+    }
+
+    /// The same project with another object in hand.
+    func focusing(on object: UUID) -> Project {
+        var result = self
+        result.activeObjectID = object
+        return result
+    }
+
+    /// Only the active object, right where it is.
+    var solo: Project {
+        var result = self
+        result.objects.removeAll { $0.id != activeObjectID }
+        return result
+    }
+
+    /// Changes an object that is not the active one, with everything that works on the active one.
+    mutating func within(_ object: UUID, _ change: (inout Project) -> Void) {
+        let active = activeObjectID
+        activeObjectID = object
+        change(&self)
+        if objectIndex(active) != nil { activeObjectID = active }
+    }
+
+    func object(ofLayer id: UUID) -> SceneObject? { objects.first { $0.layers.contains { $0.id == id } } }
+
+    /// Moves a layer with everything that follows it into another object. Its bones and its motion stay behind, because
+    /// the other object has its own. An object that loses its last layer goes away.
+    mutating func moveLayer(_ id: UUID, toObject target: UUID, under parent: UUID?, above sibling: UUID?) {
+        guard let source = object(ofLayer: id)?.id, objectIndex(target) != nil else { return }
+        guard source != target else { return within(source) { $0.moveLayer(id, under: parent, above: sibling) } }
+        var group: [ModelLayer] = []
+        within(source) { project in
+            let family = project.followers(ofLayer: id).union([id])
+            group = project.layers.filter { family.contains($0.id) }
+            project.layers.removeAll { family.contains($0.id) }
+            for index in project.clips.indices {
+                project.clips[index].tracks.removeAll { if case .layer(let id) = $0.target { family.contains(id) } else { false } }
+            }
+        }
+        for index in group.indices {
+            group[index].mesh.removeWeights()
+            if group[index].id == id { group[index].parent = nil }
+        }
+        within(target) { project in
+            project.layers.insert(contentsOf: group, at: sibling.flatMap { project.layerIndex($0) }.map { $0 + 1 } ?? 0)
+            project.setParent(ofLayer: id, to: parent)
+        }
+        guard let index = objectIndex(source), objects[index].layers.isEmpty, objects.count > 1 else { return }
+        objects.remove(at: index)
+        if activeObjectID == source { activeObjectID = target }
+    }
+
+    /// Puts an object above another one in the list, or below all of them.
+    mutating func moveObject(_ id: UUID, above other: UUID?) {
+        guard id != other, let index = objectIndex(id) else { return }
+        let object = objects.remove(at: index)
+        objects.insert(object, at: objectIndex(other) ?? objects.count)
+    }
+}

@@ -1,27 +1,47 @@
 import Foundation
 import simd
 
-/// One face of the model, no matter which layer it is in.
+/// One face of the scene, no matter which layer or object it is in.
 nonisolated struct FaceID: Hashable, Sendable {
     var layer: UUID
     var face: Int
+}
+
+nonisolated extension Project {
+    /// Finds a layer in any object.
+    func place(ofLayer id: UUID) -> (object: Int, layer: Int)? {
+        for object in objects.indices {
+            if let layer = objects[object].layers.firstIndex(where: { $0.id == id }) { return (object, layer) }
+        }
+        return nil
+    }
+
+    func mesh(ofLayer id: UUID) -> Mesh? { place(ofLayer: id).map { objects[$0.object].layers[$0.layer].mesh } }
+
+    func face(_ id: FaceID) -> Face? {
+        guard let place = place(ofLayer: id.layer), objects[place.object].layers[place.layer].mesh.faces.indices.contains(id.face) else { return nil }
+        return objects[place.object].layers[place.layer].mesh.faces[id.face]
+    }
+
+    /// Everything visible in the order in which it is drawn, which begins with the active object.
+    var shownLayers: [(object: SceneObject, layer: ModelLayer)] {
+        let active = activeObject
+        return ([active] + objects.filter { $0.isVisible && $0.id != active.id }).flatMap { object in
+            object.layers.filter { $0.isVisible && !$0.mesh.isEmpty }.map { (object, $0) }
+        }
+    }
 }
 
 /// Gives faces their own copy of the tile they show, so that painting them leaves the rest of the model alone.
 nonisolated extension Project {
     static let largestSheet = 8192
 
-    func face(_ id: FaceID) -> Face? {
-        guard let layer = layerIndex(id.layer), layers[layer].mesh.faces.indices.contains(id.face) else { return nil }
-        return layers[layer].mesh.faces[id.face]
-    }
-
-    /// Other faces that show some of the same pixels.
+    /// Other faces that show some of the same pixels, in all objects.
     func faces(sharingTileWith id: FaceID, limit: Int = .max) -> [FaceID] {
         guard let face = face(id) else { return [] }
         let area = face.pixelArea
         var result: [FaceID] = []
-        for layer in layers {
+        for layer in allLayers {
             for (index, other) in layer.mesh.faces.enumerated() where other.sheet == face.sheet {
                 guard layer.id != id.layer || index != id.face, !other.pixelArea.intersection(area).isEmpty,
                       other.textureOverlaps(face) else { continue }
@@ -36,7 +56,7 @@ nonisolated extension Project {
     ///
     /// Returns how far the pixels have moved, or nil when there is no more room.
     mutating func makeUnique(_ id: FaceID) -> PixelPoint? {
-        guard let face = face(id), let layer = layerIndex(id.layer), let index = sheetIndex(face.sheet) else { return nil }
+        guard let face = face(id), let owner = place(ofLayer: id.layer), let index = sheetIndex(face.sheet) else { return nil }
         let tiles = sheets[index].tiles(touching: face.pixelArea)
         guard !tiles.isEmpty, let place = freePlace(for: PixelSize(width: tiles.width, height: tiles.height), sheet: index) else { return nil }
         let size = sheets[index].tileSize
@@ -46,13 +66,13 @@ nonisolated extension Project {
             let copy = sheets[index].layers[pixels].image.cropped(to: source)
             sheets[index].layers[pixels].image.stamp(copy, x: source.x + offset.x, y: source.y + offset.y)
         }
-        layers[layer].mesh.update(face: id.face) { face in
+        objects[owner.object].layers[owner.layer].mesh.update(face: id.face) { face in
             for corner in 0..<face.count { face.setUV(face.uv(at: corner) + SIMD2(Float(offset.x), Float(offset.y)), at: corner) }
         }
         return offset
     }
 
-    /// The first tiles that are empty on every layer and not used by the model.
+    /// The first tiles that are empty on every layer and not used by any object.
     private mutating func freePlace(for size: PixelSize, sheet index: Int) -> PixelPoint? {
         let used = usedTiles(of: sheets[index])
         func find(from firstRow: Int) -> PixelPoint? {

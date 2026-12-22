@@ -7,30 +7,32 @@ struct BrushSlider: View {
     private static let length: CGFloat = 150
     private static let thumb: CGFloat = 24
     private static let width: CGFloat = 44
+    private static let trackTop: CGFloat = 38
 
     /// From 0 for a single pixel to 1 for the largest brush.
     private var part: CGFloat { CGFloat(pixels.brushSize - 1) / CGFloat(PixelController.largestBrush - 1) }
+    /// How far below the top of the track the thumb is.
+    private var thumbPlace: CGFloat { Self.length - Self.thumb / 2 - part * (Self.length - Self.thumb) }
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: 0) {
             Text(pixels.brushSize, format: .number)
                 .font(.footnote.weight(.semibold).monospacedDigit())
                 .lineLimit(1)
                 .fixedSize()
-                .frame(width: Self.width, height: 16)
+                .frame(width: Self.width, height: Self.trackTop, alignment: .center)
+                .padding(.top, 2)
+                .padding(.bottom, -2)
             track
-            if pixels.brushSize > 2 {
-                tipButton.transition(.opacity)
-            }
-            if pixels.hasPencil, pixels.brushSize > 1 {
-                pressureButton.transition(.opacity)
-            }
+            tipButton.padding(.top, 6)
+            if pixels.hasPencil { pressureButton }
         }
-        .padding(.top, 14)
-        .padding(.bottom, pixels.brushSize > 1 ? 6 : 14)
+        .padding(.bottom, 6)
         .frame(width: Self.width)
         .glassEffect(.regular.interactive(), in: .capsule)
-        .animation(.snappy(duration: 0.2), value: pixels.brushSize > 2)
+        .overlay(alignment: .topLeading) {
+            if pixels.isSizing { bubble.offset(x: Self.width + 14, y: Self.trackTop + thumbPlace - Self.bubbleHeight / 2) }
+        }
         .sensoryFeedback(.selection, trigger: pixels.brushSize)
     }
 
@@ -46,8 +48,7 @@ struct BrushSlider: View {
                 .shadow(color: .black.opacity(0.3), radius: 2, y: 0.5)
                 .frame(width: Self.thumb, height: Self.thumb)
                 .scaleEffect(pixels.isSizing ? 1.15 : 1)
-                .overlay(alignment: .leading) { if pixels.isSizing { bubble.offset(x: Self.thumb + 22) } }
-                .offset(y: -part * (Self.length - Self.thumb))
+                .position(x: Self.width / 2, y: thumbPlace)
         }
         .frame(width: Self.width, height: Self.length)
         .contentShape(.rect)
@@ -70,16 +71,18 @@ struct BrushSlider: View {
         if size != pixels.brushSize { pixels.brushSize = size }
     }
 
+    private static let bubbleHeight: CGFloat = 110
+
     /// The pixels of the tip with the number, next to the finger that would hide them otherwise.
     private var bubble: some View {
         VStack(spacing: 6) {
-            TipSwatch(tip: BrushTip(size: pixels.brushSize, isRound: pixels.isRound), largest: 64)
+            TipSwatch(tip: BrushTip(size: pixels.brushSize, isRound: pixels.isRound), color: pixels.shownTool.usesColor ? pixels.color.color : .primary)
             Text("\(pixels.brushSize) px")
                 .font(.callout.weight(.semibold).monospacedDigit())
                 .lineLimit(1)
                 .fixedSize()
         }
-        .frame(width: 92, height: 110)
+        .frame(width: 92, height: Self.bubbleHeight)
         .glassEffect(.regular, in: .rect(cornerRadius: 24))
         .fixedSize()
         .transition(.scale(scale: 0.8, anchor: .leading).combined(with: .opacity))
@@ -130,7 +133,7 @@ private nonisolated struct Wedge: Shape {
 /// The pixels of a brush tip.
 private struct TipSwatch: View {
     let tip: BrushTip
-    let largest: CGFloat
+    let color: Color
 
     var body: some View {
         Canvas { context, size in
@@ -140,8 +143,10 @@ private struct TipSwatch: View {
             for offset in tip.offsets {
                 path.addRect(CGRect(x: start + CGFloat(offset.x + tip.reach) * pixel, y: start + CGFloat(offset.y + tip.reach) * pixel, width: pixel, height: pixel))
             }
-            context.fill(path, with: .style(.primary))
+            context.fill(path, with: .color(color))
         }
-        .frame(width: largest, height: largest)
+        .frame(width: 64, height: 64)
+        // Keeps light colors visible on light glass.
+        .shadow(color: .black.opacity(0.35), radius: 1)
     }
 }

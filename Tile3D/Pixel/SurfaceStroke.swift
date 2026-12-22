@@ -13,7 +13,7 @@ nonisolated struct FacePixels {
     }
 }
 
-/// A stroke on the model. It may run over many faces, layers and sheets.
+/// A stroke on the model. It may run over many faces, layers, objects and sheets.
 nonisolated struct SurfaceStroke {
     /// The model before the stroke.
     let start: Project
@@ -154,12 +154,13 @@ nonisolated struct SurfaceStroke {
 private nonisolated extension Project {
     /// Does the same as `makeUnique` did in a copy of this project, and leaves everything drawn so far in place.
     mutating func repeatMove(_ offset: PixelPoint, of id: FaceID, from other: Project) {
-        guard let old = face(id), let index = sheetIndex(old.sheet), let layer = layerIndex(id.layer), let otherIndex = other.sheetIndex(old.sheet) else { return }
+        guard let old = face(id), let new = other.face(id), let index = sheetIndex(old.sheet), let owner = place(ofLayer: id.layer),
+              let otherIndex = other.sheetIndex(old.sheet) else { return }
         let grown = other.sheets[otherIndex], size = sheets[index].tileSize
         if grown.height != sheets[index].height { sheets[index].resize(width: grown.width, height: grown.height) }
         let tiles = sheets[index].tiles(touching: old.pixelArea)
         let target = PixelRect(x: tiles.x * size + offset.x, y: tiles.y * size + offset.y, width: tiles.width * size, height: tiles.height * size)
         for pixels in sheets[index].layers.indices { sheets[index].layers[pixels].image.restore(target, from: grown.layers[pixels].image) }
-        layers[layer].mesh.update(face: id.face) { $0 = other.layers[layer].mesh.faces[id.face] }
+        objects[owner.object].layers[owner.layer].mesh.update(face: id.face) { $0 = new }
     }
 }

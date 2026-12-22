@@ -123,48 +123,6 @@ private nonisolated extension SIMD3 where Scalar == Float {
     }
 }
 
-nonisolated extension Skeleton {
-    /// Moves the bones, and what is known about the front and the middle of the body.
-    mutating func transform(by matrix: simd_float4x4) {
-        guard !isEmpty else { return }
-        for bone in bones {
-            update(bone.id) {
-                $0.head = matrix.transform(point: $0.head)
-                $0.tail = matrix.transform(point: $0.tail)
-            }
-        }
-        let front = facing, turned = matrix.directions * front.forward
-        let next = Facing.allCases.max { dot($0.forward, turned) < dot($1.forward, turned) }!
-        if let old = center {
-            var point = SIMD3<Float>.zero
-            point[front.mirrorAxis] = old
-            // Between two right angles there is no such plane along an axis anymore.
-            center = dot(next.forward, turned) > 0.999 ? matrix.transform(point: point)[next.mirrorAxis] : nil
-        }
-        facing = next
-    }
-}
-
-nonisolated extension Clip {
-    /// Poses are relative to the rest pose, along the axes of the scene, so they turn with the object.
-    mutating func transform(by matrix: simd_float4x4) {
-        let directions = matrix.directions, sign: Float = matrix.isMirroring ? -1 : 1
-        for index in tracks.indices {
-            tracks[index].changePoses { pose in
-                pose.translation = matrix.transform(direction: pose.translation)
-                pose.rotation = simd_quatf(vector: SIMD4(directions * pose.rotation.imag * sign, pose.rotation.real))
-                // Stretching along an axis only has a counterpart after a turn by right angles.
-                let scale = simd_abs(directions * pose.scale)
-                if directions.isAlongAxes { pose.scale = scale }
-            }
-        }
-    }
-}
-
-private nonisolated extension simd_float3x3 {
-    var isAlongAxes: Bool { [columns.0, columns.1, columns.2].allSatisfy { simd_abs($0).max() > 0.9999 } }
-}
-
 // MARK: Objects of a project
 
 nonisolated extension Project {

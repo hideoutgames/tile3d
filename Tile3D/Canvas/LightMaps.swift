@@ -102,7 +102,8 @@ struct SolidKey: Equatable {
     }
     var parts: [Part]
     var joints: [simd_float4x4]
-    var sheets: [[AnyHashable]]
+    /// Which pixels can be seen. Their colors make no difference.
+    var sheets: [Revision?]
     var light: LightUniforms
 }
 

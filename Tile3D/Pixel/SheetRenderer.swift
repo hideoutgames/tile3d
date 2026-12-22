@@ -78,7 +78,7 @@ final class SheetRenderer {
             size: SIMD4(Float(scene.sheet.width), Float(scene.sheet.height), Float(scene.sheet.tileSize), scene.showsFrame ? 1 : 0),
             focus: focus, look: SIMD4(Float(scene.dimming), Float(scene.repeating), Float(scene.barHeight) * unit, scene.showsGrid ? 1 : 0),
             squares: SIMD4(Float(side), Float(share), 0, 0),
-            background: gray(isDark ? 0.11 : 0.93), lightSquare: gray(shades.light), darkSquare: gray(shades.dark),
+            background: CanvasColors(scene.traits).background, lightSquare: gray(shades.light), darkSquare: gray(shades.dark),
             frame: gray(isDark ? 1 : 0))
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<SheetUniforms>.stride, index: 0)
