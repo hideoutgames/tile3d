@@ -47,10 +47,7 @@ extension Renderer {
 
     /// Draws a picture right away. Places with nothing in them stay transparent unless a background is given.
     func picture(of frame: SceneFrame, width: Int, height: Int, background: RGBA? = nil) -> PixelImage? {
-        picture(of: frame, style: PictureStyle(background: background.map { .color($0) } ?? .clear), width: width, height: height)
-    }
-
-    private func picture(of frame: SceneFrame, style: PictureStyle, width: Int, height: Int) -> PixelImage? {
+        let style = PictureStyle(background: background.map { .color($0) } ?? .clear)
         guard let result = compose(frame, style, width: width, height: height) else { return nil }
         result.commands.waitUntilCompleted()
         return result.commands.status == .completed ? Self.image(from: result.texture) : nil
@@ -285,8 +282,10 @@ extension Renderer {
         let square = CGSize(width: size, height: size), margin = CGFloat(size) * 0.09
         camera.fit(
             project.outerPoints([{ _ in .rest }]), around: (bounds.min + bounds.max) / 2, into: CGRect(origin: .zero, size: square).insetBy(dx: margin, dy: margin), of: square)
-        let frame = SceneFrame(project: project, camera: camera, plane: WorkPlane(), colors: CanvasColors(.current))
-        return pictures?.picture(of: frame, style: PictureStyle(fadesShadows: true), width: size, height: size)
+        var frame = SceneFrame(project: project, camera: camera, plane: WorkPlane(), colors: CanvasColors(.current))
+        // The edge of a small picture would cut the shadow off.
+        frame.light.shadesGround = false
+        return pictures?.picture(of: frame, width: size, height: size)
     }
 }
 

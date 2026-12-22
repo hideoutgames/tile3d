@@ -34,16 +34,17 @@ private nonisolated struct GridUniforms {
     var right: SIMD4<Float>
     var up: SIMD4<Float>
     var center: SIMD4<Float>
-    var viewer: SIMD4<Float>
+    var focus: SIMD4<Float>
     var lineColor: SIMD4<Float>
     var rightColor = SIMD4<Float>.zero
     var upColor = SIMD4<Float>.zero
+    var paneColor = SIMD4<Float>.zero
     var extent: Float
-    var fog: Float
+    var reach: Float
     var axisLength: Float
     var tilesPerUnit: Float
     var stepsPerUnit: Float = 0
-    var isWall: Float = 0
+    var belowFloor: Float = 1
 }
 
 private nonisolated struct BackdropUniforms {
@@ -157,7 +158,7 @@ final class Renderer {
             hasMaps: frame.isLit && !bounds.isEmpty, showsGround: false)
         guard scene.hasMaps else { return scene }
 
-        scene.showsGround = frame.showsGround && frame.light.castsShadows
+        scene.showsGround = frame.light.castsShadows && frame.light.shadesGround
             && (frame.camera.isOrthographic ? frame.camera.back.y > 0.02 : frame.camera.position.y > ground)
         for index in scene.parts.indices { scene.parts[index].uniforms.isGrounded = 1 }
         let key = SolidKey(
@@ -406,40 +407,49 @@ final class Renderer {
 
     /// The floor is always there and never moves. Walls and the plane that tiles are drawn on come on top.
     private func drawGrids(_ frame: SceneFrame, on encoder: MTLRenderCommandEncoder) {
-        let camera = frame.camera, colors = frame.colors, plane = frame.plane
-        let isOnFloor = plane.isFloor, steps = frame.snapStep > 0 ? 1 / frame.snapStep : 0
+        let camera = frame.camera, colors = frame.colors, isOnFloor = frame.plane.isFloor, steps = frame.snapStep > 0 ? 1 / frame.snapStep : 0
         encoder.setRenderPipelineState(pipelines.grid)
 
-        func draw(origin: SIMD3<Float>, right: SIMD3<Float>, up: SIMD3<Float>, color: SIMD4<Float>, _ change: (inout GridUniforms) -> Void = { _ in }) {
-            let normal = cross(right, up), viewer = camera.isOrthographic ? camera.target : camera.position
-            let center = viewer - normal * dot(viewer - origin, normal)
-            // Without perspective nothing is far away, so only the edge of a very wide area fades.
-            let fog = camera.isOrthographic ? camera.visibleLength * 4 : camera.distance * 2
+        /// Shows the part of a grid around a place, and less of it the farther away it is.
+        func draw(
+            origin: SIMD3<Float>, right: SIMD3<Float>, up: SIMD3<Float>, color: SIMD4<Float>, around focus: SIMD3<Float>, reach: Float,
+            _ change: (inout GridUniforms) -> Void
+        ) {
+            let normal = cross(right, up)
             var grid = GridUniforms(
-                origin: SIMD4(origin, 1), right: SIMD4(right, 0), up: SIMD4(up, 0), center: SIMD4(center, 1),
-                viewer: SIMD4(camera.isOrthographic ? center : viewer, 1), lineColor: color,
-                extent: fog * 2.4, fog: fog, axisLength: camera.visibleLength, tilesPerUnit: 1 / max(frame.tileLength, 0.01))
+                origin: SIMD4(origin, 1), right: SIMD4(right, 0), up: SIMD4(up, 0), center: SIMD4(focus - normal * dot(focus - origin, normal), 1),
+                focus: SIMD4(focus, 1), lineColor: color, extent: reach * 2.4, reach: reach, axisLength: camera.visibleLength,
+                tilesPerUnit: 1 / max(frame.tileLength, 0.01))
             change(&grid)
             encoder.setVertexBytes(&grid, length: MemoryLayout<GridUniforms>.stride, index: 0)
             encoder.setFragmentBytes(&grid, length: MemoryLayout<GridUniforms>.stride, index: 0)
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
         }
 
-        draw(origin: .zero, right: .right, up: -.forward, color: colors.grid) {
+        // Like in fog, less is left to see the farther away it is from the viewer. Without perspective nothing is far
+        // away, so only the edge of a very wide area fades.
+        let viewer = camera.isOrthographic ? camera.target : camera.position
+        let sight = camera.isOrthographic ? camera.visibleLength * 4 : camera.distance * 2
+        draw(origin: .zero, right: .right, up: -.forward, color: colors.grid, around: camera.isOrthographic ? viewer * SIMD3(1, 0, 1) : viewer, reach: sight) {
             $0.rightColor = colors.axis(0).opacity(0.5)
             $0.upColor = colors.axis(2).opacity(0.5)
             if isOnFloor { $0.stepsPerUnit = steps }
         }
         if frame.showsVerticalGrid {
             for right in [SIMD3<Float>.right, .forward] {
-                draw(origin: .zero, right: right, up: .up, color: colors.grid.opacity(0.5)) { $0.isWall = 1 }
+                draw(origin: .zero, right: right, up: .up, color: colors.grid.opacity(0.5), around: viewer, reach: sight) { $0.belowFloor = 0 }
             }
         }
-        if !isOnFloor {
+        for (plane, opacity) in [(frame.fadingPlane, frame.fadingPlaneOpacity), (frame.plane, frame.planeOpacity)] {
+            guard let plane, !plane.isFloor, opacity > 0.01 else { continue }
             let axes = plane.axes(facing: camera), normal = plane.normal
             // Lines of planes that follow the axes meet those of the floor.
-            let origin = plane.orientation == .surface ? plane.origin : normal * dot(plane.origin, normal)
-            draw(origin: origin, right: axes.right, up: axes.up, color: colors.accent.opacity(0.45)) { $0.stepsPerUnit = steps }
+            let origin = plane.orientation == .surface ? plane.origin : normal * plane.height
+            draw(origin: origin, right: axes.right, up: axes.up, color: colors.accent.opacity(0.55 * opacity), around: plane.origin, reach: camera.visibleLength * 0.65) {
+                $0.paneColor = colors.accent.opacity(0.05 * opacity)
+                $0.stepsPerUnit = steps
+                $0.belowFloor = 0.4
+            }
         }
     }
 

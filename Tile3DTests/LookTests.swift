@@ -438,13 +438,16 @@ struct LookPictures {
         frame.camera.pitch = 0.05
         try Look.save(Look.canvas(frame), "grid-orthographic-flat")
         frame.camera = Look.camera(Look.castle(), pitch: 0.2)
-        frame.plane.orientation = .front
-        frame.plane.origin = SIMD3(0, 0, 3)
-        frame.plane.update(for: frame.camera)
+        frame.plane = WorkPlane(facing: .forward, through: SIMD3(0, 2, 3))
         try Look.save(Look.canvas(frame), "grid-front")
-        frame.plane.orientation = .floor
-        frame.plane.origin = SIMD3(0, 2, 0)
-        frame.plane.update(for: frame.camera)
+        frame.fadingPlane = frame.plane
+        frame.fadingPlaneOpacity = 0.4
+        frame.plane = WorkPlane(facing: .right, through: SIMD3(1, 3, 0))
+        frame.planeOpacity = 0.6
+        try Look.save(Look.canvas(frame), "grid-changing")
+        frame.fadingPlane = nil
+        frame.plane = WorkPlane(facing: .up, through: SIMD3(0, 2, 0))
+        frame.planeOpacity = 1
         try Look.save(Look.canvas(frame), "grid-raised")
         frame = Look.frame(.starter(), OrbitCamera())
         frame.overlay.showsGrid = true
