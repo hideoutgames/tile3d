@@ -125,7 +125,9 @@ extension KeyTimelineView {
         // In a loop the last key leads back to the first one.
         if animation.shownClip.loops, let first = track.keys.first, let last = track.keys.last, last.frame - first.frame < layout.frameCount, track.keys.count > 1 {
             let changes = last.easing != .hold && !last.pose.matches(first.pose)
-            drawLine(from: last.frame, to: layout.frameCount, at: y, changes: changes, toEdge: true, layout, context)
+            // The whole curve only fits in when the first key is right at the edge.
+            drawLine(
+                from: last.frame, to: layout.frameCount, at: y, changes: changes, easing: first.frame == 0 ? last.easing : nil, toEdge: true, layout, context)
             if first.frame > 0 { drawLine(from: 0, to: first.frame, at: y, changes: changes, fromEdge: true, layout, context) }
         }
         for key in track.keys {

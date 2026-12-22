@@ -133,10 +133,11 @@ extension RigController {
         stroke = .paint(StrokePath(spacing: brushSize / 4), WeightStroke())
     }
 
+    /// A tap on a model of blocks means the one under the finger, no matter how wide the brush is.
     func paintOnce(_ touch: CanvasTouch) {
         var weights = WeightStroke()
         editor.beginChange()
-        paint([touch], amount: 1, &weights)
+        paint([touch], amount: 1, width: isRigid ? 0 : 1, &weights)
         if weights.hasChanged { editor.endChange() } else { editor.cancelChange() }
         ring = nil
     }
@@ -166,13 +167,14 @@ extension RigController {
         return skeleton.counterpart(of: bone) ?? bone
     }
 
-    /// Paints a number of dabs in one go and moves the ring to the last one.
-    private func paint(_ samples: [CanvasTouch], amount: Float, _ weights: inout WeightStroke) {
+    /// Paints a number of dabs in one go and moves the ring to the last one. `width` is a share of the size of the brush.
+    private func paint(_ samples: [CanvasTouch], amount: Float, width: Float = 1, _ weights: inout WeightStroke) {
         for touch in samples {
-            guard let hit = volume(touch), let brush = brush(at: hit.near, touch) else {
+            guard let hit = volume(touch), var brush = brush(at: hit.near, touch) else {
                 ring = nil
                 continue
             }
+            brush.radius *= width
             let layer = editor.project.layers[hit.layer]
             guard !layer.isLocked else { continue }
             if isRigid { paintTiles(hit, layer, brush, &weights) } else { paintPoints(hit, layer, brush, amount * touch.pressure, &weights) }

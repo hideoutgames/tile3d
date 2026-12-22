@@ -52,7 +52,7 @@ final class RigController: CanvasController {
     var brushMode = WeightBrush.Mode.add
     var tileScope = TileScope.tiles
     /// Radius in points on screen.
-    var brushSize = 48.0
+    var brushSize = 32.0
     var brushStrength = 0.6
     /// Shows the brush in the middle of the view while its size changes.
     var isSizingBrush = false
