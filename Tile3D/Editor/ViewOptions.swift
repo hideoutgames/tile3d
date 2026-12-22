@@ -69,9 +69,9 @@ private struct SwitchTile: View {
                 Image(systemName: symbol)
                     .font(.system(size: 20, weight: .medium))
                     .symbolVariant(isOn ? .fill : .none)
-                    .foregroundStyle(isOn ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
+                    .foregroundStyle(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
                     .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.quaternary.opacity(0.7)), in: .rect(cornerRadius: 16))
+                    .background(isOn ? AnyShapeStyle(.tint.opacity(0.18)) : AnyShapeStyle(.quaternary.opacity(0.7)), in: .rect(cornerRadius: 16))
                 Text(title).font(.caption).foregroundStyle(.secondary)
             }
             .contentShape(.rect)
