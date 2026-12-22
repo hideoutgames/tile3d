@@ -184,6 +184,15 @@ extension ModelingController {
 
     // MARK: Commands
 
+    /// Selects tiles of the active layer, whatever tool was active before.
+    func select(faces: Set<Int>) {
+        tool = .select
+        elementKind = .face
+        repeatableMove = nil
+        isSelectionUsed = false
+        selection = ModelSelection(faces: faces)
+    }
+
     func selectAll() {
         guard let mesh = editor.activeLayer?.mesh else { return }
         tool = .select

@@ -18,6 +18,8 @@ import UIKit
         editor.camera = OrbitCamera(target: SIMD3(1.5, 0.5, 1.5), yaw: 0.6, pitch: 0.6, distance: 12)
         CanvasSettings.shared.placesOnCells = true
         CanvasSettings.shared.snapPixels = 1
+        CanvasSettings.shared.snapsToTile = false
+        modeling.elementKind = .face
     }
 
     private func screen(_ place: SIMD3<Float>) -> CGPoint { editor.camera.project(place, in: Self.size)! }
@@ -55,7 +57,7 @@ import UIKit
     // MARK: Drawing
 
     @Test func aRectangleIsOneStep() {
-        modeling.tool = .tile(.rectangle)
+        modeling.tool = .draw(.rectangle)
         drag(SIMD3(0.5, 0, 2.5), SIMD3(3.5, 0, 0.5))
         #expect(mesh.faces.count == 12)
         #expect(mesh.bounds!.max == SIMD3(4, 0, 3))
@@ -64,49 +66,112 @@ import UIKit
     }
 
     @Test func aLineFollowsTheLongerDirection() {
-        modeling.tool = .tile(.line)
+        modeling.tool = .draw(.line)
         drag(SIMD3(0.5, 0, 0.5), SIMD3(3.4, 0, 1.2))
         #expect(mesh.faces.count == 4)
         #expect(mesh.bounds!.max == SIMD3(4, 0, 1))
     }
 
     @Test func quickStrokesHaveNoGaps() {
-        modeling.tool = .tile(.free)
+        modeling.tool = .tile
         drag(SIMD3(0.5, 0, 0.5), SIMD3(5.5, 0, 0.5), steps: 1)
         #expect(mesh.faces.count == 6)
     }
 
     @Test func drawingContinuesTheSurfaceThatWasTouched() {
         buildBox(2, 2, 2)
-        modeling.tool = .tile(.free)
+        modeling.tool = .tile
         // From the front of the box out to the side. The camera would pick the floor on its own.
         drag(SIMD3(1.5, 1.5, 2), SIMD3(3.5, 1.5, 2))
         let new = mesh.faces { center, normal in center.x > 2 && abs(center.z - 2) < 1e-3 && abs(normal.z) > 0.9 }
         #expect(new.count == 2)
         #expect(mesh.faces.count == 26)
-        // The next tap next to it stays in the same plane.
-        tap(SIMD3(2.5, 0.5, 2))
-        #expect(mesh.faces { center, _ in simd_distance(center, SIMD3(2.5, 0.5, 2)) < 1e-3 }.count == 1)
+        // That was only for one stroke. The grid has not moved.
+        #expect(modeling.plane == WorkPlane())
+    }
+
+    @Test func theGridOnlyMovesWhenSomeoneMovesIt() {
+        buildBox(2, 2, 2)
+        for tool in [ModelTool.tile, .solid(.box), .select] {
+            modeling.tool = tool
+            for (yaw, pitch) in [(Float(0), Float(0)), (1.5, 0.1), (3, 1.4), (0.6, 0.6)] {
+                editor.camera.yaw = yaw
+                editor.camera.pitch = pitch
+                let frame = editor.sceneFrame(camera: editor.camera, colors: CanvasColors(.current), size: Self.size, isPreview: false)
+                #expect(frame.plane == WorkPlane())
+            }
+            if tool != .select { tap(SIMD3(1.5, 1.5, 2)) }
+            #expect(modeling.plane == WorkPlane())
+        }
     }
 
     @Test func aWallStandsWhereTheFloorIsTouched() {
-        modeling.tool = .tile(.rectangle)
+        modeling.tool = .draw(.rectangle)
         drag(SIMD3(0.5, 0, 2.5), SIMD3(3.5, 0, 0.5))
-        modeling.setPlane(.front)
+        modeling.plane.orientation = .front
         tap(SIMD3(1.5, 0, 1.9))
         #expect(mesh.faces { center, normal in simd_distance(center, SIMD3(1.5, 0.5, 2)) < 1e-3 && abs(normal.z) > 0.9 }.count == 1)
+        // The next row goes on top of it.
+        tap(SIMD3(1.5, 1.5, 2))
+        #expect(mesh.faces { center, _ in simd_distance(center, SIMD3(1.5, 1.5, 2)) < 1e-3 }.count == 1)
     }
 
     @Test func aPlaneInFrontOfTheModelIsUsed() {
         buildBox(2, 2, 2)
-        modeling.tool = .tile(.free)
-        modeling.setPlane(.floor)
+        modeling.tool = .tile
         modeling.plane.origin.y = 3
         tap(SIMD3(1.5, 3, 1.5))
         #expect(mesh.faces { center, _ in center == SIMD3(1.5, 3, 1.5) }.count == 1)
     }
 
     // MARK: Shapes
+
+    @Test func theFirstTapPutsABoxOnTheFloor() {
+        tap(SIMD3(1.5, 0, 1.5))
+        #expect(mesh.faces.count == 6)
+        #expect(mesh.bounds!.min == SIMD3(1, 0, 1))
+        #expect(modeling.draft != nil)
+        #expect(modeling.solidHandles(editor.camera).count == 3)
+    }
+
+    @Test func aPlaneIsDrawnOnTheFloorAndMadeLarger() throws {
+        modeling.tool = .solid(.plane)
+        drag(SIMD3(0.5, 0, 2.5), SIMD3(3.5, 0, 0.5))
+        #expect(mesh.faces.count == 12)
+        #expect(mesh.faces.indices.allSatisfy { mesh.normal(of: $0).y > 0.99 })
+        let right = SolidHandle(axis: 0, isUpper: true), draft = try #require(modeling.draft)
+        #expect(modeling.solidHandles(editor.camera).contains(right))
+        let place = modeling.place(of: right, on: draft, editor.camera, Self.size)
+        drag(place, place + SIMD3(1, 0, 0))
+        #expect(mesh.faces.count == 15)
+        #expect(mesh.bounds!.max == SIMD3(5, 0, 3))
+    }
+
+    @Test func aWallFollowsTheLineOfTheGrid() {
+        modeling.tool = .solid(.wall)
+        drag(SIMD3(0.5, 0, 1.9), SIMD3(3.5, 0, 1.6))
+        #expect(mesh.faces.count == 4)
+        #expect(mesh.bounds!.min == SIMD3(0, 0, 2))
+        #expect(mesh.bounds!.max == SIMD3(4, 1, 2))
+        #expect(mesh.faces.indices.allSatisfy { mesh.normal(of: $0).z > 0.99 })
+        // A tap close to the right side of a cell puts the wall there.
+        tap(SIMD3(5.9, 0, 0.5))
+        #expect(mesh.faces { center, normal in center == SIMD3(6, 0.5, 0.5) && normal.x > 0.99 }.count == 1)
+    }
+
+    @Test func shapesStandOnTheSideOfAWall() {
+        buildBox(2, 3, 2)
+        modeling.tool = .solid(.cone)
+        tap(SIMD3(0.5, 1.5, 2))
+        #expect(modeling.draft?.solid.facing == .front)
+        #expect(mesh.bounds!.max.z == 3)
+        #expect(mesh.vertices.contains { simd_distance($0.position, SIMD3(0.5, 1.5, 3)) < 1e-4 })
+        // Stairs stay upright and stand in front of it.
+        modeling.tool = .solid(.stairs)
+        tap(SIMD3(1.5, 0.5, 2))
+        #expect(modeling.draft?.solid.facing == .top)
+        #expect(modeling.draft?.solid.origin == SIMD3(1, 0, 2))
+    }
 
     @Test func aBoxIsDrawnAndThenPulledUp() throws {
         modeling.tool = .solid(.box)
@@ -138,6 +203,25 @@ import UIKit
         #expect(mesh.faces { center, normal in abs(normal.y) < 0.1 && center.x > 2 }.count == 12)
     }
 
+    @Test func aTapPlacesASmallShapeAfterALargeOneWasDrawn() {
+        modeling.tool = .solid(.box)
+        drag(SIMD3(0.5, 0, 2.5), SIMD3(2.5, 0, 0.5))
+        tap(SIMD3(4.5, 0, 0.5))
+        #expect(modeling.draft?.solid.size == .one)
+    }
+
+    @Test func aRoofCoversTheHouseThatIsTapped() {
+        buildBox(4, 2, 3)
+        modeling.tool = .solid(.roof)
+        tap(SIMD3(1.2, 2, 1.7))
+        #expect(modeling.draft?.solid.size == SIMD3(4, 2, 3))
+        #expect(mesh.bounds!.min == .zero)
+        #expect(mesh.bounds!.max == SIMD3(4, 4, 3))
+        // The ceiling and the bottom of the roof are gone.
+        #expect(mesh.isClosed)
+        #expect(mesh.faces { center, normal in center.y == 2 && abs(normal.y) > 0.9 }.isEmpty)
+    }
+
     @Test func stairsGoUpTheWayTheyAreDrawn() {
         modeling.tool = .solid(.stairs)
         drag(SIMD3(0.5, 0, 0.5), SIMD3(3.5, 0, 0.5))
@@ -153,6 +237,34 @@ import UIKit
         #expect(mesh.bounds!.min.x == -mesh.bounds!.max.x)
         #expect(mesh.isClosed)
         #expect(mesh.volume > 0.99)
+    }
+
+    // MARK: Snapping
+
+    @Test func aStepOfOneTileFollowsTheSheet() {
+        let settings = CanvasSettings.shared
+        settings.snapsToTile = true
+        #expect(modeling.snapStep == 1)
+        inOneStep { editor.change { $0.sheets[0].tileSize = 8 } }
+        #expect(modeling.snapStep == 0.5)
+        #expect(modeling.pixelStep == 0.0625)
+        settings.snapPixels = 0
+        #expect(modeling.snapStep == 0)
+        settings.snapPixels = 1
+        settings.snapsToTile = false
+        #expect(modeling.snapStep == 0.0625)
+    }
+
+    @Test func pullingByTilesStaysBlocky() {
+        CanvasSettings.shared.snapsToTile = true
+        buildBox(2, 1, 2)
+        modeling.tool = .select
+        tap(SIMD3(0.5, 1, 0.5))
+        let gizmo = modeling.gizmo!, unit = editor.camera.unitsPerPoint(at: gizmo.center, in: Self.size)
+        let handle = gizmo.center + SIMD3(0, 80 * unit, 0)
+        drag(handle, handle + SIMD3(0, 1.3, 0))
+        #expect(mesh.bounds!.max.y == 2)
+        CanvasSettings.shared.snapsToTile = false
     }
 
     // MARK: Selecting
@@ -217,6 +329,51 @@ import UIKit
         #expect(mesh.faces == before)
     }
 
+    @Test func wallsAreRaisedFromTheRimOfAFloor() {
+        modeling.tool = .solid(.plane)
+        drag(SIMD3(0.5, 0, 2.5), SIMD3(3.5, 0, 0.5))
+        modeling.tool = .select
+        modeling.elementKind = .edge
+        tap(SIMD3(1.5, 0, 3))
+        // One edge can go on outward or up.
+        #expect(modeling.gizmo?.pulls.count == 2)
+        // All around, up is the only way.
+        for place in [SIMD3<Float>(4, 0, 1.5), SIMD3(1.5, 0, 0), SIMD3(0, 0, 1.5)] { tap(place) }
+        modeling.selectLoop()
+        #expect(modeling.selection.edges.count == 14)
+        #expect(modeling.gizmo?.pulls == [.up])
+        inOneStep { modeling.extrude() }
+        inOneStep { modeling.extrude() }
+        #expect(mesh.faces.count == 12 + 28)
+        #expect(mesh.bounds!.max == SIMD3(4, 2, 3))
+        #expect(EdgeTable(mesh).borders.count == 14)
+    }
+
+    @Test func theKnobBehindATileStretchesItsWalls() {
+        buildBox(2, 1, 1)
+        modeling.tool = .select
+        tap(SIMD3(0.5, 1, 0.5))
+        tap(SIMD3(1.5, 1, 0.5))
+        let gizmo = modeling.gizmo!, unit = editor.camera.unitsPerPoint(at: gizmo.center, in: Self.size)
+        let knob = gizmo.center - SIMD3(0, 46 * unit, 0)
+        #expect(gizmo.handle(at: screen(knob), camera: editor.camera, size: Self.size) == .stretch(1))
+        drag(knob, knob + SIMD3(0, 1, 0))
+        #expect(mesh.bounds!.max.y == 2)
+        #expect(mesh.faces.count == 10)
+        #expect(mesh.isClosed)
+    }
+
+    @Test func extrudingGoesUpByOneTile() {
+        buildBox(2, 1, 1)
+        modeling.tool = .select
+        tap(SIMD3(0.5, 1, 0.5))
+        inOneStep { modeling.extrude() }
+        inOneStep { modeling.extrude() }
+        #expect(mesh.bounds!.max.y == 3)
+        #expect(mesh.faces.count == 10 + 8)
+        #expect(modeling.selection.faces.count == 1)
+    }
+
     @Test func theFarSideFollowsWhenStretching() {
         buildBox(2, 1, 1)
         modeling.tool = .select
@@ -233,11 +390,11 @@ import UIKit
 
     @Test func erasingDoesNotDigDeeper() {
         buildBox(2, 2, 2)
-        modeling.tool = .erase(.tile)
+        modeling.tool = .erase
         let place = screen(SIMD3(0.5, 2, 0.5))
         drag(place, place)
         #expect(mesh.faces.count == 23)
-        modeling.tool = .erase(.area)
+        modeling.tool = .clear(.area)
         drag(screen(SIMD3(1.5, 2, 1.5)), screen(SIMD3(1.5, 2, 1.4)))
         #expect(mesh.faces.count == 20)
     }
@@ -246,18 +403,18 @@ import UIKit
         buildBox(3, 2, 3)
         modeling.brush.area = PixelRect(x: 3, y: 0, width: 1, height: 1)
         func painted() -> Int { mesh.faces.filter { $0.uvBounds.min.x == 48 }.count }
-        modeling.tool = .paint(.tile)
+        modeling.tool = .paint
         tap(SIMD3(0.5, 2, 0.5))
         #expect(painted() == 1)
-        modeling.tool = .paint(.area)
+        modeling.tool = .fill(.area)
         tap(SIMD3(0.5, 2, 0.5))
         #expect(painted() == 9)
         modeling.brush.area = PixelRect(x: 5, y: 0, width: 1, height: 1)
-        modeling.tool = .paint(.sameTile)
+        modeling.tool = .fill(.sameTile)
         tap(SIMD3(0.5, 2, 0.5))
         #expect(painted() == 0)
         #expect(mesh.faces.filter { $0.uvBounds.min.x == 80 }.count == 9)
-        modeling.tool = .paint(.connected)
+        modeling.tool = .fill(.connected)
         tap(SIMD3(0.5, 2, 0.5))
         #expect(mesh.faces.allSatisfy { $0.uvBounds.min.x == 80 })
         #expect(modeling.recentTiles.map(\.area.x) == [5, 3])

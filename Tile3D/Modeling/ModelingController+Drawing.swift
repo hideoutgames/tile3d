@@ -13,7 +13,6 @@ struct TileStroke {
     var base: Mesh
     var done: Set<SIMD2<Int>> = []
     var last = SIMD2<Int>.zero
-    var place: SIMD3<Float>
 }
 
 struct BlockStroke {
@@ -26,51 +25,29 @@ struct BlockStroke {
 extension ModelingController {
     // MARK: Drawing plane
 
-    func setPlane(_ orientation: WorkPlane.Orientation) {
-        if plane.orientation == .surface, orientation != .surface { plane.origin = plane.origin.snapped(to: tileLength) }
-        plane.orientation = orientation
-        plane.update(for: editor.camera)
-    }
-
-    /// Turns an automatic plane toward the camera. Only a real change counts, so that nothing redraws for no reason.
-    func updatePlane(for camera: OrbitCamera) {
-        var next = plane
-        next.update(for: camera)
-        if next != plane { plane = next }
-    }
-
-    func resetPlane() {
-        plane = WorkPlane()
-        plane.update(for: editor.camera)
-    }
-
-    /// The plane through a face. Faces that lie straight keep the grid of the world where they can.
-    private func plane(on face: Int, in mesh: Mesh, normal: SIMD3<Float>, for camera: OrbitCamera, from old: WorkPlane) -> WorkPlane {
-        var plane = old
-        let points = mesh.positions(of: face), size = simd_abs(normal)
-        if size.max() > 0.999 {
-            plane.hold(size.y > 0.9 ? .floor : size.z > 0.9 ? .front : .side, for: camera)
-            plane.move(to: points[0])
+    /// The plane through a face. Faces that do not lie on the grid of the world start a grid of their own.
+    private func plane(on face: Int, in mesh: Mesh, normal: SIMD3<Float>) -> WorkPlane {
+        let points = mesh.positions(of: face)
+        var plane = WorkPlane(facing: normal, through: points[0])
+        if plane.orientation == .surface {
+            let axes = Mesh.surfaceAxes(normal: normal)
+            let left = points.map { dot($0 - points[0], axes.right) }.min()!, low = points.map { dot($0 - points[0], axes.up) }.min()!
+            plane.origin += axes.right * left + axes.up * low
+        } else {
             let length = tileLength, along = SIMD3<Float>(1, 1, 1) - simd_abs(plane.normal)
             let isOnGrid = points.contains { point in
-                let cell = (point - plane.origin) * along / length
+                let cell = point * along / length
                 return simd_distance(cell, cell.rounded(.toNearestOrAwayFromZero)) < 0.02
             }
             if !isOnGrid { plane.origin = points.dropFirst().reduce(points[0], simd_min) }
-        } else {
-            let axes = Mesh.surfaceAxes(normal: normal)
-            let left = points.map { dot($0 - points[0], axes.right) }.min()!, low = points.map { dot($0 - points[0], axes.up) }.min()!
-            plane.align(origin: points[0] + axes.right * left + axes.up * low, right: axes.right, up: axes.up)
         }
         return plane
     }
 
-    /// Keeps drawing on the surface of one tile, also from other sides.
+    /// Keeps drawing in the plane of one tile, also where there is nothing yet.
     func alignPlane(to face: Int, in mesh: Mesh) {
-        let normal = mesh.normal(of: face), size = simd_abs(normal)
-        if !tool.usesPlane { tool = .tile(.free) }
-        plane = plane(on: face, in: mesh, normal: normal, for: editor.camera, from: plane)
-        if size.max() > 0.999 { setPlane(size.y > 0.9 ? .floor : size.z > 0.9 ? .front : .side) }
+        if case .draw = tool {} else { tool = .tile }
+        plane = plane(on: face, in: mesh, normal: mesh.normal(of: face))
     }
 
     /// Where a touch draws. What is seen under the finger decides: a surface in front of the plane is continued, and a
@@ -81,11 +58,8 @@ extension ModelingController {
               hit.distance < (onPlane.map { simd_distance($0, touch.ray.origin) } ?? .infinity) + tileLength * 0.02 else {
             return onPlane.map { (plane, $0) }
         }
-        let viewer = touch.camera.directionToViewer(from: hit.point)
-        if plane.orientation == .automatic, dot(hit.normal, viewer) > 0.3 {
-            return (plane(on: hit.face, in: hit.mesh, normal: hit.normal, for: touch.camera, from: plane), hit.point)
-        }
-        // A plane that was chosen moves to where the model was touched, so that a wall stands where the finger is.
+        if plane.orientation == .floor { return (plane(on: hit.face, in: hit.mesh, normal: hit.normal), hit.point) }
+        // Someone who chose an upright plane wants to build that way, so it moves to where the model was touched.
         var moved = plane
         moved.move(to: hit.point, step: abs(dot(hit.normal, plane.normal)) > 0.999 ? 0 : placingStep)
         let normal = moved.normal
@@ -111,9 +85,10 @@ extension ModelingController {
         guard let (plane, point) = canvas(for: touch), let mesh = editor.activeLayer?.mesh, let met = plane.hit(touch.ray) else { return }
         editor.beginChange()
         noteTile()
+        // An upright plane stays where it was put to work, so that the next row can go on top.
+        if plane.orientation == self.plane.orientation, plane.orientation != .floor { self.plane.origin = plane.origin }
         let tiles = TileStroke(
-            style: style, plane: plane, camera: touch.camera, origin: placement(of: point, on: plane, touch.camera),
-            offset: point - met, base: mesh, place: point)
+            style: style, plane: plane, camera: touch.camera, origin: placement(of: point, on: plane, touch.camera), offset: point - met, base: mesh)
         moveTiles(tiles, touch)
     }
 
@@ -146,7 +121,6 @@ extension ModelingController {
             dragLabel = "\(high.x - low.x + 1) × \(high.y - low.y + 1)"
         }
         tiles.last = cell
-        tiles.place = point
         stroke = .tiles(tiles)
         guard !cells.isEmpty else { return }
 
@@ -169,16 +143,6 @@ extension ModelingController {
 
     func mirrored(_ point: SIMD3<Float>) -> SIMD3<Float> { SIMD3(-point.x, point.y, point.z) }
 
-    /// The grid stays with what was drawn, so that the next tile can go right next to it.
-    func finishTiles(_ tiles: TileStroke) {
-        guard plane.orientation != .surface, tiles.plane.orientation != .surface else { return }
-        var next = tiles.plane
-        // A new automatic plane continues from the last tile when the camera turns.
-        let along = SIMD3<Float>(1, 1, 1) - simd_abs(next.normal), length = tileLength
-        next.origin += ((tiles.place - next.origin) / length + 1e-3).rounded(.down) * length * along
-        plane = next
-    }
-
     /// All cells between two cells, so that quick strokes have no gaps.
     static func line(from start: SIMD3<Int>, to end: SIMD3<Int>) -> [SIMD3<Int>] {
         let way = end &- start, count = max(abs(way.x), abs(way.y), abs(way.z))
@@ -190,7 +154,6 @@ extension ModelingController {
     }
 
     func tilePreview(_ touch: CanvasTouch) -> Mesh? {
-        updatePlane(for: touch.camera)
         guard let sheet = editor.activeSheet, let (plane, point) = canvas(for: touch) else { return nil }
         let origin = placement(of: point, on: plane, touch.camera), phase = SIMD2((brush.columns - 1) / 2, (brush.rows - 1) / 2)
         var builder = MeshBuilder()
@@ -202,35 +165,19 @@ extension ModelingController {
 
     // MARK: Blocks
 
-    /// The cell that a new block or shape goes into: in front of the surface that was touched, or on the plane.
-    func cell(for touch: CanvasTouch) -> SIMD3<Int>? {
-        let length = tileLength
-        let onPlane = plane.hit(touch.ray)
-        if let hit = hit(touch), hit.distance < (onPlane.map { simd_distance($0, touch.ray.origin) } ?? .infinity) + length * 0.02 {
-            return SIMD3<Int>(((hit.point + hit.normal * length * 0.5) / length).rounded(.down))
-        }
-        guard let onPlane, simd_abs(onPlane).max() < 512 * length else { return nil }
-        let viewer = touch.camera.directionToViewer(from: onPlane)
-        let outward = plane.normal * (dot(plane.normal, viewer) >= 0 ? 1 : -1)
-        return SIMD3<Int>(((onPlane + outward * length * 0.5) / length).rounded(.down))
-    }
-
     func beginBlocks(_ touch: CanvasTouch) {
-        guard let cell = cell(for: touch) else { return }
+        guard let footing = footing(for: touch, staysUpright: false) else { return }
         editor.beginChange()
         noteTile()
-        // A drag goes on in the layer of cells that the first block started, on the plane that faces the camera.
-        var next = plane
-        if plane.orientation == .surface { next.orientation = .automatic }
-        next.update(for: touch.camera)
-        next.origin = (SIMD3<Float>(cell) + 0.5) * tileLength
-        addBlocks([cell], to: BlockStroke(plane: next, first: cell, last: cell))
+        // A drag goes on in the layer of cells that the first block started, along the surface that was touched.
+        let middle = (SIMD3<Float>(footing.cell) + 0.5) * tileLength
+        let plane = WorkPlane(facing: footing.side.direction, through: middle)
+        addBlocks([footing.cell], to: BlockStroke(plane: plane, first: footing.cell, last: footing.cell))
     }
 
     func moveBlocks(_ blocks: BlockStroke, _ touch: CanvasTouch) {
         guard let point = blocks.plane.hit(touch.ray), simd_abs(point).max() < 512 * tileLength else { return }
-        let cell = SIMD3<Int>((point / tileLength + 1e-3 * blocks.plane.normal).rounded(.down))
-        addBlocks(Self.line(from: blocks.last, to: cell), to: blocks)
+        addBlocks(Self.line(from: blocks.last, to: SIMD3<Int>((point / tileLength).rounded(.down))), to: blocks)
     }
 
     private func addBlocks(_ cells: [SIMD3<Int>], to blocks: BlockStroke) {
@@ -251,17 +198,17 @@ extension ModelingController {
     private func addBlock(_ cell: SIMD3<Int>, shown: SIMD3<Int>, sheet: Sheet, to mesh: inout Mesh) {
         let corner = SIMD3<Float>(cell) * tileLength
         mesh.addBlocks(at: corner, count: .one, size: tileLength, uv: { side, _ in
-            let noise = brush.noise(at: corner + SIMD3<Float>(side.step) * tileLength)
+            let noise = brush.noise(at: corner + side.direction * tileLength)
             return brush.corners(cell: brush.cell(side.place(of: shown, in: .one), on: side), tileSize: sheet.tileSize, noise: noise)
         }, sheet: sheet.id)
     }
 
-    func blockPreview(_ touch: CanvasTouch) -> Mesh? {
-        updatePlane(for: touch.camera)
-        guard let sheet = editor.activeSheet, let cell = cell(for: touch) else { return nil }
-        if let kind = tool.solid { return solid(kind, at: cell).mesh(brush: brush, sheet: sheet, tileLength: tileLength) }
+    func shapePreview(_ touch: CanvasTouch) -> Mesh? {
+        guard let sheet = editor.activeSheet else { return nil }
+        if let kind = tool.solid { return solid(kind, for: touch)?.mesh(brush: brush, sheet: sheet, tileLength: tileLength) }
+        guard let footing = footing(for: touch, staysUpright: false) else { return nil }
         var mesh = Mesh()
-        addBlock(cell, shown: .zero, sheet: sheet, to: &mesh)
+        addBlock(footing.cell, shown: .zero, sheet: sheet, to: &mesh)
         return mesh
     }
 }

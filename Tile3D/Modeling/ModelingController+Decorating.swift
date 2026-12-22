@@ -3,9 +3,9 @@ import simd
 
 extension ModelingController {
     func decorate(_ frame: inout SceneFrame, size: CGSize) {
-        canvasSize = size
-        if case .none = stroke { updatePlane(for: frame.camera) }
-        frame.plane = plane
+        // Only tiles are drawn on a plane that can be moved. Everything else stands on the floor.
+        frame.plane = WorkPlane()
+        if case .draw = tool { frame.plane = plane }
         if case .tiles(let tiles) = stroke { frame.plane = tiles.plane }
         frame.tileLength = tileLength
         frame.snapStep = snapStep
@@ -72,8 +72,8 @@ extension ModelingController {
             active = handle
             // The middle of a selection wanders while it turns, but what it turns around does not.
             if case .turn = handle { shown = start }
-        case .pull(var start, _, _, _):
-            active = .push
+        case .pull(let index, var start, _, _, _):
+            active = .pull(index)
             start.center += currentMove.translation
             shown = start
         case .none: break
@@ -109,7 +109,7 @@ extension ModelingController {
         case .face(let layer, let face):
             guard let index = editor.project.layerIndex(layer), face < editor.project.layers[index].mesh.faces.count else { return }
             var color = accent
-            if case .erase = tool { color = frame.colors.red }
+            if case .clear = tool { color = frame.colors.red }
             frame.overlay.outline(editor.project.layers[index].mesh.positions(of: face), color, width: 3)
         case .cut(let layer, let cut):
             guard let mesh = editor.project.layerIndex(layer).map({ editor.project.layers[$0].mesh }) else { return }

@@ -61,6 +61,9 @@ nonisolated struct TileBrush: Sendable, Equatable {
         [SIMD2(0, 0), SIMD2(1, 0), SIMD2(1, 1), SIMD2(0, 1)].map { pixel(cell: cell, at: $0, tileSize: tileSize, noise: noise) }
     }
 
+    /// Texture corners for one side of a single block.
+    func corners(for side: BlockSide, tileSize: Int) -> [SIMD2<Float>] { corners(cell: cell(.zero, on: side), tileSize: tileSize) }
+
     /// The cell that a side of a block shows. A column of two or three tiles stands for top, sides and bottom.
     func cell(_ cell: SIMD2<Int>, on side: BlockSide) -> SIMD2<Int> {
         guard columns == 1, rows == 2 || rows == 3, !mixesTiles else { return cell }

@@ -10,19 +10,24 @@ final class ModelingController: CanvasController {
     unowned let editor: Editor
     var settings: CanvasSettings { .shared }
 
-    var tool = ModelTool.tile(.free) {
+    /// Starts with boxes, because the first tap on an empty floor should put something there that asks to be pulled.
+    var tool = ModelTool.solid(.box) {
         didSet {
             guard tool != oldValue else { return }
+            if tool.isShape { shape = tool }
             preview = nil
             draft = nil
             if tool != .select { clearSelection() }
         }
     }
+    /// The shape that was used last, which is what the palette goes back to.
+    private(set) var shape = ModelTool.solid(.box)
+    var showsShapes = false
     var brush = TileBrush()
     var isMirrored = false
 
     // Selecting and shaping
-    var elementKind = ElementKind.face {
+    var elementKind = ElementKind.point {
         didSet { if elementKind != oldValue { convertSelection(from: oldValue) } }
     }
     var selection = ModelSelection() {
@@ -31,8 +36,6 @@ final class ModelingController: CanvasController {
             remember(selection)
         }
     }
-    /// Pulling a tile builds sides around it instead of only moving it.
-    var pullsBuildSides = true
     /// Dragging a box also reaches what is hidden behind the model.
     var selectsThrough = false
     /// How the last copy was moved, so that it can be repeated.
@@ -67,7 +70,7 @@ final class ModelingController: CanvasController {
         case none
         case tiles(TileStroke)
         case blocks(BlockStroke)
-        case footprint(start: SIMD3<Int>, height: Float)
+        case footprint(Footing)
         case resize(SolidHandle, start: SIMD3<Float>, ray: Ray, draft: SolidDraft)
         /// Faces that were painted or erased so far, by layer.
         case faces([UUID: Set<Int>])
@@ -75,13 +78,11 @@ final class ModelingController: CanvasController {
         case shade(ShadeStroke)
         case marquee(from: CGPoint, to: CGPoint, kept: ModelSelection, map: ScreenMap?)
         case gizmo(TransformGizmo.Handle, TransformGizmo, start: Ray, base: Mesh, points: [Int], faces: [Int])
-        case pull(TransformGizmo, start: Ray, base: Mesh, kept: ModelSelection)
+        case pull(Int, TransformGizmo, start: Ray, base: Mesh, kept: ModelSelection)
     }
 
     var stroke = Stroke.none
     var preview: Preview?
-    /// The camera and size of the last frame, for things that are not drawn by the canvas itself.
-    @ObservationIgnored var canvasSize = CGSize(width: 1, height: 1)
     @ObservationIgnored var cache = ModelingCache()
 
     enum Preview {
@@ -95,8 +96,10 @@ final class ModelingController: CanvasController {
     // MARK: Measures
 
     var tileLength: Float { editor.activeSheet.map(editor.project.tileLength) ?? 1 }
-    /// Snapping distance in space, or 0 when snapping is off.
-    var snapStep: Float { Float(settings.snapPixels) / Float(editor.project.pixelsPerUnit) }
+    /// Snapping distance in space, or 0 when snapping is off. Everything that snaps while building asks here.
+    var snapStep: Float { settings.snapPixels > 0 && settings.snapsToTile ? tileLength : pixelStep }
+    /// The same for work inside of a tile, where whole tiles would be too coarse.
+    var pixelStep: Float { Float(settings.snapPixels) / Float(editor.project.pixelsPerUnit) }
     /// The step for the size of new things: whole tiles, or else the snapping distance.
     var placingStep: Float { settings.placesOnCells ? tileLength : snapStep }
 
@@ -138,16 +141,15 @@ final class ModelingController: CanvasController {
 
     func beginStroke(_ touch: CanvasTouch) {
         preview = nil
-        updatePlane(for: touch.camera)
         switch tool {
         case .select: beginSelecting(touch)
-        case .tile(let style): beginTiles(style, touch)
+        case .draw(let style): beginTiles(style, touch)
         case .block: beginBlocks(touch)
         case .solid(let kind): beginSolid(kind, touch)
         case .cut:
             stroke = .cut
             planCut(touch)
-        case .paint, .erase:
+        case .fill, .clear:
             editor.beginChange()
             stroke = .faces([:])
             if tool.usesBrush { noteTile() }
@@ -161,7 +163,7 @@ final class ModelingController: CanvasController {
         case .none: break
         case .tiles(let tiles): moveTiles(tiles, touch)
         case .blocks(let blocks): moveBlocks(blocks, touch)
-        case .footprint(let start, let height): moveFootprint(from: start, height: height, touch)
+        case .footprint(let footing): moveFootprint(from: footing, touch)
         case .resize(let handle, let start, let ray, let draft): resize(handle, from: start, ray: ray, draft: draft, touch)
         case .faces: applyToFaces(touch)
         case .cut: planCut(touch)
@@ -169,7 +171,7 @@ final class ModelingController: CanvasController {
         case .marquee(let from, _, let kept, let map): moveMarquee(from: from, kept: kept, map: map, touch)
         case .gizmo(let handle, let gizmo, let start, let base, let points, let faces):
             transform(handle, gizmo, from: start, base: base, points: points, faces: faces, touch)
-        case .pull(let gizmo, let start, let base, let kept): pull(gizmo, from: start, base: base, kept: kept, touch)
+        case .pull(let index, let gizmo, let start, let base, let kept): pull(index, gizmo, from: start, base: base, kept: kept, touch)
         }
     }
 
@@ -180,10 +182,7 @@ final class ModelingController: CanvasController {
         case .gizmo, .pull:
             finishShaping()
             editor.endChange()
-        case .tiles(let tiles):
-            finishTiles(tiles)
-            editor.endChange()
-        case .blocks, .footprint, .resize, .faces, .shade: editor.endChange()
+        case .tiles, .blocks, .footprint, .resize, .faces, .shade: editor.endChange()
         }
         stroke = .none
         dragLabel = nil
@@ -205,9 +204,9 @@ final class ModelingController: CanvasController {
         guard let touch, case .none = stroke else { return preview = nil }
         switch tool {
         case .select, .shade: preview = nil
-        case .tile: preview = tilePreview(touch).map { .tiles($0) }
-        case .block, .solid: preview = solidHandle(at: touch) == nil ? blockPreview(touch).map { .tiles($0) } : nil
-        case .paint, .erase: preview = hit(touch).map { .face($0.layer, $0.face) }
+        case .draw: preview = tilePreview(touch).map { .tiles($0) }
+        case .block, .solid: preview = solidHandle(at: touch) == nil ? shapePreview(touch).map { .tiles($0) } : nil
+        case .fill, .clear: preview = hit(touch).map { .face($0.layer, $0.face) }
         case .cut: planCut(touch)
         }
     }
@@ -216,9 +215,9 @@ final class ModelingController: CanvasController {
 
     func menu(_ touch: CanvasTouch) -> UIMenu? {
         guard let hit = hit(touch) else {
-            guard plane.origin != .zero || plane.orientation == .surface else { return nil }
+            guard case .draw = tool, plane != WorkPlane() else { return nil }
             return UIMenu(children: [
-                UIAction(title: String(localized: "Reset Grid")) { [weak self] _ in self?.resetPlane() }
+                UIAction(title: String(localized: "Reset Grid")) { [weak self] _ in self?.plane = WorkPlane() }
             ])
         }
         let mesh = hit.mesh
@@ -227,10 +226,8 @@ final class ModelingController: CanvasController {
             UIAction(title: String(localized: "Draw Here")) { [weak self] _ in self?.alignPlane(to: hit.face, in: mesh) },
             UIAction(title: String(localized: "Select Connected")) { [weak self] _ in
                 guard let self else { return }
-                tool = .select
-                elementKind = .face
                 editor.activeLayerID = hit.layer
-                selection = ModelSelection(faces: mesh.connected(to: hit.face))
+                select(faces: mesh.connected(to: hit.face))
             }
         ])
     }
@@ -277,5 +274,5 @@ struct ModelingCache {
     }
 
     var selectionOverlay: (version: Int, revision: Revision, dark: Bool, overlay: SceneOverlay)?
-    var gizmo: (version: Int, revision: Revision, builds: Bool, gizmo: TransformGizmo?)?
+    var gizmo: (version: Int, revision: Revision, isCopy: Bool, gizmo: TransformGizmo?)?
 }

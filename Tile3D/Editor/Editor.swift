@@ -209,6 +209,10 @@ final class CanvasSettings {
     var showsJoystick = CanvasSettings.stored("canvas.joystick", false) { didSet { store("canvas.joystick", showsJoystick) } }
     /// Snapping distance in sheet pixels. Zero turns snapping off.
     var snapPixels = CanvasSettings.stored("canvas.snap", 1) { didSet { store("canvas.snap", snapPixels) } }
+    /// Building snaps by one whole tile of the active sheet, whatever its size is. A number that was chosen before wins.
+    var snapsToTile = CanvasSettings.stored("canvas.snapsToTile", UserDefaults.standard.object(forKey: "canvas.snap") == nil) {
+        didSet { store("canvas.snapsToTile", snapsToTile) }
+    }
     /// New tiles land on whole cells instead of snapping steps.
     var placesOnCells = CanvasSettings.stored("canvas.cells", true) { didSet { store("canvas.cells", placesOnCells) } }
 

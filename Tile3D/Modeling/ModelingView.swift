@@ -10,15 +10,20 @@ struct ModelingView: View {
         modeling = editor.modeling
     }
 
+    /// Choosing shapes once more opens their gallery.
+    private var tool: Binding<ModelTool> {
+        Binding { modeling.tool } set: { tool in
+            if tool == modeling.tool, tool.isShape { modeling.showsShapes = true } else { modeling.tool = tool }
+        }
+    }
+
     private var showsTiles: Bool { modeling.tool.usesBrush || modeling.editsTexture }
 
     var body: some View {
         ZStack {
-            PlaneHandle(editor: editor, modeling: modeling)
-
             ToolPalette(
-                groups: ModelTool.groups.map { $0.map { ToolItem(value: $0, title: $0.title, symbol: $0.symbol) } },
-                selection: $modeling.tool)
+                groups: ModelTool.groups(shape: modeling.shape).map { $0.map { ToolItem(value: $0, title: $0.title, symbol: $0.symbol) } },
+                selection: tool)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
 
             if showsTiles {

@@ -151,35 +151,10 @@ nonisolated extension Mesh {
                 let place = (flat[index] - low) / size
                 return FaceCorner(vertex: hole[index], uv: SIMD2(simd_mix(area.min.x, area.max.x, place.x), simd_mix(area.max.y, area.min.y, place.y)), tint: .white)
             }
-            let triangles = Self.triangles(of: flat).map { Face($0.map { corners[$0] }, sheet: owner.sheet) }
-            edit { $1 += triangles }
+            let pieces = Self.pieces(of: corners, sheet: owner.sheet) { position($0) }
+            edit { $1 += pieces }
         }
         return Set(start..<faces.count)
-    }
-
-    private static func contains(_ point: SIMD2<Float>, in outline: [SIMD2<Float>]) -> Bool {
-        var isInside = false
-        for index in outline.indices {
-            let a = outline[index], b = outline[(index + 1) % outline.count]
-            if (a.y > point.y) != (b.y > point.y), point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x { isInside.toggle() }
-        }
-        return isInside
-    }
-
-    /// Cuts a counterclockwise outline into triangles, one ear after the other.
-    private static func triangles(of outline: [SIMD2<Float>]) -> [[Int]] {
-        var left = Array(outline.indices), result: [[Int]] = []
-        while left.count > 3 {
-            let ear = left.indices.first { index in
-                let ring = [left[(index + left.count - 1) % left.count], left[index], left[(index + 1) % left.count]]
-                let (a, b, c) = (outline[ring[0]], outline[ring[1]], outline[ring[2]])
-                guard cross(b - a, c - b).z > 1e-7 else { return false }
-                return !left.contains { !ring.contains($0) && contains(outline[$0], in: [a, b, c]) }
-            } ?? 0
-            result.append([left[(ear + left.count - 1) % left.count], left[ear], left[(ear + 1) % left.count]])
-            left.remove(at: ear)
-        }
-        return result + [left]
     }
 
     // MARK: Beveling

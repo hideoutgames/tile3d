@@ -52,31 +52,104 @@ nonisolated extension Face {
 }
 
 nonisolated extension Mesh {
-    /// Quads and triangles that together fill a convex outline. Prefers pieces without sharp corners.
+    /// Quads and triangles that together fill an outline, without any new corners. Prefers pieces without sharp corners.
     static func pieces(of outline: [FaceCorner], sheet: UUID, position: (Int) -> SIMD3<Float>) -> [Face] {
-        guard outline.count > 4 else { return outline.count > 2 ? [Face(outline, sheet: sheet)] : [] }
-        var best: (faces: [Face], score: Float) = ([], -1)
+        guard outline.count > 3 else { return outline.count == 3 ? [Face(outline, sheet: sheet)] : [] }
+        let points = outline.map { position($0.vertex) }
+        let normal = points.indices.reduce(SIMD3<Float>.zero) { $0 + cross(points[$1] - points[0], points[($1 + 1) % points.count] - points[0]) }
+        let axes = surfaceAxes(normal: normal.normalizedOrZero)
+        let flat = points.map { SIMD2(dot($0 - points[0], axes.right), dot($0 - points[0], axes.up)) }
+        let isConvex = flat.indices.allSatisfy { turn(flat[$0], flat[($0 + 1) % flat.count], flat[($0 + 2) % flat.count]) > -1e-5 }
+        guard isConvex else { return quads(from: triangles(of: flat), of: flat).map { Face($0.map { outline[$0] }, sheet: sheet) } }
+        if outline.count == 4 {
+            // A corner in the middle of a side has to be where the two triangles meet.
+            let isFlat = quality(of: [0, 1, 2, 3], flat) < 1e-3
+            return [Face(isFlat ? Array(outline[1...] + outline[..<1]) : outline, sheet: sheet)]
+        }
+
+        // Strips across the outline, starting at the corner where they turn out best.
+        var best: (pieces: [[Int]], score: Float) = ([], -1)
         for start in outline.indices {
-            let ring = Array(outline[start...] + outline[..<start])
-            var faces: [Face] = [], low = 0, high = ring.count - 1
+            let ring = outline.indices.map { (start + $0) % outline.count }
+            var pieces: [[Int]] = [], low = 0, high = ring.count - 1
             while high - low >= 2 {
-                faces.append(high - low == 2
-                    ? Face([ring[low], ring[low + 1], ring[high]], sheet: sheet)
-                    : Face([ring[low], ring[low + 1], ring[high - 1], ring[high]], sheet: sheet))
+                pieces.append(high - low == 2 ? [ring[low], ring[low + 1], ring[high]] : [ring[low], ring[low + 1], ring[high - 1], ring[high]])
                 low += 1
                 high -= 1
             }
-            let score = faces.flatMap { face in
-                face.triangles.map { corners -> Float in
-                    let a = position(face[corners.0]), b = position(face[corners.1]), c = position(face[corners.2])
-                    let longest = max(simd_distance_squared(a, b), simd_distance_squared(b, c), simd_distance_squared(c, a))
-                    return longest > 0 ? simd_length(cross(b - a, c - a)) / longest : 0
-                }
-            }.min() ?? 0
-            // Fewer pieces win when the shapes are about as good.
-            if score > best.score * 1.05 + 1e-4 { best = (faces, score) }
+            let score = pieces.map { quality(of: $0, flat) }.min() ?? 0
+            if score > best.score * 1.05 + 1e-4 { best = (pieces, score) }
         }
-        return best.faces
+        return best.pieces.map { Face($0.map { outline[$0] }, sheet: sheet) }
+    }
+
+    /// Positive when a path turns left at its second point.
+    private static func turn(_ a: SIMD2<Float>, _ b: SIMD2<Float>, _ c: SIMD2<Float>) -> Float { cross(b - a, c - b).z }
+
+    /// Zero for triangles without area, and larger the closer all sides are in length. Quads count as two triangles.
+    private static func quality(of piece: [Int], _ points: [SIMD2<Float>]) -> Float {
+        (1..<piece.count - 1).map { corner -> Float in
+            let a = points[piece[0]], b = points[piece[corner]], c = points[piece[corner + 1]]
+            let longest = max(simd_distance_squared(a, b), simd_distance_squared(b, c), simd_distance_squared(c, a))
+            return longest > 0 ? cross(b - a, c - a).z / longest : 0
+        }.min() ?? 0
+    }
+
+    static func contains(_ point: SIMD2<Float>, in outline: [SIMD2<Float>]) -> Bool {
+        var isInside = false
+        for index in outline.indices {
+            let a = outline[index], b = outline[(index + 1) % outline.count]
+            if (a.y > point.y) != (b.y > point.y), point.x < (b.x - a.x) * (point.y - a.y) / (b.y - a.y) + a.x { isInside.toggle() }
+        }
+        return isInside
+    }
+
+    /// Cuts a counterclockwise outline into triangles, always the best shaped corner first.
+    private static func triangles(of outline: [SIMD2<Float>]) -> [[Int]] {
+        var left = Array(outline.indices), result: [[Int]] = []
+        while left.count > 3 {
+            var best: (index: Int, quality: Float)?
+            for index in left.indices {
+                let corner = [left[(index + left.count - 1) % left.count], left[index], left[(index + 1) % left.count]]
+                let quality = quality(of: corner, outline)
+                guard quality > 1e-4, quality > best?.quality ?? 0 else { continue }
+                let (a, b, c) = (outline[corner[0]], outline[corner[1]], outline[corner[2]])
+                let isFree = !left.contains { other in
+                    guard !corner.contains(other) else { return false }
+                    // Points on the new side count too, or the rest would have no area there.
+                    let p = outline[other]
+                    return turn(a, b, p) >= -1e-6 && turn(b, c, p) >= -1e-6 && turn(c, a, p) >= -1e-6
+                }
+                if isFree { best = (index, quality) }
+            }
+            let index = best?.index ?? 0
+            result.append([left[(index + left.count - 1) % left.count], left[index], left[(index + 1) % left.count]])
+            left.remove(at: index)
+        }
+        return result + [left]
+    }
+
+    /// Joins pairs of triangles where that makes a good quad.
+    private static func quads(from triangles: [[Int]], of points: [SIMD2<Float>]) -> [[Int]] {
+        var candidates: [(first: Int, second: Int, quad: [Int], quality: Float)] = []
+        for first in triangles.indices {
+            for second in triangles.indices where second > first {
+                for corner in 0..<3 {
+                    let a = triangles[first][corner], b = triangles[first][(corner + 1) % 3]
+                    guard let other = triangles[second].firstIndex(of: b), triangles[second][(other + 1) % 3] == a else { continue }
+                    let quad = [a, triangles[second][(other + 2) % 3], b, triangles[first][(corner + 2) % 3]]
+                    // It has to be convex whichever way it is cut.
+                    let quality = min(quality(of: quad, points), quality(of: Array(quad[1...] + quad[..<1]), points))
+                    if quality > 0.05 { candidates.append((first, second, quad, quality)) }
+                }
+            }
+        }
+        var used: Set<Int> = [], result: [[Int]] = []
+        for candidate in candidates.sorted(by: { $0.quality > $1.quality }) where used.isDisjoint(with: [candidate.first, candidate.second]) {
+            used.formUnion([candidate.first, candidate.second])
+            result.append(candidate.quad)
+        }
+        return result + triangles.indices.filter { !used.contains($0) }.map { triangles[$0] }
     }
 
     // MARK: Cutting

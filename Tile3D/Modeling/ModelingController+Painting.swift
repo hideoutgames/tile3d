@@ -34,7 +34,7 @@ extension ModelingController {
             x: min(max(left, 0), sheet.columns - 1), y: min(max(top, 0), sheet.rows - 1),
             width: max(1, Int(((bounds.max.x - bounds.min.x) / size).rounded())),
             height: max(1, Int(((bounds.max.y - bounds.min.y) / size).rounded()))))
-        if !tool.usesBrush { tool = .paint(.tile) }
+        if !tool.usesBrush { tool = .paint }
     }
 
     // MARK: Painting and erasing
@@ -66,14 +66,14 @@ extension ModelingController {
         guard case .faces(var done) = stroke, !(done[layer]?.contains(best.face) ?? false) else { return }
         let scope: FillScope
         switch tool {
-        case .paint(let chosen), .erase(let chosen): scope = chosen
+        case .fill(let chosen), .clear(let chosen): scope = chosen
         default: return
         }
         let new = faces(scope, from: best.face, in: mesh).subtracting(done[layer] ?? [])
         done[layer, default: []].formUnion(new)
         stroke = .faces(done)
         editor.activeLayerID = layer
-        if case .erase = tool {
+        if case .clear = tool {
             let erased = done[layer] ?? []
             editor.change { project in
                 project.layers[best.layer].mesh = mesh
@@ -114,7 +114,9 @@ extension ModelingController {
             if gap < best?.gap ?? .infinity { best = (corner, share, gap) }
         }
         guard let best else { return }
-        let place = hit.mesh.pixelPlace(face: hit.face, corner: best.corner, share: best.share, pixels: settings.snapPixels)
+        // A step of a whole tile has no room inside of a tile, so cuts fall back to pixels.
+        let step = settings.snapsToTile ? min(settings.snapPixels, 1) : settings.snapPixels
+        let place = hit.mesh.pixelPlace(face: hit.face, corner: best.corner, share: best.share, pixels: step)
         guard place.share > 0.001, place.share < 0.999 else { return }
         let cut = hit.mesh.cut(
             face: hit.face, corner: best.corner, at: place.share, isLoop: scope == .loop, edges: cache.edgeTable(of: hit.mesh))

@@ -15,7 +15,7 @@ struct TilePanel: View {
                     // Very long or very tall sheets scroll instead of getting tiny.
                     .aspectRatio(min(max(CGFloat(sheet.width) / CGFloat(sheet.height), 0.75), 1.35), contentMode: .fit)
                     .clipShape(.rect(cornerRadius: 14))
-                    .padding(.horizontal, 12)
+                    .padding(.horizontal, 6)
                 if modeling.editsTexture {
                     textureControls
                 } else {
@@ -66,7 +66,7 @@ struct TilePanel: View {
                 .padding(.trailing, 6)
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .padding(.bottom, 6)
     }
 
     /// What can be done with the texture of the selected tiles.
@@ -84,7 +84,7 @@ struct TilePanel: View {
             BarButton(title: "Match Pixel Size", symbol: "squareshape.split.3x3") { modeling.matchTexture() }
         }
         .padding(.horizontal, 10)
-        .padding(.vertical, 6)
+        .padding(.bottom, 6)
     }
 }
 
@@ -110,8 +110,8 @@ private struct RecentTiles: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 13)
-        .padding(.top, 10)
+        .padding(.horizontal, 14)
+        .padding(.top, 4)
         .animation(.snappy(duration: 0.25), value: modeling.recentTiles)
     }
 }
@@ -122,16 +122,39 @@ struct BrushPreview: View {
     let brush: TileBrush
 
     var body: some View {
-        let area = PixelRect(
-            x: brush.area.x * sheet.tileSize, y: brush.area.y * sheet.tileSize,
-            width: brush.area.width * sheet.tileSize, height: brush.area.height * sheet.tileSize)
-        Image(decorative: sheet.composite.cropped(to: area).cgImage, scale: 1)
-            .interpolation(.none)
-            .resizable()
-            .aspectRatio(contentMode: .fit)
+        BrushPicture(sheet: sheet, area: brush.area)
             .rotationEffect(.degrees(Double(brush.turns) * 90))
             .scaleEffect(x: brush.isFlippedX ? -1 : 1, y: brush.isFlippedY ? -1 : 1)
             .clipShape(.rect(cornerRadius: 7))
             .accessibilityHidden(true)
+    }
+}
+
+/// Some tiles cut out of their sheet.
+struct BrushPicture: View {
+    let sheet: Sheet
+    /// In tiles, counted from the top left.
+    let area: PixelRect
+
+    var body: some View {
+        let pixels = PixelRect(
+            x: area.x * sheet.tileSize, y: area.y * sheet.tileSize, width: area.width * sheet.tileSize, height: area.height * sheet.tileSize)
+        Image(decorative: SheetPictures.picture(of: sheet).cropped(to: pixels).cgImage, scale: 1)
+            .interpolation(.none)
+            .resizable()
+            .aspectRatio(contentMode: .fit)
+    }
+}
+
+/// Keeps the merged layers of each sheet, because many small previews are cut from them.
+private enum SheetPictures {
+    private static var known: [UUID: (key: [AnyHashable], picture: PixelImage)] = [:]
+
+    static func picture(of sheet: Sheet) -> PixelImage {
+        if let known = known[sheet.id], known.key == sheet.contentKey { return known.picture }
+        if known.count > 16 { known = [:] }
+        let picture = sheet.composite
+        known[sheet.id] = (sheet.contentKey, picture)
+        return picture
     }
 }

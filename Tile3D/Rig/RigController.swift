@@ -100,7 +100,8 @@ final class RigController: CanvasController {
     // MARK: State
 
     private var skeleton: Skeleton { editor.project.skeleton }
-    private var snapStep: Float { editor.modeling.snapStep }
+    /// Joints sit between tiles, so they always snap by pixels.
+    private var snapStep: Float { Float(CanvasSettings.shared.snapPixels) / Float(editor.project.pixelsPerUnit) }
 
     var selectedBone: Bone? { skeleton.bone(selection?.bone) }
     /// Whether a first joint is waiting for the other end of its bone.
@@ -293,7 +294,6 @@ final class RigController: CanvasController {
         plane.origin = position(of: chainStart) ?? middle.snapped(to: snapStep)
         let facing = simd_abs(touch.camera.back)
         plane.orientation = facing.y == facing.max() ? .floor : facing.x > facing.z ? .side : .front
-        plane.update(for: touch.camera)
         guard let point = plane.hit(touch.ray) else { return nil }
         let normal = simd_abs(plane.normal)
         return point.snapped(to: snapStep) * (1 - normal) + plane.origin * normal

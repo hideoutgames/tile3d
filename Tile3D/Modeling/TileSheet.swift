@@ -42,6 +42,8 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
     private var fittedSize = CGSize.zero
     private var start = CGPoint.zero
     private var grip: Grip?
+    /// Keeps the outline of tiles at the rim in view.
+    static let margin: CGFloat = 8
 
     private enum Grip {
         case area(TextureArea)
@@ -123,7 +125,7 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
         content.frame = CGRect(origin: .zero, size: shownSize)
         for layer in [imageLayer, gridLayer, shadowLayer, lineLayer, knobLayer] { layer.frame = content.bounds }
         contentSize = shownSize
-        let fit = min(bounds.width / shownSize.width, bounds.height / shownSize.height)
+        let fit = min((bounds.width - Self.margin * 2) / shownSize.width, (bounds.height - Self.margin * 2) / shownSize.height)
         // Large sheets open close enough for tiles to be easy to hit.
         let comfortable = 30 / CGFloat(sheet.tileSize)
         minimumZoomScale = fit
@@ -144,7 +146,9 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
         if !bounds.intersects(target.insetBy(dx: tile * zoomScale, dy: tile * zoomScale)) { scrollRectToVisible(target, animated: animated) }
     }
 
-    private var overflows: Bool { contentSize.width > bounds.width + 1 || contentSize.height > bounds.height + 1 }
+    private var overflows: Bool {
+        contentSize.width > bounds.width - Self.margin * 2 + 1 || contentSize.height > bounds.height - Self.margin * 2 + 1
+    }
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { content }
 
@@ -154,7 +158,7 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
     }
 
     private func center() {
-        let x = max(0, (bounds.width - contentSize.width) / 2), y = max(0, (bounds.height - contentSize.height) / 2)
+        let x = max(Self.margin, (bounds.width - contentSize.width) / 2), y = max(Self.margin, (bounds.height - contentSize.height) / 2)
         contentInset = UIEdgeInsets(top: y, left: x, bottom: y, right: x)
     }
 

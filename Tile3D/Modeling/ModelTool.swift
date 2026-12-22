@@ -22,84 +22,92 @@ enum ShadeStyle: String, CaseIterable {
 
 enum ModelTool: Hashable {
     case select
-    case tile(DrawStyle)
+    case draw(DrawStyle)
     case block
     case solid(SolidKind)
     case cut(CutScope)
-    case paint(FillScope)
+    case fill(FillScope)
     case shade(ShadeStyle)
-    case erase(FillScope)
+    case clear(FillScope)
 
-    /// Tools that belong together share one place in the palette.
-    static let groups: [[ModelTool]] = [
-        [.select],
-        DrawStyle.allCases.map { .tile($0) },
-        [.block] + SolidKind.allCases.map { .solid($0) },
-        CutScope.allCases.map { .cut($0) },
-        FillScope.allCases.map { .paint($0) },
-        ShadeStyle.allCases.map { .shade($0) },
-        [.erase(.tile), .erase(.area), .erase(.connected)]
+    static let tile = ModelTool.draw(.free)
+    static let paint = ModelTool.fill(.tile)
+    static let erase = ModelTool.clear(.tile)
+
+    /// Everything that is placed as a whole, in the order of the gallery.
+    static let shapes: [ModelTool] = [
+        .solid(.plane), .solid(.wall), .solid(.cross), .solid(.box), .block,
+        .solid(.ramp), .solid(.corner), .solid(.stairs), .solid(.roof), .solid(.pyramid),
+        .solid(.cylinder), .solid(.tube), .solid(.cone), .solid(.dome), .solid(.sphere),
+        .solid(.capsule), .solid(.gem), .solid(.torus), .solid(.arch), .solid(.frame)
     ]
+
+    var isShape: Bool { self == .block || solid != nil }
+
+    /// Tools that belong together share one place in the palette. Shapes have a gallery of their own.
+    static func groups(shape: ModelTool) -> [[ModelTool]] {
+        [
+            [.select],
+            [shape],
+            DrawStyle.allCases.map { .draw($0) },
+            CutScope.allCases.map { .cut($0) },
+            FillScope.allCases.map { .fill($0) },
+            ShadeStyle.allCases.map { .shade($0) },
+            [.clear(.tile), .clear(.area), .clear(.connected)]
+        ]
+    }
 
     var title: LocalizedStringResource {
         switch self {
         case .select: "Select"
-        case .tile(.free): "Tile"
-        case .tile(.line): "Line"
-        case .tile(.rectangle): "Rectangle"
-        case .block: "Block"
+        case .draw(.free): "Tile"
+        case .draw(.line): "Line"
+        case .draw(.rectangle): "Rectangle"
+        case .block: "Blocks"
         case .solid(let kind): kind.title
         case .cut(.loop): "Cut Around"
         case .cut(.tile): "Cut Tile"
-        case .paint(.tile): "Paint"
-        case .paint(.area): "Paint Area"
-        case .paint(.connected): "Paint Connected"
-        case .paint(.sameTile): "Replace Tile"
+        case .fill(.tile): "Paint"
+        case .fill(.area): "Paint Area"
+        case .fill(.connected): "Paint Connected"
+        case .fill(.sameTile): "Replace Tile"
         case .shade(.shadow): "Shadow"
         case .shade(.light): "Light"
         case .shade(.color): "Tint"
-        case .erase(.tile): "Erase"
-        case .erase(.area): "Erase Area"
-        case .erase: "Erase Connected"
+        case .clear(.tile): "Erase"
+        case .clear(.area): "Erase Area"
+        case .clear: "Erase Connected"
         }
     }
 
     var symbol: String {
         switch self {
         case .select: "cursorarrow"
-        case .tile(.free): "square.grid.2x2"
-        case .tile(.line): "line.diagonal"
-        case .tile(.rectangle): "rectangle.dashed"
-        case .block: "cube"
+        case .draw(.free): "square.grid.2x2"
+        case .draw(.line): "line.diagonal"
+        case .draw(.rectangle): "rectangle.dashed"
+        case .block: "square.stack.3d.up"
         case .solid(let kind): kind.symbol
         case .cut(.loop): "scissors"
         case .cut(.tile): "square.split.2x1"
-        case .paint(.tile): "paintbrush"
-        case .paint(.area): "paint.bucket.classic"
-        case .paint(.connected): "point.3.connected.trianglepath.dotted"
-        case .paint(.sameTile): "square.on.square"
+        case .fill(.tile): "paintbrush"
+        case .fill(.area): "paint.bucket.classic"
+        case .fill(.connected): "point.3.connected.trianglepath.dotted"
+        case .fill(.sameTile): "square.on.square"
         case .shade(.shadow): "circle.lefthalf.filled"
         case .shade(.light): "sun.max"
         case .shade(.color): "paintpalette"
-        case .erase(.tile): "eraser"
-        case .erase(.area): "eraser.line.dashed"
-        case .erase: "trash"
+        case .clear(.tile): "eraser"
+        case .clear(.area): "eraser.line.dashed"
+        case .clear: "trash"
         }
     }
 
     /// Tools that put the chosen tile somewhere.
     var usesBrush: Bool {
         switch self {
-        case .tile, .block, .solid, .paint: true
-        case .select, .cut, .shade, .erase: false
-        }
-    }
-
-    /// Tools that build on the drawing plane.
-    var usesPlane: Bool {
-        switch self {
-        case .tile, .block, .solid: true
-        default: false
+        case .draw, .block, .solid, .fill: true
+        case .select, .cut, .shade, .clear: false
         }
     }
 
@@ -112,51 +120,66 @@ enum ModelTool: Hashable {
 extension SolidKind {
     var title: LocalizedStringResource {
         switch self {
+        case .plane: "Plane"
+        case .wall: "Wall"
+        case .cross: "Cross"
         case .box: "Box"
         case .ramp: "Ramp"
+        case .corner: "Corner"
         case .stairs: "Stairs"
         case .roof: "Roof"
         case .pyramid: "Pyramid"
         case .cylinder: "Cylinder"
+        case .tube: "Tube"
         case .cone: "Cone"
+        case .dome: "Dome"
         case .sphere: "Sphere"
+        case .capsule: "Capsule"
+        case .gem: "Gem"
+        case .torus: "Ring"
         case .arch: "Arch"
+        case .frame: "Doorway"
         }
     }
 
     var symbol: String {
         switch self {
-        case .box: "shippingbox"
+        case .plane: "square"
+        case .wall: "rectangle.portrait"
+        case .cross: "leaf"
+        case .box: "cube"
         case .ramp: "righttriangle"
+        case .corner: "triangle"
         case .stairs: "stairs"
         case .roof: "house"
         case .pyramid: "pyramid"
         case .cylinder: "cylinder"
+        case .tube: "circle.circle"
         case .cone: "cone"
-        case .sphere: "globe"
+        case .dome: "circle.tophalf.filled"
+        case .sphere: "circle"
+        case .capsule: "capsule.portrait"
+        case .gem: "suit.diamond"
+        case .torus: "torus"
         case .arch: "rainbow"
+        case .frame: "door.left.hand.closed"
         }
     }
 
     /// What the detail of a shape is called.
-    var detailTitle: LocalizedStringResource {
-        switch self {
-        case .stairs: "Steps"
-        default: "Sides"
-        }
-    }
+    var detailTitle: LocalizedStringResource { self == .stairs ? "Steps" : "Sides" }
 }
 
 enum ElementKind: String, CaseIterable, Identifiable {
-    case face, edge, point
+    case point, edge, face
 
     var id: Self { self }
 
     var title: LocalizedStringResource {
         switch self {
-        case .face: "Tiles"
-        case .edge: "Edges"
         case .point: "Points"
+        case .edge: "Edges"
+        case .face: "Tiles"
         }
     }
 }

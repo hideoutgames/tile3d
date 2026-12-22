@@ -7,40 +7,37 @@ extension ModelingController {
     /// The handles of the selection, or nil when there is nothing to take hold of.
     var gizmo: TransformGizmo? {
         guard tool == .select, !selection.isEmpty, let layer = editor.activeLayer, layer.isEditable else { return nil }
-        let revision = layer.mesh.revision
-        if let known = cache.gizmo, known.version == selectionVersion, known.revision == revision, known.builds == pullsBuildSides { return known.gizmo }
+        let revision = layer.mesh.revision, isCopy = repeatableMove != nil
+        if let known = cache.gizmo, known.version == selectionVersion, known.revision == revision, known.isCopy == isCopy { return known.gizmo }
         var gizmo: TransformGizmo?
         if let bounds = selectionBounds {
+            // A new copy is there to be moved, not to be pulled out of something.
             gizmo = TransformGizmo(
-                center: (bounds.min + bounds.max) / 2, extent: bounds.max - bounds.min,
-                normal: pullDirection(in: layer.mesh), builds: pullsBuildSides)
+                center: (bounds.min + bounds.max) / 2, extent: bounds.max - bounds.min, pulls: isCopy ? [] : pullDirections(in: layer.mesh))
         }
-        cache.gizmo = (selectionVersion, revision, pullsBuildSides, gizmo)
+        cache.gizmo = (selectionVersion, revision, isCopy, gizmo)
         return gizmo
     }
 
-    /// Where the selection goes when it is pulled: out of the surface for tiles, and on along the surface for outer edges.
-    private func pullDirection(in mesh: Mesh) -> SIMD3<Float>? {
-        let directions: [SIMD3<Float>]
-        if !selection.faces.isEmpty {
-            directions = selection.faces.filter { $0 < mesh.faces.count }.map { mesh.normal(of: $0) }
-        } else if !selection.edges.isEmpty {
-            let table = cache.edgeTable(of: mesh)
-            guard selection.edges.allSatisfy({ table.uses(of: $0).count == 1 }) else { return nil }
-            directions = selection.edges.map { mesh.outward(of: $0, in: table) }
-        } else {
-            return nil
+    /// Where something new can grow: out of the surface for tiles. Outer edges continue their surface or raise a wall.
+    private func pullDirections(in mesh: Mesh) -> [SIMD3<Float>] {
+        /// Around a closed shape there is no common direction.
+        func common(_ directions: [SIMD3<Float>]) -> [SIMD3<Float>] {
+            let middle = directions.reduce(.zero, +).normalizedOrZero
+            return middle != .zero && directions.allSatisfy { dot($0, middle) > 0.5 } ? [middle] : []
         }
-        let middle = directions.reduce(.zero, +).normalizedOrZero
-        // Around a closed shape there is no common direction.
-        return middle != .zero && directions.allSatisfy { dot($0, middle) > 0.5 } ? middle : nil
+        if !selection.faces.isEmpty { return common(selection.faces.filter { $0 < mesh.faces.count }.map { mesh.normal(of: $0) }) }
+        guard !selection.edges.isEmpty else { return [] }
+        let table = cache.edgeTable(of: mesh), owners = selection.edges.map { table.uses(of: $0) }
+        guard owners.allSatisfy({ $0.count == 1 }) else { return [] }
+        return common(selection.edges.map { mesh.outward(of: $0, in: table) }) + common(owners.map { mesh.normal(of: $0[0].face) })
     }
 
     func beginShaping(_ handle: TransformGizmo.Handle, _ gizmo: TransformGizmo, _ touch: CanvasTouch) {
         guard let mesh = editor.activeLayer?.mesh else { return }
         editor.beginChange()
-        if handle == .push {
-            stroke = .pull(gizmo, start: touch.ray, base: mesh, kept: selection)
+        if case .pull(let index) = handle {
+            stroke = .pull(index, gizmo, start: touch.ray, base: mesh, kept: selection)
         } else {
             let points = selectedVertices(in: mesh)
             stroke = .gizmo(handle, gizmo, start: touch.ray, base: mesh, points: points.sorted(), faces: mesh.faces(using: points))
@@ -48,7 +45,9 @@ extension ModelingController {
     }
 
     func transform(_ handle: TransformGizmo.Handle, _ gizmo: TransformGizmo, from start: Ray, base: Mesh, points: [Int], faces: [Int], _ touch: CanvasTouch) {
-        let (change, center) = gizmo.change(handle, from: start, to: touch.ray, camera: touch.camera, step: snapStep)
+        // Blocky building turns in blocky steps.
+        let turn: Float = snapStep == 0 ? 0 : settings.snapsToTile ? .pi / 4 : .pi / 12
+        let (change, center) = gizmo.change(handle, from: start, to: touch.ray, camera: touch.camera, step: snapStep, turn: turn)
         let step = snapStep, isSinglePoint = points.count == 1
         var mesh = base
         mesh.updateVertices(points) { _, vertex in
@@ -66,7 +65,7 @@ extension ModelingController {
 
     private func label(for change: Gizmo.Change, _ handle: TransformGizmo.Handle, extent: SIMD3<Float>) -> String {
         switch handle {
-        case .move, .slide, .push:
+        case .move, .slide, .pull:
             let parts = (0..<3).filter { abs(change.translation[$0]) > 1e-5 }
             guard !parts.isEmpty else { return pixels(0) }
             return parts.map { "\(["X", "Y", "Z"][$0]) \(pixels(change.translation[$0]))" }.joined(separator: "  ")
@@ -79,23 +78,28 @@ extension ModelingController {
 
     // MARK: Pulling
 
-    func pull(_ gizmo: TransformGizmo, from start: Ray, base: Mesh, kept: ModelSelection, _ touch: CanvasTouch) {
-        guard let normal = gizmo.normal else { return }
-        let distance = settled(gizmo.pull(from: start, to: touch.ray)), offset = normal * distance
+    func pull(_ index: Int, _ gizmo: TransformGizmo, from start: Ray, base: Mesh, kept: ModelSelection, _ touch: CanvasTouch) {
+        let distance = settled(gizmo.distance(ofPull: index, from: start, to: touch.ray)), offset = gizmo.pulls[index] * distance
+        pull(base, kept, by: offset)
+        currentMove = simd_float4x4(translation: offset)
+        dragLabel = pixels(distance)
+    }
+
+    private func pull(_ base: Mesh, _ kept: ModelSelection, by offset: SIMD3<Float>) {
         var mesh = base, next = kept
-        if !pullsBuildSides {
-            let points = mesh.vertices(of: kept.faces).union(kept.edges.flatMap { [$0.a, $0.b] })
-            mesh.updateVertices(points) { _, vertex in vertex.position += offset }
-            mesh.chooseDiagonals(of: mesh.faces(using: points))
-        } else if !kept.faces.isEmpty {
+        if !kept.faces.isEmpty {
             next.faces = mesh.push(kept.faces, by: offset, tile: tileLength)
         } else {
             next.edges = mesh.extend(kept.edges, by: offset, tile: tileLength)
         }
         editor.changeMesh { $0 = mesh }
         selection = next
-        currentMove = simd_float4x4(translation: offset)
-        dragLabel = pixels(distance)
+    }
+
+    /// Pulls the selection out by one tile.
+    func extrude() {
+        guard let direction = gizmo?.pulls.first, let mesh = editor.activeLayer?.mesh else { return }
+        inOneStep { pull(mesh, selection, by: direction * tileLength) }
     }
 
     /// Snaps a distance, and holds on to whole tiles a little longer than to other steps.
@@ -190,7 +194,7 @@ extension ModelingController {
     func mergeSelection() {
         guard let bounds = selectionBounds, let mesh = editor.activeLayer?.mesh else { return }
         let points = selectedVertices(in: mesh)
-        let middle = ((bounds.min + bounds.max) / 2).snapped(to: snapStep)
+        let middle = ((bounds.min + bounds.max) / 2).snapped(to: pixelStep)
         inOneStep {
             editor.changeMesh { mesh in
                 let faces = mesh.faces(using: points)
@@ -219,7 +223,7 @@ extension ModelingController {
         if normal == .zero { normal = extent.x == extent.min() ? .right : extent.y == extent.min() ? .up : .forward }
         var place = points.reduce(SIMD3<Float>.zero) { $0 + mesh.position($1) } / Float(points.count)
         // Nearly straight becomes straight, at a height that lies on the grid.
-        for axis in [SIMD3<Float>.right, .up, .forward] where abs(dot(normal, axis)) > 0.85 { (normal, place) = (axis, place.snapped(to: snapStep)) }
+        for axis in [SIMD3<Float>.right, .up, .forward] where abs(dot(normal, axis)) > 0.85 { (normal, place) = (axis, place.snapped(to: pixelStep)) }
         inOneStep {
             editor.changeMesh { mesh in
                 mesh.flatten(points, at: place, normal: normal)

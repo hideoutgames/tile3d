@@ -12,13 +12,17 @@ struct ModelBar: View {
             HStack(spacing: 12) {
                 switch modeling.tool {
                 case .select: SelectionBar(editor: editor, modeling: modeling)
-                case .tile:
-                    DirectionPicker(modeling: modeling)
-                    SnapMenu(editor: editor)
-                case .solid(let kind): SolidBar(kind: kind, modeling: modeling)
-                case .cut: SnapMenu(editor: editor)
+                case .draw:
+                    PlaneBar(modeling: modeling)
+                    SnapButton(editor: editor)
+                case .block: ShapeButton(editor: editor, modeling: modeling)
+                case .solid(let kind):
+                    ShapeButton(editor: editor, modeling: modeling)
+                    SolidBar(kind: kind, modeling: modeling)
+                    SnapButton(editor: editor)
+                case .cut: SnapButton(editor: editor)
                 case .shade(let style): ShadeBar(style: style, modeling: modeling)
-                case .block, .paint, .erase: EmptyView()
+                case .fill, .clear: EmptyView()
                 }
             }
             .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
@@ -34,20 +38,49 @@ struct ModelBar: View {
     private var reachesCompass: Bool { (room + width) / 2 > room - 96 }
 }
 
-/// Which way new tiles face.
-private struct DirectionPicker: View {
-    let modeling: ModelingController
+/// Which way new tiles face, and how far their grid is from the middle of the world.
+private struct PlaneBar: View {
+    @Bindable var modeling: ModelingController
+
+    private var height: Double { Double(modeling.plane.height / modeling.tileLength) }
+
+    private var symbol: String {
+        switch modeling.plane.orientation {
+        case .front: "arrow.down.left.and.arrow.up.right"
+        case .side: "arrow.left.and.right"
+        default: "arrow.up.and.down"
+        }
+    }
 
     var body: some View {
-        Picker("Direction", selection: Binding { modeling.plane.orientation } set: { modeling.setPlane($0) }) {
-            Text("Auto").tag(WorkPlane.Orientation.automatic)
+        Picker("Direction", selection: $modeling.plane.orientation) {
             Text("Floor").tag(WorkPlane.Orientation.floor)
             Text("Front").tag(WorkPlane.Orientation.front)
             Text("Side").tag(WorkPlane.Orientation.side)
         }
         .pickerStyle(.segmented)
-        .frame(width: 280)
+        .frame(width: 210)
         .glassBar()
+
+        HStack(spacing: 0) {
+            BarButton(title: "Back", symbol: "minus") { move(-1) }
+            HStack(spacing: 5) {
+                Image(systemName: symbol).foregroundStyle(.secondary)
+                Text(height, format: .number.precision(.fractionLength(0...2))).monospacedDigit()
+            }
+            .font(.callout.weight(.medium))
+            .frame(minWidth: 48)
+            .accessibilityElement()
+            .accessibilityLabel("Grid Height")
+            .accessibilityValue(Text(height, format: .number.precision(.fractionLength(0...2))))
+            BarButton(title: "Forward", symbol: "plus") { move(1) }
+        }
+        .buttonRepeatBehavior(.enabled)
+        .glassBar()
+    }
+
+    private func move(_ steps: Float) {
+        modeling.plane.origin += modeling.plane.normal * steps * (modeling.placingStep > 0 ? modeling.placingStep : modeling.tileLength)
     }
 }
 
@@ -63,11 +96,10 @@ private struct SolidBar: View {
                     BarButton(title: "Turn", symbol: "rotate.right") { modeling.turnSolid(kind) }
                 }
                 if let range = kind.detail {
-                    let detail = modeling.draft?.solid.detail ?? modeling.options(for: kind).detail
-                    let count = (modeling.draft?.solid ?? modeling.solid(kind, at: .zero)).count
+                    let detail = modeling.options(for: kind).detail
                     BarButton(title: "Fewer", symbol: "minus") { modeling.setDetail(detail - 1, of: kind) }
                         .disabled(detail <= range.lowerBound)
-                    Text("\(count) \(Text(kind.detailTitle))")
+                    Text("\(modeling.detailCount(of: kind)) \(Text(kind.detailTitle))")
                         .font(.callout.weight(.medium).monospacedDigit())
                         .frame(minWidth: 70)
                         .contentTransition(.numericText())
@@ -160,8 +192,8 @@ private struct SelectionBar: View {
 
         if !modeling.selection.isEmpty {
             HStack(spacing: 2) {
-                if modeling.gizmo?.normal != nil {
-                    BarButton(title: "Extrude", symbol: "arrow.up.square", isOn: modeling.pullsBuildSides) { modeling.pullsBuildSides.toggle() }
+                if modeling.gizmo?.pulls.isEmpty == false {
+                    BarButton(title: "Extrude", symbol: "arrow.up.square") { modeling.extrude() }
                 }
                 switch modeling.elementKind {
                 case .face:
@@ -181,7 +213,7 @@ private struct SelectionBar: View {
             }
             .glassBar()
         }
-        SnapMenu(editor: editor)
+        SnapButton(editor: editor)
     }
 
     private var selectMenu: some View {
@@ -235,42 +267,5 @@ private struct SelectionBar: View {
         .menuOrder(.fixed)
         .buttonStyle(.plain)
         .accessibilityLabel("More")
-    }
-}
-
-/// How finely things line up with the pixels of the sheet.
-struct SnapMenu: View {
-    let editor: Editor
-    @Bindable private var settings = CanvasSettings.shared
-
-    init(editor: Editor) { self.editor = editor }
-
-    /// Halves of a tile, down to single pixels.
-    private var steps: [Int] {
-        let tile = editor.activeSheet?.tileSize ?? editor.project.pixelsPerUnit
-        let halves = sequence(first: tile) { $0 % 2 == 0 ? $0 / 2 : nil }.filter { $0 > 1 }
-        return Set([1] + halves + (settings.snapPixels > 0 ? [settings.snapPixels] : [])).sorted()
-    }
-
-    var body: some View {
-        Menu {
-            Picker("Snap", selection: $settings.snapPixels) {
-                Text("Off").tag(0)
-                ForEach(steps, id: \.self) { Text("\($0) px").tag($0) }
-            }
-        } label: {
-            HStack(spacing: 6) {
-                Image(systemName: "grid")
-                Text(settings.snapPixels > 0 ? "\(settings.snapPixels) px" : "Off").monospacedDigit()
-            }
-            .font(.callout.weight(.medium))
-            .foregroundStyle(settings.snapPixels > 0 ? .primary : .secondary)
-            .padding(.horizontal, 12)
-            .frame(height: 50)
-            .contentShape(.capsule)
-        }
-        .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .capsule)
-        .accessibilityLabel("Snap")
     }
 }

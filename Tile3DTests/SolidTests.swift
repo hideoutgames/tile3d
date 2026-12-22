@@ -10,20 +10,36 @@ struct SolidTests {
     @Test(arguments: SolidKind.allCases) func shapesAreClosedAndFillTheirSize(_ kind: SolidKind) {
         let sizes: [SIMD3<Float>] = [.one, SIMD3(2, 1, 3), SIMD3(3, 3, 2), SIMD3(4, 2, 4), SIMD3(1, 4, 1), SIMD3(2.5, 1.5, 1)]
         let details = kind.detail.map { [$0.lowerBound, kind.standardDetail, kind.standardDetail + 1, min($0.upperBound, 12)] } ?? [1]
-        for size in sizes {
-            for turns in 0..<4 {
+        let isFlat = [.plane, .wall, .cross].contains(kind)
+        for var size in sizes {
+            if kind == .plane { size.y = 0 }
+            if kind == .wall { size.z = 0 }
+            // Turned while it stands, and lying on every side.
+            for (turns, facing) in (0..<4).map({ ($0, BlockSide.top) }) + BlockSide.allCases.map({ (0, $0) }) {
                 for detail in details {
-                    let solid = Solid(kind: kind, origin: SIMD3(10, 2, -5), size: size, detail: detail, turns: turns)
+                    let size = facing.lying(turns % 2 == 0 ? size : SIMD3(size.z, size.y, size.x))
+                    let solid = Solid(kind: kind, origin: SIMD3(10, 2, -5), size: size, detail: detail, turns: turns, facing: facing)
                     let mesh = solid.mesh(brush: brush, sheet: sheet, tileLength: 0.5), bounds = mesh.bounds!
-                    let name = Comment(rawValue: "\(kind) \(size) detail \(detail) turns \(turns)")
-                    #expect(mesh.isClosed, name)
-                    #expect(mesh.volume > 0, name)
+                    let name = Comment(rawValue: "\(kind) \(size) detail \(detail) turns \(turns) facing \(facing)")
+                    #expect(isFlat || mesh.isClosed, name)
+                    #expect(isFlat || mesh.volume > 0, name)
                     #expect(simd_distance(bounds.min, solid.origin) < 1e-3, name)
                     #expect(simd_distance(bounds.max, solid.origin + size * 0.5) < 1e-3, name)
                     // Nothing shows pixels of the tiles next to the chosen one.
                     #expect(mesh.staysInside(SIMD2(32, 48), SIMD2(48, 64)), name)
                 }
             }
+        }
+    }
+
+    @Test func picturesStayUprightOnWalls() {
+        for side in [BlockSide.front, .back, .left, .right] {
+            let mesh = Solid(kind: .plane, origin: .zero, size: side.lying(SIMD3(1, 0, 1)), detail: 1, facing: side)
+                .mesh(brush: brush, sheet: sheet, tileLength: 1)
+            #expect(simd_distance(mesh.normal(of: 0), side.direction) < 1e-5)
+            var upright = mesh
+            upright.setTexture(of: 0, sheet: sheet.id) { SIMD2(32 + $0.x * 16, 64 - $0.y * 16) }
+            #expect(upright.faces == mesh.faces)
         }
     }
 
