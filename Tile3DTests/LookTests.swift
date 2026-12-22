@@ -221,6 +221,32 @@ struct LookTests {
         #expect(try color(picture, below + away, frame.camera).a > 60)
     }
 
+    /// Bones of different objects have the same numbers, and still each object follows its own.
+    @Test func objectsFollowTheirOwnBones() throws {
+        var project = Look.cube()
+        var bone = 0
+        project.objects[0].skeleton = Skeleton()
+        bone = project.objects[0].skeleton.add(parent: nil, head: .zero, tail: .up)
+        project.objects[0].layers[0].mesh.updateVertices(0..<8) { $1.setWeight(1, of: bone) }
+        var friend = project.objects[0].copied(named: "Friend")
+        friend.transform(by: simd_float4x4(translation: SIMD3(3, 0, 0)))
+        project.objects.append(friend)
+        var frame = Look.frame(project, OrbitCamera(target: SIMD3(1.5, 1.5, 0), yaw: 0, pitch: 0, distance: 14))
+        frame.light.shadesGround = false
+        func isThere(_ x: Float, _ y: Float) throws -> Bool { try color(picture(frame), SIMD3(x, y, 0.5), frame.camera).a > 128 }
+        #expect(try isThere(0, 0.5) && isThere(3, 0.5) && !isThere(3, 2.5))
+
+        frame.apply { _ in .rest }
+        frame.objectPoses[friend.id] = { $0 == .bone(bone) ? Pose(translation: SIMD3(0, 2, 0)) : .rest }
+        #expect(try isThere(0, 0.5) && !isThere(3, 0.5) && isThere(3, 2.5))
+        frame.apply { $0 == .bone(bone) ? Pose(translation: SIMD3(0, 1, 0)) : .rest }
+        #expect(try !isThere(0, 0.2) && isThere(0, 1.5) && isThere(3, 2.5))
+        frame.objectTransforms[friend.id] = simd_float4x4(translation: SIMD3(0, -2, 0))
+        #expect(try isThere(0, 1.5) && isThere(3, 0.5) && !isThere(3, 2.5))
+        frame.project.objects[1].isVisible = false
+        #expect(try isThere(0, 1.5) && !isThere(3, 0.5))
+    }
+
     @Test func neighborsOnTheSheetNeverShowThrough() throws {
         var project = Project.starter()
         for size in [16, 18] {

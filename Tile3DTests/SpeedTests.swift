@@ -1,5 +1,6 @@
 import QuartzCore
 import SwiftUI
+import Synchronization
 import Testing
 @testable import Tile3D
 
@@ -26,12 +27,12 @@ struct SpeedTests {
             var frame = Look.frame(project, Look.camera(project))
             frame.overlay.showsGrid = true
             frame.edgeOpacity = 0.14
-            func measure(_ what: String, _ change: (inout SceneFrame) -> Void) throws {
+            func measure(_ what: String, detail: ImageDetail = .full, _ change: (inout SceneFrame) -> Void) throws {
                 var gpu: [Double] = [], cpu: [Double] = []
                 for _ in 0..<30 {
                     change(&frame)
                     let start = ContinuousClock.now
-                    let commands = try Look.encode(frame, width: Int(size.width), height: Int(size.height), scale: Int(screen.scale)).commands
+                    let commands = try Look.encode(frame, width: Int(size.width), height: Int(size.height), scale: Int(screen.scale), detail: detail).commands
                     cpu.append((ContinuousClock.now - start) / .milliseconds(1))
                     commands.commit()
                     commands.waitUntilCompleted()
@@ -40,6 +41,8 @@ struct SpeedTests {
                 report("\(name), \(what): graphics \(number(gpu.sorted()[15])) ms, main thread \(number(cpu.sorted()[15])) ms")
             }
             try measure("turning") { $0.camera.yaw += 0.03 }
+            try measure("turning with 75 percent", detail: ImageDetail(pixels: 0.75)) { $0.camera.yaw += 0.03 }
+            try measure("turning with 60 percent", detail: ImageDetail(pixels: 0.6)) { $0.camera.yaw += 0.03 }
             try measure("standing still") { _ in }
             frame.light.castsShadows = false
             try measure("turning without shadows") { $0.camera.yaw += 0.03 }
@@ -47,8 +50,10 @@ struct SpeedTests {
             try measure("turning without light") { $0.camera.yaw += 0.03 }
             frame.isLit = true
             frame.light.castsShadows = true
-            try measure("moving a point") { frame in
-                frame.project.layers[0].mesh.updateVertices([0]) { $1.position.y += 0.01 }
+            for (what, detail) in [("moving a point", ImageDetail.full), ("moving a point with small shadow maps", ImageDetail(shadowSize: 1024))] {
+                try measure(what, detail: detail) { frame in
+                    frame.project.layers[0].mesh.updateVertices([0]) { $1.position.y += 0.01 }
+                }
             }
         }
     }
@@ -112,12 +117,22 @@ struct SpeedTests {
 
     /// Changes something before every image for two seconds, and counts how many images make it to the screen in time.
     private func measure(_ name: String, _ change: @escaping () -> Void) async {
+        let presented = Presented()
+        SceneCanvasView.onPresented = { time in presented.times.withLock { if time > 0 { $0.append(time) } } }
+        defer { SceneCanvasView.onPresented = nil }
         let ticker = Ticker(change)
         try? await Task.sleep(for: .seconds(2))
         let steps = ticker.stop().dropFirst(5).sorted()
         guard steps.count > 10 else { return report("\(name): too few images") }
         let average = steps.reduce(0, +) / Double(steps.count)
-        report("\(name): \(number(1000 / average)) images per second, typical \(number(steps[steps.count / 2])) ms, slowest twentieth \(number(steps[steps.count * 19 / 20])) ms, work \(number(ticker.work)) ms")
+        let shown = presented.times.withLock(\.self).sorted()
+        let rate = shown.count > 10 ? "\(number(Double(shown.count - 1) / (shown.last! - shown[0])))" : "unknown"
+        report("\(name): \(rate) images per second on the screen, main thread ready for \(number(1000 / average)), typical \(number(steps[steps.count / 2])) ms, slowest twentieth \(number(steps[steps.count * 19 / 20])) ms, work \(number(ticker.work)) ms")
+    }
+
+    /// When images reached the screen. The simulator does not tell.
+    private final class Presented: Sendable {
+        let times = Mutex<[CFTimeInterval]>([])
     }
 
     private final class Ticker: NSObject {
