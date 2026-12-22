@@ -133,28 +133,32 @@ nonisolated struct PixelStroke {
         let line = trail.last.map { Array(PixelImage.line(from: $0, to: point).dropFirst()) } ?? [point]
         guard !line.isEmpty else { return }
         if isThin {
-            for next in line { addThin(next, to: &image) }
+            let changed = line.flatMap { addThin($0) }
+            image.redraw(changed, over: base) { visits[$0] == nil ? nil : ink }
         } else {
             image.stamp(line, tip: tip, ink: ink, symmetry: symmetry, over: base, in: region)
             trail = [point]
         }
     }
 
-    private mutating func addThin(_ point: PixelPoint, to image: inout PixelImage) {
+    /// Returns the pixels that a line of single pixels now covers, or no longer does.
+    private mutating func addThin(_ point: PixelPoint) -> [PixelPoint] {
+        var changed: [PixelPoint] = []
         if trail.count == 2, Self.isCorner(trail[0], trail[1], point) {
             for copy in symmetry.copies(of: trail[1]) {
                 guard let place = region.place(copy.x, copy.y), let count = visits[place] else { continue }
                 visits[place] = count > 1 ? count - 1 : nil
-                if count == 1 { image[place.x, place.y] = base[place.x, place.y] }
+                changed.append(place)
             }
             trail.removeLast()
         }
         for copy in symmetry.copies(of: point) {
             guard let place = region.place(copy.x, copy.y) else { continue }
             visits[place, default: 0] += 1
-            image[place.x, place.y] = ink.result(over: base[place.x, place.y], x: place.x, y: place.y)
+            changed.append(place)
         }
         trail = trail.suffix(1) + [point]
+        return changed
     }
 
     /// Whether the middle pixel only fills the corner of a diagonal step.
@@ -221,13 +225,7 @@ nonisolated extension PixelImage {
     @discardableResult
     mutating func stamp(_ points: [PixelPoint], tip: BrushTip, ink: Ink, symmetry: Symmetry = Symmetry(), over base: PixelImage, in region: PixelRegion) -> PixelRect {
         let points = symmetry.isActive ? points.flatMap { symmetry.copies(of: $0, brushSize: tip.size) } : points
-        guard let first = points.first else { return PixelRect(x: 0, y: 0, width: 0, height: 0) }
-        var low = first, high = first
-        for point in points {
-            low = PixelPoint(x: min(low.x, point.x), y: min(low.y, point.y))
-            high = PixelPoint(x: max(high.x, point.x), y: max(high.y, point.y))
-        }
-        let touched = PixelRect(from: low, to: high).expanded(by: tip.size / 2)
+        guard let touched = PixelRect(around: points)?.expanded(by: tip.size / 2) else { return PixelRect(x: 0, y: 0, width: 0, height: 0) }
         let area = (region.wraps ? region.area : touched.intersection(region.area)).intersection(bounds)
         let offsets = tip.offsets, width = width, isInside = !region.wraps && region.mask == nil && touched.intersection(area) == touched
         edit(in: area) { out in
@@ -246,6 +244,20 @@ nonisolated extension PixelImage {
             }
         }
         return area
+    }
+
+    /// Draws single pixels over what `base` shows, or just that where there is no ink.
+    mutating func redraw(_ points: [PixelPoint], over base: PixelImage, ink: (PixelPoint) -> Ink?) {
+        guard let area = PixelRect(around: points), base.width == width, base.height == height else { return }
+        let width = width, bounds = bounds
+        edit(in: area) { out in
+            base.pixels.withUnsafeBufferPointer { source in
+                for point in points where bounds.contains(point.x, point.y) {
+                    let index = point.y * width + point.x
+                    out[index] = ink(point)?.result(over: source[index], x: point.x, y: point.y) ?? source[index]
+                }
+            }
+        }
     }
 
     // MARK: Turning and scaling

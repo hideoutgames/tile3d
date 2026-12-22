@@ -54,46 +54,52 @@ nonisolated struct SurfaceStroke {
 
     /// Follows the finger along the surface. The second hand is its reflection.
     mutating func add(_ path: [SurfaceSpot?], on surface: Surface, hand: Int = 0) {
+        if isThin { return addThin(path, hand: hand) }
         var pixels = FacePixels()
         for spot in path {
-            guard let spot, let tree = surface.trees[spot.layer] else {
-                trails[hand] = []
-                continue
-            }
-            if isThin {
-                if trails[hand].last == spot { continue }
-                if trails[hand].count == 2, trails[hand].allSatisfy({ $0.face == spot.face }),
-                   PixelStroke.isCorner(trails[hand][0].at.pixel, trails[hand][1].at.pixel, spot.at.pixel) {
-                    paint(pixels)
-                    pixels = FacePixels()
-                    takeBack(trails[hand].removeLast())
-                }
-                trails[hand] = trails[hand].suffix(1) + [spot]
-            }
-            for found in tree.pixels(under: tip, at: spot.at) {
-                pixels.add(found.pixel, on: FaceID(layer: spot.layer, face: found.face))
-            }
+            guard let spot, let tree = surface.trees[spot.layer] else { continue }
+            for found in tree.pixels(under: tip, at: spot.at) { pixels.add(found.pixel, on: FaceID(layer: spot.layer, face: found.face)) }
         }
         paint(pixels)
     }
 
     mutating func paint(_ pixels: FacePixels) {
-        var places: [Int: [PixelPoint]] = [:]
+        var changed: [Int: [PixelPoint]] = [:]
         for face in pixels.faces {
-            guard let sheet = target(of: face)?.sheet, let points = pixels.points[face] else { continue }
-            if marks[face] == nil {
-                order.append(face)
-                if makesUnique { separate(face) }
-            }
+            guard let sheet = reach(face), let points = pixels.points[face] else { continue }
             marks[face, default: []].formUnion(points)
-            let offset = offsets[face] ?? PixelPoint(x: 0, y: 0)
-            for point in points {
-                let pixel = PixelPoint(x: point.x + offset.x, y: point.y + offset.y)
-                places[sheet, default: []].append(pixel)
-                if isThin { visits[Place(sheet: sheet, pixel: pixel), default: 0] += 1 }
-            }
+            changed[sheet, default: []] += points.map { moved($0, on: face) }
         }
-        for (sheet, points) in places { draw(points, sheet: sheet) }
+        for (sheet, points) in changed { draw(points, sheet: sheet) { _ in true } }
+    }
+
+    private mutating func addThin(_ path: [SurfaceSpot?], hand: Int) {
+        var changed: [Int: [PixelPoint]] = [:]
+        for spot in path {
+            guard let spot else {
+                trails[hand] = []
+                continue
+            }
+            if trails[hand].last == spot { continue }
+            if trails[hand].count == 2, trails[hand].allSatisfy({ $0.face == spot.face }),
+               PixelStroke.isCorner(trails[hand][0].at.pixel, trails[hand][1].at.pixel, spot.at.pixel) {
+                let corner = trails[hand].removeLast().at.pixel
+                if let sheet = reach(spot.face) {
+                    let place = Place(sheet: sheet, pixel: moved(corner, on: spot.face)), count = visits[place] ?? 0
+                    visits[place] = count > 1 ? count - 1 : nil
+                    if count <= 1 { marks[spot.face]?.remove(corner) }
+                    changed[sheet, default: []].append(place.pixel)
+                }
+            }
+            trails[hand] = trails[hand].suffix(1) + [spot]
+            guard let sheet = reach(spot.face) else { continue }
+            let place = Place(sheet: sheet, pixel: moved(spot.at.pixel, on: spot.face))
+            visits[place, default: 0] += 1
+            marks[spot.face, default: []].insert(spot.at.pixel)
+            changed[sheet, default: []].append(place.pixel)
+        }
+        let visits = visits
+        for (sheet, points) in changed { draw(points, sheet: sheet) { visits[Place(sheet: sheet, pixel: $0)] != nil } }
     }
 
     /// The whole stroke again, but with tiles that no other face shows.
@@ -113,37 +119,26 @@ nonisolated struct SurfaceStroke {
         return result.filter { marks[$0] == nil }
     }
 
-    private func target(of face: FaceID) -> (sheet: Int, layer: Int)? {
-        guard let id = start.face(face)?.sheet, let sheet = start.sheetIndex(id), let layer = start.sheets[sheet].layerIndex(pixelLayers[id]) else { return nil }
-        return (sheet, layer)
+    /// Gets a face ready to be painted. Returns its sheet, or nil when nothing can be drawn there.
+    private mutating func reach(_ face: FaceID) -> Int? {
+        guard let id = start.face(face)?.sheet, pixelLayers[id] != nil, let sheet = start.sheetIndex(id) else { return nil }
+        if marks[face] == nil {
+            marks[face] = []
+            order.append(face)
+            if makesUnique { separate(face) }
+        }
+        return sheet
     }
 
-    private mutating func draw(_ points: [PixelPoint], sheet: Int) {
-        guard let first = points.first, let layer = project.sheets[sheet].layerIndex(pixelLayers[project.sheets[sheet].id]) else { return }
-        var low = first, high = first
-        for point in points {
-            low = PixelPoint(x: min(low.x, point.x), y: min(low.y, point.y))
-            high = PixelPoint(x: max(high.x, point.x), y: max(high.y, point.y))
-        }
-        let old = base.sheets[sheet].layers[layer].image, width = old.width
-        project.sheets[sheet].layers[layer].image.edit(in: PixelRect(from: low, to: high)) { out in
-            old.pixels.withUnsafeBufferPointer { source in
-                for point in points where old.contains(point.x, point.y) {
-                    out[point.y * width + point.x] = ink.result(over: source[point.y * width + point.x], x: point.x, y: point.y)
-                }
-            }
-        }
+    private func moved(_ point: PixelPoint, on face: FaceID) -> PixelPoint {
+        guard let offset = offsets[face] else { return point }
+        return PixelPoint(x: point.x + offset.x, y: point.y + offset.y)
     }
 
-    private mutating func takeBack(_ spot: SurfaceSpot) {
-        guard let (sheet, layer) = target(of: spot.face) else { return }
-        let offset = offsets[spot.face] ?? PixelPoint(x: 0, y: 0)
-        let pixel = PixelPoint(x: spot.at.pixel.x + offset.x, y: spot.at.pixel.y + offset.y), place = Place(sheet: sheet, pixel: pixel)
-        guard let count = visits[place] else { return }
-        visits[place] = count > 1 ? count - 1 : nil
-        guard count == 1 else { return }
-        marks[spot.face]?.remove(spot.at.pixel)
-        project.sheets[sheet].layers[layer].image[pixel.x, pixel.y] = base.sheets[sheet].layers[layer].image[pixel.x, pixel.y]
+    private mutating func draw(_ points: [PixelPoint], sheet: Int, isInked: (PixelPoint) -> Bool) {
+        guard let layer = base.sheets[sheet].layerIndex(pixelLayers[base.sheets[sheet].id]) else { return }
+        let ink = ink
+        project.sheets[sheet].layers[layer].image.redraw(points, over: base.sheets[sheet].layers[layer].image) { isInked($0) ? ink : nil }
     }
 
     private mutating func separate(_ face: FaceID) {

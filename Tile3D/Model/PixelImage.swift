@@ -84,6 +84,17 @@ nonisolated struct PixelRect: Hashable, Sendable, Codable {
         (self.x, self.y, self.width, self.height) = (x, y, width, height)
     }
 
+    /// The smallest rectangle that holds all of these pixels.
+    init?(around points: [PixelPoint]) {
+        guard let first = points.first else { return nil }
+        var low = first, high = first
+        for point in points {
+            low = PixelPoint(x: min(low.x, point.x), y: min(low.y, point.y))
+            high = PixelPoint(x: max(high.x, point.x), y: max(high.y, point.y))
+        }
+        self.init(from: low, to: high)
+    }
+
     /// The rectangle spanned by two pixels, both included.
     init(from a: PixelPoint, to b: PixelPoint) {
         self.init(x: min(a.x, b.x), y: min(a.y, b.y), width: abs(a.x - b.x) + 1, height: abs(a.y - b.y) + 1)

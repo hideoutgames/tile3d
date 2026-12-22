@@ -184,36 +184,34 @@ nonisolated struct BuiltInPalette: Identifiable, Sendable {
         }
     }
 
+    private static func tone(_ lightness: Double, _ chroma: Double, _ hue: Double) -> RGBA { Palette.oklch(lightness: lightness, chroma: chroma, hue: hue) }
+
+    /// Eight colors make a row in the panel, so ramps are eight or four steps long.
     static let all: [BuiltInPalette] = [
         BuiltInPalette(name: "Standard", colors: Palette.standard),
-        // Grass, leaves, earth, stone and sky for places out in the open.
+        // Grass, earth, pine, sky and stone for places out in the open.
         BuiltInPalette(name: "Meadow", colors:
-            ramp(6, hue: (165, 112), chroma: 0.14, lightness: (0.28, 0.90))
-            + ramp(5, hue: (195, 150), chroma: 0.09, lightness: (0.26, 0.76))
-            + ramp(6, hue: (30, 82), chroma: 0.085, lightness: (0.26, 0.86))
-            + ramp(5, hue: (275, 95), chroma: 0.022, lightness: (0.30, 0.90))
-            + ramp(5, hue: (262, 205), chroma: 0.12, lightness: (0.36, 0.93))
-            + [Palette.oklch(lightness: 0.62, chroma: 0.19, hue: 28), Palette.oklch(lightness: 0.80, chroma: 0.15, hue: 75),
-               Palette.oklch(lightness: 0.92, chroma: 0.13, hue: 102), Palette.oklch(lightness: 0.72, chroma: 0.14, hue: 340),
-               Palette.oklch(lightness: 0.98, chroma: 0.012, hue: 95)]),
+            ramp(8, hue: (172, 110), chroma: 0.14, lightness: (0.27, 0.92))
+            + ramp(8, hue: (28, 84), chroma: 0.085, lightness: (0.25, 0.90))
+            + ramp(4, hue: (205, 155), chroma: 0.075, lightness: (0.30, 0.68))
+            + ramp(4, hue: (262, 212), chroma: 0.12, lightness: (0.45, 0.92))
+            + ramp(4, hue: (280, 90), chroma: 0.018, lightness: (0.34, 0.86))
+            + [tone(0.60, 0.19, 27), tone(0.79, 0.155, 72), tone(0.74, 0.13, 345), tone(0.985, 0.012, 95)]),
         // Fire against cold stone, for caves and castles.
         BuiltInPalette(name: "Ember", colors:
-            ramp(7, hue: (292, 255), chroma: 0.055, lightness: (0.17, 0.82))
-            + ramp(8, hue: (350, 98), chroma: 0.20, lightness: (0.24, 0.95))
-            + ramp(5, hue: (20, 70), chroma: 0.07, lightness: (0.25, 0.80))
-            + ramp(4, hue: (200, 165), chroma: 0.10, lightness: (0.32, 0.84))),
-        // Water, wood and rope under a low sun.
+            ramp(8, hue: (295, 252), chroma: 0.055, lightness: (0.16, 0.86))
+            + ramp(8, hue: (-8, 98), chroma: 0.19, lightness: (0.24, 0.95))
+            + ramp(4, hue: (22, 68), chroma: 0.075, lightness: (0.27, 0.76))
+            + ramp(4, hue: (205, 165), chroma: 0.095, lightness: (0.32, 0.84))),
+        // Water, wood and signal red under a low sun.
         BuiltInPalette(name: "Harbor", colors:
-            ramp(7, hue: (268, 188), chroma: 0.105, lightness: (0.24, 0.94))
-            + ramp(6, hue: (15, 78), chroma: 0.10, lightness: (0.28, 0.90))
-            + ramp(3, hue: (25, 45), chroma: 0.18, lightness: (0.48, 0.76))),
-        // Soft and bright, with violet instead of black.
+            ramp(8, hue: (270, 188), chroma: 0.105, lightness: (0.23, 0.95))
+            + ramp(5, hue: (15, 80), chroma: 0.095, lightness: (0.28, 0.91))
+            + ramp(3, hue: (24, 48), chroma: 0.19, lightness: (0.46, 0.76))),
+        // Soft and bright. Every color has its shadow above it, and violet stands in for black.
         BuiltInPalette(name: "Sherbet", colors:
-            [Palette.oklch(lightness: 0.36, chroma: 0.10, hue: 300)]
-            + [10.0, 55, 95, 150, 205, 255, 310].flatMap { hue in
-                [Palette.oklch(lightness: 0.70, chroma: 0.13, hue: hue - 14), Palette.oklch(lightness: 0.87, chroma: 0.075, hue: hue)]
-            }
-            + [Palette.oklch(lightness: 0.985, chroma: 0.012, hue: 85)]),
+            [tone(0.36, 0.10, 300)] + [2.0, 42, 82, 140, 195, 245, 300].map { tone(0.69, 0.13, $0) }
+            + [tone(0.985, 0.012, 85)] + [12.0, 58, 96, 152, 207, 257, 312].map { tone(0.88, 0.075, $0) }),
         // Twelve colors between nightfall and lamplight.
         BuiltInPalette(name: "Dusk", colors:
             ramp(8, hue: (278, 425), chroma: 0.135, lightness: (0.18, 0.93))
