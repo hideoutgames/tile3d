@@ -66,7 +66,22 @@ nonisolated struct ModelLayer: Codable, Identifiable, Sendable {
     var isLocked = false
     var mesh = Mesh()
 
+    /// The point this layer turns around when it is animated on its own. Nil means the middle of the layer.
+    var pivot: SIMD3<Float>?
+
     var isEditable: Bool { isVisible && !isLocked }
+
+    var pivotPoint: SIMD3<Float> {
+        if let pivot { return pivot }
+        guard let bounds = mesh.bounds else { return .zero }
+        return (bounds.min + bounds.max) / 2
+    }
+
+    /// Moves the layer in model space the way a pose asks for.
+    func matrix(for pose: Pose) -> simd_float4x4 {
+        simd_float4x4(translation: pivotPoint + pose.translation, rotation: pose.rotation, scale: pose.scale)
+            * simd_float4x4(translation: -pivotPoint)
+    }
 }
 
 // MARK: Sheets
