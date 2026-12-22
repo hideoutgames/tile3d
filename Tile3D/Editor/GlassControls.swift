@@ -46,6 +46,11 @@ struct ToolPalette<Value: Hashable>: View {
         }
         .padding(5)
         .glassEffect(.regular.interactive(), in: .capsule)
+        .preference(key: QuickTools.self, value: QuickTools.Value(tools: groups.compactMap { group in
+            (shown(in: group) ?? group.first).map { item in
+                QuickTool(id: item.value, title: item.title, symbol: item.symbol, isSelected: item.value == selection) { selection = item.value }
+            }
+        }))
         .onChange(of: selection, initial: true) {
             if let first = groups.first(where: { $0.contains { $0.value == selection } })?.first { latest[first.value] = selection }
         }

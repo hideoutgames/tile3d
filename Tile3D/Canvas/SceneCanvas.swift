@@ -177,6 +177,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
             touches.active.append(touch)
         }
         guard let first = touches.active.first else { return }
+        editor.lastTouch = first.location(in: self)
         touches.mostFingers = max(touches.mostFingers, touches.active.count)
         switch touches.active.count {
         case 1:

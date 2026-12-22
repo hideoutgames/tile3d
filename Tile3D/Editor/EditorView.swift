@@ -64,6 +64,7 @@ struct EditorView: View {
             Button("Save") { saveTemplate() }
         }
         .onChange(of: undoManager, initial: true) { editor.undoManager = undoManager }
+        .pencilPalette(editor: editor)
         .focusedSceneValue(\.editor, editor)
         .onPencilDoubleTap { _ in
             guard pencilTap != .ignore, pencilTap != .runSystemShortcut else { return }

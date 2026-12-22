@@ -115,6 +115,8 @@ final class Editor {
     }
 
     var notice: Notice?
+    /// Where the canvas was touched last.
+    @ObservationIgnored var lastTouch = CGPoint(x: 400, y: 400)
 
     private(set) var canUndo = false
     private(set) var canRedo = false
