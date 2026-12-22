@@ -1,15 +1,14 @@
 import PhotosUI
 import SwiftUI
 
-/// Creates an empty sheet or brings one in from Photos or Files.
+/// Creates an empty sheet or brings one in from Photos, Files or the clipboard.
 struct AddSheetView: View {
     let editor: Editor
     @Environment(\.dismiss) private var dismiss
     @State private var name = String(localized: "Tiles")
-    @State private var tileSize: Int
+    @State private var grid: SheetGrid
     @State private var columns = 8
     @State private var rows = 8
-    @State private var spacing = 0
     @State private var image: PixelImage?
     @State private var photo: PhotosPickerItem?
     @State private var isImportingFile = false
@@ -17,41 +16,42 @@ struct AddSheetView: View {
 
     init(editor: Editor) {
         self.editor = editor
-        _tileSize = State(initialValue: editor.activeSheet?.tileSize ?? 16)
+        _grid = State(initialValue: SheetGrid(tileSize: editor.activeSheet?.tileSize ?? 16))
     }
 
     var body: some View {
         NavigationStack {
             Form {
                 Section {
-                    if let image {
-                        Image(decorative: image.cgImage, scale: 1)
-                            .interpolation(.none)
-                            .resizable()
-                            .aspectRatio(contentMode: .fit)
-                            .frame(maxWidth: .infinity, maxHeight: 220)
-                            .listRowBackground(Color(uiColor: UIColor(patternImage: Checkerboard.image)))
-                    }
-                    TextField("Name", text: $name)
+                    SheetPreview(image: image ?? PixelImage(width: columns * grid.tileSize, height: rows * grid.tileSize), grid: grid)
+                        .frame(height: 240)
+                        .listRowInsets(EdgeInsets())
                 }
+                HStack(spacing: 10) {
+                    PhotosPicker(selection: $photo, matching: .images, preferredItemEncoding: .current) { SourceLabel(title: "Photos", symbol: "photo.on.rectangle") }
+                    Button { isImportingFile = true } label: { SourceLabel(title: "Files", symbol: "folder") }
+                    Button(action: paste) { SourceLabel(title: "Paste", symbol: "doc.on.clipboard") }
+                    if image != nil { Button { image = nil } label: { SourceLabel(title: "Blank", symbol: "square.dashed") } }
+                }
+                .buttonStyle(.plain)
+                .listRowBackground(Color.clear)
+                .listRowInsets(EdgeInsets())
                 Section {
-                    Stepper(value: $tileSize, in: 4...256, step: 1) { LabeledContent("Tile Size", value: "\(tileSize) px") }
+                    LabeledContent("Name") { TextField("Name", text: $name).multilineTextAlignment(.trailing) }
+                    PixelStepper(title: "Tile Size", value: $grid.tileSize, range: 4...256, unit: "px")
                     if image == nil {
-                        Stepper(value: $columns, in: 1...64) { LabeledContent("Columns", value: columns.formatted()) }
-                        Stepper(value: $rows, in: 1...64) { LabeledContent("Rows", value: rows.formatted()) }
+                        PixelStepper(title: "Columns", value: $columns, range: 1...64)
+                        PixelStepper(title: "Rows", value: $rows, range: 1...64)
                     } else {
-                        Stepper(value: $spacing, in: 0...16) { LabeledContent("Spacing", value: "\(spacing) px") }
+                        PixelStepper(title: "Spacing", value: $grid.spacing, range: 0...32, unit: "px")
+                        PixelStepper(title: "Margin", value: $grid.margin, range: 0...64, unit: "px")
                     }
-                }
-                Section {
-                    PhotosPicker(selection: $photo, matching: .images, preferredItemEncoding: .current) {
-                        Label("Choose from Photos", systemImage: "photo.on.rectangle")
-                    }
-                    Button("Choose from Files", systemImage: "folder") { isImportingFile = true }
                 }
             }
+            .listSectionSpacing(16)
             .navigationTitle("Add Sheet")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationBarBackButtonHidden()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button(role: .confirm, action: add) }
@@ -68,24 +68,114 @@ struct AddSheetView: View {
             }
             .alert("The image can’t be opened.", isPresented: $failed) {}
         }
-        .presentationDetents([.medium, .large])
+        .presentationDetents([.large])
     }
 
+    private func paste() { use(UIPasteboard.general.data(forPasteboardType: "public.png") ?? UIPasteboard.general.image?.pngData(), name: nil) }
+
     private func use(_ data: Data?, name: String?) {
-        guard let image = data.flatMap(PixelImage.init(data:)) else { return failed = true }
+        guard let image = data.flatMap(PixelImage.init(data:)), max(image.width, image.height) <= Project.largestSheet else { return failed = true }
         self.image = image
+        grid = SheetGrid.guess(for: image)
         if let name { self.name = name }
     }
 
     private func add() {
         let name = name.isEmpty ? String(localized: "Tiles") : name
         if let image {
-            let packed = image.removingSpacing(spacing, tileSize: tileSize)
-            editor.add(Sheet(name: name, image: packed, tileSize: min(tileSize, packed.width, packed.height)))
+            let packed = grid.pack(image)
+            editor.add(Sheet(name: name, image: packed, tileSize: min(grid.tileSize, packed.width, packed.height)))
         } else {
-            editor.add(Sheet(name: name, width: columns * tileSize, height: rows * tileSize, tileSize: tileSize))
+            editor.add(Sheet(name: name, width: columns * grid.tileSize, height: rows * grid.tileSize, tileSize: grid.tileSize))
         }
         dismiss()
+    }
+}
+
+private struct SourceLabel: View {
+    let title: LocalizedStringKey
+    let symbol: String
+
+    var body: some View {
+        Label(title, systemImage: symbol)
+            .font(.callout.weight(.medium))
+            .foregroundStyle(.primary)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background(Color(uiColor: .secondarySystemGroupedBackground), in: .capsule)
+            .contentShape(.capsule)
+            .hoverEffect(.highlight)
+    }
+}
+
+/// A number that can be typed or changed step by step.
+struct PixelStepper: View {
+    let title: LocalizedStringKey
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+    var unit: String?
+
+    private var limited: Binding<Int> { Binding { value } set: { value = min(max($0, range.lowerBound), range.upperBound) } }
+
+    var body: some View {
+        Stepper(value: limited, in: range) {
+            HStack(spacing: 4) {
+                Text(title)
+                Spacer()
+                TextField(title, value: limited, format: .number)
+                    .keyboardType(.numberPad)
+                    .multilineTextAlignment(.trailing)
+                    .monospacedDigit()
+                    .frame(width: 56)
+                if let unit { Text(unit).foregroundStyle(.secondary) }
+            }
+            .padding(.trailing, 6)
+        }
+    }
+}
+
+/// A picture with the tiles that it is going to be divided into.
+struct SheetPreview: View {
+    let image: PixelImage
+    let grid: SheetGrid
+    /// The part that is kept. Everything outside of it looks faded.
+    var kept: PixelSize?
+    /// Tiles that the model shows.
+    var usedTiles: Set<PixelPoint> = []
+
+    var body: some View {
+        let picture = Image(decorative: image.cgImage, scale: 1).interpolation(.none)
+        let full = PixelSize(width: max(image.width, kept?.width ?? 0), height: max(image.height, kept?.height ?? 0))
+        Canvas { context, size in
+            let scale = min((size.width - 32) / CGFloat(full.width), (size.height - 32) / CGFloat(full.height))
+            let origin = CGPoint(x: (size.width - CGFloat(full.width) * scale) / 2, y: (size.height - CGFloat(full.height) * scale) / 2)
+            func rect(_ area: PixelRect) -> CGRect {
+                CGRect(x: origin.x + CGFloat(area.x) * scale, y: origin.y + CGFloat(area.y) * scale, width: CGFloat(area.width) * scale, height: CGFloat(area.height) * scale)
+            }
+            let area = kept.map { PixelRect(x: 0, y: 0, width: $0.width, height: $0.height) } ?? image.bounds
+            context.opacity = kept == nil ? 1 : 0.25
+            context.draw(picture, in: rect(image.bounds))
+            context.opacity = 1
+            context.clip(to: Path(rect(area)))
+            let square = CGFloat(Checkerboard.side(forTile: grid.tileSize, pointsPerPixel: scale)) * scale
+            context.fill(Path(rect(area)), with: .tiledImage(Image(uiImage: Checkerboard.image), origin: rect(area).origin, scale: square / 8))
+            context.draw(picture, in: rect(image.bounds))
+
+            let columns = grid.columns(in: area.width), rows = grid.rows(in: area.height)
+            guard columns * rows <= 10_000, CGFloat(grid.tileSize) * scale > 2 else { return }
+            var tiles = Path(), used = Path()
+            for row in 0..<rows {
+                for column in 0..<columns {
+                    let tile = rect(grid.tile(column: column, row: row))
+                    tiles.addRect(tile)
+                    if usedTiles.contains(PixelPoint(x: column, y: row)) { used.addRect(tile.insetBy(dx: 1, dy: 1)) }
+                }
+            }
+            // A dark line inside a light one shows on any picture.
+            context.stroke(tiles, with: .color(.white.opacity(0.6)), lineWidth: 1.5)
+            context.stroke(tiles, with: .color(.black.opacity(0.55)), lineWidth: 0.5)
+            context.stroke(used, with: .style(.tint), lineWidth: 2)
+        }
+        .accessibilityLabel("Preview")
     }
 }
 
@@ -93,6 +183,7 @@ struct AddSheetView: View {
 struct EditSheetView: View {
     let editor: Editor
     let sheet: Sheet
+    private let usedTiles: Set<PixelPoint>
     @Environment(\.dismiss) private var dismiss
     @State private var name: String
     @State private var tileSize: Int
@@ -101,29 +192,49 @@ struct EditSheetView: View {
 
     init(editor: Editor, sheet: Sheet) {
         (self.editor, self.sheet) = (editor, sheet)
+        usedTiles = editor.project.usedTiles(of: sheet)
         _name = State(initialValue: sheet.name)
         _tileSize = State(initialValue: sheet.tileSize)
         _columns = State(initialValue: sheet.columns)
         _rows = State(initialValue: sheet.rows)
     }
 
+    /// Whether the model would lose some of its texture.
+    private var cutsUsedTiles: Bool {
+        // Odd leftovers at the edges stay as long as the number of tiles does.
+        let width = columns == sheet.width / tileSize ? sheet.width : columns * tileSize, height = rows == sheet.height / tileSize ? sheet.height : rows * tileSize
+        return usedTiles.contains { ($0.x + 1) * sheet.tileSize > width || ($0.y + 1) * sheet.tileSize > height }
+    }
+
     var body: some View {
         NavigationStack {
             Form {
-                TextField("Name", text: $name)
                 Section {
-                    Stepper(value: $tileSize, in: 4...256) { LabeledContent("Tile Size", value: "\(tileSize) px") }
-                    Stepper(value: $columns, in: 1...128) { LabeledContent("Columns", value: columns.formatted()) }
-                    Stepper(value: $rows, in: 1...128) { LabeledContent("Rows", value: rows.formatted()) }
+                    SheetPreview(
+                        image: sheet.composite, grid: SheetGrid(tileSize: tileSize), kept: PixelSize(width: columns * tileSize, height: rows * tileSize),
+                        usedTiles: tileSize == sheet.tileSize ? usedTiles : [])
+                        .frame(height: 240)
+                        .listRowInsets(EdgeInsets())
+                } footer: {
+                    if cutsUsedTiles { Label("The model uses tiles that would be cut off.", systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
                 }
+                Section {
+                    LabeledContent("Name") { TextField("Name", text: $name).multilineTextAlignment(.trailing) }
+                    PixelStepper(title: "Tile Size", value: $tileSize, range: 4...256, unit: "px")
+                    PixelStepper(title: "Columns", value: $columns, range: 1...max(128, sheet.columns))
+                    PixelStepper(title: "Rows", value: $rows, range: 1...max(128, sheet.rows))
+                }
+                Section { Button("Remove Empty Edges", action: trim) }
             }
             .onChange(of: tileSize) { _, size in
                 // A new tile size divides the same picture differently.
                 columns = max(1, sheet.width / size)
                 rows = max(1, sheet.height / size)
             }
+            .listSectionSpacing(16)
             .navigationTitle("Edit Sheet")
             .navigationBarTitleDisplayMode(.inline)
+            .navigationBarBackButtonHidden()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -134,23 +245,27 @@ struct EditSheetView: View {
                 }
             }
         }
-        .presentationDetents([.medium])
+        .presentationDetents([.large])
+    }
+
+    /// Leaves just enough tiles for everything that is drawn or used.
+    private func trim() {
+        let size = sheet.filledSize(keeping: usedTiles)
+        columns = max(1, (size.width + tileSize - 1) / tileSize)
+        rows = max(1, (size.height + tileSize - 1) / tileSize)
     }
 }
 
-nonisolated extension PixelImage {
-    /// Closes the gaps that some sheets have between tiles.
-    func removingSpacing(_ spacing: Int, tileSize: Int) -> PixelImage {
-        guard spacing > 0 else { return self }
-        let step = tileSize + spacing
-        let columns = max(1, (width + spacing) / step), rows = max(1, (height + spacing) / step)
-        let packedWidth = columns * tileSize, packedHeight = rows * tileSize
-        var out = [RGBA](repeating: .clear, count: packedWidth * packedHeight)
-        for y in 0..<packedHeight {
-            for x in 0..<packedWidth {
-                out[y * packedWidth + x] = self[x / tileSize * step + x % tileSize, y / tileSize * step + y % tileSize]
+nonisolated extension Sheet {
+    /// The smallest size that still holds every drawn pixel and some tiles.
+    func filledSize(keeping tiles: Set<PixelPoint>) -> PixelSize {
+        var size = PixelSize(width: 1, height: 1)
+        for tile in tiles { size = PixelSize(width: max(size.width, (tile.x + 1) * tileSize), height: max(size.height, (tile.y + 1) * tileSize)) }
+        for layer in layers {
+            for y in 0..<height {
+                for x in 0..<width where layer.image.pixels[y * width + x].a > 0 { size = PixelSize(width: max(size.width, x + 1), height: max(size.height, y + 1)) }
             }
         }
-        return PixelImage(width: packedWidth, height: packedHeight, pixels: out)
+        return size
     }
 }

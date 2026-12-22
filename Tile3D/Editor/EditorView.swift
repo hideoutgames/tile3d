@@ -19,8 +19,8 @@ struct EditorView: View {
 
     var body: some View {
         ZStack {
-            if showsFlatSheet {
-                PixelCanvasHost(editor: editor).ignoresSafeArea()
+            if editor.mode == .pixel {
+                PixelStage(editor: editor).ignoresSafeArea()
             } else {
                 SceneCanvas(editor: editor).placesDroppedObjects(editor).ignoresSafeArea()
             }
@@ -153,7 +153,7 @@ private struct UndoButtons: View {
 private struct CanvasLabel: View {
     let editor: Editor
 
-    private var dragLabel: String? { editor.canvasController?.dragLabel }
+    private var dragLabel: String? { editor.mode == .pixel ? editor.pixels.dragLabel : editor.canvasController?.dragLabel }
     private var isShown: Bool { dragLabel != nil || editor.notice != nil }
 
     var body: some View {

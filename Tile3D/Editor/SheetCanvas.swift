@@ -18,6 +18,9 @@ final class SheetCanvasView: UIScrollView, UIScrollViewDelegate {
     var onPick: ((PixelRect) -> Void)?
 
     private let content = UIView()
+    /// The pattern below empty pixels. It belongs to the sheet, so it moves and grows with it.
+    private let squaresLayer = CALayer()
+    private var squares: [Int] = []
     private let imageLayer = CALayer()
     private let gridLayer = CAShapeLayer()
     private let selectionLayer = CAShapeLayer()
@@ -32,11 +35,12 @@ final class SheetCanvasView: UIScrollView, UIScrollViewDelegate {
         super.init(frame: .zero)
         delegate = self
         addSubview(content)
-        content.backgroundColor = UIColor(patternImage: Checkerboard.image)
+        content.clipsToBounds = true
+        squaresLayer.magnificationFilter = .nearest
         imageLayer.magnificationFilter = .nearest
         imageLayer.minificationFilter = .nearest
         imageLayer.contentsGravity = .resize
-        for layer in [imageLayer, gridLayer, selectionShadow, selectionLayer] {
+        for layer in [squaresLayer, imageLayer, gridLayer, selectionShadow, selectionLayer] {
             layer.actions = ["contents": NSNull(), "bounds": NSNull(), "position": NSNull(), "path": NSNull(), "lineWidth": NSNull(), "hidden": NSNull()]
             content.layer.addSublayer(layer)
         }
@@ -119,6 +123,7 @@ final class SheetCanvasView: UIScrollView, UIScrollViewDelegate {
 
     private func updateLines() {
         guard let sheet else { return }
+        updateSquares(below: sheet)
         let point = 1 / max(zoomScale, 0.001), tile = CGFloat(sheet.tileSize)
         let grid = UIBezierPath()
         for column in 1..<max(sheet.columns, 2) where column < sheet.columns {
@@ -141,6 +146,17 @@ final class SheetCanvasView: UIScrollView, UIScrollViewDelegate {
         selectionLayer.path = path
         selectionLayer.lineWidth = 2.5 * point
         selectionLayer.strokeColor = UIColor.white.cgColor
+    }
+
+    private func updateSquares(below sheet: Sheet) {
+        let isDark = traitCollection.userInterfaceStyle == .dark
+        let side = Checkerboard.side(forTile: sheet.tileSize, pointsPerPixel: zoomScale)
+        let wanted = [side, sheet.width, sheet.height, isDark ? 1 : 0]
+        guard wanted != squares else { return }
+        squares = wanted
+        let columns = (sheet.width + side - 1) / side, rows = (sheet.height + side - 1) / side
+        squaresLayer.contents = Checkerboard.picture(columns: columns, rows: rows, isDark: isDark)
+        squaresLayer.frame = CGRect(x: 0, y: 0, width: columns * side, height: rows * side)
     }
 
     @objc private func pick(_ recognizer: UILongPressGestureRecognizer) {
@@ -176,15 +192,41 @@ extension SheetCanvasView: UIGestureRecognizerDelegate {
 
 /// The pattern that stands for transparent pixels.
 enum Checkerboard {
+    /// No square may look smaller than this many points, or it would flicker while zooming.
+    nonisolated static let smallestSide: CGFloat = 6
+
+    nonisolated static func shades(isDark: Bool) -> (light: CGFloat, dark: CGFloat) { isDark ? (0.25, 0.20) : (0.97, 0.88) }
+
+    /// How many sheet pixels a square covers. The squares fit evenly into a tile, so all tiles look alike,
+    /// and they double in size until they are large enough on screen.
+    nonisolated static func side(forTile tileSize: Int, pointsPerPixel: CGFloat) -> Int {
+        var side = (1...max(tileSize / 4, 1)).last { tileSize % ($0 * 2) == 0 } ?? 1
+        while CGFloat(side) * pointsPerPixel < smallestSide, side < 1 << 20 { side *= 2 }
+        return side
+    }
+
+    /// One pixel per square, to be enlarged without smoothing.
+    static func picture(columns: Int, rows: Int, isDark: Bool) -> CGImage {
+        let shades = shades(isDark: isDark)
+        func color(_ white: CGFloat) -> RGBA {
+            let value = UInt8((white * 255).rounded())
+            return RGBA(r: value, g: value, b: value, a: 255)
+        }
+        let light = color(shades.light), dark = color(shades.dark)
+        return PixelImage(width: columns, height: rows, pixels: (0..<columns * rows).map { ($0 % columns + $0 / columns) % 2 == 0 ? light : dark }).cgImage
+    }
+
+    /// For small pictures that never move or zoom.
     static let image: UIImage = {
         let side: CGFloat = 8
         let dynamic = UIImageAsset()
         for style in [UIUserInterfaceStyle.light, .dark] {
+            let shades = shades(isDark: style == .dark)
             let renderer = UIGraphicsImageRenderer(size: CGSize(width: side * 2, height: side * 2))
             let image = renderer.image { context in
-                UIColor(white: style == .dark ? 0.20 : 0.97, alpha: 1).setFill()
+                UIColor(white: shades.light, alpha: 1).setFill()
                 context.fill(CGRect(x: 0, y: 0, width: side * 2, height: side * 2))
-                UIColor(white: style == .dark ? 0.25 : 0.88, alpha: 1).setFill()
+                UIColor(white: shades.dark, alpha: 1).setFill()
                 context.fill(CGRect(x: 0, y: 0, width: side, height: side))
                 context.fill(CGRect(x: side, y: side, width: side, height: side))
             }
