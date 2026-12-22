@@ -48,7 +48,7 @@ nonisolated struct ExportCurve: Sendable {
 
     /// The properties that a track really changes.
     static func curves(of track: Track, in clip: Clip, rest: SIMD3<Float>, scale: Float, rotation style: RotationStyle) -> [(path: Path, curve: ExportCurve)] {
-        let frameCount = max(1, clip.frameCount), end = Double(frameCount), rate = Double(max(1, clip.framesPerSecond))
+        let frameCount = max(1, clip.frameCount), end = Double(frameCount), rate = clip.rate
         let spans = spans(of: track, frameCount: frameCount, loops: clip.loops)
         let isStepped = style == .quaternion && !spans.isEmpty && spans.allSatisfy { $0.easing == .hold }
         let parts = max(1, (bakingRate / rate).rounded(.up))

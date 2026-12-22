@@ -51,6 +51,8 @@ final class AnimationController: CanvasController {
     var time = 0.0
     /// Seconds since the scene began to play. Other objects find the place in their own clips with it.
     var sceneTime = 0.0
+    /// When objects began with their clips, for those whose speed has changed on the way.
+    @ObservationIgnored var starts: [UUID: Double] = [:]
     var isPlaying = false
     var dragLabel: String?
     var isExpanded = false { didSet { fitScene() } }
@@ -63,6 +65,8 @@ final class AnimationController: CanvasController {
     var showsGhosts = stored("ghosts", false) { didSet { Self.store("ghosts", showsGhosts) } }
     /// Shows the way that the selected part takes through the clip.
     var showsPath = stored("path", true) { didSet { Self.store("path", showsPath) } }
+    /// Whether keys spread out with the clip when it gets longer.
+    var keysFollowLength = stored("keysFollow", true) { didSet { Self.store("keysFollow", keysFollowLength) } }
 
     /// The clip that each object shows. Objects that are not listed show their first one.
     private var clipIDs: [UUID: UUID] = [:]
@@ -79,6 +83,9 @@ final class AnimationController: CanvasController {
     @ObservationIgnored var looseBeforeStroke: [TrackTarget: Pose] = [:]
     @ObservationIgnored var canvasHeight: CGFloat = 0
     @ObservationIgnored var keyDrag: (clip: Clip, keys: Set<KeyID>)?
+    /// How long something is while one of its ends is dragged.
+    var stretch: StretchLabel?
+    @ObservationIgnored var speedBefore = 1.0
     @ObservationIgnored let clock = PlaybackClock()
     @ObservationIgnored var cachedBounds: [Int: (key: [Revision], box: ModelShape.Box?)] = [:]
     @ObservationIgnored let ghosts = GhostMeshes()
@@ -187,17 +194,7 @@ final class AnimationController: CanvasController {
 
     func renameClip(_ name: String) { changeClip { $0.name = name } }
     func setLoops(_ loops: Bool) { changeClip { $0.loops = loops } }
-    func setSpeed(_ framesPerSecond: Int) { changeClip { $0.framesPerSecond = framesPerSecond } }
-
-    /// Changes the length. Working from the clip as it was at first lets a longer clip get its keys back.
-    func setLength(_ frames: Int, of original: Clip, stretching: Bool) {
-        let resized = original.resized(to: frames, stretching: stretching)
-        changeClip { clip in
-            clip.frameCount = resized.frameCount
-            clip.tracks = resized.tracks
-        }
-        validate()
-    }
+    func setFrameRate(_ framesPerSecond: Int) { changeClip { $0.framesPerSecond = framesPerSecond } }
 
     // MARK: Selection
 
@@ -247,7 +244,7 @@ final class AnimationController: CanvasController {
         object = editor.project.activeObjectID
         (selectedKeys, loose) = ([], [:])
         select(nil)
-        time = shownClip.frame(after: sceneTime)
+        time = shownClip.frame(after: sceneTime - starts[object, default: 0])
         if !isPlaying { time.round() }
         if editor.mode == .animate { prepare() }
     }

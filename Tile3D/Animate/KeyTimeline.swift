@@ -24,6 +24,8 @@ final class KeyTimelineView: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
     let nameScroller = UIScrollView()
 
     var zoom: CGFloat = 1
+    /// Points per frame while the length of the clip changes.
+    var scale: CGFloat? { didSet { setNeedsLayout() } }
     var drag = Drag.none { didSet { setNeedsDisplay() } }
     var pinch: (zoom: CGFloat, time: Double, offsetY: CGFloat, y: CGFloat)?
     private var shownSelection: TrackTarget?
@@ -35,6 +37,8 @@ final class KeyTimelineView: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
     /// Where the finger is right now, for when the timeline moves below it.
     var dragPoint = CGPoint.zero
     let edgeClock = PlaybackClock()
+    /// How long the finger has been at an edge.
+    var edgeTime = 0.0
     lazy var haptics = UISelectionFeedbackGenerator(view: self)
     lazy var holdHaptics = UIImpactFeedbackGenerator(style: .light, view: self)
 
@@ -51,6 +55,8 @@ final class KeyTimelineView: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
         case keys(anchor: Int, start: Double, offset: Int)
         /// Pulls one end of the selected keys while the other one stays.
         case stretch(anchor: Int, end: Int)
+        /// Pulls the end of the clip. The finger keeps its distance to it, in frames.
+        case length(distance: Double)
     }
 
     init(animation: AnimationController) {
@@ -112,8 +118,11 @@ final class KeyTimelineView: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
     var layout: TimelineLayout {
         TimelineLayout(
             size: bounds.size, namesWidth: (TimelineLayout.namesWidth * openness).rounded(), frameCount: animation.shownClip.frameCount,
-            zoom: zoom, offset: laneScroller.contentOffset)
+            zoom: zoom, offset: laneScroller.contentOffset, scale: scale)
     }
+
+    /// Whether the end of the clip is on its way.
+    var isDraggingLength: Bool { if case .length = drag { true } else { false } }
 
     override func layoutSubviews() {
         super.layoutSubviews()
@@ -122,7 +131,9 @@ final class KeyTimelineView: UIView, UIScrollViewDelegate, UIGestureRecognizerDe
         let height = layout.contentHeight(rows: rows.count)
         let lanes = CGRect(x: layout.namesWidth, y: 0, width: layout.laneWidth, height: bounds.height)
         let names = CGRect(x: 0, y: TimelineLayout.topHeight, width: layout.namesWidth, height: max(bounds.height - TimelineLayout.topHeight, 0))
-        set(laneScroller, frame: lanes, content: CGSize(width: layout.contentWidth, height: openness > 0 ? height : bounds.height))
+        // A clip that is being pulled longer needs a place to go.
+        let room = isDraggingLength ? layout.laneWidth : 0
+        set(laneScroller, frame: lanes, content: CGSize(width: layout.contentWidth + room, height: openness > 0 ? height : bounds.height))
         set(nameScroller, frame: names, content: CGSize(width: names.width, height: max(height - TimelineLayout.topHeight, 0)))
         playheadArea.frame = lanes
 

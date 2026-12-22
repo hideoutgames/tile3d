@@ -164,8 +164,10 @@ struct SceneExportTests {
         #expect(Self.area.insetBy(dx: 50, dy: 50).contains(reach), "\(reach)")
     }
 
-    @Test func everyoneIsBackAtTheStartWhenAVideoRepeats() {
+    @Test(arguments: [(1.0, 1.0), (0.5, 1.25), (2, 0.75), (1.37, 4)]) func everyoneIsBackAtTheStartWhenAVideoRepeats(speeds: (Double, Double)) {
         let editor = editor(), export = editor.export!, hero = editor.project.objects[0].id, dog = editor.project.objects[1].id
+        editor.updateObject(hero) { $0.clips[0].speed = speeds.0 }
+        editor.updateObject(dog) { $0.clips[0].speed = speeds.1 }
         export.kind = .video
         export.render = RenderSettings()
         export.choose(clip: editor.project.objects[0].clips[0].id)
@@ -178,7 +180,7 @@ struct SceneExportTests {
             let first = steps[1] - steps[0], last = Double(clip.frameCount) - steps.last!
             #expect(abs(first - last) < 1e-6)
             // Nobody is much faster or slower than in Animate mode.
-            #expect(abs(first / Double(clip.framesPerSecond) * plan.framesPerSecond - 1) < 0.08, "\(first) of \(clip.name)")
+            #expect(abs(first / clip.rate * plan.framesPerSecond - 1) < 0.08, "\(first) of \(clip.name)")
         }
         #expect(Double(plan.count) / plan.framesPerSecond >= 3 && Double(plan.count) / plan.framesPerSecond <= 10.5)
     }

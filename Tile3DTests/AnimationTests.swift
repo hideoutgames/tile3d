@@ -75,14 +75,6 @@ struct ClipEditingTests {
         #expect(none == nil)
     }
 
-    @Test func resizingDropsOrStretches() {
-        let clip = clip([left: [0, 12, 24]])
-        #expect(frames(clip.resized(to: 12, stretching: false), left) == [0, 12])
-        #expect(frames(clip.resized(to: 12, stretching: true), left) == [0, 6, 12])
-        #expect(frames(clip.resized(to: 48, stretching: true), left) == [0, 24, 48])
-        #expect(clip.resized(to: 0, stretching: false).frameCount == 1)
-    }
-
     @Test func closingTheLoopRepeatsTheStart() {
         var clip = clip([left: [0, 12]])
         clip.closeLoop()
@@ -175,17 +167,115 @@ struct FlowTests {
 }
 
 struct RetimingTests {
-    @Test func stretchingKeepsTheOtherEnd() throws {
-        var clip = clip([left: [4, 6, 10], right: [6, 20]])
+    @Test func stretchingKeepsTheOtherEnd() {
+        let clip = clip([left: [4, 6, 10], right: [6, 20]])
         let keys = clip.keys(at: 4).union(clip.keys(at: 6)).union(clip.keys(at: 10))
-        let stretched = clip.stretchKeys(keys, from: 4, by: 2)
-        #expect(Set(try #require(stretched).map(\.frame)) == [4, 8, 16])
-        #expect(frames(clip, left) == [4, 8, 16] && frames(clip, right) == [8, 20])
-        #expect(clip.pose(of: left, at: 8).translation.x == 6)
-        // Keys never leave the clip and never fall together.
-        #expect(clip.stretchKeys(stretched!, from: 4, by: 2) == nil)
-        #expect(clip.stretchKeys(stretched!, from: 4, by: 0.05) == nil)
-        #expect(frames(clip, left) == [4, 8, 16])
+        let wide = clip.stretched(keys, from: 4, end: 10, to: 16)
+        #expect(Set(wide.keys.map(\.frame)) == [4, 8, 16] && wide.length == 12 && wide.limit == nil)
+        #expect(frames(wide.clip, left) == [4, 8, 16] && frames(wide.clip, right) == [8, 20])
+        #expect(wide.clip.pose(of: left, at: 8).translation.x == 6)
+        // The other way around, the last key stays.
+        let early = clip.stretched(keys, from: 10, end: 4, to: 0)
+        #expect(frames(early.clip, left) == [0, 3, 10] && frames(early.clip, right) == [3, 20])
+    }
+
+    @Test func oddNumbersStayOnWholeFramesInTheirOrder() {
+        let clip = clip([left: [0, 3, 7, 10], right: [1, 9]])
+        #expect(frames(clip.stretched(clip.allKeys, from: 0, end: 10, to: 15).clip, left) == [0, 5, 11, 15])
+        for wanted in 1...24 {
+            let result = clip.stretched(clip.allKeys, from: 0, end: 10, to: wanted)
+            #expect(result.clip.allKeys.count == 6 && result.keys == result.clip.allKeys && frames(result.clip, left).last == result.length)
+            // The poses stay in their order as well.
+            #expect(result.clip.track(left)?.keys.map(\.pose.translation.x) == [0, 3, 7, 10])
+        }
+    }
+
+    @Test func nothingIsEverSqueezedOut() {
+        let clip = clip([left: [0, 2, 4, 6], right: [6, 8]])
+        let keys = clip.allKeys.filter { $0.target == left }
+        let short = clip.stretched(keys, from: 0, end: 6, to: 1)
+        #expect(frames(short.clip, left) == [0, 1, 2, 3] && short.limit == .shortest && short.length == 3)
+        // Beyond the end of the clip there is nothing.
+        let long = clip.stretched(keys, from: 0, end: 6, to: 99)
+        #expect(long.length == 24 && long.limit == .longest && frames(long.clip, right) == [6, 8])
+        // Keys that are not selected are neither covered nor passed.
+        let some = keys.filter { $0.frame < 5 }, next = clip.stretched(some, from: 0, end: 4, to: 20)
+        #expect(frames(next.clip, left) == [0, 3, 5, 6] && next.limit == .longest)
+        // Whoever goes back gets the same clip again.
+        #expect(clip.stretched(some, from: 0, end: 4, to: 4).clip.allKeys == clip.allKeys)
+    }
+
+    @Test func keysFollowTheLengthOrEndIt() {
+        let clip = clip([left: [0, 12, 24], right: [5]])
+        #expect(frames(clip.resized(to: 12, keysFollow: true).clip, left) == [0, 6, 12])
+        let long = clip.resized(to: 31, keysFollow: true)
+        #expect(frames(long.clip, left) == [0, 16, 31] && frames(long.clip, right) == [6] && long.clip.frameCount == 31)
+        #expect(clip.resized(to: 0, keysFollow: true).limit == .shortest && clip.resized(to: 0, keysFollow: true).length == 2)
+        #expect(clip.resized(to: 9999, keysFollow: true).length == 600 && clip.resized(to: 9999, keysFollow: true).limit == .longest)
+        // Without following, there is more room at the end, but never less than the keys need.
+        let room = clip.resized(to: 40, keysFollow: false), least = clip.resized(to: 3, keysFollow: false)
+        #expect(room.clip.allKeys == clip.allKeys && room.clip.frameCount == 40)
+        #expect(least.clip.allKeys == clip.allKeys && least.clip.frameCount == 24 && least.limit == .shortest)
+    }
+
+    @Test func aPartCanTakeHalfOrTwiceTheTime() {
+        let clip = clip([left: [0, 6, 12, 20], right: [6, 12]])
+        #expect(frames(clip.retimed([], by: 2).clip, left) == [0, 12, 24, 40] && clip.retimed([], by: 2).clip.frameCount == 48)
+        #expect(frames(clip.retimed(clip.allKeys, by: 0.5).clip, left) == [0, 3, 6, 10])
+        // Everything between two frames takes its time, and what follows comes later or earlier.
+        let part = clip.allKeys.filter { (6...12).contains($0.frame) }, slow = clip.retimed(part, by: 2), fast = clip.retimed(part, by: 0.5)
+        #expect(frames(slow.clip, left) == [0, 6, 18, 26] && frames(slow.clip, right) == [6, 18] && slow.clip.frameCount == 30)
+        #expect(frames(fast.clip, left) == [0, 6, 9, 17] && fast.clip.frameCount == 21 && fast.keys.map(\.frame).max() == 9)
+        // A single track does not push the others around. It takes the room that there is.
+        let own = part.filter { $0.target == left }, wide = clip.retimed(own, by: 4)
+        #expect(frames(wide.clip, left) == [0, 6, 19, 20] && frames(wide.clip, right) == [6, 12] && wide.limit == .longest && wide.clip.frameCount == 24)
+    }
+
+    @Test func aStretchedClipMovesTheSameWay() {
+        var clip = clip([left: [0, 6, 14, 24], right: [3, 11, 20]])
+        clip.setEasing(.overshoot, of: [KeyID(target: left, frame: 6)])
+        clip.setEasing(.easeIn, of: [KeyID(target: right, frame: 11)])
+        clip.closeLoop()
+        let slow = clip.resized(to: 48, keysFollow: true).clip
+        for step in 0...48 {
+            for target in [left, right] {
+                let old = clip.pose(of: target, at: Double(step) / 2), new = slow.pose(of: target, at: Double(step))
+                #expect(simd_distance(old.translation, new.translation) < 1e-4)
+            }
+        }
+        #expect(slow.pose(of: left, at: 0).matches(slow.pose(of: left, at: 48)))
+    }
+
+    // MARK: Speed
+
+    @Test func speedOnlyChangesTime() throws {
+        var clip = clip([left: [0, 6, 12]])
+        let keys = clip.allKeys, normal = clip.duration
+        clip.speed = 2
+        #expect(clip.duration == normal / 2 && clip.allKeys == keys && clip.frameCount == 24)
+        #expect(clip.frame(after: 0.25) == 0.25 * Double(clip.framesPerSecond) * 2)
+        #expect(clip.reversed.speed == 2 && clip.retimed([], by: 2).clip.speed == 2)
+        let loaded = try JSONDecoder().decode(Clip.self, from: JSONEncoder().encode(clip))
+        #expect(loaded.speed == 2 && loaded.allKeys == keys)
+        // Clips from before have none, and nobody knows what other programs write.
+        var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(clip)) as? [String: Any])
+        json["speed"] = nil
+        #expect(try JSONDecoder().decode(Clip.self, from: JSONSerialization.data(withJSONObject: json)).speed == 1)
+        json["speed"] = 0
+        #expect(try JSONDecoder().decode(Clip.self, from: JSONSerialization.data(withJSONObject: json)).speed == 0.25)
+    }
+
+    @Test func theSliderIsFineAroundNormalSpeed() {
+        #expect(SpeedScale.speed(at: -1) == 0.25 && SpeedScale.speed(at: 1) == 4 && SpeedScale.speed(at: 0) == 1)
+        for stop in SpeedScale.stops {
+            #expect(SpeedScale.speed(at: SpeedScale.place(of: stop) + 0.03) == stop && SpeedScale.speed(at: SpeedScale.place(of: stop) - 0.03) == stop)
+        }
+        for speed in stride(from: 0.25, through: 4, by: 0.11) where SpeedScale.stops.allSatisfy({ abs(SpeedScale.place(of: $0) - SpeedScale.place(of: speed)) > 0.05 }) {
+            #expect(abs(SpeedScale.speed(at: SpeedScale.place(of: speed)) - speed) < 0.006)
+        }
+        // The same way on the slider means less in the middle than at the end.
+        #expect(SpeedScale.speed(at: 0.1) - 1 < (4 - SpeedScale.speed(at: 0.9)) / 4)
+        #expect(SpeedScale.title(1.25).hasSuffix("25×") && SpeedScale.title(1) == "1×")
     }
 
     @Test func reversingPlaysTheSameMotionBackward() {
@@ -352,7 +442,7 @@ struct PoseSpaceTests {
 }
 
 struct TimelineLayoutTests {
-    private let layout = TimelineLayout(size: CGSize(width: 1048, height: 200), frameCount: 25)
+    private let layout = TimelineLayout(size: CGSize(width: 1070, height: 200), frameCount: 25)
 
     @Test func framesRoundTrip() {
         #expect(layout.pointsPerFrame == 40)
@@ -548,6 +638,68 @@ struct AnimationControllerTests {
         // The band between the grips moves everything as well.
         step(animation.editor) { drag(from: CGPoint(x: view.layout.x(of: 9), y: summary), to: CGPoint(x: view.layout.x(of: 10), y: summary), afterHold: false) }
         #expect(animation.selectedKeys.map(\.frame).min() == 7 && animation.shownClip.allKeys != keys)
+    }
+
+    @Test func pullingTheEndStretchesTheClip() throws {
+        let (view, animation) = timeline(), before = animation.shownClip, frame = view.layout.pointsPerFrame
+        let handle = CGPoint(x: view.layout.x(of: 24) + TimelineLayout.endOffset, y: view.layout.middle(of: .summary))
+        let walk = animation.editor.undoManager
+        animation.keysFollowLength = true
+        animation.setTime(8)
+        step(animation.editor) {
+            view.touchDown = CGPoint(x: handle.x + 5, y: handle.y)
+            view.beginDrag()
+            // Far too short, back to where it was, and then to three quarters.
+            view.continueDrag(to: CGPoint(x: handle.x - 23 * frame, y: handle.y))
+            #expect(animation.stretch?.limit == .shortest && animation.shownClip.allKeys.count == before.allKeys.count)
+            view.layoutIfNeeded()
+            view.continueDrag(to: CGPoint(x: handle.x + 5, y: handle.y))
+            #expect(animation.shownClip.allKeys == before.allKeys && animation.shownClip.frameCount == 24)
+            view.continueDrag(to: CGPoint(x: handle.x + 5 - 6 * frame, y: handle.y))
+            #expect(animation.stretch?.text.hasPrefix("18 Frames") == true && animation.stretch?.share == 0.75)
+            view.endDrag()
+        }
+        #expect(animation.shownClip.frameCount == 18 && animation.time == 6 && animation.stretch == nil && walk?.canUndo == true)
+        #expect(animation.shownClip.allKeys == before.resized(to: 18, keysFollow: true).clip.allKeys)
+        animation.editor.undo()
+        #expect(animation.shownClip.allKeys == before.allKeys && animation.shownClip.frameCount == 24)
+
+        // Without following, the same drag only makes room.
+        animation.keysFollowLength = false
+        defer { animation.keysFollowLength = true }
+        step(animation.editor) { animation.setLength(40, of: before) }
+        #expect(animation.shownClip.frameCount == 40 && animation.shownClip.allKeys == before.allKeys)
+    }
+
+    @Test func halfTheTimeIsOneStep() {
+        let (view, animation) = timeline(), before = animation.shownClip
+        animation.setTime(12)
+        step(animation.editor) { animation.retime(by: 0.5) }
+        #expect(animation.shownClip.frameCount == 12 && animation.time == 6 && animation.editor.notice != nil)
+        // The keys of the ready made walk are two frames apart, so this is as short as it gets.
+        let shortest = animation.shownClip.allKeys
+        animation.retime(by: 0.5)
+        #expect(animation.shownClip.allKeys == shortest && animation.shownClip.frameCount == 12)
+        animation.editor.undo()
+        #expect(animation.shownClip.allKeys == before.allKeys && animation.shownClip.frameCount == 24)
+        // A single moment cannot take more or less time.
+        animation.selectKeys(animation.shownClip.keys(at: 0))
+        #expect(!animation.canRetime && view.animation === animation)
+    }
+
+    @Test func aDragOnTheSpeedIsOneStep() {
+        let (_, animation) = timeline(), editor = animation.editor, keys = animation.shownClip.allKeys
+        animation.setTime(6)
+        step(editor) {
+            animation.beginSpeedDrag()
+            for speed in [1.1, 1.7, 3, 2] { animation.setSpeed(speed) }
+            animation.endSpeedDrag()
+        }
+        #expect(animation.shownClip.speed == 2 && animation.shownClip.allKeys == keys && animation.time == 6 && animation.sceneTime == 0.125)
+        editor.undo()
+        #expect(animation.shownClip.speed == 1)
+        editor.redo()
+        #expect(animation.shownClip.speed == 2)
     }
 
     @Test func aClosedProjectLeavesNothingRunning() async throws {

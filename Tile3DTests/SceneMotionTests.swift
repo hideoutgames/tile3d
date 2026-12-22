@@ -262,6 +262,27 @@ struct SceneMotionTests {
         #expect(!animation.canPlay)
     }
 
+    @Test func everyoneKeepsTheirOwnSpeed() async throws {
+        let (editor, hero, friend) = editor(.animate), animation = editor.animation!
+        editor.updateObject(friend) { $0.clips[0].speed = 0.5 }
+        animation.setSpeed(2)
+        animation.setTime(12)
+        // Twelve frames at double speed take a quarter of a second, and half as fast that is three frames.
+        #expect(animation.sceneTime == 0.25)
+        #expect(animation.frame(of: editor.project.objects[1]) == 3)
+        animation.play()
+        for _ in 0..<100 where animation.sceneTime < 0.35 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(animation.sceneTime >= 0.35 && abs(animation.time - (animation.sceneTime * 48).truncatingRemainder(dividingBy: 24)) < 0.01)
+        // Nobody jumps when the speed changes, and nobody jumps when another one is taken in hand.
+        let own = animation.time, other = animation.frame(of: editor.project.objects[1])
+        animation.setSpeed(0.75)
+        #expect(animation.time == own && animation.frame(of: editor.project.objects[1]) == other)
+        editor.continueWith(friend)
+        #expect(abs(animation.time - other) < 1e-6 && abs(animation.frame(of: editor.project.objects[0]) - own) < 1e-6)
+        animation.pause()
+        #expect(editor.project.objects[0].clips[0].speed == 0.75 && editor.project.activeObjectID != hero)
+    }
+
     @Test func posesFitCharactersThatStandDifferently() throws {
         let (editor, hero, friend) = editor(.animate), animation = editor.animation!
         let turn = simd_float4x4(translation: .zero, rotation: simd_quatf(angle: .pi / 3, axis: .up), scale: SIMD3(repeating: 2))

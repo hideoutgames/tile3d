@@ -11,8 +11,12 @@ nonisolated struct TimelineLayout: Equatable, Sendable {
     static let keySize: CGFloat = 14
     /// From the outermost selected key to the grip that stretches the selection.
     static let gripOffset: CGFloat = 17
-    /// Room before the first frame and after the last one.
+    /// Room before the first frame.
     static let padding: CGFloat = 24
+    /// Room after the last frame, for the handle that makes the clip longer.
+    static let endPadding: CGFloat = 46
+    /// From the last frame to that handle.
+    static let endOffset: CGFloat = 30
     static let widestFrame: CGFloat = 72
 
     enum Row: Hashable, Sendable {
@@ -26,12 +30,14 @@ nonisolated struct TimelineLayout: Equatable, Sendable {
     /// 1 fits the whole clip.
     var zoom: CGFloat = 1
     var offset = CGPoint.zero
+    /// Points per frame while the length changes, whatever the zoom would make of it. The end stays below the finger.
+    var scale: CGFloat?
 
     var laneWidth: CGFloat { max(size.width - namesWidth, 1) }
-    private var fittedFrame: CGFloat { max(laneWidth - 2 * Self.padding, 1) / CGFloat(max(frameCount, 1)) }
+    var fittedFrame: CGFloat { max(laneWidth - Self.padding - Self.endPadding, 1) / CGFloat(max(frameCount, 1)) }
     var maximumZoom: CGFloat { max(Self.widestFrame / fittedFrame, 1) }
-    var pointsPerFrame: CGFloat { fittedFrame * min(max(zoom, 1), maximumZoom) }
-    var contentWidth: CGFloat { pointsPerFrame * CGFloat(frameCount) + 2 * Self.padding }
+    var pointsPerFrame: CGFloat { scale ?? fittedFrame * min(max(zoom, 1), maximumZoom) }
+    var contentWidth: CGFloat { pointsPerFrame * CGFloat(frameCount) + Self.padding + Self.endPadding }
 
     func contentHeight(rows: Int) -> CGFloat { Self.topHeight + CGFloat(rows) * Self.rowHeight }
 

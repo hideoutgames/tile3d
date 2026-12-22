@@ -492,6 +492,19 @@ struct MotionTests {
         #expect((0...jump.frameCount).map { height(project, jump, Double($0)) }.max()! > size * 0.15)
     }
 
+    /// Keys land on whole frames, and feet may not slip or sink because of that.
+    @Test(arguments: [15, 17, 31, 36, 48, 71]) func feetStayOnTheGroundAtAnyLength(length: Int) throws {
+        for (body, kind) in [(Body.grown, SkeletonKind.person), (Body.dog(), .animal)] {
+            let project = RigidPartTests.rigged(body, kind), size = project.bounds!.max.y / Figure.pixel
+            let result = try clip(.walk, project).resized(to: length, keysFollow: true)
+            #expect(result.limit == nil && result.clip.frameCount == length)
+            for frame in 0...length {
+                let gap = height(project, result.clip, Double(frame))
+                #expect(abs(gap) < size * 0.05, "\(kind) with \(length) frames at \(frame): \(gap)")
+            }
+        }
+    }
+
     @Test func turnedModelsMoveTheSameWay() throws {
         let front = RigidPartTests.rigged(Body.dog(), .animal), side = RigidPartTests.rigged(Body.dog(facing: .right), .animal)
         let a = try clip(.walk, front), b = try clip(.walk, side)

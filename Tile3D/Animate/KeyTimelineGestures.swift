@@ -36,6 +36,11 @@ extension KeyTimelineView {
         return abs(point.x - left) < 13 ? (span.upperBound, span.lowerBound) : nil
     }
 
+    /// Whether a finger is on the handle at the end of the clip, in the ruler or below it.
+    private func isOnEnd(_ point: CGPoint) -> Bool {
+        animation.clip != nil && point.y < TimelineLayout.topHeight && abs(point.x - layout.x(of: layout.frameCount) - TimelineLayout.endOffset) < 17
+    }
+
     /// Whether a finger is on the band between both grips.
     private func isOnBand(_ point: CGPoint) -> Bool {
         guard let span = animation.selectedSpan, isOnSummary(point) else { return false }
@@ -51,8 +56,8 @@ extension KeyTimelineView {
         let point = touch.location(in: self)
         (touchDown, isPointer) = (point, touch.type == .indirectPointer)
         switch recognizer {
-        case scrub: return isOnRuler(point)
-        case pan, restedDrag: return !isOnRuler(point) && point.x >= layout.namesWidth
+        case scrub: return isOnRuler(point) && !isOnEnd(point)
+        case pan, restedDrag: return (!isOnRuler(point) || isOnEnd(point)) && point.x >= layout.namesWidth
         case tap: return !isOnRuler(point)
         default: return true
         }
@@ -123,6 +128,10 @@ extension KeyTimelineView {
         if let grip = grip(at: touchDown) {
             animation.beginKeyDrag(selected)
             drag = .stretch(anchor: grip.anchor, end: grip.end)
+        } else if isOnEnd(touchDown) {
+            animation.beginLengthDrag()
+            scale = layout.pointsPerFrame
+            drag = .length(distance: layout.time(at: touchDown.x) - Double(layout.frameCount))
         } else if let hit = key(at: touchDown, reach: 18), !afterHold || selected.count > 1 && hit.keys.isSubset(of: selected) {
             animation.beginKeyDrag(hit.keys)
             drag = .keys(anchor: hit.frame, start: layout.time(at: touchDown.x), offset: 0)
@@ -157,16 +166,21 @@ extension KeyTimelineView {
             drag = .keys(anchor: anchor, start: start, offset: animation.keyDragOffset)
         case .stretch(let anchor, let end):
             let side: CGFloat = end > anchor ? -1 : 1
-            animation.stretchKeys(from: anchor, end: end, to: layout.frame(at: point.x + side * TimelineLayout.gripOffset))
+            animation.stretchKeys(from: anchor, end: end, to: Int(layout.time(at: point.x + side * TimelineLayout.gripOffset).rounded()))
+            setNeedsDisplay()
+        case .length(let distance):
+            animation.dragLength(to: Int((layout.time(at: point.x) - distance).rounded()))
+            if animation.shownClip.frameCount != layout.frameCount { haptics.selectionChanged(at: point) }
+            setNeedsLayout()
             setNeedsDisplay()
         }
-        if animation.selectedKeys != before { haptics.selectionChanged(at: point) }
+        if animation.selectedKeys != before, !isDraggingLength { haptics.selectionChanged(at: point) }
         scrollAtEdges()
     }
 
     func endDrag() {
         switch drag {
-        case .keys, .stretch: animation.endKeyDrag()
+        case .keys, .stretch, .length: animation.endKeyDrag()
         default: break
         }
         stopDrag()
@@ -174,7 +188,7 @@ extension KeyTimelineView {
 
     func cancelDrag() {
         switch drag {
-        case .keys, .stretch: animation.cancelKeyDrag()
+        case .keys, .stretch, .length: animation.cancelKeyDrag()
         case .select(_, _, let kept, _): animation.selectKeys(kept)
         default: break
         }
@@ -185,6 +199,30 @@ extension KeyTimelineView {
         drag = .none
         edgeClock.stop()
         if menu.view == nil { addInteraction(menu) }
+        if scale != nil { settle() }
+    }
+
+    /// Lets the clip fill the timeline again after its length has changed. A timeline that was zoomed in stays as it is.
+    private func settle() {
+        guard let start = scale else { return }
+        var goal = layout
+        goal.scale = nil
+        if zoom > 1 {
+            zoom = min(max(start / goal.fittedFrame, 1), goal.maximumZoom)
+            goal.zoom = zoom
+        }
+        let end = goal.pointsPerFrame, offset = laneScroller.contentOffset.x, room = max(goal.contentWidth - goal.laneWidth, 0)
+        var time = UIAccessibility.isReduceMotionEnabled ? 1.0 : 0
+        func step(_ seconds: Double) -> Bool {
+            time = min(time + seconds / 0.28, 1)
+            let share = 1 - pow(1 - time, 3)
+            scale = time < 1 ? start + (end - start) * share : nil
+            laneScroller.contentOffset.x = offset + (min(offset, room) - offset) * share
+            setNeedsLayout()
+            setNeedsDisplay()
+            return time < 1
+        }
+        if step(0) { edgeClock.start(step) }
     }
 
     // MARK: Edges
@@ -203,6 +241,7 @@ extension KeyTimelineView {
 
     private func scrollAtEdges() {
         guard !edgeClock.isRunning, edgeSpeed != .zero else { return }
+        edgeTime = 0
         edgeClock.start { [weak self] seconds in self?.scrollOn(seconds) ?? false }
     }
 
@@ -210,9 +249,12 @@ extension KeyTimelineView {
     private func scrollOn(_ seconds: Double) -> Bool {
         let speed = edgeSpeed, scroller = laneScroller
         guard speed != .zero else { return false }
+        edgeTime += seconds
+        // Whoever pulls a clip longer and longer wants to get somewhere.
+        let hurry = isDraggingLength ? min(0.5 + edgeTime, 6) : 1
         let farthest = CGPoint(x: max(scroller.contentSize.width - scroller.bounds.width, 0), y: max(scroller.contentSize.height - scroller.bounds.height, 0))
         let next = CGPoint(
-            x: (scroller.contentOffset.x + speed.dx * seconds).clamped(to: 0...farthest.x),
+            x: (scroller.contentOffset.x + speed.dx * hurry * seconds).clamped(to: 0...farthest.x),
             y: (scroller.contentOffset.y + speed.dy * seconds).clamped(to: 0...farthest.y))
         if next != scroller.contentOffset {
             scroller.contentOffset = next
@@ -260,8 +302,12 @@ extension KeyTimelineView {
                     animation.setSelectedEasing(easing)
                 }
             }
+            let times = [("Half the Time", "hare", 0.5), ("Twice the Time", "tortoise", 2.0)] as [(LocalizedStringResource, String, Double)]
             return UIMenu(title: count > 1 ? String(localized: "\(count) Keys") : "", children: [
                 UIMenu(options: .displayInline, children: easings),
+                UIMenu(options: .displayInline, children: animation.selectedSpan == nil ? [] : times.map { title, symbol, factor in
+                    UIAction(title: String(localized: title), image: UIImage(systemName: symbol)) { _ in animation.retime(by: factor) }
+                }),
                 UIAction(title: String(localized: "Duplicate"), image: UIImage(systemName: "plus.square.on.square")) { _ in
                     animation.duplicateSelectedKeys()
                 },
