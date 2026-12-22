@@ -38,6 +38,14 @@ struct BrushRing {
     var reached: [SIMD3<Float>] = []
 }
 
+/// Everything that automatic weights depend on, except for the shape of the model.
+struct SolvedWeights: Equatable {
+    var bones: [Bone]
+    var style: WeightStyle?
+
+    init(_ project: Project) { (bones, style) = (project.skeleton.bones, project.skeleton.weightStyle) }
+}
+
 /// How the model follows its bones.
 extension RigController {
     var isRigid: Bool { editor.project.weightStyle == .rigid }
@@ -54,9 +62,10 @@ extension RigController {
             let results = await Self.solve(project)
             guard let self, run == weightRun else { return }
             isWeighting = false
-            // The result only fits the bones it was made for.
-            guard skeleton.bones.map(\.id) == project.skeleton.bones.map(\.id) else { return }
+            // The result only fits the object and the bones it was made for.
+            guard editor.project.activeObjectID == project.activeObjectID, skeleton.bones.map(\.id) == project.skeleton.bones.map(\.id) else { return }
             editor.amend { $0.apply(results, for: project.layers, onlyMissing: keepsWeights) }
+            solvedFor[project.activeObjectID] = SolvedWeights(editor.project)
         }
     }
 
@@ -67,6 +76,8 @@ extension RigController {
         editor.change { project in
             project.skeleton.weightStyle = style
             project.skeleton.isPainted = false
+            // Taking the old weights away here puts them into the history, where painted ones have to be.
+            for index in project.layers.indices { project.layers[index].mesh.removeWeights() }
         }
         updateWeights()
     }

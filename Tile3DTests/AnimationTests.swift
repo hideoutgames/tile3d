@@ -108,6 +108,125 @@ struct ClipEditingTests {
     }
 }
 
+struct FlowTests {
+    private func track(_ values: [(Int, Float, Easing)]) -> Track {
+        var track = Track(target: left)
+        for (frame, value, easing) in values { track.setKey(Keyframe(frame: frame, pose: Pose(translation: SIMD3(value, 0, 0)), easing: easing)) }
+        return track
+    }
+
+    private func values(_ track: Track, loop: Int? = nil, from start: Double = 0, to end: Double, step: Double = 0.125) -> [Float] {
+        stride(from: start, through: end, by: step).map { track.pose(at: $0, loop: loop).translation.x }
+    }
+
+    @Test func motionFlowsThroughKeysOnItsWay() {
+        // Three keys on a straight line used to stop at the one in the middle.
+        let flowing = values(track([(0, 0, .smooth), (8, 1, .smooth), (16, 2, .smooth)]), to: 16)
+        let speeds = zip(flowing, flowing.dropFirst()).map { $1 - $0 }
+        #expect(speeds[63] > 0.01 && speeds[64] > 0.01 && speeds[0] < 0.003)
+        #expect(speeds.allSatisfy { $0 >= 0 })
+        // Two keys alone keep the shape they always had.
+        let two = track([(0, 0, .smooth), (10, 1, .smooth)])
+        for time in 0...10 { let t = Float(time) / 10; #expect(abs(two.pose(at: Double(time)).translation.x - t * t * (3 - 2 * t)) < 1e-5) }
+    }
+
+    @Test func motionNeverSwingsPastAKey() {
+        let track = track([(0, 0, .smooth), (3, 1, .smooth), (4, 1.02, .smooth), (12, -2, .smooth), (13, -2, .smooth)])
+        let all = values(track, to: 13)
+        #expect(all.max()! <= 1.0201 && all.min()! >= -2.0001)
+        #expect(values(track, from: 12, to: 13).allSatisfy { abs($0 + 2) < 1e-4 })
+    }
+
+    @Test func aLoopClosesByItself() {
+        let track = track([(3, 0, .smooth), (9, 1, .smooth)])
+        #expect(track.pose(at: 0, loop: 12).translation.x == track.pose(at: 12, loop: 12).translation.x)
+        let round = values(track, loop: 12, to: 12)
+        #expect(zip(round, round.dropFirst()).allSatisfy { abs($1 - $0) < 0.05 })
+        // Without a loop the ends stand still.
+        #expect(track.pose(at: 0).translation.x == 0 && track.pose(at: 12).translation.x == 1)
+        // The way on from the last key is as smooth as the way into the first one.
+        let sine = self.track((0..<8).map { ($0 * 3, sin(Float($0) / 8 * 2 * .pi), .smooth) })
+        for time in stride(from: 0.0, to: 24, by: 0.5) { #expect(abs(sine.pose(at: time, loop: 24).translation.x - sin(Float(time) / 24 * 2 * .pi)) < 0.06) }
+    }
+
+    @Test func easingsBeginAndEndAtTheirKeys() {
+        for easing in Easing.allCases {
+            #expect(abs(easing.progress(0)) < 1e-5 && abs(easing.progress(1) - 1) < 1e-5)
+            for t in stride(from: Float(0), to: 1, by: 0.1) where easing == .easeIn || easing == .easeOut {
+                #expect(abs(easing.progress(t) - (1 - easing.reversed.progress(1 - t))) < 1e-5)
+            }
+        }
+        #expect(Easing.overshoot.progress(0.7) > 1 && Easing.easeIn.progress(0.5) < 0.5 && Easing.hold.progress(0.99) == 0)
+    }
+
+    @Test func turnsAreEvenAndTakeTheShortWay() {
+        var track = Track(target: left)
+        for (frame, angle) in [(0, Float(-1.2)), (10, 1.2)] {
+            let turn = simd_quatf(angle: angle, axis: .up)
+            // The same turn written the other way around must not matter.
+            track.setKey(Keyframe(frame: frame, pose: Pose(rotation: frame == 0 ? turn : simd_quatf(vector: -turn.vector)), easing: .smooth))
+        }
+        #expect(abs(track.pose(at: 5).rotation.angle) < 1e-3)
+        for angle in stride(from: Float(-3), through: 3, by: 0.5) {
+            let turn = simd_quatf(angle: angle, axis: simd_normalize(SIMD3(1, 2, 3)))
+            #expect(abs(dot(simd_quatf(turnVector: turn.turnVector).vector, turn.vector)) > 0.99999)
+        }
+    }
+}
+
+struct RetimingTests {
+    @Test func stretchingKeepsTheOtherEnd() throws {
+        var clip = clip([left: [4, 6, 10], right: [6, 20]])
+        let keys = clip.keys(at: 4).union(clip.keys(at: 6)).union(clip.keys(at: 10))
+        let stretched = clip.stretchKeys(keys, from: 4, by: 2)
+        #expect(Set(try #require(stretched).map(\.frame)) == [4, 8, 16])
+        #expect(frames(clip, left) == [4, 8, 16] && frames(clip, right) == [8, 20])
+        #expect(clip.pose(of: left, at: 8).translation.x == 6)
+        // Keys never leave the clip and never fall together.
+        #expect(clip.stretchKeys(stretched!, from: 4, by: 2) == nil)
+        #expect(clip.stretchKeys(stretched!, from: 4, by: 0.05) == nil)
+        #expect(frames(clip, left) == [4, 8, 16])
+    }
+
+    @Test func reversingPlaysTheSameMotionBackward() {
+        var clip = clip([left: [0, 6, 20]])
+        clip.loops = false
+        clip.setEasing(.easeIn, of: [KeyID(target: left, frame: 0)])
+        clip.setEasing(.linear, of: [KeyID(target: left, frame: 6)])
+        let back = clip.reversed
+        for time in 0...24 { #expect(abs(back.pose(of: left, at: Double(time)).translation.x - clip.pose(of: left, at: Double(24 - time)).translation.x) < 1e-4) }
+        #expect(frames(back.reversed, left) == [0, 6, 20])
+        #expect(back.reversed.key(KeyID(target: left, frame: 0))?.easing == .easeIn)
+    }
+
+    @Test func holdingAPoseKeepsItUntilThePlayhead() {
+        var clip = clip([left: [0, 6, 20], right: [6]])
+        clip.holdPose(until: 14)
+        for time in 6...14 { #expect(abs(clip.pose(of: left, at: Double(time)).translation.x - 6) < 1e-4) }
+        #expect(clip.pose(of: left, at: 20).translation.x == 20)
+        #expect(frames(clip, left) == [0, 6, 14, 20] && frames(clip, right) == [6, 14])
+    }
+
+    @Test func bothEndsOfALoopStayTheSame() {
+        var clip = clip([left: [0, 12]])
+        clip.closeLoop()
+        clip.setPose(Pose(translation: .up), of: left, at: 0)
+        #expect(clip.pose(of: left, at: 24).translation == .up)
+        clip.setPose(Pose(translation: .right), of: left, at: 24)
+        #expect(clip.pose(of: left, at: 0).translation == .right)
+        clip.loops = false
+        clip.setPose(.rest, of: left, at: 0)
+        #expect(clip.pose(of: left, at: 24).translation == .right)
+    }
+
+    @Test func swappingSidesTwiceChangesNothing() {
+        let project = Humanoid.project(), walk = Humanoid.walk(in: project), other = project.mirrored(walk)
+        let leg = Humanoid.bone("Thigh.L", in: project), twin = Humanoid.bone("Thigh.R", in: project)
+        #expect(other.pose(of: twin, at: 3).matches(walk.pose(of: leg, at: 3).mirrored(across: 0)))
+        #expect(project.mirrored(other).pose(of: leg, at: 3).matches(walk.pose(of: leg, at: 3)))
+    }
+}
+
 struct MirrorTests {
     @Test func namesHaveTwoSides() {
         #expect(BoneSide.swapped("Arm.L") == "Arm.R")
@@ -298,8 +417,12 @@ struct AnimationControllerTests {
         editor.undoManager?.groupsByEvent = false
         editor.mode = .animate
         editor.animation.isAutoKeyOn = true
+        // Controllers do not keep their editor alive.
+        Self.editors.append(editor)
         return editor
     }
+
+    private static var editors: [Editor] = []
 
     /// Runs one undoable step the way the main run loop would.
     private func step(_ editor: Editor, _ body: () -> Void) {
@@ -417,10 +540,137 @@ struct AnimationControllerTests {
         #expect(animation.selectedKeys.isEmpty)
     }
 
+    private func bone(_ name: String, _ editor: Editor) -> Bone { editor.project.skeleton.bones.first { $0.name == name }! }
+
+    /// Where a point of a bone is in the pose that is shown.
+    private func place(_ point: KeyPath<Bone, SIMD3<Float>>, of name: String, _ editor: Editor) -> SIMD3<Float> {
+        let bone = bone(name, editor)
+        return editor.animation.matrices(editor.animation.currentPose)[bone.id]!.transform(point: bone[keyPath: point])
+    }
+
+    private func drag(_ from: SIMD3<Float>, by offset: CGPoint, _ editor: Editor) {
+        step(editor) {
+            editor.animation.beginStroke(touch(from, editor))
+            for share in [0.3, 0.7, 1] { editor.animation.moveStroke(touch(from, editor, moved: CGPoint(x: offset.x * share, y: offset.y * share))) }
+            editor.animation.endStroke()
+        }
+    }
+
+    @Test func theBodyMovesOverFeetThatStay() {
+        let editor = editor(), animation = editor.animation!
+        #expect(animation.pins == [bone("Foot.L", editor).id, bone("Foot.R", editor).id])
+        let hips = place(\.head, of: "Hips", editor), foot = place(\.tail, of: "Foot.L", editor), knee = place(\.head, of: "Shin.L", editor)
+        #expect(animation.canGrab(touch(hips, editor)))
+        drag(hips, by: CGPoint(x: 0, y: 30), editor)
+        #expect(place(\.head, of: "Hips", editor).y < hips.y - 0.1)
+        #expect(simd_distance(place(\.tail, of: "Foot.L", editor), foot) < 0.01)
+        // The knees go forward to make room.
+        #expect(place(\.head, of: "Shin.L", editor).z > knee.z + 0.1)
+        editor.undo()
+        #expect(simd_distance(place(\.head, of: "Hips", editor), hips) < 1e-4 && editor.project.clips.isEmpty)
+
+        animation.select(.bone(bone("Shin.L", editor).id))
+        #expect(animation.canPin && animation.isPinned)
+        animation.togglePin()
+        #expect(!animation.isPinned)
+        drag(hips, by: CGPoint(x: 0, y: 30), editor)
+        #expect(place(\.tail, of: "Foot.L", editor).y < foot.y - 0.1)
+        #expect(simd_distance(place(\.tail, of: "Foot.R", editor), foot * SIMD3(-1, 1, 1)) < 0.01)
+    }
+
+    @Test func pullingAnElbowLeavesTheHandNearby() {
+        let editor = editor()
+        let elbow = place(\.head, of: "Forearm.L", editor), hand = place(\.tail, of: "Forearm.L", editor)
+        #expect(editor.animation.canGrab(touch(elbow, editor)))
+        drag(elbow, by: CGPoint(x: 60, y: -20), editor)
+        #expect(simd_distance(place(\.head, of: "Forearm.L", editor), elbow) > 0.2)
+        #expect(simd_distance(place(\.tail, of: "Forearm.L", editor), hand) < 0.45)
+        #expect(simd_distance(place(\.tail, of: "Upper Arm.L", editor), place(\.head, of: "Forearm.L", editor)) < 1e-3)
+        // The shoulder is not moved by any of this.
+        #expect(place(\.head, of: "Upper Arm.L", editor) == bone("Upper Arm.L", editor).head)
+    }
+
+    @Test func aLayerTurnsInTheSpaceOfItsParent() throws {
+        let editor = editor(isRigged: false), animation = editor.animation!
+        func id(_ name: String) -> UUID { editor.project.layers.first { $0.name == name }!.id }
+        let turn = simd_quatf(angle: -.pi / 2, axis: .right)
+        step(editor) {
+            editor.moveLayer(id("Forearm.L"), under: id("Upper Arm.L"), above: nil)
+            animation.changeClip { $0.setPose(Pose(rotation: turn), of: .layer(id("Upper Arm.L")), at: 0) }
+        }
+        animation.select(.layer(id("Forearm.L")))
+        let pivot = editor.project.layers[editor.project.layerIndex(id("Forearm.L"))!].pivotPoint
+        let arm = editor.project.layerMatrices { animation.currentPose(.layer($0)) }[id("Upper Arm.L")]!
+        // The handles sit where the arm has taken the elbow.
+        #expect(simd_distance(try #require(animation.gizmo).center, arm.transform(point: pivot)) < 1e-4)
+        animation.tool = .pivot
+        let before = editor.project.layerMatrices { animation.currentPose(.layer($0)) }[id("Forearm.L")]!
+        let center = animation.gizmo!.center
+        drag(center, by: CGPoint(x: 25, y: 10), editor)
+        #expect(simd_distance(animation.gizmo!.center, center) > 0.05)
+        let after = editor.project.layerMatrices { animation.currentPose(.layer($0)) }[id("Forearm.L")]!
+        for point in [SIMD3<Float>.zero, .up, .right] { #expect(simd_distance(before.transform(point: point), after.transform(point: point)) < 1e-3) }
+    }
+
+    @Test func readyMadeMotionBecomesANormalClip() {
+        let editor = editor(), animation = editor.animation!
+        step(editor) { animation.add(.walk) }
+        #expect(animation.isPlaying && animation.clips.map(\.name) == ["Walk"])
+        step(editor) { animation.add(.walk) }
+        #expect(animation.clips.map(\.name) == ["Walk", "Walk 2"])
+        animation.setTime(6)
+        #expect(!animation.isPlaying)
+        let count = animation.shownClip.track(Humanoid.bone("Thigh.L", in: editor.project))!.keys.count
+        step(editor) { animation.reverseClip() }
+        #expect(animation.shownClip.track(Humanoid.bone("Thigh.L", in: editor.project))!.keys.count == count)
+        step(editor) { animation.mirrorClip() }
+        step(editor) { animation.deleteClip() }
+        #expect(animation.clip?.name == "Walk")
+    }
+
+    @Test func aPoseCanBePastedForTheOtherSide() {
+        let editor = editor(), animation = editor.animation!
+        let hand = place(\.tail, of: "Forearm.L", editor)
+        drag(hand, by: CGPoint(x: 40, y: -80), editor)
+        let left = place(\.tail, of: "Forearm.L", editor)
+        animation.copyPose()
+        animation.setTime(12)
+        step(editor) { animation.pastePose(isMirrored: true) }
+        #expect(simd_distance(place(\.tail, of: "Forearm.R", editor), left * SIMD3(-1, 1, 1)) < 1e-3)
+        #expect(simd_distance(place(\.tail, of: "Forearm.L", editor), hand) < 1e-3)
+        #expect(animation.newestKeys.frame == 12)
+        animation.setTime(18)
+        step(editor) { animation.holdPose() }
+        animation.setTime(15)
+        #expect(simd_distance(place(\.tail, of: "Forearm.R", editor), left * SIMD3(-1, 1, 1)) < 1e-3)
+    }
+
+    @Test func ghostsAreLayersOfTheirOwn() throws {
+        let editor = editor(), animation = editor.animation!
+        step(editor) { animation.add(.walk) }
+        animation.setTime(5)
+        animation.showsGhosts = true
+        defer { animation.showsGhosts = false }
+        var frame = SceneFrame(project: editor.project, camera: editor.camera, plane: WorkPlane(), colors: CanvasColors(UITraitCollection()))
+        animation.decorate(&frame, size: CGSize(width: 1000, height: 800))
+        let bones = editor.project.skeleton.bones.count
+        #expect(frame.project.layers.count == 5)
+        #expect(frame.project.skeleton.bones.count == bones * 3 && frame.bones?.count == bones * 3)
+        #expect(Set(frame.project.skeleton.bones.map(\.id)).count == bones * 3)
+        let known = Set(frame.project.skeleton.bones.suffix(bones * 2).map { Int32($0.id) })
+        for layer in frame.project.layers.dropFirst() { #expect(layer.mesh.vertices.allSatisfy { known.contains($0.bones[0]) }) }
+        // Drawing again takes the same meshes.
+        var again = SceneFrame(project: editor.project, camera: editor.camera, plane: WorkPlane(), colors: CanvasColors(UITraitCollection()))
+        animation.decorate(&again, size: CGSize(width: 1000, height: 800))
+        #expect(again.project.layers.map(\.mesh.revision) == frame.project.layers.map(\.mesh.revision))
+    }
+
     @Test func everySymbolExists() {
-        let symbols = PoseTool.allCases.map(\.symbol) + Easing.allCases.map(\.symbol) + [
+        let symbols = PoseTool.allCases.map(\.symbol) + RigTool.allCases.map(\.symbol) + SkeletonKind.allCases.map(\.symbol) + [
             "backward.end.fill", "play.fill", "pause.fill", "forward.end.fill", "plus.diamond", "plus.diamond.fill", "timer", "record.circle",
-            "document.on.document", "document.on.clipboard", "repeat", "arrow.left.arrow.right", "arrow.counterclockwise"
+            "document.on.document", "document.on.clipboard", "arrow.left.arrow.right", "arrow.counterclockwise", "pin", "pin.fill", "figure.walk.motion",
+            "square.on.square.dashed", "arrow.right.to.line", "point.topleft.down.to.point.bottomright.curvepath", "arrow.uturn.backward",
+            "arrow.trianglehead.clockwise.rotate.90", "circle.dashed", "arrow.up.left", "checkmark.square", "arrow.left.and.right.righttriangle.left.righttriangle.right"
         ]
         for symbol in symbols { #expect(UIImage(systemName: symbol) != nil, "\(symbol)") }
     }

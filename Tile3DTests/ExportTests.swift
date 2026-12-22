@@ -359,7 +359,11 @@ struct ExportTests {
     @Test(.enabled(if: ProcessInfo.processInfo.environment["TILE3D_SAMPLES"] != nil)) func writeSampleFiles() throws {
         let folder = URL(filePath: ProcessInfo.processInfo.environment["TILE3D_SAMPLES"]!)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        for (name, project) in [("Tower", Sample.still()), ("Arm", Sample.rigged())] {
+        var person = RigidPartTests.rigged(Body.grown, .person), dog = RigidPartTests.rigged(Body.dog(), .animal)
+        person.clips = Motion.all(for: .person).compactMap { $0.clip(named: $0.rawValue.capitalized, skeleton: person.skeleton, meshes: person.layers.map(\.mesh)) }
+        dog.clips = Motion.all(for: .animal).compactMap { $0.clip(named: $0.rawValue.capitalized, skeleton: dog.skeleton, meshes: dog.layers.map(\.mesh)) }
+        let samples = [("Tower", Sample.still()), ("Arm", Sample.rigged()), ("Family", Self.family()), ("Person", person), ("Dog", dog)]
+        for (name, project) in samples {
             try GLBExporter.data(for: project, name: name, options: ExportOptions()).write(to: folder.appending(path: "\(name).glb"))
             try FBXExporter.data(for: project, name: name, options: ExportOptions()).write(to: folder.appending(path: "\(name).fbx"))
         }
