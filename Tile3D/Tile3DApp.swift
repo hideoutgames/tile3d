@@ -1,7 +1,7 @@
 import SwiftUI
 
 @main
-struct MyAppApp: App {
+struct Tile3DApp: App {
     var body: some Scene {
         WindowGroup {
             ContentView()

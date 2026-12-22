@@ -7,13 +7,13 @@
 	objects = {
 
 /* Begin PBXFileReference section */
-		A10000000000000000000001 /* MyApp.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = MyApp.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A10000000000000000000001 /* Tile3D.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Tile3D.app; sourceTree = BUILT_PRODUCTS_DIR; };
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedRootGroup section */
-		A10000000000000000000002 /* MyApp */ = {
+		A10000000000000000000002 /* Tile3D */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
-			path = MyApp;
+			path = Tile3D;
 			sourceTree = "<group>";
 		};
 /* End PBXFileSystemSynchronizedRootGroup section */
@@ -32,7 +32,7 @@
 		A10000000000000000000004 = {
 			isa = PBXGroup;
 			children = (
-				A10000000000000000000002 /* MyApp */,
+				A10000000000000000000002 /* Tile3D */,
 				A10000000000000000000005 /* Products */,
 			);
 			sourceTree = "<group>";
@@ -40,7 +40,7 @@
 		A10000000000000000000005 /* Products */ = {
 			isa = PBXGroup;
 			children = (
-				A10000000000000000000001 /* MyApp.app */,
+				A10000000000000000000001 /* Tile3D.app */,
 			);
 			name = Products;
 			sourceTree = "<group>";
@@ -48,9 +48,9 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		A10000000000000000000006 /* MyApp */ = {
+		A10000000000000000000006 /* Tile3D */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = A1000000000000000000000F /* Build configuration list for PBXNativeTarget "MyApp" */;
+			buildConfigurationList = A1000000000000000000000F /* Build configuration list for PBXNativeTarget "Tile3D" */;
 			buildPhases = (
 				A10000000000000000000007 /* Sources */,
 				A10000000000000000000003 /* Frameworks */,
@@ -61,13 +61,13 @@
 			dependencies = (
 			);
 			fileSystemSynchronizedGroups = (
-				A10000000000000000000002 /* MyApp */,
+				A10000000000000000000002 /* Tile3D */,
 			);
-			name = MyApp;
+			name = Tile3D;
 			packageProductDependencies = (
 			);
-			productName = MyApp;
-			productReference = A10000000000000000000001 /* MyApp.app */;
+			productName = Tile3D;
+			productReference = A10000000000000000000001 /* Tile3D.app */;
 			productType = "com.apple.product-type.application";
 		};
 /* End PBXNativeTarget section */
@@ -85,7 +85,7 @@
 					};
 				};
 			};
-			buildConfigurationList = A1000000000000000000000A /* Build configuration list for PBXProject "MyApp" */;
+			buildConfigurationList = A1000000000000000000000A /* Build configuration list for PBXProject "Tile3D" */;
 			developmentRegion = en;
 			hasScannedForEncodings = 0;
 			knownRegions = (
@@ -99,7 +99,7 @@
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				A10000000000000000000006 /* MyApp */,
+				A10000000000000000000006 /* Tile3D */,
 			);
 		};
 /* End PBXProject section */
@@ -307,7 +307,7 @@
 /* End XCBuildConfiguration section */
 
 /* Begin XCConfigurationList section */
-		A1000000000000000000000A /* Build configuration list for PBXProject "MyApp" */ = {
+		A1000000000000000000000A /* Build configuration list for PBXProject "Tile3D" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				A1000000000000000000000B /* Debug */,
@@ -316,7 +316,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Release;
 		};
-		A1000000000000000000000F /* Build configuration list for PBXNativeTarget "MyApp" */ = {
+		A1000000000000000000000F /* Build configuration list for PBXNativeTarget "Tile3D" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				A1000000000000000000000D /* Debug */,
