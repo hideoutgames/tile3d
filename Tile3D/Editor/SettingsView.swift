@@ -1,0 +1,65 @@
+import SwiftUI
+
+/// Preferences that apply to every project.
+struct SettingsView: View {
+    @Bindable private var settings = CanvasSettings.shared
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    Picker("Appearance", selection: $settings.appearance) {
+                        ForEach(CanvasSettings.Appearance.allCases) { Text($0.title).tag($0) }
+                    }
+                }
+                Section("Touch") {
+                    Toggle("Draw with Finger", isOn: $settings.drawsWithFinger)
+                    Toggle("Joystick", isOn: $settings.showsJoystick)
+                    LabeledContent("Turning Speed") {
+                        Slider(value: $settings.turningSpeed, in: 0.4...2) { Text("Turning Speed") } minimumValueLabel: {
+                            Image(systemName: "tortoise")
+                        } maximumValueLabel: {
+                            Image(systemName: "hare")
+                        }
+                        .foregroundStyle(.secondary)
+                        .frame(maxWidth: 280)
+                    }
+                    NavigationLink("Gestures") { GesturesView().navigationTitle("Gestures") }
+                }
+                Section("Canvas") {
+                    Toggle("Grid", isOn: $settings.showsGrid)
+                    Toggle("Tile Edges", isOn: $settings.showsEdges)
+                    Toggle("Light", isOn: $settings.isLit)
+                }
+                Section("About") {
+                    LabeledContent("Version", value: Self.version)
+                    NavigationLink("Acknowledgements") { Acknowledgements() }
+                }
+            }
+            .navigationTitle("Settings")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button(role: .confirm) { dismiss() } } }
+        }
+        .presentationSizing(.form)
+        .preferredColorScheme(settings.appearance.scheme)
+    }
+
+    private static var version: String {
+        let info = Bundle.main.infoDictionary
+        return "\(info?["CFBundleShortVersionString"] ?? "") (\(info?["CFBundleVersion"] ?? ""))"
+    }
+}
+
+private struct Acknowledgements: View {
+    var body: some View {
+        ScrollView {
+            Text(Bundle.main.url(forResource: "Blocks License", withExtension: "txt").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(24)
+        }
+        .navigationTitle("Acknowledgements")
+    }
+}

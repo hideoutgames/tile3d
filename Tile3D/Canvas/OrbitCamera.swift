@@ -38,10 +38,14 @@ nonisolated struct OrbitCamera: Sendable, Equatable {
         pitch = min(max(pitch + Float(delta.y) * 0.006, -.pi / 2 + 0.001), .pi / 2 - 0.001)
     }
 
-    /// Moves the camera so that content follows the fingers.
+    /// Moves the point that the camera circles, so that content follows the fingers.
+    ///
+    /// The point slides along the floor and never drifts up or down with the tilt of the view. Only a view from the side moves it upward.
     mutating func pan(by delta: CGPoint, in size: CGSize) {
-        let scale = visibleHeight(in: size) / Float(max(size.height, 1))
-        target += (right * -Float(delta.x) + up * Float(delta.y)) * scale
+        let scale = visibleHeight(in: size) / Float(max(size.height, 1)), tilt = sin(pitch)
+        let ahead = SIMD3<Float>(-sin(yaw), 0, -cos(yaw))
+        target -= right * Float(delta.x) * scale
+        target += (abs(tilt) > 0.25 ? ahead / tilt : up) * Float(delta.y) * scale
     }
 
     /// Moves straight toward the point that the camera circles, or away from it.

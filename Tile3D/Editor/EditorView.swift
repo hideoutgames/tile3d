@@ -2,19 +2,17 @@ import SwiftUI
 
 /// The document window: a full screen canvas with floating tools.
 struct EditorView: View {
-    @State private var editor: Editor
+    let editor: Editor
+    /// The file, for sharing.
+    let share: URL
+    let close: () -> Void
     @State private var width: CGFloat = 1200
     @State private var showsLayers = false
     @State private var showsLibrary = false
     @State private var isSavingTemplate = false
     @State private var templateName = ""
     @State private var showsOptions = false
-    @Environment(\.undoManager) private var undoManager
     @Environment(\.preferredPencilDoubleTapAction) private var pencilTap
-
-    init(document: ProjectDocument) {
-        _editor = State(initialValue: Editor(document: document))
-    }
 
     /// Without room for everything in one row, the modes get a row of their own.
     private var isNarrow: Bool { width < 1000 }
@@ -42,21 +40,22 @@ struct EditorView: View {
         // Naming something must not push the tools around.
         .ignoresSafeArea(.keyboard)
         .overlay(alignment: .top) {
-            if isNarrow, !editor.hidesTools { modePicker.padding(.horizontal, 6).glassBar().padding(.top, 8) }
+            if isNarrow, !editor.hidesTools { modePicker.padding(.top, 8) }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .overlay(alignment: .top) { CanvasLabel(editor: editor).padding(.top, isNarrow ? 70 : 12) }
         .toolbar { toolbar }
         .toolbarRole(.editor)
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
-        // A document window keeps its bar no matter what, so hiding the tools empties it.
-        .navigationBarBackButtonHidden(editor.hidesTools)
         .toolbar(removing: editor.hidesTools ? .title : nil)
+        // The one that the system adds cannot be hidden together with the tools.
+        .navigationBarBackButtonHidden()
         .persistentSystemOverlays(editor.hidesTools ? .hidden : .automatic)
         .statusBarHidden(editor.hidesTools)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarTitleMenu {
             RenameButton()
+            ShareLink(item: share)
             Button("Save as Template", systemImage: "doc.badge.plus") { isSavingTemplate = true }
         }
         .alert("Save as Template", isPresented: $isSavingTemplate) {
@@ -64,7 +63,6 @@ struct EditorView: View {
             Button("Cancel", role: .cancel) {}
             Button("Save") { saveTemplate() }
         }
-        .onChange(of: undoManager, initial: true) { editor.undoManager = undoManager }
         .pencilPalette(editor: editor)
         .focusedSceneValue(\.editor, editor)
         .onPencilDoubleTap { _ in
@@ -97,11 +95,9 @@ struct EditorView: View {
     }
 
     private var modePicker: some View {
-        Picker("Mode", selection: Bindable(editor).mode.animation(.snappy(duration: 0.25))) {
-            ForEach(EditorMode.allCases) { Text($0.title).tag($0) }
-        }
-        .pickerStyle(.segmented)
-        .frame(width: 400)
+        GlassPicker(
+            title: "Mode", items: EditorMode.allCases.map { ToolItem(value: $0, title: $0.title, symbol: "") },
+            selection: Bindable(editor).mode, height: isNarrow ? 50 : 44)
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
@@ -110,6 +106,9 @@ struct EditorView: View {
                 Button("Show Tools", systemImage: "eye") { setToolsHidden(false) }
             }
         } else {
+            ToolbarItem(placement: .topBarLeading) {
+                Button("Projects", systemImage: "chevron.backward", action: close)
+            }
             tools
         }
     }
@@ -118,6 +117,7 @@ struct EditorView: View {
         if !isNarrow {
             // The principal place belongs to the document title and its menu.
             ToolbarItem(placement: .secondaryAction) { modePicker }
+                .sharedBackgroundVisibility(.hidden)
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
             UndoButtons(editor: editor)

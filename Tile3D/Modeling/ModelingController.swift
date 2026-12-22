@@ -31,7 +31,7 @@ enum ModelTool: String, CaseIterable, Identifiable {
 }
 
 enum ElementKind: String, CaseIterable, Identifiable {
-    case face, edge, point
+    case point, edge, face
 
     var id: Self { self }
 
@@ -74,7 +74,7 @@ final class ModelingController: CanvasController {
         }
     }
     var brush = TileBrush()
-    var elementKind = ElementKind.face {
+    var elementKind = ElementKind.point {
         didSet { if elementKind != oldValue { convertSelection(from: oldValue) } }
     }
     var gizmoMode = Gizmo.Mode.move

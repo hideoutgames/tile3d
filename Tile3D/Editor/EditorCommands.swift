@@ -11,6 +11,14 @@ struct EditorCommands: Commands {
     @Bindable private var settings = CanvasSettings.shared
 
     var body: some Commands {
+        CommandGroup(replacing: .undoRedo) {
+            Button("Undo", systemImage: "arrow.uturn.backward") { editor?.undo() }
+                .keyboardShortcut("z")
+                .disabled(editor?.canUndo != true)
+            Button("Redo", systemImage: "arrow.uturn.forward") { editor?.redo() }
+                .keyboardShortcut("z", modifiers: [.command, .shift])
+                .disabled(editor?.canRedo != true)
+        }
         CommandGroup(after: .pasteboard) {
             Section {
                 Button("Duplicate", systemImage: "plus.square.on.square") { editor?.modeling.duplicateSelection() }
