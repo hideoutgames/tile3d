@@ -1,0 +1,133 @@
+import SwiftUI
+import simd
+
+/// A tile that was drawn with before.
+struct RecentTile: Hashable {
+    var sheet: UUID
+    var area: PixelRect
+}
+
+extension ModelingController {
+    // MARK: Choosing tiles
+
+    /// Called when a stroke uses the chosen tile.
+    func noteTile() {
+        brush.seed &+= 1
+        guard let sheet = editor.activeSheet?.id else { return }
+        let tile = RecentTile(sheet: sheet, area: brush.area)
+        guard recentTiles.first != tile else { return }
+        recentTiles = Array(([tile] + recentTiles.filter { $0 != tile }).prefix(6))
+    }
+
+    func use(_ tile: RecentTile) {
+        guard editor.project.sheet(tile.sheet) != nil else { return }
+        editor.activeSheetID = tile.sheet
+        brush.area = tile.area
+    }
+
+    func pickTile(_ face: Face) {
+        guard let sheet = editor.project.sheet(face.sheet) else { return }
+        editor.activeSheetID = sheet.id
+        let bounds = face.uvBounds, size = Float(sheet.tileSize)
+        let left = Int((bounds.min.x / size + 0.01).rounded(.down)), top = Int((bounds.min.y / size + 0.01).rounded(.down))
+        brush = TileBrush(area: PixelRect(
+            x: min(max(left, 0), sheet.columns - 1), y: min(max(top, 0), sheet.rows - 1),
+            width: max(1, Int(((bounds.max.x - bounds.min.x) / size).rounded())),
+            height: max(1, Int(((bounds.max.y - bounds.min.y) / size).rounded()))))
+        if !tool.usesBrush { tool = .paint(.tile) }
+    }
+
+    // MARK: Painting and erasing
+
+    private func faces(_ scope: FillScope, from face: Int, in mesh: Mesh) -> Set<Int> {
+        var result: Set<Int> = switch scope {
+        case .tile: [face]
+        case .area: mesh.flatArea(around: face)
+        case .connected: mesh.connected(to: face)
+        case .sameTile: mesh.sameTile(as: face)
+        }
+        if isMirrored {
+            let builder = MeshBuilder(mesh)
+            for face in result { if let other = builder.face(at: mesh.positions(of: face).map(mirrored)) { result.insert(other) } }
+        }
+        return result
+    }
+
+    /// Paints or erases what is under the finger. Looks at the model as it was when the stroke began, so that erasing
+    /// does not dig deeper while the finger rests.
+    func applyToFaces(_ touch: CanvasTouch) {
+        let before = editor.projectBeforeChange
+        var best: (layer: Int, face: Int, distance: Float)?
+        for (index, layer) in before.layers.enumerated() where layer.isEditable {
+            if let hit = layer.mesh.hit(touch.ray), hit.distance < best?.distance ?? .infinity { best = (index, hit.face, hit.distance) }
+        }
+        guard let best else { return }
+        let layer = before.layers[best.layer].id, mesh = before.layers[best.layer].mesh
+        guard case .faces(var done) = stroke, !(done[layer]?.contains(best.face) ?? false) else { return }
+        let scope: FillScope
+        switch tool {
+        case .paint(let chosen), .erase(let chosen): scope = chosen
+        default: return
+        }
+        let new = faces(scope, from: best.face, in: mesh).subtracting(done[layer] ?? [])
+        done[layer, default: []].formUnion(new)
+        stroke = .faces(done)
+        editor.activeLayerID = layer
+        if case .erase = tool {
+            let erased = done[layer] ?? []
+            editor.change { project in
+                project.layers[best.layer].mesh = mesh
+                project.layers[best.layer].mesh.removeFaces(erased)
+            }
+        } else {
+            editor.change { paint(new, in: &$0.layers[best.layer].mesh) }
+        }
+    }
+
+    /// Puts the chosen tile onto faces. Patterns of several tiles go on from one face to the next.
+    func paint(_ faces: some Sequence<Int>, in mesh: inout Mesh) {
+        guard let sheet = editor.activeSheet else { return }
+        let length = tileLength
+        for face in faces {
+            let axes = Mesh.surfaceAxes(normal: mesh.normal(of: face)), center = mesh.center(of: face)
+            let cell = SIMD2(Int((dot(center, axes.right) / length).rounded(.down)), Int((dot(center, axes.up) / length).rounded(.down)))
+            let noise = brush.noise(at: center)
+            mesh.setTexture(of: face, sheet: sheet.id) { brush.pixel(cell: cell, at: $0, tileSize: sheet.tileSize, noise: noise) }
+        }
+    }
+
+    // MARK: Cutting
+
+    /// Plans a cut from the side of the tile that is closest to the finger, straight to the other side.
+    func planCut(_ touch: CanvasTouch) {
+        guard case .cut(let scope) = tool, let hit = hit(touch) else {
+            preview = nil
+            dragLabel = nil
+            return
+        }
+        let face = hit.mesh.faces[hit.face]
+        var best: (corner: Int, share: Float, gap: Float)?
+        for corner in 0..<face.count {
+            let a = hit.mesh.position(face[corner]), way = hit.mesh.position(face[(corner + 1) % face.count]) - a
+            let share = min(max(dot(hit.point - a, way) / max(dot(way, way), 1e-6), 0), 1)
+            let gap = simd_distance(a + way * share, hit.point)
+            if gap < best?.gap ?? .infinity { best = (corner, share, gap) }
+        }
+        guard let best else { return }
+        let place = hit.mesh.pixelPlace(face: hit.face, corner: best.corner, share: best.share, pixels: settings.snapPixels)
+        guard place.share > 0.001, place.share < 0.999 else { return }
+        let cut = hit.mesh.cut(
+            face: hit.face, corner: best.corner, at: place.share, isLoop: scope == .loop, edges: cache.edgeTable(of: hit.mesh))
+        preview = .cut(hit.layer, cut)
+        guard case .cut = stroke else { return }
+        let parts = [place.before, place.after].map { Double($0).formatted(.number.precision(.fractionLength(0...1))) }
+        dragLabel = "\(parts[0]) + \(parts[1]) px"
+    }
+
+    func applyCut() {
+        guard case .cut(let layer, let cut) = preview, let index = editor.project.layerIndex(layer) else { return }
+        editor.activeLayerID = layer
+        editor.change { $0.layers[index].mesh.apply(cut) }
+        preview = nil
+    }
+}

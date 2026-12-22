@@ -1,0 +1,250 @@
+import SwiftUI
+import simd
+
+extension ModelingController {
+    /// The place where a touch meets the model.
+    struct Hit {
+        var layer: UUID
+        var mesh: Mesh
+        var face: Int
+        var distance: Float
+        var point: SIMD3<Float>
+        /// The side of the face that the viewer sees.
+        var normal: SIMD3<Float>
+    }
+
+    func hit(_ touch: CanvasTouch) -> Hit? {
+        let ray = touch.ray
+        var best: (layer: ModelLayer, face: Int, distance: Float)?
+        for layer in editor.project.layers where layer.isEditable {
+            if let hit = layer.mesh.hit(ray), hit.distance < best?.distance ?? .infinity { best = (layer, hit.face, hit.distance) }
+        }
+        guard let best else { return nil }
+        var normal = best.layer.mesh.normal(of: best.face)
+        if dot(normal, ray.direction) > 0 { normal = -normal }
+        return Hit(layer: best.layer.id, mesh: best.layer.mesh, face: best.face, distance: best.distance, point: ray.point(at: best.distance), normal: normal)
+    }
+
+    // MARK: State
+
+    func clearSelection() {
+        repeatableMove = nil
+        isSelectionUsed = false
+        if !selection.isEmpty { selection = ModelSelection() }
+    }
+
+    /// Notes what is selected in the current version of the model.
+    func remember(_ selection: ModelSelection) {
+        if let revision = editor.activeLayer?.mesh.revision { knownSelections.set(selection, for: revision) }
+    }
+
+    func convertSelection(from old: ElementKind) {
+        guard let mesh = editor.activeLayer?.mesh, !selection.isEmpty else { return }
+        let points = selectedVertices(in: mesh)
+        var next = ModelSelection()
+        switch elementKind {
+        case .point: next.points = points
+        case .edge: next.edges = Set(cache.uniqueEdges(of: mesh).filter { points.contains($0.a) && points.contains($0.b) })
+        case .face: next.faces = Set(mesh.faces.indices.filter { mesh.faces[$0].indices.allSatisfy(points.contains) })
+        }
+        selection = next
+    }
+
+    func selectedVertices(in mesh: Mesh) -> Set<Int> {
+        var result = selection.points.union(mesh.vertices(of: selection.faces))
+        for edge in selection.edges { result.formUnion([edge.a, edge.b]) }
+        return result.filter { $0 < mesh.vertices.count }
+    }
+
+    var selectionBounds: (min: SIMD3<Float>, max: SIMD3<Float>)? {
+        guard !selection.isEmpty, let mesh = editor.activeLayer?.mesh else { return nil }
+        let points = selectedVertices(in: mesh).map { mesh.position($0) }
+        guard let first = points.first else { return nil }
+        return (points.reduce(first, simd_min), points.reduce(first, simd_max))
+    }
+
+    /// The selected tiles as a mesh of their own.
+    var selectedMesh: Mesh? {
+        guard !selection.faces.isEmpty else { return nil }
+        return editor.activeLayer?.mesh.extracting(selection.faces)
+    }
+
+    // MARK: Tapping
+
+    func select(_ touch: CanvasTouch) {
+        // Taps gather things until something is done with them. After that, a tap starts over.
+        var next = isSelectionUsed ? ModelSelection() : selection
+        let hit = hit(touch)
+        if let hit, hit.layer != editor.activeLayer?.id {
+            next = ModelSelection()
+            editor.activeLayerID = hit.layer
+        }
+        switch elementKind {
+        case .face:
+            guard let hit else { return clearSelection() }
+            if isSecondTap(on: [hit.layer, hit.face] as [AnyHashable]) {
+                next.faces.formUnion(hit.mesh.connected(to: hit.face))
+            } else {
+                next.faces.formSymmetricDifference([hit.face])
+            }
+            if next.faces.contains(hit.face) { editor.activeSheetID = hit.mesh.faces[hit.face].sheet }
+        case .edge:
+            guard let mesh = editor.activeLayer?.mesh, let edge = nearestEdge(touch, blockedAt: hit?.distance) else { return clearSelection() }
+            if isSecondTap(on: edge) { next.edges.formUnion(mesh.edgeLoop(through: edge)) } else { next.edges.formSymmetricDifference([edge]) }
+        case .point:
+            guard let mesh = editor.activeLayer?.mesh, let point = nearestPoint(touch, blockedAt: hit?.distance) else { return clearSelection() }
+            if isSecondTap(on: point) {
+                let start = Set(mesh.faces(using: [point]))
+                next.points.formUnion(mesh.vertices(of: mesh.connected(to: start)))
+            } else {
+                next.points.formSymmetricDifference([point])
+            }
+        }
+        repeatableMove = nil
+        isSelectionUsed = false
+        selection = next
+    }
+
+    private func isSecondTap(on element: AnyHashable) -> Bool {
+        let isSecond = lastTap.map { $0.element == element && Date.now.timeIntervalSince($0.time) < 0.35 } ?? false
+        lastTap = isSecond ? nil : (element, .now)
+        return isSecond
+    }
+
+    /// Things behind the model only count when nothing in front is close.
+    private func score(_ gap: CGFloat, _ place: SIMD3<Float>, _ touch: CanvasTouch, blockedAt blocked: Float?) -> CGFloat {
+        let depth = dot(place - touch.ray.origin, touch.ray.direction)
+        return gap + (depth > (blocked ?? .infinity) + tileLength * 0.3 ? 100 : 0)
+    }
+
+    private func nearestPoint(_ touch: CanvasTouch, blockedAt blocked: Float?) -> Int? {
+        guard let mesh = editor.activeLayer?.mesh else { return nil }
+        var best: (index: Int, score: CGFloat)?
+        for (index, vertex) in mesh.vertices.enumerated() {
+            guard let place = touch.camera.project(vertex.position, in: touch.size) else { continue }
+            let gap = hypot(place.x - touch.location.x, place.y - touch.location.y)
+            guard gap < 28 else { continue }
+            let score = score(gap, vertex.position, touch, blockedAt: blocked)
+            if score < best?.score ?? 60 { best = (index, score) }
+        }
+        return best?.index
+    }
+
+    private func nearestEdge(_ touch: CanvasTouch, blockedAt blocked: Float?) -> Edge? {
+        guard let mesh = editor.activeLayer?.mesh else { return nil }
+        let places = mesh.vertices.map { touch.camera.project($0.position, in: touch.size) }
+        var best: (edge: Edge, score: CGFloat)?
+        for edge in cache.uniqueEdges(of: mesh) {
+            guard let a = places[edge.a], let b = places[edge.b] else { continue }
+            let along = CGPoint(x: b.x - a.x, y: b.y - a.y)
+            let length = max(along.x * along.x + along.y * along.y, 0.001)
+            let share = min(max(((touch.location.x - a.x) * along.x + (touch.location.y - a.y) * along.y) / length, 0), 1)
+            let gap = hypot(a.x + along.x * share - touch.location.x, a.y + along.y * share - touch.location.y)
+            guard gap < 24 else { continue }
+            let place = simd_mix(mesh.position(edge.a), mesh.position(edge.b), SIMD3(repeating: Float(share)))
+            let score = score(gap, place, touch, blockedAt: blocked)
+            if score < best?.score ?? 60 { best = (edge, score) }
+        }
+        return best?.edge
+    }
+
+    // MARK: Dragging a box
+
+    func beginSelecting(_ touch: CanvasTouch) {
+        if let gizmo, let handle = gizmo.handle(at: touch.location, camera: touch.camera, size: touch.size) {
+            return beginShaping(handle, gizmo, touch)
+        }
+        let map = selectsThrough ? nil : ScreenMap(editor.project.layers, active: editor.activeLayer?.id, camera: touch.camera, size: touch.size)
+        stroke = .marquee(from: touch.location, to: touch.location, kept: isSelectionUsed ? ModelSelection() : selection, map: map)
+    }
+
+    func moveMarquee(from: CGPoint, kept: ModelSelection, map: ScreenMap?, _ touch: CanvasTouch) {
+        let to = touch.location
+        stroke = .marquee(from: from, to: to, kept: kept, map: map)
+        guard let layer = editor.activeLayer, layer.isEditable else { return }
+        let mesh = layer.mesh
+        let area = CGRect(x: min(from.x, to.x), y: min(from.y, to.y), width: abs(from.x - to.x), height: abs(from.y - to.y))
+        func isInside(_ point: SIMD3<Float>) -> Bool {
+            guard let place = touch.camera.project(point, in: touch.size), area.contains(place) else { return false }
+            return map?.isVisible(point) ?? true
+        }
+        var next = kept
+        switch elementKind {
+        case .face:
+            next.faces.formUnion(map?.faces(in: area, of: mesh.faces.count) ?? Set(mesh.faces.indices.filter { isInside(mesh.center(of: $0)) }))
+        case .point: next.points.formUnion(mesh.vertices.indices.filter { isInside(mesh.position($0)) })
+        case .edge:
+            next.edges.formUnion(cache.uniqueEdges(of: mesh).filter { isInside((mesh.position($0.a) + mesh.position($0.b)) / 2) })
+        }
+        guard next != selection else { return }
+        repeatableMove = nil
+        isSelectionUsed = false
+        selection = next
+    }
+
+    // MARK: Commands
+
+    func selectAll() {
+        guard let mesh = editor.activeLayer?.mesh else { return }
+        tool = .select
+        repeatableMove = nil
+        isSelectionUsed = false
+        switch elementKind {
+        case .face: selection = ModelSelection(faces: Set(mesh.faces.indices))
+        case .edge: selection = ModelSelection(edges: Set(mesh.uniqueEdges))
+        case .point: selection = ModelSelection(points: Set(mesh.vertices.indices))
+        }
+    }
+
+    func invertSelection() {
+        guard let mesh = editor.activeLayer?.mesh else { return }
+        switch elementKind {
+        case .face: selection.faces = Set(mesh.faces.indices).subtracting(selection.faces)
+        case .edge: selection.edges = Set(mesh.uniqueEdges).subtracting(selection.edges)
+        case .point: selection.points = Set(mesh.vertices.indices).subtracting(selection.points)
+        }
+        repeatableMove = nil
+        isSelectionUsed = false
+    }
+
+    func selectConnected() {
+        guard let mesh = editor.activeLayer?.mesh else { return }
+        let faces = mesh.connected(to: Set(mesh.faces(using: selectedVertices(in: mesh))))
+        switch elementKind {
+        case .face: selection.faces.formUnion(faces)
+        case .edge: selection.edges.formUnion(faces.flatMap { mesh.faces[$0].edges })
+        case .point: selection.points.formUnion(mesh.vertices(of: faces))
+        }
+        isSelectionUsed = false
+    }
+
+    /// Extends the selection all around the model. For tiles, asking again takes the other direction.
+    func selectLoop() {
+        guard let mesh = editor.activeLayer?.mesh else { return }
+        isSelectionUsed = false
+        if elementKind == .edge {
+            for edge in selection.edges where edge.b < mesh.vertices.count { selection.edges.formUnion(mesh.edgeLoop(through: edge)) }
+            return
+        }
+        for face in selection.faces where mesh.faces[face].count == 4 {
+            let axes = Mesh.surfaceAxes(normal: mesh.normal(of: face))
+            let side = mesh.position(mesh.faces[face][1]) - mesh.position(mesh.faces[face][0])
+            // The side that runs up and down leads to the neighbor on the left or right.
+            let upright = abs(dot(side, axes.right)) > abs(dot(side, axes.up)) ? 1 : 0
+            let level = mesh.faceLoop(through: face, corner: upright)
+            selection.faces.formUnion(level.isSubset(of: selection.faces) ? mesh.faceLoop(through: face, corner: 1 - upright) : level)
+        }
+    }
+
+    func selectSameTile() { extendFaces { $0.sameTile(as: $1) } }
+    func selectSameFacing() { extendFaces { $0.sameFacing(as: $1) } }
+    func selectFlatArea() { extendFaces { $0.flatArea(around: $1) } }
+
+    private func extendFaces(_ more: (Mesh, Int) -> Set<Int>) {
+        guard let mesh = editor.activeLayer?.mesh else { return }
+        var result = selection.faces
+        for face in selection.faces.sorted() where !result.isSuperset(of: more(mesh, face)) { result.formUnion(more(mesh, face)) }
+        selection.faces = result
+        isSelectionUsed = false
+    }
+}

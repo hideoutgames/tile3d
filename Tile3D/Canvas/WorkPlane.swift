@@ -15,6 +15,8 @@ nonisolated struct WorkPlane: Sendable, Equatable {
     var origin = SIMD3<Float>.zero
     private(set) var axis = Axis.floor
     private var surface: (right: SIMD3<Float>, up: SIMD3<Float>) = (.right, .up)
+    /// The view in which an axis was chosen by drawing on something. The automatic choice waits until it changes.
+    private var heldView: SIMD3<Float>?
 
     static func == (a: WorkPlane, b: WorkPlane) -> Bool {
         a.orientation == b.orientation && a.origin == b.origin && a.axis == b.axis && a.surface == b.surface
@@ -28,6 +30,8 @@ nonisolated struct WorkPlane: Sendable, Equatable {
         case .side: axis = .side
         case .surface: break
         case .automatic:
+            if let heldView, dot(heldView, camera.back) > 0.92 { return }
+            heldView = nil
             let facing = simd_abs(camera.back)
             func strength(_ candidate: Axis) -> Float {
                 let base = switch candidate {
@@ -39,6 +43,18 @@ nonisolated struct WorkPlane: Sendable, Equatable {
             }
             axis = [Axis.floor, .front, .side].max { strength($0) < strength($1) }!
         }
+    }
+
+    /// Continues along a surface that is parallel to one of the main planes.
+    mutating func hold(_ axis: Axis, for camera: OrbitCamera) {
+        self.axis = axis
+        heldView = camera.back
+    }
+
+    /// Moves the plane along its normal until it passes through a point.
+    mutating func move(to point: SIMD3<Float>, step: Float = 0) {
+        let distance = dot(point, normal)
+        origin += normal * ((step > 0 ? (distance / step).rounded() * step : distance) - dot(origin, normal))
     }
 
     mutating func align(origin: SIMD3<Float>, right: SIMD3<Float>, up: SIMD3<Float>) {
@@ -55,6 +71,9 @@ nonisolated struct WorkPlane: Sendable, Equatable {
         case nil: cross(surface.right, surface.up)
         }
     }
+
+    /// How far the plane is from the middle of the world. Nil on slopes.
+    var height: Float? { orientation == .surface ? nil : dot(origin, normal) }
 
     /// Right and up on the plane as seen from the camera, so that tiles always read correctly.
     func axes(facing camera: OrbitCamera) -> (right: SIMD3<Float>, up: SIMD3<Float>) {

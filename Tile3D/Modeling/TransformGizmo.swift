@@ -1,0 +1,157 @@
+import CoreGraphics
+import simd
+
+/// One handle for everything that can be done to a selection: arrows move it, arcs turn it and knobs stretch it.
+/// Selected tiles also get a large arrow that pulls them out of the surface.
+nonisolated struct TransformGizmo: Sendable {
+    enum Handle: Equatable, Sendable {
+        case move(Int)
+        case turn(Int)
+        case stretch(Int)
+        /// Along the plane that faces the viewer most.
+        case slide
+        case push
+    }
+
+    var center: SIMD3<Float>
+    /// The size of the selection. Directions without any size cannot be stretched.
+    var extent: SIMD3<Float>
+    /// Where pulling goes, when it makes sense.
+    var normal: SIMD3<Float>?
+    /// Pulling builds new sides. Otherwise the large arrow only moves the selection.
+    var builds = true
+
+    private static let axes: [SIMD3<Float>] = [.right, .up, .forward]
+    private static let arm: Float = 76
+    private static let knobs: Float = 46
+    /// Arcs run outside of the knobs, which lie right between two arrows from most points of view.
+    private static let radius: Float = 104
+    private static let reach: CGFloat = 27
+
+    // MARK: Layout
+
+    private func isVisible(_ axis: SIMD3<Float>, _ camera: OrbitCamera) -> Bool {
+        abs(dot(axis, camera.directionToViewer(from: center))) < 0.96
+    }
+
+    private func moves(along axis: Int, _ camera: OrbitCamera) -> Bool {
+        isVisible(Self.axes[axis], camera) && abs(dot(normal ?? .zero, Self.axes[axis])) < 0.98
+    }
+
+    private func stretches(along axis: Int, _ camera: OrbitCamera) -> Bool { extent[axis] > 1e-3 && isVisible(Self.axes[axis], camera) }
+
+    /// Points that do not have any size look the same after turning.
+    private var turns: Bool { extent.max() > 1e-3 }
+
+    /// The quarter of a ring in front, between the two directions that point toward the viewer.
+    private func arc(_ axis: Int, unit: Float, camera: OrbitCamera) -> [SIMD3<Float>] {
+        let viewer = camera.directionToViewer(from: center)
+        var a = Self.axes[(axis + 1) % 3], b = Self.axes[(axis + 2) % 3]
+        if dot(a, viewer) < 0 { a = -a }
+        if dot(b, viewer) < 0 { b = -b }
+        return (0...16).map { step in
+            let angle = Float.pi / 2 * (0.27 + 0.46 * Float(step) / 16)
+            return center + (a * cos(angle) + b * sin(angle)) * Self.radius * unit
+        }
+    }
+
+    /// Seen from the edge, an arc is only a line and cannot be used.
+    private func isTurnVisible(_ axis: Int, _ camera: OrbitCamera) -> Bool {
+        turns && abs(dot(Self.axes[axis], camera.directionToViewer(from: center))) > 0.12
+    }
+
+    // MARK: Picking
+
+    func handle(at location: CGPoint, camera: OrbitCamera, size: CGSize) -> Handle? {
+        let unit = camera.unitsPerPoint(at: center, in: size)
+        func gap(_ point: SIMD3<Float>) -> CGFloat {
+            guard let place = camera.project(point, in: size) else { return .infinity }
+            return hypot(place.x - location.x, place.y - location.y)
+        }
+        var best: (handle: Handle, gap: CGFloat)?
+        func consider(_ handle: Handle, _ gap: CGFloat, reach: CGFloat = Self.reach) {
+            // Distances count as shares of the reach, so that large handles win over small ones next to them.
+            if gap < reach, gap / reach < best.map({ $0.gap }) ?? 1 { best = (handle, gap / reach) }
+        }
+        if let normal, isVisible(normal, camera) {
+            for step in [Float(0.5), 0.7, 0.9, 1.1, 1.3] { consider(.push, gap(center + normal * Self.arm * step * unit), reach: 34) }
+        }
+        for axis in 0..<3 {
+            if moves(along: axis, camera) {
+                for step in [Float(0.45), 0.6, 0.75, 0.9, 1.05, 1.2] { consider(.move(axis), gap(center + Self.axes[axis] * Self.arm * step * unit)) }
+            }
+            if stretches(along: axis, camera) { consider(.stretch(axis), gap(knob(axis, unit: unit))) }
+            if isTurnVisible(axis, camera) {
+                for point in arc(axis, unit: unit, camera: camera) { consider(.turn(axis), gap(point), reach: 22) }
+            }
+        }
+        consider(.slide, gap(center), reach: 24)
+        return best?.handle
+    }
+
+    private func knob(_ axis: Int, unit: Float) -> SIMD3<Float> { center - Self.axes[axis] * Self.knobs * unit }
+
+    // MARK: Drawing
+
+    func draw(into overlay: inout SceneOverlay, camera: OrbitCamera, size: CGSize, colors: CanvasColors, active: Handle?) {
+        let unit = camera.unitsPerPoint(at: center, in: size), halo = colors.halo
+        func shown(_ handle: Handle) -> Float { active == nil ? 1 : active == handle ? 1 : 0 }
+
+        for axis in 0..<3 {
+            let color = colors.axis(axis)
+            if isTurnVisible(axis, camera), shown(.turn(axis)) > 0 { overlay.path(arc(axis, unit: unit, camera: camera), color, width: 3.5, halo: halo) }
+            if stretches(along: axis, camera), shown(.stretch(axis)) > 0 {
+                overlay.path([center - Self.axes[axis] * 14 * unit, knob(axis, unit: unit)], color, width: 2, halo: halo)
+                overlay.knob(knob(axis, unit: unit), color, size: 14, halo: halo)
+            }
+            if moves(along: axis, camera), shown(.move(axis)) > 0 {
+                overlay.arrow(from: center + Self.axes[axis] * 14 * unit, to: center + Self.axes[axis] * Self.arm * unit, unit: unit, camera: camera, color, halo: halo)
+            }
+        }
+        if let normal, isVisible(normal, camera), shown(.push) > 0 {
+            let color = builds ? colors.selection : mainColor(of: normal, colors)
+            overlay.arrow(from: center + normal * 14 * unit, to: center + normal * (Self.arm + 6) * unit, unit: unit, camera: camera, color, width: 7, head: 28, halo: halo)
+        }
+        if shown(.slide) > 0 { overlay.knob(center, .white, size: 15, halo: halo) }
+    }
+
+    private func mainColor(of direction: SIMD3<Float>, _ colors: CanvasColors) -> SIMD4<Float> {
+        let size = simd_abs(direction)
+        return size.max() > 0.98 ? colors.axis(size.x > 0.9 ? 0 : size.y > 0.9 ? 1 : 2) : colors.selection
+    }
+
+    // MARK: Dragging
+
+    /// How far a drag along the normal went.
+    func pull(from start: Ray, to current: Ray) -> Float {
+        guard let normal, let a = start.parameter(alongAxis: normal, through: center), let b = current.parameter(alongAxis: normal, through: center) else { return 0 }
+        return b - a
+    }
+
+    /// The change that a drag from one ray to another asks for, and the point that stays where it is.
+    func change(_ handle: Handle, from start: Ray, to current: Ray, camera: OrbitCamera, step: Float) -> (change: Gizmo.Change, center: SIMD3<Float>) {
+        switch handle {
+        case .move(let axis): return (Gizmo(mode: .move, center: center).change(.axis(axis), from: start, to: current, camera: camera, step: step), center)
+        case .turn(let axis): return (Gizmo(mode: .rotate, center: center).change(.axis(axis), from: start, to: current, camera: camera, step: step), center)
+        case .slide: return (Gizmo(mode: .move, center: center).change(.plane(facingPlane(camera)), from: start, to: current, camera: camera, step: step), center)
+        case .stretch(let index):
+            // The side with the knob follows the finger and the other one stays.
+            let axis = Self.axes[index]
+            var change = Gizmo.Change(), fixed = center
+            fixed[index] += extent[index] / 2
+            guard let a = start.parameter(alongAxis: axis, through: center), let b = current.parameter(alongAxis: axis, through: center) else { return (change, fixed) }
+            var length = extent[index] - (b - a)
+            if step > 0 { length = max((length / step).rounded() * step, step) }
+            change.scale[index] = max(length, 1e-3) / extent[index]
+            return (change, fixed)
+        case .push:
+            return (Gizmo.Change(translation: (normal ?? .zero) * pull(from: start, to: current)), center)
+        }
+    }
+
+    /// The axis that looks at the viewer most. The floor wins early, because most things stand on it.
+    private func facingPlane(_ camera: OrbitCamera) -> Int {
+        let facing = simd_abs(camera.directionToViewer(from: center)) * SIMD3(1, 1.9, 1)
+        return facing.y == facing.max() ? 1 : facing.x > facing.z ? 0 : 2
+    }
+}

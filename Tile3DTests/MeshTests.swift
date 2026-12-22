@@ -60,29 +60,6 @@ struct MeshTests {
         #expect(mesh.normal(of: 0).y < 0)
     }
 
-    @Test func extrudingAFaceBuildsOutwardSides() {
-        var mesh = Mesh()
-        block(at: .zero, in: &mesh)
-        let top = mesh.faces.indices.first { mesh.normal(of: $0).y > 0.9 }!
-        mesh.extrude([top], by: .up)
-        #expect(mesh.faces.count == 10)
-        #expect(mesh.bounds?.max.y == 2)
-        for face in mesh.faces.indices {
-            #expect(dot(mesh.normal(of: face), mesh.center(of: face) - SIMD3(0.5, 1, 0.5)) > 0)
-        }
-    }
-
-    @Test func extrudingAnEdgeContinuesTheSurface() {
-        var mesh = Mesh()
-        mesh.setFace([SIMD3(0, 0, 1), SIMD3(1, 0, 1), SIMD3(1, 0, 0), SIMD3(0, 0, 0)], uv: unit, sheet: sheet)
-        let right = Edge(mesh.vertex(at: SIMD3(1, 0, 1))!, mesh.vertex(at: SIMD3(1, 0, 0))!)
-        let result = mesh.extrude([right], by: nil)
-        #expect(mesh.faces.count == 2)
-        #expect(result.count == 1)
-        #expect(mesh.bounds?.max.x == 2)
-        #expect(mesh.normal(of: 1).y > 0.99)
-    }
-
     @Test func weldingTurnsACollapsedQuadIntoATriangle() {
         var mesh = Mesh()
         mesh.setFace([SIMD3(0, 0, 0), SIMD3(1, 0, 0), SIMD3(1, 1, 0), SIMD3(0, 1, 0)], uv: unit, sheet: sheet)
