@@ -1,3 +1,4 @@
+import GameController
 import SwiftUI
 
 /// The numbers of the last drag, right where its label was. They can be typed or changed step by step.
@@ -10,8 +11,11 @@ struct AmountBar: View {
                 HStack(spacing: 0) {
                     ForEach(Array(transformation.amounts.enumerated()), id: \.offset) { index, amount in
                         if index > 0 { Divider().frame(height: 22).padding(.horizontal, 2) }
-                        // A handle that was only tapped is waiting for a number.
-                        AmountField(amount: amount, startsTyping: index == 0 && !transformation.isApplied) { modeling.setAmount($0, at: index) }
+                        // A handle that was only tapped is waiting for a number. Real keys go there at once, but the
+                        // keyboard on the screen would hide the model, so it waits until someone taps the number.
+                        AmountField(amount: amount, startsTyping: index == 0 && !transformation.isApplied && GCKeyboard.coalesced != nil) {
+                            modeling.setAmount($0, at: index)
+                        }
                     }
                 }
                 .glassBar()

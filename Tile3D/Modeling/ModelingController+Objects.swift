@@ -68,15 +68,21 @@ extension ModelingController {
 
     func tapObject(_ touch: CanvasTouch) {
         if movesOrigin, !selection.objects.isEmpty { return placeOrigin(at: touch) }
-        let hit = sceneHit(touch)
-        // A tap on a handle asks for its numbers, unless another object is meant.
-        if hit.map({ selection.objects.contains($0.object) }) ?? true, let gizmo = objectGizmo(touch.camera, touch.size),
-           let handle = gizmo.handle(at: touch.location, camera: touch.camera, size: touch.size) {
+        // A tap on a handle asks for its numbers. Handles are drawn on top, so they win over whatever is behind them.
+        if let gizmo = objectGizmo(touch.camera, touch.size),
+           let handle = gizmo.handle(at: touch.location, camera: touch.camera, size: touch.size, isTap: true) {
             return prepare(handle, gizmo, touch.camera)
         }
-        guard let hit else { return clearSelection() }
-        editor.activate(hit.object)
-        selection = ModelSelection(objects: [hit.object])
+        guard let hit = sceneHit(touch) else { return clearSelection() }
+        select(objects: [hit.object])
+    }
+
+    /// Selects whole objects, whatever tool was active before.
+    func select(objects: Set<UUID>) {
+        tool = .select
+        elementKind = .object
+        selection = ModelSelection(objects: objects)
+        followSelection()
     }
 
     /// Where the points of each object are on the screen, for dragging a box over them.
@@ -265,10 +271,7 @@ extension ModelingController {
 
     func pasteObjects() {
         let pasted = editor.pasteObjects()
-        guard !pasted.isEmpty else { return }
-        tool = .select
-        elementKind = .object
-        selection = ModelSelection(objects: pasted)
+        if !pasted.isEmpty { select(objects: pasted) }
     }
 
     func deleteObjects() {
@@ -314,7 +317,6 @@ extension ModelingController {
         }
         editor.activeLayerID = nil
         editor.validate()
-        elementKind = .object
-        selection = ModelSelection(objects: [editor.project.activeObjectID])
+        select(objects: [editor.project.activeObjectID])
     }
 }

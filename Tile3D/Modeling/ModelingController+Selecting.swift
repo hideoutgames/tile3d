@@ -47,9 +47,9 @@ extension ModelingController {
     }
 
     func convertSelection(from old: ElementKind) {
-        if elementKind == .object { return selection = wholeObject(as: .object) }
-        if old == .object { return selection = selection.isEmpty ? ModelSelection() : wholeObject(as: elementKind) }
-        guard let mesh = editor.activeLayer?.mesh, !selection.isEmpty else { return }
+        guard !selection.isEmpty else { return }
+        if elementKind == .object || old == .object { return selection = wholeObject(as: elementKind) }
+        guard let mesh = editor.activeLayer?.mesh else { return }
         let points = selectedVertices(in: mesh)
         var next = ModelSelection()
         switch elementKind {

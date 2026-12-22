@@ -99,7 +99,11 @@ import Testing
     @Test func aTapSelectsAWholeObject() async throws {
         let (first, second) = try await twoBoxes()
         modeling.elementKind = .object
+        #expect(modeling.selection.isEmpty)
+        // The first tap only selects, wherever the handles are going to be.
+        try await tap(SIMD3(4.5, 0.02, 1))
         #expect(modeling.selection.objects == [second])
+        #expect(modeling.adjustableTransformation == nil)
         try await tap(SIMD3(0.5, 1, 0.5))
         #expect(modeling.selection.objects == [first])
         #expect(project.activeObjectID == first)
@@ -122,9 +126,29 @@ import Testing
         #expect(project.activeObjectID == first)
     }
 
+    /// What is drawn on top is what the finger touches.
+    @Test func handlesWinOverWhatIsBehindThem() async throws {
+        let (first, second) = try await twoBoxes()
+        editor.transformObjects([first], by: simd_float4x4(translation: SIMD3(4, 0, 0)))
+        try await rest()
+        modeling.select(objects: [first])
+        let unit = editor.camera.unitsPerPoint(at: project.activeObject.origin, in: Self.size), arrow = project.activeObject.origin + SIMD3(0, 70 * unit, 0)
+        #expect(modeling.sceneHit(touch(screen(arrow)))?.object == second)
+        try await tap(arrow)
+        #expect(modeling.selection.objects == [first])
+        #expect(modeling.adjustableTransformation?.amounts == [Transformation.Amount(axis: 1, value: 0, unit: .pixels)])
+        // Beside the handles, the model is meant.
+        let gizmo = try #require(modeling.objectGizmo(editor.camera, Self.size))
+        let beside = try #require([SIMD3<Float>(4.9, 2, 0.1), SIMD3(4.5, 2, 0.5), SIMD3(5, 1.5, 0.5), SIMD3(4.9, 1.5, 1)].first {
+            gizmo.handle(at: screen($0), camera: editor.camera, size: Self.size, isTap: true) == nil
+        })
+        try await tap(beside)
+        #expect(modeling.selection.objects == [second])
+    }
+
     @Test func allPointsOfAnObjectGoOnBeingSelected() async throws {
-        _ = try await twoBoxes()
-        modeling.elementKind = .object
+        let (_, second) = try await twoBoxes()
+        modeling.select(objects: [second])
         modeling.elementKind = .point
         #expect(modeling.selection.points.count == 12)
         modeling.elementKind = .object
@@ -153,7 +177,7 @@ import Testing
 
     @Test func movingIsOneStep() async throws {
         let (_, second) = try await twoBoxes()
-        modeling.elementKind = .object
+        modeling.select(objects: [second])
         let start = try grip(.move(1)), unit = editor.camera.unitsPerPoint(at: SIMD3(4.5, 0, 0.5), in: Self.size)
         try await drag(start, screen(SIMD3(4.5, 76 * unit + 2, 0.5)))
         #expect(bounds(second).min == SIMD3(4, 2, 0))
@@ -166,7 +190,7 @@ import Testing
 
     @Test func objectsStretchAndScaleAroundTheirOrigin() async throws {
         let (_, second) = try await twoBoxes()
-        modeling.elementKind = .object
+        modeling.select(objects: [second])
         let gizmo = try #require(modeling.objectGizmo(editor.camera, Self.size))
         modeling.prepare(.scale, gizmo, editor.camera)
         modeling.setAmount(200, at: 0)
@@ -184,7 +208,7 @@ import Testing
         let (_, petal) = try await twoBoxes()
         editor.updateObject(petal) { $0.origin = SIMD3(0.5, 0, 0.5) }
         try await rest()
-        modeling.elementKind = .object
+        modeling.select(objects: [petal])
         modeling.duplicateObjects()
         try await rest()
         let copy = try #require(modeling.selection.objects.first)
@@ -214,7 +238,7 @@ import Testing
 
     @Test func typedNumbersReplaceTheDrag() async throws {
         let (_, second) = try await twoBoxes()
-        modeling.elementKind = .object
+        modeling.select(objects: [second])
         let start = try grip(.move(0)), unit = editor.camera.unitsPerPoint(at: SIMD3(4.5, 0, 0.5), in: Self.size)
         try await drag(start, screen(SIMD3(4.5 + 76 * unit + 1, 0, 0.5)))
         #expect(modeling.adjustableTransformation?.amounts == [Transformation.Amount(axis: 0, value: 16, unit: .pixels)])
@@ -258,8 +282,8 @@ import Testing
     // MARK: Origin
 
     @Test func anOriginHoldsOnToTheMiddleOfAnotherObject() async throws {
-        _ = try await twoBoxes()
-        modeling.elementKind = .object
+        let (_, second) = try await twoBoxes()
+        modeling.select(objects: [second])
         modeling.movesOrigin = true
         let middle = screen(SIMD3(0.5, 0.5, 0.5))
         try await drag(try grip(.slide), CGPoint(x: middle.x + 9, y: middle.y - 7))
@@ -324,7 +348,7 @@ import Testing
     @Test func mirroringGoesAroundTheOrigin() async throws {
         let (_, second) = try await twoBoxes()
         editor.updateObject(second) { $0.origin = .zero }
-        modeling.elementKind = .object
+        modeling.select(objects: [second])
         modeling.mirrorObjects(axis: 0)
         #expect(bounds(second).min == SIMD3(-5, 0, 0))
         let mesh = project.activeObject.layers[0].mesh, middle = SIMD3<Float>(-4.5, 1, 0.5)

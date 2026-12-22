@@ -283,10 +283,7 @@ final class ModelingController: CanvasController {
             guard editor.canPasteObjects else { return nil }
             return UIMenu(children: [UIAction(title: String(localized: "Paste")) { [weak self] _ in self?.pasteObjects() }])
         }
-        if !selection.objects.contains(hit.object) {
-            editor.activate(hit.object)
-            selection = ModelSelection(objects: [hit.object])
-        }
+        if !selection.objects.contains(hit.object) { select(objects: [hit.object]) }
         return UIMenu(children: [
             UIAction(title: String(localized: "Duplicate")) { [weak self] _ in self?.duplicateObjects() },
             UIAction(title: String(localized: "Copy")) { [weak self] _ in self?.copyObjects() },
