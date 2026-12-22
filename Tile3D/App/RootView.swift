@@ -22,7 +22,8 @@ struct RootView: View {
             .onChange(of: session) { old, _ in old?.close() }
             .onOpenURL { url in
                 close()
-                open(ProjectStore.shared.add(url))
+                // The main menu turns pictures into new projects.
+                if !url.isPicture { open(ProjectStore.shared.add(url)) }
             }
             .alert("The project can’t be opened.", isPresented: $failed) {}
             .task {

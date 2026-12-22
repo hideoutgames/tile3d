@@ -231,22 +231,20 @@ extension PixelController {
     }
 
     func decorate(_ frame: inout SceneFrame, size: CGSize) {
-        let project = shownProject
-        if let offer {
-            for id in offer.bystanders {
-                guard let layer = project.layerIndex(id.layer) else { continue }
-                frame.overlay.outline(project.layers[layer].mesh.positions(of: id.face), frame.colors.selection.opacity(0.85), width: 2)
-            }
+        let shown = Dictionary(uniqueKeysWithValues: shownProject.shownLayers.map { ($0.layer.id, (mesh: $0.layer.mesh, placement: $0.placement)) })
+        for id in offer?.bystanders ?? [] {
+            guard let (mesh, placement) = shown[id.layer] else { continue }
+            frame.overlay.outline(mesh.positions(of: id.face).map { placement.transform(point: $0) }, frame.colors.selection.opacity(0.85), width: 2)
         }
         let fill: SIMD4<Float>? = drawingTool.usesColor && !isPicking ? SIMD4(Float(color.r), Float(color.g), Float(color.b), 255) / 255 : nil
         var border: [(face: FaceID, a: SIMD3<Float>, b: SIMD3<Float>)] = []
         // While its size changes, the brush shows in the middle of the view.
         let middle = CGPoint(x: size.width / 2, y: size.height / 2)
         for (id, pixels) in isSizing ? footprint(at: middle, of: CanvasTouch(location: middle, size: size, camera: frame.camera)) : hovered {
-            guard let layer = project.layerIndex(id.layer) else { continue }
-            let mesh = project.layers[layer].mesh, all = Set(pixels)
+            guard let (mesh, placement) = shown[id.layer] else { continue }
+            let all = Set(pixels)
             for pixel in pixels {
-                guard let corners = mesh.corners(of: pixel, on: id.face) else { continue }
+                guard let corners = mesh.corners(of: pixel, on: id.face)?.map({ placement.transform(point: $0) }) else { continue }
                 if let fill { frame.overlay.fill(corners, fill) }
                 // Only the sides around all pixels together.
                 for (side, way) in [(0, -1), (1, 0), (0, 1), (-1, 0)].enumerated() where !all.contains(PixelPoint(x: pixel.x + way.0, y: pixel.y + way.1)) {
@@ -267,8 +265,10 @@ extension PixelController {
 private nonisolated extension Project {
     /// Takes over the pictures and the shape, and leaves names and settings alone.
     mutating func takePictures(from other: Project) {
-        for index in layers.indices {
-            if let layer = other.layerIndex(layers[index].id) { layers[index].mesh = other.layers[layer].mesh }
+        for object in objects.indices {
+            for layer in objects[object].layers.indices {
+                if let mesh = other.mesh(ofLayer: objects[object].layers[layer].id) { objects[object].layers[layer].mesh = mesh }
+            }
         }
         for index in sheets.indices {
             guard let sheet = other.sheet(sheets[index].id) else { continue }
@@ -281,6 +281,6 @@ private nonisolated extension Project {
 
     /// Changes whenever a tile or the shape of the model changes.
     var pictureKey: [AnyHashable] {
-        layers.map { AnyHashable($0.mesh.revision) } + layers.map { AnyHashable($0.id) } + sheets.flatMap(\.contentKey)
+        allLayers.flatMap { [AnyHashable($0.id), AnyHashable($0.mesh.revision)] } + sheets.flatMap(\.contentKey)
     }
 }

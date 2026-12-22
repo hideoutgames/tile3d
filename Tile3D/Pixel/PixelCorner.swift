@@ -52,18 +52,17 @@ extension PixelController {
         guard editor.mode == .pixel, let sheet, let tile = focus ?? (tool == .move ? lastTile : nil) else { return }
         // The whole picture is shown smaller, so lines have to start out wider.
         let width = 2 / Float(PixelStage.cornerScale(for: size))
-        for id in editor.project.faces(showing: sheet.area(ofTile: tile), of: sheet.id, limit: 300) {
-            guard let layer = frame.project.layerIndex(id.layer), frame.project.layers[layer].isVisible else { continue }
-            frame.overlay.outline(frame.project.layers[layer].mesh.positions(of: id.face), frame.colors.accent, width: width)
+        for (mesh, face, placement) in editor.project.faces(showing: sheet.area(ofTile: tile), of: sheet.id, limit: 300) {
+            frame.overlay.outline(mesh.positions(of: face).map { placement.transform(point: $0) }, frame.colors.accent, width: width)
         }
     }
 
     /// Turns the model in the corner until a face with the tile that is being drawn is in sight.
     func turnPreview() {
         guard !paintsOnModel, let sheet, let lastTile else { return }
-        let project = editor.project, back = editor.camera.back
-        let normals = project.faces(showing: sheet.area(ofTile: lastTile), of: sheet.id, limit: 300).compactMap { id in
-            project.layerIndex(id.layer).map { project.layers[$0].mesh.normal(of: id.face) }
+        let back = editor.camera.back
+        let normals = editor.project.faces(showing: sheet.area(ofTile: lastTile), of: sheet.id, limit: 300).map { mesh, face, placement in
+            placement.transform(direction: mesh.normal(of: face))
         }
         guard let best = normals.max(by: { dot($0, back) < dot($1, back) }), dot(best, back) < 0.35 else { return }
         editor.withCameraAnimation { camera in
@@ -75,12 +74,12 @@ extension PixelController {
 }
 
 nonisolated extension Project {
-    /// Faces that show some of the pixels in an area of a sheet.
-    func faces(showing area: PixelRect, of sheet: UUID, limit: Int) -> [FaceID] {
-        var result: [FaceID] = []
-        for layer in layers {
+    /// Visible faces that show some of the pixels in an area of a sheet, with the way from their object to the canvas.
+    func faces(showing area: PixelRect, of sheet: UUID, limit: Int) -> [(mesh: Mesh, face: Int, placement: simd_float4x4)] {
+        var result: [(mesh: Mesh, face: Int, placement: simd_float4x4)] = []
+        for (_, layer, placement) in shownLayers {
             for (index, face) in layer.mesh.faces.enumerated() where face.sheet == sheet && !face.pixelArea.intersection(area).isEmpty {
-                result.append(FaceID(layer: layer.id, face: index))
+                result.append((layer.mesh, index, placement))
                 if result.count == limit { return result }
             }
         }

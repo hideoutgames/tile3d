@@ -125,51 +125,65 @@ nonisolated struct SurfaceSpot: Equatable, Sendable {
     var layer: UUID
     var sheet: UUID
     var at: FacePixel
+    /// In the space of the object.
     var position: SIMD3<Float>
 
     var face: FaceID { FaceID(layer: layer, face: at.face) }
 }
 
-/// Everything visible, ready to be painted on.
+/// Everything visible in all objects, ready to be painted on.
 nonisolated struct Surface: Sendable {
+    private struct Part {
+        var layer: UUID
+        var object: UUID
+        /// Leads from the canvas into the space of the object. The active one is there already.
+        var inward: simd_float4x4?
+    }
+
     private(set) var trees: [UUID: FaceTree] = [:]
     private var revisions: [UUID: Revision] = [:]
-    /// The visible layers in the order in which they are drawn.
-    private var order: [UUID] = []
+    /// In the order in which they are drawn.
+    private var parts: [Part] = []
 
     /// Only builds again what has changed.
     mutating func update(_ project: Project) {
-        let visible = project.layers.filter { $0.isVisible && !$0.mesh.isEmpty }
-        order = visible.map(\.id)
-        for layer in visible where revisions[layer.id] != layer.mesh.revision {
+        let shown = project.shownLayers
+        parts = shown.map { Part(layer: $0.layer.id, object: $0.object, inward: $0.object == project.activeObjectID ? nil : $0.placement.inverse) }
+        for (_, layer, _) in shown where revisions[layer.id] != layer.mesh.revision {
             trees[layer.id] = FaceTree(layer.mesh)
             revisions[layer.id] = layer.mesh.revision
         }
-        if trees.count > visible.count {
-            trees = trees.filter { order.contains($0.key) }
-            revisions = revisions.filter { order.contains($0.key) }
+        if trees.count > shown.count {
+            let known = Set(parts.map(\.layer))
+            trees = trees.filter { known.contains($0.key) }
+            revisions = revisions.filter { known.contains($0.key) }
         }
     }
 
-    func spot(_ ray: Ray) -> SurfaceSpot? {
-        var best: (layer: UUID, tree: FaceTree, face: Int, distance: Float)?
-        for layer in order {
-            guard let tree = trees[layer], let hit = tree.hit(ray), hit.distance < (best?.distance ?? .infinity) + FaceTree.tieDistance else { continue }
-            best = (layer, tree, hit.face, hit.distance)
+    func spot(_ ray: Ray) -> SurfaceSpot? { nearest(in: parts) { $0.inward.map { ray.moved(by: $0) } ?? ray } }
+
+    /// The same place on the other half of the object, if there is one.
+    func reflection(_ ray: Ray) -> SurfaceSpot? {
+        guard let original = spot(ray), let owner = parts.first(where: { $0.layer == original.layer }) else { return nil }
+        let mirrored = (owner.inward.map { ray.moved(by: $0) } ?? ray).mirrored
+        guard let other = nearest(in: parts.filter { $0.object == owner.object }, { _ in mirrored }),
+              simd_distance(other.position, original.position * SIMD3(-1, 1, 1)) < 0.1 else { return nil }
+        return other
+    }
+
+    private func nearest(in parts: [Part], _ ray: (Part) -> Ray) -> SurfaceSpot? {
+        var best: (layer: UUID, tree: FaceTree, face: Int, distance: Float, ray: Ray)?
+        for part in parts {
+            let ray = ray(part)
+            guard let tree = trees[part.layer], let hit = tree.hit(ray), hit.distance < (best?.distance ?? .infinity) + FaceTree.tieDistance else { continue }
+            best = (part.layer, tree, hit.face, hit.distance, ray)
         }
         guard let best else { return nil }
-        let position = ray.point(at: best.distance), face = best.tree.mesh.faces[best.face]
+        let position = best.ray.point(at: best.distance), face = best.tree.mesh.faces[best.face]
         guard let uv = best.tree.mesh.textureCoordinate(on: best.face, at: position) else { return nil }
         let area = face.pixelArea
         let pixel = PixelPoint(x: min(max(Int(uv.x.rounded(.down)), area.x), area.maxX - 1), y: min(max(Int(uv.y.rounded(.down)), area.y), area.maxY - 1))
         return SurfaceSpot(layer: best.layer, sheet: face.sheet, at: FacePixel(face: best.face, pixel: pixel), position: position)
-    }
-
-    /// The same place on the other half of the model, if there is one.
-    func reflection(_ ray: Ray) -> SurfaceSpot? {
-        guard let original = spot(ray), let other = spot(ray.mirrored),
-              simd_distance(other.position, original.position * SIMD3(-1, 1, 1)) < 0.1 else { return nil }
-        return other
     }
 
     /// The spots below a straight line on screen, without gaps. Nil stands for places next to the model.
@@ -203,6 +217,8 @@ nonisolated struct Surface: Sendable {
 nonisolated extension Ray {
     /// The same ray on the other side of the model.
     var mirrored: Ray { Ray(origin: origin * SIMD3(-1, 1, 1), direction: direction * SIMD3(-1, 1, 1)) }
+
+    func moved(by matrix: simd_float4x4) -> Ray { Ray(origin: matrix.transform(point: origin), direction: matrix.transform(direction: direction)) }
 }
 
 nonisolated extension Mesh {

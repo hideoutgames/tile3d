@@ -49,21 +49,32 @@ nonisolated struct Bounds: Equatable {
 struct SceneMesh {
     struct Batch {
         var sheet: UUID
-        /// The numbers of the faces that use the sheet.
+        /// The numbers of the faces that use the sheet. Those without holes come first.
         var order: MTLBuffer
+        var solidCount: Int
         var count: Int
+    }
+
+    /// A face with pixels that let light through.
+    struct GlassFace {
+        var index: UInt32
+        var sheet: UUID
+        var center: SIMD3<Float>
+        /// The joint that it follows most.
+        var joint: Int?
     }
 
     var points: MTLBuffer
     var faces: MTLBuffer
     var batches: [Batch]
+    var glass: [GlassFace]
     var hasJoints: Bool
     var rest: Bounds
     /// The space around everything that follows one joint. The last one is for points without weights.
     private var jointBounds: [Bounds]
 
-    /// Runs after every edit, so it writes straight into the buffers and allocates nothing per face.
-    init?(_ mesh: Mesh, joints: [Int32: UInt16], sheets: [Sheet], device: MTLDevice) {
+    /// Runs after every edit, so it writes straight into the buffers and allocates nothing for most faces.
+    init?(_ mesh: Mesh, joints: [Int32: UInt16], sheets: [(id: UUID, texture: SheetTexture)], device: MTLDevice) {
         let vertices = mesh.vertices, all = mesh.faces
         guard !all.isEmpty, !vertices.isEmpty,
               let points = device.makeBuffer(length: vertices.count * MemoryLayout<PointData>.stride),
@@ -93,7 +104,7 @@ struct SceneMesh {
         (self.rest, self.hasJoints, jointBounds) = (rest, hasJoints, bounds)
 
         // Neighbors usually share a sheet, so the last answer is tried first.
-        var orders = [[UInt32]](repeating: [], count: sheets.count), last = 0
+        var solid = [[UInt32]](repeating: [], count: sheets.count), cutouts = solid, glass: [GlassFace] = [], last = 0
         let faceOut = faces.contents().assumingMemoryBound(to: FaceData.self)
         all.withUnsafeBufferPointer { all in
             for index in all.indices {
@@ -103,13 +114,20 @@ struct SceneMesh {
                     guard let found = sheets.firstIndex(where: { $0.id == face.sheet }) else { continue }
                     last = found
                 }
-                orders[last].append(UInt32(index))
+                let area = face.uvBounds, surface = sheets[last].texture.surface(from: area.min, to: area.max)
+                if surface == .solid { solid[last].append(UInt32(index)) } else { cutouts[last].append(UInt32(index)) }
+                if surface == .glass {
+                    let first = vertices[face[0]], slot = (0..<4).max { first.weights[$0] < first.weights[$1] }!
+                    glass.append(GlassFace(
+                        index: UInt32(index), sheet: face.sheet, center: mesh.center(of: index), joint: first.isWeighted ? joints[first.bones[slot]].map(Int.init) : nil))
+                }
             }
         }
+        self.glass = glass
         batches = sheets.indices.compactMap { index in
-            let order = orders[index]
+            let order = solid[index] + cutouts[index]
             guard !order.isEmpty, let buffer = order.withUnsafeBytes({ device.makeBuffer(bytes: $0.baseAddress!, length: $0.count) }) else { return nil }
-            return Batch(sheet: sheets[index].id, order: buffer, count: order.count)
+            return Batch(sheet: sheets[index].id, order: buffer, solidCount: solid[index].count, count: order.count)
         }
     }
 
@@ -129,108 +147,111 @@ struct SceneMesh {
 
 /// A tile sheet on the graphics chip. Solid pixels and pixels that let light through are apart, because they are drawn at different times.
 struct SheetTexture {
+    /// What the pixels of a tile are like.
+    enum Surface: UInt8 { case solid, holes, glass }
+
     let solid: MTLTexture
     let glass: MTLTexture?
     /// The smallest copy whose pixels never cross from one tile to the next.
     let lastLevel: Float
-    /// Changes when pixels appear, vanish or get more or less opaque. Shadows depend on nothing else.
+    /// One for every tile, row by row.
+    private(set) var surfaces: [Surface]
+    /// Changes when pixels may have appeared or vanished. Shadows do not depend on anything else.
     private(set) var shape = Revision()
-    private var alpha: [UInt8]
-    /// How many pixels let light through in every block of 8 by 8 pixels.
-    private var glassCount: [Int]
-    private let width: Int
-    private let height: Int
+    private let tileSize: Int
+    private let columns: Int
 
     init?(_ sheet: Sheet, on pipelines: RenderPipelines, commands: MTLCommandBuffer) {
-        let image = sheet.composite
-        (width, height) = (image.width, image.height)
-        func makeTexture() -> MTLTexture? {
+        let image = sheet.composite, tileSize = max(sheet.tileSize, 1)
+        func texture() -> MTLTexture? {
             let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: image.width, height: image.height, mipmapped: true)
             descriptor.usage = .shaderRead
             return pipelines.device.makeTexture(descriptor: descriptor)
         }
-        guard let solid = makeTexture() else { return nil }
+        guard let solid = texture() else { return nil }
         self.solid = solid
-        glass = image.pixels.contains { $0.a.isGlass } ? makeTexture() : nil
-        lastLevel = Float(min(max(sheet.tileSize, 1).trailingZeroBitCount, solid.mipmapLevelCount - 1))
-        alpha = [UInt8](repeating: 0, count: width * height)
-        glassCount = [Int](repeating: 0, count: (image.width + 7) / 8 * ((image.height + 7) / 8))
-        _ = update(image, in: image.bounds, commands: commands)
+        (self.tileSize, columns) = (tileSize, (image.width + tileSize - 1) / tileSize)
+        surfaces = Self.surfaces(of: image, tileSize: tileSize, in: image.bounds)
+        glass = surfaces.contains(.glass) ? texture() : nil
+        lastLevel = Float(min(tileSize.trailingZeroBitCount, solid.mipmapLevelCount - 1))
+        upload(image, in: image.bounds, commands: commands)
     }
 
-    /// Follows a change of the sheet, such as a stroke. Returns false if the first pixels arrive that let light through, which need a texture of their own.
+    /// Follows a change of a part of the sheet. Returns false when all of it has to be built again.
     mutating func update(_ image: PixelImage, in area: PixelRect, commands: MTLCommandBuffer) -> Bool {
-        guard image.width == width, image.height == height else { return false }
-        guard !area.isEmpty else { return true }
-        var solidPixels = [RGBA](repeating: .clear, count: area.width * area.height), glassPixels = glass == nil ? [] : solidPixels
-        var hasNewShape = false
-        let width = width, blocks = blocks
+        guard solid.width == image.width, solid.height == image.height else { return false }
+        if area.isEmpty { return true }
+        let first = PixelPoint(x: area.x / tileSize, y: area.y / tileSize), last = PixelPoint(x: (area.maxX - 1) / tileSize, y: (area.maxY - 1) / tileSize)
+        let tiles = PixelRect(from: first, to: last)
+        let changed = Self.surfaces(
+            of: image, tileSize: tileSize,
+            in: PixelRect(x: tiles.x * tileSize, y: tiles.y * tileSize, width: tiles.width * tileSize, height: tiles.height * tileSize).intersection(image.bounds))
+        if glass == nil, changed.contains(.glass) { return false }
+        var isStillSolid = true
+        for (index, surface) in changed.enumerated() {
+            let tile = (tiles.y + index / tiles.width) * columns + tiles.x + index % tiles.width
+            if surface != .solid || surfaces[tile] != .solid { isStillSolid = false }
+            surfaces[tile] = surface
+        }
+        if !isStillSolid { shape = Revision() }
+        upload(image, in: area, commands: commands)
+        return true
+    }
+
+    /// What the tiles in an area are like, row by row. The area begins with a whole tile.
+    private static func surfaces(of image: PixelImage, tileSize: Int, in area: PixelRect) -> [Surface] {
+        let columns = (area.width + tileSize - 1) / tileSize, rows = (area.height + tileSize - 1) / tileSize
+        var result = [Surface](repeating: .solid, count: columns * rows)
         image.pixels.withUnsafeBufferPointer { pixels in
-            alpha.withUnsafeMutableBufferPointer { alpha in
-                for y in 0..<area.height {
-                    for x in 0..<area.width {
-                        let index = (area.y + y) * width + area.x + x, pixel = pixels[index], place = y * area.width + x
-                        if alpha[index] != pixel.a {
-                            hasNewShape = true
-                            let wasGlass = alpha[index].isGlass
-                            if pixel.a.isGlass != wasGlass { glassCount[(area.y + y) / 8 * blocks + (area.x + x) / 8] += wasGlass ? -1 : 1 }
-                            alpha[index] = pixel.a
-                        }
-                        if pixel.a == 255 { solidPixels[place] = pixel } else if pixel.a.isGlass, glass != nil { glassPixels[place] = pixel.multiplied }
-                    }
+            for y in 0..<area.height {
+                let row = (area.y + y) * image.width + area.x, tiles = y / tileSize * columns
+                for x in 0..<area.width where pixels[row + x].a < 255 {
+                    let tile = tiles + x / tileSize
+                    if pixels[row + x].a > 0 { result[tile] = .glass } else if result[tile] == .solid { result[tile] = .holes }
                 }
             }
         }
-        if hasNewShape {
-            if glass == nil, glassCount.contains(where: { $0 > 0 }) { return false }
-            shape = Revision()
-        }
+        return result
+    }
 
-        func upload(_ pixels: [RGBA], to texture: MTLTexture) {
+    private func upload(_ image: PixelImage, in area: PixelRect, commands: MTLCommandBuffer) {
+        var solidPixels: [RGBA] = [], glassPixels: [RGBA] = []
+        solidPixels.reserveCapacity(area.width * area.height)
+        if glass != nil { glassPixels.reserveCapacity(area.width * area.height) }
+        func multiplied(_ value: UInt8, _ alpha: UInt8) -> UInt8 { UInt8((UInt16(value) * UInt16(alpha) + 127) / 255) }
+        image.pixels.withUnsafeBufferPointer { pixels in
+            for y in area.y..<area.maxY {
+                for pixel in pixels[y * image.width + area.x..<y * image.width + area.maxX] {
+                    solidPixels.append(pixel.a == 255 ? pixel : .clear)
+                    guard glass != nil else { continue }
+                    glassPixels.append(pixel.a == 0 || pixel.a == 255 ? .clear : RGBA(
+                        r: multiplied(pixel.r, pixel.a), g: multiplied(pixel.g, pixel.a), b: multiplied(pixel.b, pixel.a), a: pixel.a))
+                }
+            }
+        }
+        for (texture, pixels) in [(solid, solidPixels), (glass, glassPixels)] {
+            guard let texture else { continue }
             pixels.withUnsafeBytes {
                 texture.replace(
-                    region: MTLRegionMake2D(area.x, area.y, area.width, area.height), mipmapLevel: 0,
-                    withBytes: $0.baseAddress!, bytesPerRow: area.width * MemoryLayout<RGBA>.stride)
+                    region: MTLRegionMake2D(area.x, area.y, area.width, area.height), mipmapLevel: 0, withBytes: $0.baseAddress!, bytesPerRow: area.width * 4)
             }
             if texture.mipmapLevelCount > 1, let encoder = commands.makeBlitCommandEncoder() {
                 encoder.generateMipmaps(for: texture)
                 encoder.endEncoding()
             }
         }
-        upload(solidPixels, to: solid)
-        if let glass { upload(glassPixels, to: glass) }
-        return true
     }
 
-    /// How many blocks a row has.
-    private var blocks: Int { (width + 7) / 8 }
-
-    func hasGlass(from low: SIMD2<Float>, to high: SIMD2<Float>) -> Bool {
-        guard glass != nil else { return false }
-        let left = min(max(Int((low.x + 0.01).rounded(.down)), 0), width), right = min(max(Int((high.x - 0.01).rounded(.up)), left), width)
-        let top = min(max(Int((low.y + 0.01).rounded(.down)), 0), height), bottom = min(max(Int((high.y - 0.01).rounded(.up)), top), height)
-        for y in stride(from: top / 8 * 8, to: bottom, by: 8) {
-            for x in stride(from: left / 8 * 8, to: right, by: 8) where glassCount[y / 8 * blocks + x / 8] > 0 {
-                // A block can reach beyond the area.
-                for row in max(y, top)..<min(y + 8, bottom) {
-                    if alpha[row * width + max(x, left)..<row * width + min(x + 8, right)].contains(where: \.isGlass) { return true }
-                }
-            }
+    /// The most demanding surface that an area of the sheet touches.
+    func surface(from low: SIMD2<Float>, to high: SIMD2<Float>) -> Surface {
+        let size = Float(tileSize), rows = surfaces.count / columns
+        func tile(_ place: Float, _ count: Int) -> Int { min(max(Int((place / size).rounded(.down)), 0), count - 1) }
+        let left = tile(low.x + 0.01, columns), right = max(tile(high.x - 0.01, columns), left)
+        let top = tile(low.y + 0.01, rows), bottom = max(tile(high.y - 0.01, rows), top)
+        var result = Surface.solid
+        for row in top...bottom {
+            for column in left...right where surfaces[row * columns + column].rawValue > result.rawValue { result = surfaces[row * columns + column] }
         }
-        return false
-    }
-}
-
-private nonisolated extension UInt8 {
-    /// As an alpha, lets some light through but not all of it.
-    var isGlass: Bool { self > 0 && self < 255 }
-}
-
-private nonisolated extension RGBA {
-    /// With the alpha already worked into the color.
-    var multiplied: RGBA {
-        let alpha = UInt16(a)
-        func multiplied(_ value: UInt8) -> UInt8 { UInt8((UInt16(value) * alpha + 127) / 255) }
-        return RGBA(r: multiplied(r), g: multiplied(g), b: multiplied(b), a: a)
+        return result
     }
 }

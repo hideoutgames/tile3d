@@ -71,7 +71,7 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
     override func contents(forType typeName: String) throws -> Any {
         // Saving starts on the main thread, where the project lives. The slow part follows in `writeContents`.
         MainActor.assumeIsolated {
-            SavedProject(project: document.project, preview: document.project.isEmpty ? nil : Renderer.thumbnail(of: document.project))
+            SavedProject(project: document.project, preview: document.project.isSceneEmpty ? nil : Renderer.thumbnail(of: document.project))
         }
     }
 

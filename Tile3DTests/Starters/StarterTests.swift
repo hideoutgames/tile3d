@@ -75,6 +75,31 @@ struct StarterTests {
 
     // MARK: Pictures
 
+    /// The picture at the top of the README.
+    @Test(.enabled(if: StarterTests.pictures != nil)) func drawBanner() throws {
+        let size = CGSize(width: 1000, height: 420)
+        let sky = Sky(worlds: [
+            .init(scene: .cottage, center: CGPoint(x: 500, y: 205), size: 330), .init(scene: .island, center: CGPoint(x: 190, y: 250), size: 220),
+            .init(scene: .tower, center: CGPoint(x: 815, y: 225), size: 270)
+        ], clouds: [
+            .init(start: CGPoint(x: 300, y: 70), size: 150, speed: 0, depth: 2.4), .init(start: CGPoint(x: 70, y: 80), size: 110, speed: 0, depth: 3),
+            .init(start: CGPoint(x: 930, y: 60), size: 170, speed: 0, depth: 2.2), .init(start: CGPoint(x: 665, y: 345), size: 190, speed: 0, depth: 1.8),
+            .init(start: CGPoint(x: 330, y: 385), size: 140, speed: 0, depth: 2.6), .init(start: CGPoint(x: 690, y: 50), size: 90, speed: 0, depth: 3.4)
+        ])
+        let frame = SkyScene().frame(of: sky, size: size, time: 0, turn: 0, colors: CanvasColors(UITraitCollection(userInterfaceStyle: .light)))
+        let picture = try #require(Renderer.pictures?.picture(of: frame, width: 2000, height: 840))
+        // The same sky as in the app, from top to bottom.
+        var banner = PixelImage(width: picture.width, height: picture.height)
+        banner.edit { pixels in
+            for y in 0..<picture.height {
+                let t = Float(y) / Float(picture.height), color = simd_mix(SIMD3<Float>(0.70, 0.85, 0.96), SIMD3(0.93, 0.96, 0.98), SIMD3(repeating: t)) * 255
+                let ground = RGBA(r: UInt8(color.x), g: UInt8(color.y), b: UInt8(color.z), a: 255)
+                for x in 0..<picture.width { pixels[y * picture.width + x] = picture[x, y].over(ground) }
+            }
+        }
+        try banner.pngData.write(to: Self.pictures!.appending(path: "banner.png"))
+    }
+
     private func draw(_ project: Project, _ name: String) throws {
         guard let folder = Self.pictures, let bounds = project.bounds else { return }
         var camera = OrbitCamera()
