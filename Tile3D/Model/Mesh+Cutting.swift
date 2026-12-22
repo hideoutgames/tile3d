@@ -49,6 +49,12 @@ nonisolated extension Face {
         self.init(corners: SIMD4(repeating: -1), uv: .zero, sheet: sheet)
         for (slot, corner) in corners.enumerated() { set(corner, at: slot) }
     }
+
+    /// A part of another face, or something that grows out of it.
+    init(_ corners: some Sequence<FaceCorner>, from face: Face) {
+        self.init(corners, sheet: face.sheet)
+        bone = face.bone
+    }
 }
 
 nonisolated extension Mesh {
@@ -152,6 +158,13 @@ nonisolated extension Mesh {
         return result + triangles.indices.filter { !used.contains($0) }.map { triangles[$0] }
     }
 
+    /// The same for a face that is taken apart.
+    static func pieces(of outline: [FaceCorner], from face: Face, position: (Int) -> SIMD3<Float>) -> [Face] {
+        var pieces = pieces(of: outline, sheet: face.sheet, position: position)
+        for index in pieces.indices { pieces[index].bone = face.bone }
+        return pieces
+    }
+
     // MARK: Cutting
 
     /// The edges that a cut goes through, with the place of the cut on each one, measured from the smaller vertex.
@@ -244,11 +257,11 @@ nonisolated extension Mesh {
                 if face.count == 4, cuts.count == 2, cuts[1] - cuts[0] == 3 {
                     // Straight through from one side to the other.
                     let (a, b) = (cuts[0], cuts[1])
-                    result.append(Face([outline[a], outline[a + 1], outline[a + 2], outline[b]], sheet: face.sheet))
-                    result.append(Face([outline[b], outline[(b + 1) % count], outline[(b + 2) % count], outline[a]], sheet: face.sheet))
+                    result.append(Face([outline[a], outline[a + 1], outline[a + 2], outline[b]], from: face))
+                    result.append(Face([outline[b], outline[(b + 1) % count], outline[(b + 2) % count], outline[a]], from: face))
                     line.insert(Edge(outline[a].vertex, outline[b].vertex))
                 } else {
-                    result += Self.pieces(of: outline, sheet: face.sheet) { known[$0].position }
+                    result += Self.pieces(of: outline, from: face) { known[$0].position }
                 }
             }
             faces = result

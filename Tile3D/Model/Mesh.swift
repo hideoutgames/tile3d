@@ -278,6 +278,7 @@ nonisolated struct Mesh: Sendable {
         }
         changed()
         if let existing = self.face(using: Set(corners)) {
+            face.bone = faces[existing].bone
             faces[existing] = face
             return existing
         }

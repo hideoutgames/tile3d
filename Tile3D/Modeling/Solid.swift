@@ -49,6 +49,9 @@ nonisolated enum SolidKind: String, CaseIterable, Sendable {
     /// Whether turning the shape changes anything.
     var hasDirection: Bool { [.wall, .ramp, .corner, .stairs, .roof, .arch, .frame].contains(self) }
 
+    /// Openings are drawn so that one can look through them.
+    var facesViewer: Bool { [.arch, .frame, .roof].contains(self) }
+
     /// Shapes that never lie on their side. All others stand on whatever surface they are put on, even on a wall.
     var staysUpright: Bool { hasDirection || self == .cross }
 
