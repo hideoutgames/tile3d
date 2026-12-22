@@ -10,7 +10,7 @@ nonisolated struct WorkPlane: Sendable, Equatable {
 
     enum Axis: Sendable { case floor, front, side }
 
-    var orientation = Orientation.automatic
+    var orientation = Orientation.floor
     /// A corner of a cell on the plane.
     var origin = SIMD3<Float>.zero
     private(set) var axis = Axis.floor

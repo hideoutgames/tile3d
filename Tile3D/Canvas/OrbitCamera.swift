@@ -44,10 +44,9 @@ nonisolated struct OrbitCamera: Sendable, Equatable {
         target += (right * -Float(delta.x) + up * Float(delta.y)) * scale
     }
 
-    mutating func zoom(by factor: Float, toward point: CGPoint, in size: CGSize) {
-        let before = pointOnTargetPlane(point, in: size)
+    /// Moves straight toward the point that the camera circles, or away from it.
+    mutating func zoom(by factor: Float) {
         distance = min(max(distance / factor, Self.distanceRange.lowerBound), Self.distanceRange.upperBound)
-        target += before - pointOnTargetPlane(point, in: size)
     }
 
     /// Moves across the ground, relative to where the camera looks.
@@ -87,11 +86,6 @@ nonisolated struct OrbitCamera: Sendable, Equatable {
         let onPlane = target + right * (x * halfWidth) + up * (y * halfHeight)
         if isOrthographic { return Ray(origin: onPlane + back * (distance * 2 + 200), direction: -back) }
         return Ray(origin: position, direction: simd_normalize(onPlane - position))
-    }
-
-    private func pointOnTargetPlane(_ point: CGPoint, in size: CGSize) -> SIMD3<Float> {
-        let ray = ray(through: point, in: size)
-        return ray.distance(toPlaneAt: target, normal: back).map(ray.point) ?? target
     }
 
     /// The view position of a point in space, or nil when it is behind the camera.

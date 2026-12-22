@@ -134,7 +134,7 @@ final class ModelingController: CanvasController {
 
     func resetPlane() {
         plane.origin = .zero
-        setPlane(.automatic)
+        setPlane(.floor)
     }
 
     // MARK: Selection
@@ -601,7 +601,7 @@ final class ModelingController: CanvasController {
         var next = plane
         if isFirst {
             // Continue on the plane that faces the camera, at the depth of the first block.
-            next.orientation = plane.orientation == .surface ? .automatic : plane.orientation
+            next.orientation = plane.orientation == .surface ? .floor : plane.orientation
             next.update(for: touch.camera)
             next.origin = cell
         }

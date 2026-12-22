@@ -241,7 +241,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
             let newSpread = spread
             if abs(newSpread - touches.lastSpread) > (touches.hasMoved ? 0 : 6) {
                 touches.hasMoved = true
-                if touches.lastSpread > 1 { camera.zoom(by: Float(newSpread / touches.lastSpread), toward: middle, in: bounds.size) }
+                if touches.lastSpread > 1 { camera.zoom(by: Float(newSpread / touches.lastSpread)) }
                 touches.lastSpread = newSpread
             }
         case .turn:
@@ -250,7 +250,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
             guard touches.hasMoved || hypot(delta.x, delta.y) > 6 || abs(newSpread - touches.lastSpread) > 10 else { return }
             touches.hasMoved = true
             camera.orbit(by: delta)
-            if touches.lastSpread > 1 { camera.zoom(by: Float(newSpread / touches.lastSpread), toward: location, in: bounds.size) }
+            if touches.lastSpread > 1 { camera.zoom(by: Float(newSpread / touches.lastSpread)) }
             touches.last = location
             touches.lastSpread = newSpread
         case .pan:
@@ -399,7 +399,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
     }
 
     @objc private func pinch(_ recognizer: UIPinchGestureRecognizer) {
-        camera.zoom(by: Float(recognizer.scale), toward: recognizer.location(in: self), in: bounds.size)
+        camera.zoom(by: Float(recognizer.scale))
         recognizer.scale = 1
     }
 }

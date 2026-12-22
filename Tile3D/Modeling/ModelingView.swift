@@ -111,7 +111,6 @@ struct PlaneBar: View {
 
     private var directions: some View {
         Picker("Direction", selection: Binding { modeling.plane.orientation } set: { modeling.setPlane($0) }) {
-            Text("Auto").tag(WorkPlane.Orientation.automatic)
             Text("Floor").tag(WorkPlane.Orientation.floor)
             Text("Front").tag(WorkPlane.Orientation.front)
             Text("Side").tag(WorkPlane.Orientation.side)
