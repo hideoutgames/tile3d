@@ -33,7 +33,8 @@ struct MeshUniforms {
 struct MeshVaryings {
     float4 position [[position]];
     float3 normal;
-    float2 uv;
+    // Edge pixels must not look past the end of their tile, where the next tile on the sheet begins.
+    float2 uv [[centroid_perspective]];
     float weight;
 };
 

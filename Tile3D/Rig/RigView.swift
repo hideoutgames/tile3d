@@ -169,6 +169,7 @@ private struct WeightsButton: View {
     @State private var isDone = false
 
     var body: some View {
+        let needsWeights = rigging.needsWeights
         Menu {
             Button { rigging.addWeights(.rigid) } label: {
                 Text("Rigid")
@@ -182,10 +183,10 @@ private struct WeightsButton: View {
             Label("Auto Weights", systemImage: isDone ? "checkmark" : "wand.and.sparkles")
                 .contentTransition(.symbolEffect(.replace))
                 .fontWeight(.medium)
-                .foregroundStyle(rigging.hasWeights ? AnyShapeStyle(.primary) : AnyShapeStyle(.white))
+                .foregroundStyle(needsWeights ? AnyShapeStyle(.white) : AnyShapeStyle(.primary))
                 .frame(maxWidth: .infinity)
                 .frame(height: 44)
-                .background(rigging.hasWeights ? AnyShapeStyle(.fill.tertiary) : AnyShapeStyle(.tint), in: .capsule)
+                .background(needsWeights ? AnyShapeStyle(.tint) : AnyShapeStyle(.fill.tertiary), in: .capsule)
                 .contentShape(.capsule)
         }
         .buttonStyle(.plain)

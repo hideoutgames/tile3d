@@ -109,6 +109,18 @@ final class RigController: CanvasController {
     /// Whether any part of the model follows a bone.
     var hasWeights: Bool { editor.project.layers.contains { $0.isVisible && $0.mesh.vertices.contains(where: \.isWeighted) } }
 
+    /// Whether some bone does not move anything yet, for example because it is new.
+    var needsWeights: Bool {
+        var idle = Set(skeleton.bones.map { Int32($0.id) })
+        for layer in editor.project.layers where layer.isVisible {
+            for vertex in layer.mesh.vertices {
+                for slot in 0..<4 where vertex.weights[slot] > 0 { idle.remove(vertex.bones[slot]) }
+                if idle.isEmpty { return false }
+            }
+        }
+        return true
+    }
+
     private func toolChanged() {
         cancelStroke()
         stopTest()
