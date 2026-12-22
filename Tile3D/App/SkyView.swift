@@ -158,7 +158,7 @@ final class SkyScene {
         var camera: OrbitCamera
 
         @MainActor init?(_ project: Project?) {
-            guard let project, let bounds = project.bounds else { return nil }
+            guard let project = project?.merged(), let bounds = project.bounds else { return nil }
             let middle = (bounds.min + bounds.max) / 2
             layers = project.layers
             camera = SkyScene.view

@@ -225,7 +225,7 @@ struct HomeView: View {
 
     private func create(_ new: NewProject) {
         do {
-            let picture = new.project.isEmpty ? nil : new.picture
+            let picture = new.project.isSceneEmpty ? nil : new.picture
             let item = try store.create(new.project, name: new.name, preview: picture?.cgImage.map(PixelImage.init))
             starterPictures[item.id] = picture
             created = item

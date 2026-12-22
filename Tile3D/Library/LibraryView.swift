@@ -41,7 +41,6 @@ struct LibraryView: View {
     @State private var isSearching = false
     @State private var pulled: PulledObject?
     @State private var size = CGSize.zero
-    @State private var failed = false
     @FocusState private var isSearchFocused: Bool
 
     private var saved: [LibraryItem] { matching(shelf.items.map { LibraryItem(source: .saved($0)) }) }
@@ -81,7 +80,6 @@ struct LibraryView: View {
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .overlay { pulledPicture }
         .onAppear { shelf.reload() }
-        .alert("The object can’t be saved.", isPresented: $failed) {}
     }
 
     // MARK: Header
@@ -101,13 +99,13 @@ struct LibraryView: View {
             }
         } else {
             HStack(spacing: 0) {
-                Text("Objects").font(.headline).lineLimit(1).accessibilityAddTraits(.isHeader)
+                Text("Library").font(.headline).lineLimit(1).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 headerButton("Search", "magnifyingglass") {
                     isSearching = true
                     isSearchFocused = true
                 }
-                headerButton("Save Selection", "plus", action: save).disabled(editor.objectToSave == nil)
+                saveButton
             }
         }
     }
@@ -121,8 +119,22 @@ struct LibraryView: View {
             .contentShape(.rect)
     }
 
-    private func save() {
-        do { try editor.saveToLibrary() } catch { failed = true }
+    /// Saves the object that is being edited, or asks when some of its tiles are selected.
+    @ViewBuilder private var saveButton: some View {
+        let object = editor.project.activeObject
+        if editor.modeling.selection.faces.isEmpty {
+            headerButton("Save \(object.name)", "plus") { editor.saveToLibrary(object.id) }.disabled(object.isEmpty)
+        } else {
+            Menu("Save", systemImage: "plus") {
+                Button("Selection", systemImage: "square.dashed") { editor.saveSelectionToLibrary() }
+                Button(object.name, systemImage: "cube") { editor.saveToLibrary(object.id) }
+            }
+            .labelStyle(.iconOnly)
+            .font(.system(size: 15, weight: .semibold))
+            .buttonStyle(.borderless)
+            .frame(width: 38, height: 44)
+            .contentShape(.rect)
+        }
     }
 
     // MARK: Objects
