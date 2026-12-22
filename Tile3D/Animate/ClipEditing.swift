@@ -32,13 +32,13 @@ nonisolated extension Track {
 /// Keys can sit on every frame from 0 to `frameCount`. In a looping clip the last frame is the first one again.
 nonisolated extension Clip {
     static let frameRange = 1...600
-    static let speeds = [4, 6, 8, 10, 12, 15, 24, 30, 60]
+    static let frameRates = [4, 6, 8, 10, 12, 15, 24, 30, 60]
 
     var hasKeys: Bool { !tracks.isEmpty }
 
     /// The frame that shows after some time. Everything starts over at its end, also what would only play once.
     func frame(after seconds: Double) -> Double {
-        let frame = max(seconds, 0) * Double(framesPerSecond), end = Double(max(frameCount, 1))
+        let frame = max(seconds, 0) * rate, end = Double(max(frameCount, 1))
         return frame <= end ? frame : frame.truncatingRemainder(dividingBy: end)
     }
 
@@ -134,25 +134,6 @@ nonisolated extension Clip {
         return Set(ids.map { KeyID(target: $0.target, frame: $0.frame + offset) })
     }
 
-    /// Spreads keys out from one frame, or pulls them together. Returns their new names, or nil when two would meet
-    /// or one would leave the clip.
-    mutating func stretchKeys(_ ids: Set<KeyID>, from anchor: Int, by factor: Double) -> Set<KeyID>? {
-        func moved(_ frame: Int) -> Int { anchor + Int((Double(frame - anchor) * factor).rounded()) }
-        let next = Set(ids.map { KeyID(target: $0.target, frame: moved($0.frame)) })
-        guard next.count == ids.count, next.allSatisfy({ (0...frameCount).contains($0.frame) }) else { return nil }
-        for (target, keys) in Dictionary(grouping: ids, by: \.target) {
-            updateTrack(target) { track in
-                let moving = keys.compactMap { track.key(at: $0.frame) }
-                moving.forEach { track.removeKey(at: $0.frame) }
-                for var key in moving {
-                    key.frame = moved(key.frame)
-                    track.setKey(key)
-                }
-            }
-        }
-        return next
-    }
-
     /// The clip played backward.
     var reversed: Clip {
         var result = self
@@ -178,23 +159,6 @@ nonisolated extension Clip {
                 $0.setPose(pose, at: frame)
             }
         }
-    }
-
-    /// The clip with another length. Keys either spread out with it or stay, and those past the end are dropped.
-    func resized(to length: Int, stretching: Bool) -> Clip {
-        var result = self
-        let end = min(max(length, Self.frameRange.lowerBound), Self.frameRange.upperBound)
-        result.frameCount = end
-        result.tracks = []
-        for track in tracks {
-            result.updateTrack(track.target) { out in
-                for var key in track.keys {
-                    if stretching { key.frame = Int((Double(key.frame) * Double(end) / Double(frameCount)).rounded()) }
-                    if key.frame <= end { out.setKey(key) }
-                }
-            }
-        }
-        return result
     }
 
     /// Repeats the first pose on the last frame, so that a loop has no jump.

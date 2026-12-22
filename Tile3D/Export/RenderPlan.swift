@@ -30,7 +30,7 @@ struct RenderPlan {
     /// The single shot of a picture. Everyone is where they are at this moment in Animate mode, too.
     var still: Shot {
         guard let clip else { return Shot() }
-        let seconds = clipFrame / Double(clip.framesPerSecond)
+        let seconds = clipFrame / clip.rate
         return Shot(frames: Dictionary(uniqueKeysWithValues: clips.map { ($0.key, $0.key == leader ? clipFrame : $0.value.frame(after: seconds)) }))
     }
 

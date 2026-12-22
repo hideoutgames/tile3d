@@ -60,7 +60,7 @@ private func shownPositions(of layer: ModelLayer, in project: Project, clip: Cli
 private func expectSameShape(_ file: any ReadableModel, as project: Project, clip: Clip?, named name: String? = nil, frame: Double, scale: Float = 1,
                              tolerance: Float = 1e-3, sourceLocation: SourceLocation = #_sourceLocation) throws {
     let rest = try file.corners(clip: nil, seconds: 0)
-    let posed = try file.corners(clip: name ?? clip?.name, seconds: frame / Double(clip?.framesPerSecond ?? 1))
+    let posed = try file.corners(clip: name ?? clip?.name, seconds: frame / (clip?.rate ?? 1))
     let factor = file.unitsPerMetre * scale
     for layer in project.layers where layer.isVisible && !layer.mesh.isEmpty {
         let restCorners = try #require(rest[layer.name], sourceLocation: sourceLocation)
@@ -269,6 +269,17 @@ struct ExportTests {
         }
         let file = try format.read(project)
         for frame in 0...24 { try expectSameShape(file, as: project, clip: project.clips[0], frame: Double(frame)) }
+    }
+
+    @Test(arguments: Format.allCases, [0.25, 1.37, 4])
+    fileprivate func speedChangesTheTimesInTheFile(format: Format, speed: Double) throws {
+        var project = Sample.rigged()
+        for clip in project.clips.indices { project.clips[clip].speed = speed }
+        let file = try format.read(project)
+        for frame in stride(from: 0, through: 24, by: 2) { try expectSameShape(file, as: project, clip: project.clips[0], frame: Double(frame)) }
+        // The end of the file is the end of the clip.
+        let last = try file.corners(clip: "Blink", seconds: project.clips[1].duration), later = try file.corners(clip: "Blink", seconds: 99)
+        #expect(last["Arm"]?.map(\.position) == later["Arm"]?.map(\.position))
     }
 
     /// A body with an arm that carries a hand, a hidden shoulder in between and a hat that stays where it is.

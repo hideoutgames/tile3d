@@ -132,7 +132,7 @@ final class ExportController: CanvasController {
         guard clip?.id != lastClipID || animation.time != lastClipFrame else { return }
         (lastClipID, lastClipFrame) = (clip?.id, animation.time)
         isMoving = clip != nil
-        clipFrame = leader.id == editor.project.activeObjectID ? animation.time : clip?.frame(after: animation.sceneTime) ?? 0
+        clipFrame = leader.id == editor.project.activeObjectID ? animation.time : animation.frame(of: leader)
     }
 
     @ObservationIgnored private var lastClipID: UUID?
@@ -238,7 +238,7 @@ final class ExportController: CanvasController {
     func play(at time: Date) {
         let plan = plan, seconds = max(time.timeIntervalSince(startTime), 0)
         if kind == .picture, let clip = plan.clip {
-            clipFrame = (seconds * Double(clip.framesPerSecond)).truncatingRemainder(dividingBy: Double(max(clip.frameCount, 1)))
+            clipFrame = (seconds * clip.rate).truncatingRemainder(dividingBy: Double(max(clip.frameCount, 1)))
         } else {
             let next = Int(seconds * plan.framesPerSecond) % max(plan.count, 1)
             if next != step { step = next }
@@ -247,7 +247,7 @@ final class ExportController: CanvasController {
 
     /// Plays the animation of a picture from the moment that it shows. It stops where the picture should be.
     var playsClip = false {
-        didSet { if playsClip, let clip = plan.clip { startTime = .now - clipFrame / Double(clip.framesPerSecond) } }
+        didSet { if playsClip, let clip = plan.clip { startTime = .now - clipFrame / clip.rate } }
     }
 
     /// Shows what an animation looks like as soon as it is chosen. Without an object it is one of the active object.

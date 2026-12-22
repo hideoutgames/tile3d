@@ -64,7 +64,9 @@ By default every tile follows one bone as a whole, which is `Face.bone`. The mes
 
 `Motion` poses a `Puppet` at every frame of a clip, and `KeyFinder` keeps the few keys that describe the same motion. After that it is a clip like any other. `Skeleton.reach` and `bend` pose limbs that are pulled, and pinned feet are pulled back to where they were.
 
-All objects play at the same time. `AnimationController.sceneTime` counts seconds, and every object finds the frame in the clip that it showed last.
+All objects play at the same time. `AnimationController.sceneTime` counts seconds, and every object finds the frame in the clip that it showed last. `Clip.rate` is how many frames really pass in a second. It includes the speed of the clip, so everything that turns frames into seconds has to use it.
+
+Dragging in the timeline always starts from the clip as it was when the finger came down. `ClipStretching` moves keys in proportion and stops before two of them meet. `RestedDragRecognizer` waits for a finger that rests and then moves, next to the menu of the system, which opens when the finger stays.
 
 ## Export
 

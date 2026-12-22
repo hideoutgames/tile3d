@@ -485,7 +485,7 @@ private struct MomentPicker: View {
     @Bindable var export: ExportController
     let clip: Clip
 
-    private var time: Duration { .seconds(export.clipFrame / Double(clip.framesPerSecond)) }
+    private var time: Duration { .seconds(export.clipFrame / clip.rate) }
 
     var body: some View {
         HStack(spacing: 8) {

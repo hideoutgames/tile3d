@@ -71,17 +71,25 @@ extension KeyTimelineView {
                 context.fill(CGRect(x: x - 0.5, y: layout.middle(of: .ruler) - 2.5, width: 1, height: 5))
             }
         }
-        // The frame that a dragged key is on right now.
-        let moving: Int? = switch drag {
-        case .keys(let anchor, _, let offset): anchor + offset
-        case .stretch(let anchor, let end): end > anchor ? animation.selectedSpan?.upperBound : animation.selectedSpan?.lowerBound
-        default: nil
+        // Where a dragged key or end is right now.
+        switch drag {
+        case .keys(let anchor, _, let offset): drawLabel("\(anchor + offset)", at: anchor + offset, layout)
+        case .stretch(let anchor, let end):
+            guard let label = animation.stretch, let span = animation.selectedSpan else { return }
+            drawLabel(label.text, at: end > anchor ? span.upperBound : span.lowerBound, layout)
+        case .length: drawLabel(animation.stretch?.text ?? "", at: layout.frameCount, layout)
+        default: break
         }
-        guard let moving else { return }
-        let point = CGPoint(x: layout.x(of: moving), y: layout.middle(of: .ruler))
+    }
+
+    /// Takes the place of the numbers below it, and stays away from the soft edges of the ruler.
+    private func drawLabel(_ text: String, at frame: Int, _ layout: TimelineLayout) {
+        let font = UIFont.monospacedDigitSystemFont(ofSize: 11, weight: .semibold)
+        let width = max((text as NSString).size(withAttributes: [.font: font]).width + 14, 32), y = layout.middle(of: .ruler)
+        let x = min(max(layout.x(of: frame), layout.namesWidth + width / 2 + 8), bounds.width - width / 2 - 30)
         UIColor.systemOrange.setFill()
-        UIBezierPath(roundedRect: CGRect(x: point.x - 16, y: point.y - 9, width: 32, height: 18), cornerRadius: 9).fill()
-        draw("\(moving)", at: point, .white, weight: .semibold)
+        UIBezierPath(roundedRect: CGRect(x: x - width / 2, y: y - 9, width: width, height: 18), cornerRadius: 9).fill()
+        draw(text, at: CGPoint(x: x, y: y), .white, weight: .semibold)
     }
 
     private func drawSummary(_ clip: Clip, _ selected: Set<KeyID>, _ layout: TimelineLayout, _ context: CGContext) {
@@ -89,6 +97,11 @@ extension KeyTimelineView {
         let lane = CGRect(x: layout.x(of: 0) - 15, y: y - height / 2, width: layout.x(of: clip.frameCount) - layout.x(of: 0) + 30, height: height)
         UIColor.tertiarySystemFill.setFill()
         UIBezierPath(roundedRect: lane, cornerRadius: height / 2).fill()
+        if animation.clip != nil {
+            (isDraggingLength ? UIColor.systemOrange : .tertiaryLabel).setFill()
+            let x = layout.x(of: clip.frameCount) + TimelineLayout.endOffset
+            UIBezierPath(roundedRect: CGRect(x: x - 2.5, y: y - 8, width: 5, height: 16), cornerRadius: 2.5).fill()
+        }
 
         if let span = animation.selectedSpan { drawSpan(span, at: y, height: height, layout, context) }
         let frames = clip.keyFrames
