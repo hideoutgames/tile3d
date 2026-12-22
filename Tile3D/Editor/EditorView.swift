@@ -8,7 +8,9 @@ struct EditorView: View {
     @State private var showsLibrary = false
     @State private var isSavingTemplate = false
     @State private var templateName = ""
+    @State private var showsOptions = false
     @Environment(\.undoManager) private var undoManager
+    @Environment(\.preferredPencilDoubleTapAction) private var pencilTap
 
     init(document: ProjectDocument) {
         _editor = State(initialValue: Editor(document: document))
@@ -25,22 +27,32 @@ struct EditorView: View {
                 SceneCanvas(editor: editor).ignoresSafeArea()
             }
             if editor.mode == .export, editor.export.tab == .render { PictureFrame(export: editor.export) }
-            modeView
-                .padding(.horizontal, Metrics.margin)
-                .padding(.bottom, Metrics.margin)
-                .padding(.top, isNarrow ? 66 : 8)
-            if !showsFlatSheet { CanvasNavigator(editor: editor).padding(Metrics.margin) }
+            if !editor.hidesTools {
+                Group {
+                    modeView
+                        .padding(.horizontal, Metrics.margin)
+                        .padding(.bottom, Metrics.margin)
+                        .padding(.top, isNarrow ? 66 : 8)
+                    if !showsFlatSheet { CanvasNavigator(editor: editor).padding(Metrics.margin) }
+                }
+                .transition(.opacity)
+            }
         }
         // Naming something must not push the tools around.
         .ignoresSafeArea(.keyboard)
         .overlay(alignment: .top) {
-            if isNarrow { modePicker.padding(.horizontal, 6).glassBar().padding(.top, 8) }
+            if isNarrow, !editor.hidesTools { modePicker.padding(.horizontal, 6).glassBar().padding(.top, 8) }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
-        .overlay(alignment: .top) { DragLabel(text: editor.canvasController?.dragLabel).padding(.top, isNarrow ? 70 : 12) }
+        .overlay(alignment: .top) { CanvasLabel(editor: editor).padding(.top, isNarrow ? 70 : 12) }
         .toolbar { toolbar }
         .toolbarRole(.editor)
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
+        // A document window keeps its bar no matter what, so hiding the tools empties it.
+        .navigationBarBackButtonHidden(editor.hidesTools)
+        .toolbar(removing: editor.hidesTools ? .title : nil)
+        .persistentSystemOverlays(editor.hidesTools ? .hidden : .automatic)
+        .statusBarHidden(editor.hidesTools)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarTitleMenu {
             RenameButton()
@@ -49,10 +61,25 @@ struct EditorView: View {
         .alert("Save as Template", isPresented: $isSavingTemplate) {
             TextField("Name", text: $templateName)
             Button("Cancel", role: .cancel) {}
-            Button("Save") { try? Shelf.templates.save(editor.project, name: templateName) }
+            Button("Save") { saveTemplate() }
         }
         .onChange(of: undoManager, initial: true) { editor.undoManager = undoManager }
-        .background { KeyboardShortcuts(editor: editor) }
+        .focusedSceneValue(\.editor, editor)
+        .onPencilDoubleTap { _ in
+            guard pencilTap != .ignore, pencilTap != .runSystemShortcut else { return }
+            editor.switchEraser()
+        }
+    }
+
+    private func setToolsHidden(_ isHidden: Bool) { withAnimation(.snappy(duration: 0.3)) { editor.hidesTools = isHidden } }
+
+    private func saveTemplate() {
+        do {
+            try Shelf.templates.save(editor.project, name: templateName)
+            editor.notice = Editor.Notice(text: "Saved", symbol: "checkmark")
+        } catch {
+            editor.notice = Editor.Notice(text: "Could Not Save", symbol: "exclamationmark.triangle")
+        }
     }
 
     private var showsFlatSheet: Bool { editor.mode == .pixel && !editor.pixels.paintsOnModel }
@@ -76,6 +103,16 @@ struct EditorView: View {
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        if editor.hidesTools {
+            ToolbarItem(placement: .topBarTrailing) {
+                Button("Show Tools", systemImage: "eye") { setToolsHidden(false) }
+            }
+        } else {
+            tools
+        }
+    }
+
+    @ToolbarContentBuilder private var tools: some ToolbarContent {
         if !isNarrow {
             // The principal place belongs to the document title and its menu.
             ToolbarItem(placement: .secondaryAction) { modePicker }
@@ -93,7 +130,8 @@ struct EditorView: View {
                 Button("Library", systemImage: "shippingbox") { showsLibrary.toggle() }
                     .popover(isPresented: $showsLibrary) { LibraryView(editor: editor) { showsLibrary = false } }
             }
-            if !showsFlatSheet { CanvasMenu(editor: editor) }
+            Button("View", systemImage: "slider.horizontal.3") { showsOptions.toggle() }
+                .popover(isPresented: $showsOptions) { ViewOptions(editor: editor) { setToolsHidden(true) } }
         }
     }
 }
@@ -109,95 +147,37 @@ private struct UndoButtons: View {
     }
 }
 
-/// Grid, light and camera options.
-private struct CanvasMenu: View {
+/// Shows how far a drag has moved something, or what just happened.
+private struct CanvasLabel: View {
     let editor: Editor
-    @Bindable private var settings = CanvasSettings.shared
-    @State private var isShown = false
 
-    var body: some View {
-        Button("View", systemImage: "slider.horizontal.3") { isShown.toggle() }
-            .popover(isPresented: $isShown) {
-                Form {
-                    Section("Grid") {
-                        Toggle("Show Grid", isOn: $settings.showsGrid)
-                        SnapPicker(settings: settings, tileSize: editor.activeSheet?.tileSize ?? editor.project.pixelsPerUnit)
-                        Toggle("Place on Whole Tiles", isOn: $settings.placesOnCells)
-                        Toggle("Mirror", isOn: Bindable(editor.modeling).isMirrored)
-                    }
-                    Section("View") {
-                        Toggle("Shading", isOn: $settings.isLit)
-                        Toggle("Tile Edges", isOn: $settings.showsEdges)
-                        Toggle("Perspective", isOn: Binding { !editor.camera.isOrthographic } set: { editor.camera.isOrthographic = !$0 })
-                        Toggle("Joystick", isOn: $settings.showsJoystick)
-                    }
-                }
-                .frame(width: 330, height: 640)
-                .scrollBounceBehavior(.basedOnSize)
-            }
-    }
-}
-
-private struct SnapPicker: View {
-    @Bindable var settings: CanvasSettings
-    let tileSize: Int
-
-    var body: some View {
-        Toggle("Snap", isOn: Binding { settings.snapPixels > 0 } set: { settings.snapPixels = $0 ? 1 : 0 })
-        if settings.snapPixels > 0 {
-            Stepper(value: $settings.snapPixels, in: 1...max(tileSize, settings.snapPixels)) {
-                LabeledContent("Step", value: "\(settings.snapPixels) px")
-            }
-        }
-    }
-}
-
-/// Shows how far a drag has moved something.
-private struct DragLabel: View {
-    let text: String?
+    private var dragLabel: String? { editor.canvasController?.dragLabel }
+    private var isShown: Bool { dragLabel != nil || editor.notice != nil }
 
     var body: some View {
         ZStack {
-            if let text {
-                Text(text)
-                    .font(.callout.weight(.medium).monospacedDigit())
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 8)
-                    .glassEffect()
-                    .transition(.opacity)
+            if let dragLabel {
+                label { Text(dragLabel).monospacedDigit() }
+            } else if let notice = editor.notice {
+                label { Label { Text(notice.text) } icon: { Image(systemName: notice.symbol) } }
             }
         }
-        .animation(.easeOut(duration: 0.15), value: text == nil)
+        .animation(.easeOut(duration: 0.18), value: isShown)
         .allowsHitTesting(false)
-    }
-}
-
-/// Shortcuts for a connected keyboard.
-private struct KeyboardShortcuts: View {
-    let editor: Editor
-
-    var body: some View {
-        Group {
-            ForEach(Array(EditorMode.allCases.enumerated()), id: \.element) { index, mode in
-                shortcut(mode.title, KeyEquivalent(Character("\(index + 1)"))) { editor.mode = mode }
-            }
-            if editor.mode == .pixel {
-                Button("Delete") { editor.pixels.deleteSelection() }.keyboardShortcut(.delete, modifiers: [])
-                shortcut("Copy", "c") { editor.pixels.copySelection() }
-                shortcut("Paste", "v") { editor.pixels.paste() }
-            }
-            if editor.mode == .model {
-                Button("Delete") { editor.modeling.deleteSelection() }.keyboardShortcut(.delete, modifiers: [])
-                shortcut("Duplicate", "d") { editor.modeling.duplicateSelection() }
-                shortcut("Select All", "a") { editor.modeling.selectAll() }
-            }
-            Button("Focus") { editor.focus() }.keyboardShortcut("f", modifiers: [])
+        .task(id: editor.notice?.id) {
+            guard let notice = editor.notice else { return }
+            AccessibilityNotification.Announcement(String(localized: notice.text)).post()
+            try? await Task.sleep(for: .seconds(1.1))
+            if editor.notice?.id == notice.id { editor.notice = nil }
         }
-        .opacity(0)
-        .accessibilityHidden(true)
     }
 
-    private func shortcut(_ title: LocalizedStringResource, _ key: KeyEquivalent, action: @escaping () -> Void) -> some View {
-        Button(title, action: action).keyboardShortcut(key, modifiers: .command)
+    private func label(@ViewBuilder content: () -> some View) -> some View {
+        content()
+            .font(.callout.weight(.medium))
+            .padding(.horizontal, 16)
+            .frame(height: 38)
+            .glassEffect()
+            .transition(.opacity)
     }
 }

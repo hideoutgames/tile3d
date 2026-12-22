@@ -11,6 +11,7 @@ struct Tile3DApp: App {
             guard context.creationSource == .template else { return ProjectDocument() }
             return ProjectDocument(project: try await templates.choose())
         }
+        .commands { EditorCommands() }
         DocumentGroupLaunchScene("Tile3D") {
             NewDocumentButton("New Model")
             NewDocumentButton("Templates", source: .template)

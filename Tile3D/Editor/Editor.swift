@@ -34,6 +34,9 @@ final class Editor {
     var camera = OrbitCamera()
     var previewCamera = OrbitCamera()
 
+    /// Leaves nothing but the canvas on screen.
+    var hidesTools = false
+
     var activeLayerID: UUID?
     var activeSheetID: UUID?
 
@@ -104,6 +107,15 @@ final class Editor {
         refreshUndoState()
     }
 
+    /// A short message that shows up over the canvas and goes away by itself.
+    struct Notice: Identifiable {
+        let id = UUID()
+        var text: LocalizedStringResource
+        var symbol: String
+    }
+
+    var notice: Notice?
+
     private(set) var canUndo = false
     private(set) var canRedo = false
 
@@ -117,12 +129,14 @@ final class Editor {
     func undo() {
         guard openChange == nil, let undoManager, undoManager.canUndo else { return }
         undoManager.undo()
+        notice = Notice(text: "Undo", symbol: "arrow.uturn.backward")
         refreshUndoState()
     }
 
     func redo() {
         guard openChange == nil, let undoManager, undoManager.canRedo else { return }
         undoManager.redo()
+        notice = Notice(text: "Redo", symbol: "arrow.uturn.forward")
         refreshUndoState()
     }
 
@@ -142,6 +156,24 @@ final class Editor {
         change { body(&$0.layers[index].mesh) }
     }
 
+    /// Goes to the eraser, or back from it to the tool used before.
+    func switchEraser() {
+        switch mode {
+        case .model:
+            let next = modeling.tool == .erase ? modelToolBeforeEraser : .erase
+            modelToolBeforeEraser = modeling.tool
+            modeling.tool = next
+        case .pixel:
+            let next = pixels.tool == .eraser ? pixelToolBeforeEraser : .eraser
+            pixelToolBeforeEraser = pixels.tool
+            pixels.tool = next
+        case .rig, .animate, .export: break
+        }
+    }
+
+    @ObservationIgnored private var modelToolBeforeEraser = ModelTool.tile
+    @ObservationIgnored private var pixelToolBeforeEraser = PixelTool.pencil
+
     // MARK: Canvas
 
     var canvasController: (any CanvasController)? {
@@ -157,6 +189,10 @@ final class Editor {
     func sceneFrame(camera: OrbitCamera, colors: CanvasColors, size: CGSize, isPreview: Bool) -> SceneFrame {
         var frame = SceneFrame(project: project, camera: camera, plane: modeling.plane, isLit: CanvasSettings.shared.isLit, colors: colors)
         if !isPreview { canvasController?.decorate(&frame, size: size) }
+        if hidesTools {
+            frame.overlay = SceneOverlay()
+            frame.edgeOpacity = 0
+        }
         return frame
     }
 
@@ -207,6 +243,8 @@ final class CanvasSettings {
     var showsEdges = CanvasSettings.stored("canvas.edges", true) { didSet { store("canvas.edges", showsEdges) } }
     var showsGrid = CanvasSettings.stored("canvas.grid", true) { didSet { store("canvas.grid", showsGrid) } }
     var showsJoystick = CanvasSettings.stored("canvas.joystick", false) { didSet { store("canvas.joystick", showsJoystick) } }
+    /// One finger draws like the Pencil does, and two fingers turn the view.
+    var drawsWithFinger = CanvasSettings.stored("canvas.fingerDraws", false) { didSet { store("canvas.fingerDraws", drawsWithFinger) } }
     /// Snapping distance in sheet pixels. Zero turns snapping off.
     var snapPixels = CanvasSettings.stored("canvas.snap", 1) { didSet { store("canvas.snap", snapPixels) } }
     /// New tiles land on whole cells instead of snapping steps.

@@ -1,0 +1,59 @@
+import SwiftUI
+
+extension FocusedValues {
+    /// The editor of the window in front.
+    @Entry var editor: Editor?
+}
+
+/// The menu bar and the shortcuts for a connected keyboard.
+struct EditorCommands: Commands {
+    @FocusedValue(\.editor) private var editor
+    @Bindable private var settings = CanvasSettings.shared
+
+    var body: some Commands {
+        CommandGroup(after: .pasteboard) {
+            Section {
+                Button("Duplicate", systemImage: "plus.square.on.square") { editor?.modeling.duplicateSelection() }
+                    .keyboardShortcut("d")
+                    .disabled(editor?.mode != .model)
+                Button("Delete", systemImage: "trash") { editor?.deleteSelection() }
+                    .keyboardShortcut(.delete, modifiers: [])
+                    .disabled(editor?.mode != .model && editor?.mode != .pixel)
+            }
+        }
+        CommandGroup(before: .toolbar) {
+            Section {
+                ForEach(Array(EditorMode.allCases.enumerated()), id: \.element) { index, mode in
+                    Toggle(isOn: Binding { editor?.mode == mode } set: { if $0 { editor?.mode = mode } }) { Text(mode.title) }
+                        .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
+                }
+            }
+            .disabled(editor == nil)
+            Section {
+                Button("Show All", systemImage: "arrow.up.left.and.down.right.magnifyingglass") { editor?.focus() }
+                    .keyboardShortcut("f", modifiers: [])
+                Toggle("Hide Tools", isOn: Binding { editor?.hidesTools ?? false } set: { editor?.hidesTools = $0 })
+                    .keyboardShortcut("\\")
+            }
+            .disabled(editor == nil)
+            Section {
+                Toggle("Grid", isOn: $settings.showsGrid).keyboardShortcut("'")
+                Toggle("Edges", isOn: $settings.showsEdges)
+                Toggle("Light", isOn: $settings.isLit)
+                Toggle("Draw with Finger", isOn: $settings.drawsWithFinger)
+                Toggle("Joystick", isOn: $settings.showsJoystick)
+            }
+        }
+    }
+}
+
+extension Editor {
+    /// Deletes whatever is selected in the current mode.
+    func deleteSelection() {
+        switch mode {
+        case .model: modeling.deleteSelection()
+        case .pixel: pixels.deleteSelection()
+        case .rig, .animate, .export: break
+        }
+    }
+}
