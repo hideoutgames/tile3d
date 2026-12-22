@@ -50,6 +50,7 @@ struct SheetSetup: View {
             controls
         }
         .navigationTitle("From Image")
+        .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             ToolbarItem(placement: .confirmationAction) {
                 Button(role: .confirm) { create(picture) }
