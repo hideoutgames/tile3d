@@ -1,12 +1,28 @@
 import PhotosUI
 import SwiftUI
 
-/// Lets people start from an empty model, a picture of tiles, a finished scene or something they saved themselves.
+/// What the template chooser hands over.
+struct NewProject {
+    var project: Project
+    var name: String
+    /// Shown until the project has a picture of its own.
+    var picture: UIImage?
+}
+
+/// Lets people start from an empty project, a picture of tiles, a finished scene or something they saved themselves.
 struct TemplatePicker: View {
-    let choose: (Project?) -> Void
+    /// Called with the choice, right before the picker closes itself. Closing it without a choice calls nothing.
+    let choose: (NewProject) -> Void
     @State private var shelf = Shelf.templates
-    @State private var path: [SheetPicture] = []
+    @State private var path: [SheetPicture]
+    @State private var failed = false
     @Environment(\.dismiss) private var dismiss
+
+    /// Starts with the setup of a sheet when there is a picture already.
+    init(picture: SheetPicture? = nil, choose: @escaping (NewProject) -> Void) {
+        self.choose = choose
+        _path = State(initialValue: picture.map { [$0] } ?? [])
+    }
 
     var body: some View {
         NavigationStack(path: $path) {
@@ -16,7 +32,7 @@ struct TemplatePicker: View {
                         ForEach(BuiltInTemplate.allCases) { template in
                             card(String(localized: template.title)) {
                                 ModelPictureView(key: "template.\(template.rawValue)") { template.sample }
-                            } action: { finish(template.project) }
+                            } action: { finish(template.project, name: template == .empty ? String(localized: "Untitled") : String(localized: template.title)) }
                         }
                         ImageCard { path = [$0] }
                     }
@@ -24,13 +40,13 @@ struct TemplatePicker: View {
                         ForEach(StarterScene.allCases) { scene in
                             card(String(localized: scene.title)) {
                                 ModelPictureView(key: "scene.\(scene.rawValue)") { scene.open() }
-                            } action: { finish(scene.open()) }
+                            } action: { finish(scene.open(), name: String(localized: scene.title), picture: ModelPicture.known("scene.\(scene.rawValue)")) }
                         }
                     }
                     if !shelf.items.isEmpty {
                         section("My Templates", minimum: 190) {
                             ForEach(shelf.items) { item in
-                                card(item.name) { SavedPicture(image: shelf.preview(of: item)) } action: { finish(try? shelf.open(item)) }
+                                card(item.name) { SavedPicture(image: shelf.preview(of: item)) } action: { finish(try? shelf.open(item), name: item.name, picture: shelf.preview(of: item)) }
                                     .shelfMenu(item, in: shelf)
                             }
                         }
@@ -38,16 +54,17 @@ struct TemplatePicker: View {
                 }
                 .padding(28)
             }
-            .navigationTitle("Templates")
+            .navigationTitle("New Project")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { finish(nil) } }
+                ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
             }
             .navigationDestination(for: SheetPicture.self) { picture in
-                SheetSetup(picture: picture) { finish($0) }
+                SheetSetup(picture: picture) { finish($0.project(), name: $0.name) }
             }
         }
         .presentationSizing(.page)
+        .alert("The template can’t be opened.", isPresented: $failed) {}
         .onAppear { shelf.reload() }
     }
 
@@ -66,8 +83,9 @@ struct TemplatePicker: View {
             .accessibilityLabel(name)
     }
 
-    private func finish(_ project: Project?) {
-        choose(project)
+    private func finish(_ project: Project?, name: String, picture: UIImage? = nil) {
+        guard let project else { return failed = true }
+        choose(NewProject(project: project, name: name, picture: picture))
         dismiss()
     }
 }

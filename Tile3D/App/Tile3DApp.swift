@@ -21,7 +21,7 @@ struct Tile3DApp: App {
             NewDocumentButton("New Model")
             NewDocumentButton("Templates", source: .template)
                 .sheet(isPresented: $templates.isChoosing, onDismiss: { templates.finish(with: nil) }) {
-                    TemplatePicker { templates.finish(with: $0) }
+                    TemplatePicker { templates.finish(with: $0.project) }
                 }
         } background: {
             Backdrop()

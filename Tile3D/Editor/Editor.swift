@@ -41,6 +41,8 @@ final class Editor {
     var activeSheetID: UUID?
     /// A library object that is being dragged over the canvas.
     var placing: PlacingPreview?
+    /// Where the canvas is in the window.
+    @ObservationIgnored var canvasFrame = CGRect.zero
 
     private(set) var modeling: ModelingController!
     private(set) var pixels: PixelController!

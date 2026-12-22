@@ -74,10 +74,9 @@ extension Renderer {
 
     /// A small picture of a whole project, or of its first sheet when there is no model yet.
     static func thumbnail(of project: Project, size: Int = 512) -> PixelImage? {
-        guard let bounds = project.bounds else { return project.sheets.first.map(\.composite) }
+        guard project.bounds != nil else { return project.sheets.first.map(\.composite) }
         var camera = OrbitCamera()
-        camera.frame(bounds)
-        camera.distance = max(simd_distance(bounds.min, bounds.max) / 2, 0.5) / sin(OrbitCamera.fieldOfView / 2) * 1.05
+        camera.fit(project, space: 0.92)
         let frame = SceneFrame(project: project, camera: camera, plane: WorkPlane(), colors: CanvasColors(.current))
         return pictures?.picture(of: frame, width: size, height: size)
     }

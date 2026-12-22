@@ -6,6 +6,8 @@ import simd
 enum ModelPicture {
     private static var pictures: [String: UIImage] = [:]
 
+    static func known(_ key: String) -> UIImage? { pictures[key] }
+
     /// Gives other work a turn before it draws, so that a sheet full of cards opens without a hitch.
     static func image(_ key: String, project: () -> Project?) async -> UIImage? {
         if let known = pictures[key] { return known }
