@@ -94,56 +94,38 @@ nonisolated struct LightUniforms: Equatable {
     }
 }
 
-/// Shadows and darkened corners. They are drawn again only when something they depend on has changed.
-final class LightMaps {
-    /// Everything that decides where solid things are.
-    struct SceneKey: Equatable {
-        struct Part: Equatable {
-            var mesh: Revision
-            var matrix: simd_float4x4
-        }
-        var parts: [Part]
-        var joints: [simd_float4x4]
-        var sheets: [[AnyHashable]]
-        var light: LightUniforms
+/// Everything that decides where solid things are and how light falls on them.
+struct SolidKey: Equatable {
+    struct Part: Equatable {
+        var mesh: Revision
+        var matrix: simd_float4x4
     }
+    var parts: [Part]
+    var joints: [simd_float4x4]
+    var sheets: [[AnyHashable]]
+    var light: LightUniforms
+}
 
-    private struct ViewKey: Equatable {
-        var scene: SceneKey
-        var camera: OrbitCamera
-        var window: SceneWindow
-        var width: Int
-        var height: Int
-        var showsGround: Bool
-    }
+typealias DrawModel = (MTLRenderCommandEncoder) -> Void
 
+/// What the sun sees, and what is close to the ground. Drawn again only when something has moved or changed.
+final class ShadowMaps {
     private let pipelines: RenderPipelines
     private(set) var shadow: MTLTexture
     private(set) var contact: MTLTexture
-    private(set) var occlusion: MTLTexture
-    private(set) var depth: MTLTexture
-    private(set) var normals: MTLTexture
-    private var roughOcclusion: MTLTexture?
     private var contactDepth: MTLTexture?
     private var contactSpare: MTLTexture?
-    private var sceneKey: SceneKey?
-    private var viewKey: ViewKey?
+    private var key: SolidKey?
 
     init?(_ pipelines: RenderPipelines) {
         self.pipelines = pipelines
         guard let shadow = pipelines.texture(RenderPipelines.depthFormat, width: 1, height: 1),
-              let contact = pipelines.texture(RenderPipelines.contactFormat, width: 1, height: 1),
-              let occlusion = pipelines.texture(RenderPipelines.occlusionFormat, width: 1, height: 1),
-              let depth = pipelines.texture(RenderPipelines.depthFormat, width: 1, height: 1),
-              let normals = pipelines.texture(RenderPipelines.normalFormat, width: 1, height: 1) else { return nil }
-        (self.shadow, self.contact, self.occlusion, self.depth, self.normals) = (shadow, contact, occlusion, depth, normals)
+              let contact = pipelines.texture(RenderPipelines.contactFormat, width: 1, height: 1) else { return nil }
+        (self.shadow, self.contact) = (shadow, contact)
     }
 
-    typealias DrawModel = (MTLRenderCommandEncoder) -> Void
-
-    /// Draws what the sun sees, and what is close to the ground.
-    func updateShadows(for key: SceneKey, height: Float, commands: MTLCommandBuffer, drawModel: DrawModel) {
-        guard key != sceneKey else { return }
+    func update(for key: SolidKey, height: Float, commands: MTLCommandBuffer, drawModel: DrawModel) {
+        guard key != self.key else { return }
         let size = LightUniforms.shadowSize, contactSize = LightUniforms.contactSize
         if shadow.width != size {
             guard let shadow = pipelines.texture(RenderPipelines.depthFormat, width: size, height: size),
@@ -153,9 +135,9 @@ final class LightMaps {
             contactDepth = pipelines.texture(RenderPipelines.depthFormat, width: contactSize, height: contactSize, usage: .renderTarget)
         }
         guard let contactSpare, let contactDepth else { return }
-        sceneKey = key
+        self.key = key
 
-        if let encoder = encoder(depth: shadow, storesDepth: true, commands) {
+        if let encoder = commands.encoder(depth: shadow, storesDepth: true) {
             encoder.setRenderPipelineState(pipelines.shadow)
             encoder.setDepthStencilState(pipelines.depthWrite)
             encoder.setDepthClipMode(.clamp)
@@ -164,7 +146,7 @@ final class LightMaps {
             drawModel(encoder)
             encoder.endEncoding()
         }
-        if let encoder = encoder(contact, depth: contactDepth, commands) {
+        if let encoder = commands.encoder(contact, depth: contactDepth) {
             encoder.setRenderPipelineState(pipelines.contact)
             encoder.setDepthStencilState(pipelines.depthWrite)
             encoder.setDepthClipMode(.clamp)
@@ -176,7 +158,7 @@ final class LightMaps {
             encoder.endEncoding()
         }
         for (source, target, step) in [(contact, contactSpare, SIMD4<Float>(1, 0, 0, 0)), (contactSpare, contact, SIMD4<Float>(0, 1, 0, 0))] {
-            guard let encoder = encoder(target, commands) else { continue }
+            guard let encoder = commands.encoder(target) else { continue }
             var step = step
             encoder.setRenderPipelineState(pipelines.blur)
             encoder.setFragmentBytes(&step, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
@@ -185,26 +167,62 @@ final class LightMaps {
             encoder.endEncoding()
         }
     }
+}
 
-    /// Finds out how open every visible place is. The image can be smaller than the picture it is for.
-    func updateOcclusion(
-        for scene: SceneKey, camera: OrbitCamera, window: SceneWindow, width: Int, height: Int, uniforms: inout SceneUniforms, showsGround: Bool,
+/// How open every visible place is and how much sun it gets, for one view. The map can be smaller than the image it is for.
+final class OcclusionMap {
+    private struct Key: Equatable {
+        var solid: SolidKey
+        var camera: OrbitCamera
+        var window: SceneWindow
+        var width: Int
+        var height: Int
+        var showsGround: Bool
+    }
+
+    private let pipelines: RenderPipelines
+    private(set) var openness: MTLTexture
+    private(set) var depth: MTLTexture
+    private(set) var normals: MTLTexture
+    private var rough: MTLTexture
+    private var key: Key?
+
+    init?(_ pipelines: RenderPipelines) {
+        self.pipelines = pipelines
+        guard let textures = Self.textures(pipelines, width: 1, height: 1) else { return nil }
+        (openness, rough, depth, normals) = textures
+    }
+
+    private static func textures(_ pipelines: RenderPipelines, width: Int, height: Int) -> (MTLTexture, MTLTexture, MTLTexture, MTLTexture)? {
+        guard let openness = pipelines.texture(RenderPipelines.occlusionFormat, width: width, height: height),
+              let rough = pipelines.texture(RenderPipelines.occlusionFormat, width: width, height: height),
+              let depth = pipelines.texture(RenderPipelines.depthFormat, width: width, height: height),
+              let normals = pipelines.texture(RenderPipelines.normalFormat, width: width, height: height) else { return nil }
+        return (openness, rough, depth, normals)
+    }
+
+    /// Gives back the memory that a very large picture needed.
+    func shrink() {
+        guard openness.width * openness.height > 4_000_000, let textures = Self.textures(pipelines, width: 1, height: 1) else { return }
+        (openness, rough, depth, normals) = textures
+        key = nil
+    }
+
+    func update(
+        for solid: SolidKey, camera: OrbitCamera, window: SceneWindow, uniforms: inout SceneUniforms, shadow: MTLTexture, showsGround: Bool,
         commands: MTLCommandBuffer, drawModel: DrawModel
     ) {
-        let key = ViewKey(scene: scene, camera: camera, window: window, width: width, height: height, showsGround: showsGround)
-        guard key != viewKey else { return }
-        if occlusion.width != width || occlusion.height != height || roughOcclusion == nil {
-            guard let occlusion = pipelines.texture(RenderPipelines.occlusionFormat, width: width, height: height),
-                  let rough = pipelines.texture(RenderPipelines.occlusionFormat, width: width, height: height),
-                  let depth = pipelines.texture(RenderPipelines.depthFormat, width: width, height: height),
-                  let normals = pipelines.texture(RenderPipelines.normalFormat, width: width, height: height) else { return }
-            (self.occlusion, roughOcclusion, self.depth, self.normals) = (occlusion, rough, depth, normals)
+        let width = Int(uniforms.viewport.x), height = Int(uniforms.viewport.y)
+        let key = Key(solid: solid, camera: camera, window: window, width: width, height: height, showsGround: showsGround)
+        guard key != self.key else { return }
+        if openness.width != width || openness.height != height {
+            guard let textures = Self.textures(pipelines, width: width, height: height) else { return }
+            (openness, rough, depth, normals) = textures
         }
-        guard let roughOcclusion else { return }
-        viewKey = key
+        self.key = key
 
         var view = uniforms.view, light = uniforms.light
-        if let encoder = encoder(normals, depth: depth, storesDepth: true, commands) {
+        if let encoder = commands.encoder(normals, depth: depth, storesDepth: true) {
             encoder.setRenderPipelineState(pipelines.surface)
             encoder.setDepthStencilState(pipelines.depthWrite)
             encoder.setFrontFacing(.counterClockwise)
@@ -217,7 +235,7 @@ final class LightMaps {
             }
             encoder.endEncoding()
         }
-        if let encoder = encoder(roughOcclusion, commands) {
+        if let encoder = commands.encoder(rough) {
             encoder.setRenderPipelineState(pipelines.occlusion)
             encoder.setFragmentBytes(&view, length: MemoryLayout<ViewUniforms>.stride, index: 0)
             encoder.setFragmentBytes(&light, length: MemoryLayout<LightUniforms>.stride, index: 1)
@@ -225,16 +243,19 @@ final class LightMaps {
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             encoder.endEncoding()
         }
-        if let encoder = encoder(occlusion, commands) {
+        if let encoder = commands.encoder(openness) {
             encoder.setRenderPipelineState(pipelines.smooth)
             encoder.setFragmentBytes(&view, length: MemoryLayout<ViewUniforms>.stride, index: 0)
-            encoder.setFragmentTextures([roughOcclusion, depth, normals], range: 0..<3)
+            encoder.setFragmentTextures([rough, depth, normals], range: 0..<3)
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
             encoder.endEncoding()
         }
     }
+}
 
-    private func encoder(_ color: MTLTexture? = nil, depth: MTLTexture? = nil, storesDepth: Bool = false, _ commands: MTLCommandBuffer) -> MTLRenderCommandEncoder? {
+private extension MTLCommandBuffer {
+    /// Begins a pass that starts out empty.
+    func encoder(_ color: MTLTexture? = nil, depth: MTLTexture? = nil, storesDepth: Bool = false) -> MTLRenderCommandEncoder? {
         let pass = MTLRenderPassDescriptor()
         if let color {
             pass.colorAttachments[0].texture = color
@@ -248,6 +269,6 @@ final class LightMaps {
             pass.depthAttachment.clearDepth = 1
             pass.depthAttachment.storeAction = storesDepth ? .store : .dontCare
         }
-        return commands.makeRenderCommandEncoder(descriptor: pass)
+        return makeRenderCommandEncoder(descriptor: pass)
     }
 }

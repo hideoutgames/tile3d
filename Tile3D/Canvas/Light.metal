@@ -183,6 +183,7 @@ fragment float4 groundSurfaceFragment(GroundVaryings in [[stage_in]]) { return f
 fragment float4 groundFragment(GroundVaryings in [[stage_in]],
                                constant Uniforms &uniforms [[buffer(1)]],
                                constant float4 &tone [[buffer(2)]],
+                               constant float &fade [[buffer(4)]],
                                texture2d<float> occlusionMap [[texture(2)]],
                                depth2d<float> depthMap [[texture(3)]],
                                texture2d<float> normalMap [[texture(4)]],
@@ -208,6 +209,11 @@ fragment float4 groundFragment(GroundVaryings in [[stage_in]],
     float3 full = daylight(float3(0, 1, 0), uniforms.light, 1, 1);
     float3 now = withTones(daylight(float3(0, 1, 0), uniforms.light, open, sum.y), uniforms.tones);
     float edge = 1 - smoothstep(0.8, 1.0, length(offset));
+    // Pictures without a background must not cut a shadow off at their edge.
+    if (fade > 0) {
+        float2 inside = min(in.position.xy, uniforms.viewport - in.position.xy) / (uniforms.viewport * fade);
+        edge *= smoothstep(0.0, 1.0, min(inside.x, inside.y));
+    }
     float dark = saturate(1 - now.y / full.y) * edge * tone.a * uniforms.lighting;
     return float4(tone.rgb, 1) * dark;
 }
@@ -247,9 +253,23 @@ fragment float4 backdropFragment(FullscreenVaryings in [[stage_in]], constant Un
     return float4(color + dither(in.position.xy), 1);
 }
 
-/// A plain gradient for pictures, from the first color at the top to the last at the bottom.
-fragment float4 gradientFragment(FullscreenVaryings in [[stage_in]], constant float4 *colors [[buffer(0)]], constant float4 &area [[buffer(1)]]) {
-    float share = saturate((in.position.y - area.x) / area.y);
-    float4 color = mix(colors[0], colors[1], share);
-    return float4(color.rgb + dither(in.position.xy), 1) * color.a;
+struct GradientUniforms {
+    float4 top;
+    float4 bottom;
+    float height;
+    /// Draws this many flat tones with a pattern in between when above zero.
+    float tones;
+};
+
+/// A plain gradient for pictures.
+fragment float4 gradientFragment(FullscreenVaryings in [[stage_in]], constant GradientUniforms &gradient [[buffer(0)]]) {
+    float share = in.position.y / gradient.height, noise = dither(in.position.xy);
+    if (gradient.tones > 0) {
+        constexpr float pattern[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+        uint2 cell = uint2(in.position.xy) & 3;
+        share = saturate(floor(share * gradient.tones + (pattern[cell.y * 4 + cell.x] + 0.5) / 16) / gradient.tones);
+        noise = 0;
+    }
+    float4 color = mix(gradient.top, gradient.bottom, share);
+    return float4(color.rgb + noise * (any(gradient.top != gradient.bottom) ? 1 : 0), 1) * color.a;
 }

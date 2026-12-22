@@ -10,7 +10,7 @@ final class RenderPipelines {
     static let normalFormat = MTLPixelFormat.rgb10a2Unorm
     static let occlusionFormat = MTLPixelFormat.rg8Unorm
     static let contactFormat = MTLPixelFormat.r8Unorm
-    static let distanceFormat = MTLPixelFormat.rg16Float
+    static let distanceFormat = MTLPixelFormat.rgba16Float
 
     let device: MTLDevice
 

@@ -301,6 +301,9 @@ struct LookPictures {
                 try Look.save(Look.canvas(frame), "\(name)\(dark ? "-dark" : "")")
             }
         }
+        for (name, project) in [("cube", Look.cube()), ("castle", Look.castle()), ("garden", Look.garden())] {
+            try Look.save(#require(Renderer.thumbnail(of: project)), "thumbnail-\(name)")
+        }
         var empty = Look.frame(.starter(), OrbitCamera())
         empty.camera.frame((SIMD3(-2, 0, -2), SIMD3(2, 1, 2)))
         empty.overlay.showsGrid = true
@@ -369,6 +372,41 @@ struct LookPictures {
         // The controller answers a new canvas size a moment later.
         try await Task.sleep(for: .milliseconds(600))
         try save(figure, "animate")
+    }
+
+    @Test func renders() async throws {
+        let size = CGSize(width: 1210, height: 834), area = CGRect(x: 60, y: 110, width: 660, height: 660)
+        func save(_ project: Project, _ name: String, kind: ExportKind = .picture, dark: Bool = false, _ change: (inout RenderSettings) -> Void) async throws {
+            let editor = Editor(document: ProjectDocument(project: project)), saved = RenderSettings.saved
+            defer { saved.save() }
+            editor.mode = .export
+            editor.export.render = RenderSettings()
+            change(&editor.export.render)
+            editor.export.kind = kind
+            editor.export.place(area, in: size)
+            try await Task.sleep(for: .milliseconds(450))
+            try Look.save(Look.canvas(editor.sceneFrame(camera: editor.camera, colors: Look.colors(dark: dark), size: size, isPreview: false)), "render-\(name)")
+            editor.export.start(named: name)
+            while editor.export.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+            guard let url = editor.export.sharedFile?.url, let folder = Look.folder else { return }
+            let target = folder.appending(path: "file-\(name).\(url.pathExtension)")
+            try? FileManager.default.removeItem(at: target)
+            try FileManager.default.copyItem(at: url, to: target)
+        }
+        try await save(Look.castle(), "plain") { $0.background = .none }
+        try await save(Look.castle(), "outline") { $0.hasOutline = true; $0.background = .gradient; $0.sunYaw = 0.9; $0.sunPitch = 0.5 }
+        try await save(Look.castle(), "sticker", dark: true) { $0.hasOutline = true; $0.outlineColor = .white; $0.outlineWidth = 0.015; $0.background = .color; $0.plainColor = RGBA(r: 255, g: 170, b: 120, a: 255) }
+        try await save(Look.castle(), "pixels") { $0.isPixelated = true; $0.pixelCount = 128; $0.background = .none }
+        try await save(Look.castle(), "pixels-outline") { $0.isPixelated = true; $0.pixelCount = 96; $0.hasOutline = true; $0.background = .gradient }
+        try await save(Look.garden(), "garden") { $0.hasOutline = true; $0.background = .none }
+        try await save(Look.garden(), "garden-pixels") { $0.isPixelated = true; $0.pixelCount = 160; $0.background = .none }
+        try await save(Look.castle(), "sprites", kind: .sprites) { $0.isPixelated = true; $0.hasOutline = true; $0.spriteSide = 64 }
+        try await save(Look.castle(), "turn", kind: .video) { $0.videoFormat = .gif; $0.turnSeconds = 2; $0.background = .gradient }
+        try await save(Look.castle(), "turn-pixels", kind: .video) { $0.videoFormat = .gif; $0.turnSeconds = 2; $0.isPixelated = true; $0.hasOutline = true; $0.background = .none }
+        guard let keep else { return }
+        let figure = try Look.project(at: keep.appending(path: "Figure Walk.tile3d"))
+        try await save(figure, "walk", kind: .sprites) { $0.isPixelated = true; $0.hasOutline = true; $0.spriteSide = 48 }
+        try await save(figure, "figure") { $0.isPixelated = true; $0.pixelCount = 64; $0.hasOutline = true }
     }
 
     @Test func grids() throws {

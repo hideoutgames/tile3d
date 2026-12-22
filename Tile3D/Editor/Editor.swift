@@ -156,6 +156,7 @@ final class Editor {
 
     func sceneFrame(camera: OrbitCamera, colors: CanvasColors, size: CGSize, isPreview: Bool) -> SceneFrame {
         var frame = SceneFrame(project: project, camera: camera, plane: modeling.plane, isLit: CanvasSettings.shared.isLit, colors: colors)
+        frame.light.castsShadows = CanvasSettings.shared.showsShadows
         if !isPreview { canvasController?.decorate(&frame, size: size) }
         return frame
     }
@@ -204,6 +205,7 @@ final class CanvasSettings {
     static let shared = CanvasSettings()
 
     var isLit = CanvasSettings.stored("canvas.lit", true) { didSet { store("canvas.lit", isLit) } }
+    var showsShadows = CanvasSettings.stored("canvas.shadows", true) { didSet { store("canvas.shadows", showsShadows) } }
     var showsEdges = CanvasSettings.stored("canvas.edges", true) { didSet { store("canvas.edges", showsEdges) } }
     var showsGrid = CanvasSettings.stored("canvas.grid", true) { didSet { store("canvas.grid", showsGrid) } }
     var showsJoystick = CanvasSettings.stored("canvas.joystick", false) { didSet { store("canvas.joystick", showsJoystick) } }

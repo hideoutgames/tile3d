@@ -226,6 +226,12 @@ struct SolidFragment {
     uint mask [[sample_mask]];
 };
 
+/// The edges of painted holes cover only some samples of a pixel, the same as the edges of the model.
+static uint coverage(float alpha) {
+    constexpr uint masks[5] = { 0x0, 0x1, 0x9, 0xD, 0xF };
+    return masks[int(saturate(alpha) * 4 + 0.5)];
+}
+
 fragment SolidFragment meshFragment(MeshVaryings in [[stage_in]],
                                     bool front [[front_facing]],
                                     constant Uniforms &uniforms [[buffer(1)]],
@@ -245,13 +251,7 @@ fragment SolidFragment meshFragment(MeshVaryings in [[stage_in]],
         open = readOcclusion(in.position.xy, in.place, normal, uniforms, occlusionView, occlusionMap, depthMap, normalMap);
     }
     color = withEdges(shaded(color, normal, front, open, uniforms, mesh), in, mesh);
-
-    // The edges of painted holes cover only some samples of a pixel, the same as the edges of the model.
-    constexpr uint masks[5] = { 0x0, 0x1, 0x9, 0xD, 0xF };
-    SolidFragment out;
-    out.color = float4(color, 1) * mesh.opacity;
-    out.mask = masks[int(saturate(texel.a) * 4 + 0.5)];
-    return out;
+    return { float4(color, 1) * mesh.opacity, coverage(texel.a) };
 }
 
 /// Pixels that let light through. They come after everything solid, from back to front.
@@ -271,11 +271,12 @@ fragment float4 glassFragment(MeshVaryings in [[stage_in]],
 }
 
 /// Fills in the depth of see through objects, so that only their outer side shows.
-fragment float4 depthFragment(MeshVaryings in [[stage_in]],
-                              constant MeshUniforms &mesh [[buffer(2)]],
-                              texture2d<float> sheet [[texture(0)]]) {
-    if (sampleTile(sheet, in.uv, in.area, mesh.lastLevel).a < 0.125) discard_fragment();
-    return 0;
+fragment SolidFragment depthFragment(MeshVaryings in [[stage_in]],
+                                     constant MeshUniforms &mesh [[buffer(2)]],
+                                     texture2d<float> sheet [[texture(0)]]) {
+    float alpha = sampleTile(sheet, in.uv, in.area, mesh.lastLevel).a;
+    if (alpha < 0.125) discard_fragment();
+    return { float4(0), coverage(alpha) };
 }
 
 // MARK: Maps that light needs

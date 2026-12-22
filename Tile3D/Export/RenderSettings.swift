@@ -1,0 +1,189 @@
+import CoreGraphics
+import Foundation
+
+/// What the Export mode makes.
+enum ExportKind: String, CaseIterable, Identifiable {
+    case model, picture, video, sprites
+
+    var id: Self { self }
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .model: "Model"
+        case .picture: "Picture"
+        case .video: "Video"
+        case .sprites: "Sprites"
+        }
+    }
+}
+
+nonisolated enum PictureShape: String, CaseIterable, Identifiable, Codable, Sendable {
+    case square, tall, landscape, wide, portrait
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .square: "1:1"
+        case .tall: "4:5"
+        case .landscape: "4:3"
+        case .wide: "16:9"
+        case .portrait: "9:16"
+        }
+    }
+
+    /// Width divided by height.
+    var aspect: CGFloat {
+        switch self {
+        case .square: 1
+        case .tall: 4 / 5
+        case .landscape: 4 / 3
+        case .wide: 16 / 9
+        case .portrait: 9 / 16
+        }
+    }
+
+    /// Both sides are even, because videos ask for that.
+    func size(longSide: Int) -> PixelSize {
+        func even(_ value: CGFloat) -> Int { max(Int((value / 2).rounded()) * 2, 2) }
+        let long = CGFloat(longSide)
+        return aspect >= 1 ? PixelSize(width: even(long), height: even(long / aspect)) : PixelSize(width: even(long * aspect), height: even(long))
+    }
+
+    func size(shortSide: Int) -> PixelSize { size(longSide: Int((CGFloat(shortSide) * max(aspect, 1 / aspect)).rounded())) }
+}
+
+nonisolated struct PixelSize: Equatable, Hashable, Sendable {
+    var width: Int
+    var height: Int
+
+    var title: String { "\(width) x \(height)" }
+}
+
+nonisolated enum VideoFormat: String, CaseIterable, Identifiable, Codable, Sendable {
+    case mp4, gif
+
+    var id: Self { self }
+    var title: String { self == .mp4 ? "MP4" : "GIF" }
+}
+
+nonisolated enum BackgroundKind: String, CaseIterable, Identifiable, Codable, Sendable {
+    case none, color, gradient
+
+    var id: Self { self }
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .none: "None"
+        case .color: "Color"
+        case .gradient: "Gradient"
+        }
+    }
+}
+
+/// How renders look and how large they are. The same for every project, so that a series of pictures matches.
+nonisolated struct RenderSettings: Codable, Equatable, Sendable {
+    var isLit = true
+    /// Where the sun stands, seen from the camera. Zero is behind the viewer, and positive angles are to the right.
+    var sunYaw: Float = -1.09
+    var sunPitch: Float = 0.88
+    var hasShadow = true
+
+    var isPixelated = false
+    /// Hard pixels along the longer side.
+    var pixelCount = 128
+
+    var hasOutline = false
+    var outlineColor = RGBA(r: 38, g: 34, b: 56, a: 255)
+    /// A share of the longer side.
+    var outlineWidth: Float = 0.006
+
+    var background = BackgroundKind.gradient
+    var plainColor = RGBA.white
+    var topColor = RGBA(r: 190, g: 220, b: 255, a: 255)
+    var bottomColor = RGBA(r: 250, g: 240, b: 225, a: 255)
+
+    var shape = PictureShape.square
+    var pictureSide = 2048
+    var videoSide = 1080
+    var gifSide = 480
+    var videoFormat = VideoFormat.mp4
+    /// Seconds for one full turn.
+    var turnSeconds = 4
+    var directions = 8
+    var spriteFrames = 8
+    var spriteSide = 64
+
+    static let pictureSides = [1024, 2048, 4096, 8192]
+    static let videoSides = [720, 1080, 2160]
+    static let gifSides = [240, 320, 480, 640]
+    static let turnLengths = [2, 3, 4, 6, 8, 12]
+    static let directionCounts = [1, 4, 8, 16]
+    static let frameCounts = [1, 2, 4, 6, 8, 12, 16, 24]
+    static let spriteSides = [16, 24, 32, 48, 64, 96, 128, 256, 512]
+
+    // MARK: Storage
+
+    private static let key = "export.render"
+
+    static var saved: RenderSettings {
+        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(RenderSettings.self, from: $0) } ?? RenderSettings()
+    }
+
+    func save() { UserDefaults.standard.set(try? JSONEncoder().encode(self), forKey: Self.key) }
+}
+
+// MARK: Models
+
+nonisolated enum ModelFormat: String, CaseIterable, Identifiable, Codable, Sendable {
+    case glb, fbx
+
+    var id: Self { self }
+    var title: String { rawValue.uppercased() }
+}
+
+/// An app that opens models, and what it opens best.
+nonisolated enum ModelDestination: String, CaseIterable, Identifiable, Codable, Sendable {
+    case blender, godot, unity, unreal, haptic
+
+    var id: Self { self }
+
+    var title: String {
+        switch self {
+        case .blender: "Blender"
+        case .godot: "Godot"
+        case .unity: "Unity"
+        case .unreal: "Unreal Engine"
+        case .haptic: "Haptic"
+        }
+    }
+
+    /// Unity and Unreal Engine read rigs and animations from FBX without any extra package. The others prefer glTF,
+    /// which also tells them to keep pixels sharp.
+    var settings: ModelSettings {
+        switch self {
+        case .blender, .godot, .haptic: ModelSettings(format: .glb)
+        case .unity, .unreal: ModelSettings(format: .fbx)
+        }
+    }
+}
+
+nonisolated struct ModelSettings: Codable, Equatable, Sendable {
+    var format: ModelFormat
+    var includesRig = true
+    var includesAnimations = true
+    /// Both sides show, the same as on the canvas.
+    var isDoubleSided = true
+    var isUnlit = false
+    var scale: Float = 1
+
+    var options: ExportOptions {
+        var options = ExportOptions()
+        options.includesRig = includesRig
+        options.includesAnimations = includesAnimations
+        options.isDoubleSided = isDoubleSided
+        options.isUnlit = isUnlit
+        options.scale = scale
+        return options
+    }
+}

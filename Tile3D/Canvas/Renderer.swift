@@ -57,7 +57,13 @@ final class Renderer {
     let pipelines: RenderPipelines
     var device: MTLDevice { pipelines.device }
     private let queue: MTLCommandQueue
-    private let maps: LightMaps
+    private let shadows: ShadowMaps
+    /// The canvas and a picture inside it each have their own view.
+    private let canvasOcclusion: OcclusionMap
+    let pictureOcclusion: OcclusionMap
+    /// Kept from one picture to the next, because a preview draws many of the same size.
+    var layerTarget: ModelLayerTarget?
+    private var framedPicture: MTLTexture?
 
     private struct CachedMesh {
         var revision: Revision
@@ -91,8 +97,9 @@ final class Renderer {
     private var glass: [UUID: CachedGlass] = [:]
 
     init?() {
-        guard let pipelines = RenderPipelines.shared, let queue = pipelines.device.makeCommandQueue(), let maps = LightMaps(pipelines) else { return nil }
-        (self.pipelines, self.queue, self.maps) = (pipelines, queue, maps)
+        guard let pipelines = RenderPipelines.shared, let queue = pipelines.device.makeCommandQueue(), let shadows = ShadowMaps(pipelines),
+              let canvasOcclusion = OcclusionMap(pipelines), let pictureOcclusion = OcclusionMap(pipelines) else { return nil }
+        (self.pipelines, self.queue, self.shadows, self.canvasOcclusion, self.pictureOcclusion) = (pipelines, queue, shadows, canvasOcclusion, pictureOcclusion)
     }
 
     func makeCommandBuffer() -> MTLCommandBuffer? { queue.makeCommandBuffer() }
@@ -117,12 +124,13 @@ final class Renderer {
         /// The view that the occlusion map shows. It can reach beyond the window.
         fileprivate var mapWindow: SceneWindow
         fileprivate var mapView: ViewUniforms
+        fileprivate var occlusion: OcclusionMap
         fileprivate var hasMaps: Bool
         fileprivate(set) var showsGround: Bool
     }
 
     /// Uploads what has changed and draws the maps that light needs. The margin is for windows that cut through the model.
-    func prepare(_ frame: SceneFrame, width: Int, height: Int, mapScale: Float, mapMargin: Float = 0, commands: MTLCommandBuffer) -> Scene? {
+    func prepare(_ frame: SceneFrame, width: Int, height: Int, mapScale: Float, mapMargin: Float = 0, isPicture: Bool = false, commands: MTLCommandBuffer) -> Scene? {
         let project = frame.project
         for sheet in project.sheets { update(sheet, commands: commands) }
         prune(project)
@@ -135,6 +143,8 @@ final class Renderer {
             guard let mesh = mesh(for: layer, in: project) else { continue }
             var uniforms = MeshUniforms(transform: frame.layerTransforms[layer.id] ?? .identity, weightJoint: weightJoint)
             uniforms.hasJoints = mesh.hasJoints ? 1 : 0
+            // Where two layers have the same surface, the upper one shows.
+            uniforms.depthBias = Float(index) * 0.0003
             if let focused = frame.focusedLayer, focused != layer.id { uniforms.opacity = 0.35 }
             if frame.edgeOpacity > 0 { uniforms.edgeColor = frame.colors.label.opacity(frame.edgeOpacity) }
             bounds.add(mesh.bounds(moved: uniforms.transform, joints: joints))
@@ -151,20 +161,21 @@ final class Renderer {
         var scene = Scene(
             frame: frame, parts: parts, joints: joints, jointBuffer: jointBuffer, light: light, window: window, mapWindow: mapWindow,
             mapView: ViewUniforms(frame.camera, window: mapWindow, width: mapWidth, height: mapHeight),
+            occlusion: isPicture ? pictureOcclusion : canvasOcclusion,
             hasMaps: frame.isLit && !bounds.isEmpty, showsGround: false)
         guard scene.hasMaps else { return scene }
 
         scene.showsGround = frame.showsGround && frame.light.castsShadows
             && (frame.camera.isOrthographic ? frame.camera.back.y > 0.02 : frame.camera.position.y > ground)
         for index in scene.parts.indices { scene.parts[index].uniforms.isGrounded = 1 }
-        let key = LightMaps.SceneKey(
+        let key = SolidKey(
             parts: scene.parts.map { .init(mesh: project.layers[$0.layer].mesh.revision, matrix: $0.uniforms.transform) },
             joints: scene.parts.contains { $0.mesh.hasJoints } ? joints : [],
             sheets: project.sheets.map(\.contentKey), light: light)
-        maps.updateShadows(for: key, height: bounds.high.y - ground, commands: commands) { draw(scene, into: $0, glassForShadows: true) }
+        shadows.update(for: key, height: bounds.high.y - ground, commands: commands) { draw(scene, into: $0, glassForShadows: true) }
         var uniforms = uniforms(for: scene, window: mapWindow, width: mapWidth, height: mapHeight, lineScale: 1)
-        maps.updateOcclusion(
-            for: key, camera: frame.camera, window: mapWindow, width: mapWidth, height: mapHeight, uniforms: &uniforms,
+        scene.occlusion.update(
+            for: key, camera: frame.camera, window: mapWindow, uniforms: &uniforms, shadow: shadows.shadow,
             showsGround: scene.showsGround, commands: commands) { draw(scene, into: $0, glassForShadows: false) }
         return scene
     }
@@ -210,7 +221,10 @@ final class Renderer {
         frame.window = SceneWindow(area: framed.area, in: CGSize(width: size.width / CGFloat(scale), height: size.height / CGFloat(scale)))
         frame.overlay = SceneOverlay()
         let pixels = framed.pixelSize ?? (Int((Float(framed.area.width) * scale).rounded()), Int((Float(framed.area.height) * scale).rounded()))
-        return compose(frame, framed.style, width: pixels.width, height: pixels.height, detail: 1)?.texture
+        if framedPicture?.width != pixels.width || framedPicture?.height != pixels.height {
+            framedPicture = pipelines.texture(Self.colorFormat, width: pixels.width, height: pixels.height)
+        }
+        return compose(frame, framed.style, width: pixels.width, height: pixels.height, detail: framed.pixelSize == nil ? 1 : 2, into: framedPicture)?.texture
     }
 
     /// Draws a prepared scene, or the part of it that a window shows. Pictures get the model alone.
@@ -223,7 +237,8 @@ final class Renderer {
         encoder.setFrontFacing(.counterClockwise)
         var mapView = scene.mapView
         encoder.setFragmentBytes(&mapView, length: MemoryLayout<ViewUniforms>.stride, index: 3)
-        encoder.setFragmentTextures([maps.shadow, maps.occlusion, maps.depth, maps.normals, maps.contact], range: 1..<6)
+        let occlusion = scene.occlusion
+        encoder.setFragmentTextures([shadows.shadow, occlusion.openness, occlusion.depth, occlusion.normals, shadows.contact], range: 1..<6)
 
         if !isPicture {
             encoder.setDepthStencilState(pipelines.depthOff)
@@ -402,20 +417,22 @@ final class Renderer {
     }
 
     private func drawGround(_ colors: CanvasColors, on encoder: MTLRenderCommandEncoder) {
-        var tone = colors.shadow
+        var tone = colors.shadow, fade: Float = 0
         encoder.setRenderPipelineState(pipelines.ground)
         encoder.setFragmentBytes(&tone, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
+        encoder.setFragmentBytes(&fade, length: MemoryLayout<Float>.stride, index: 4)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
     }
 
     /// Everything that the ground needs in a pass of its own.
-    func bindGround(_ scene: Scene, tone: SIMD4<Float>, tones: Float, width: Int, height: Int, on encoder: MTLRenderCommandEncoder) {
-        var uniforms = uniforms(for: scene, window: scene.window, width: width, height: height, lineScale: 1), tone = tone
+    func bindGround(_ scene: Scene, tone: SIMD4<Float>, fade: Float, tones: Float, width: Int, height: Int, on encoder: MTLRenderCommandEncoder) {
+        var uniforms = uniforms(for: scene, window: scene.window, width: width, height: height, lineScale: 1), tone = tone, fade = fade
         uniforms.tones = tones
         encoder.setVertexBytes(&uniforms, length: MemoryLayout<SceneUniforms>.stride, index: 1)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<SceneUniforms>.stride, index: 1)
         encoder.setFragmentBytes(&tone, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
-        encoder.setFragmentTextures([maps.occlusion, maps.depth, maps.normals, maps.contact], range: 2..<6)
+        encoder.setFragmentBytes(&fade, length: MemoryLayout<Float>.stride, index: 4)
+        encoder.setFragmentTextures([scene.occlusion.openness, scene.occlusion.depth, scene.occlusion.normals, shadows.contact], range: 2..<6)
     }
 
     private func drawGrid(_ frame: SceneFrame, on encoder: MTLRenderCommandEncoder) {

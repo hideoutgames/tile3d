@@ -21,6 +21,8 @@ nonisolated struct PictureStyle: Equatable, Sendable {
     var outline: Outline?
     /// One flat color per pixel without soft edges.
     var isPixelated = false
+    /// Lets shadows end softly before they reach the edge, for pictures that are placed on top of something else.
+    var fadesShadows = false
 }
 
 /// A picture that takes the place of the scene in a part of the canvas.
@@ -45,7 +47,11 @@ extension Renderer {
 
     /// Draws a picture right away. Places with nothing in them stay transparent unless a background is given.
     func picture(of frame: SceneFrame, width: Int, height: Int, background: RGBA? = nil) -> PixelImage? {
-        guard let result = compose(frame, PictureStyle(background: background.map { .color($0) } ?? .clear), width: width, height: height) else { return nil }
+        picture(of: frame, style: PictureStyle(background: background.map { .color($0) } ?? .clear), width: width, height: height)
+    }
+
+    private func picture(of frame: SceneFrame, style: PictureStyle, width: Int, height: Int) -> PixelImage? {
+        guard let result = compose(frame, style, width: width, height: height) else { return nil }
         result.commands.waitUntilCompleted()
         return result.commands.status == .completed ? Self.image(from: result.texture) : nil
     }
@@ -61,16 +67,18 @@ extension Renderer {
     /// Puts a picture together from its layers. Large ones are drawn piece by piece.
     ///
     /// `detail` is the number of samples per pixel and direction, on top of the ones that smooth every edge.
-    func compose(_ frame: SceneFrame, _ style: PictureStyle, width: Int, height: Int, scale: Int = 1, detail: Int = 2) -> (texture: any MTLTexture, commands: any MTLCommandBuffer)? {
+    func compose(
+        _ frame: SceneFrame, _ style: PictureStyle, width: Int, height: Int, scale: Int = 1, detail: Int = 2, into target: (any MTLTexture)? = nil
+    ) -> (texture: any MTLTexture, commands: any MTLCommandBuffer)? {
         let limit = 16384
         guard width > 0, height > 0, width * scale <= limit, height * scale <= limit, var commands = makeCommandBuffer(),
-              let target = pipelines.texture(Self.colorFormat, width: width, height: height, storage: scale > 1 ? .private : .shared) else { return nil }
+              let target = target ?? pipelines.texture(Self.colorFormat, width: width, height: height, storage: scale > 1 ? .private : .shared) else { return nil }
         let detail = style.isPixelated ? min(8, max(2, Self.largestPiece / max(width, height))) : detail
         let window = frame.window ?? SceneWindow(aspect: Float(width) / Float(height)), size = CGSize(width: width, height: height)
         var frame = frame
         frame.window = window
         let mapScale = min(style.isPixelated ? 4 : 1, Self.largestMap / Float(max(width, height)))
-        guard let scene = prepare(frame, width: width, height: height, mapScale: mapScale, mapMargin: 0.15, commands: commands) else { return nil }
+        guard let scene = prepare(frame, width: width, height: height, mapScale: mapScale, mapMargin: 0.15, isPicture: true, commands: commands) else { return nil }
         let tones: Float = style.isPixelated ? 6 : 0
 
         var distances: MTLTexture?, outline: OutlineUniforms?
@@ -86,7 +94,10 @@ extension Renderer {
 
         let side = Self.largestPiece / detail
         let columns = (width + side - 1) / side, rows = (height + side - 1) / side
-        guard let layer = ModelLayerTarget(pipelines, width: min(width, side) * detail, height: min(height, side) * detail) else { return nil }
+        if layerTarget?.width != min(width, side) * detail || layerTarget?.height != min(height, side) * detail {
+            layerTarget = ModelLayerTarget(pipelines, width: min(width, side) * detail, height: min(height, side) * detail)
+        }
+        guard let layer = layerTarget else { return nil }
         for index in 0..<columns * rows {
             if index > 0 {
                 // Short jobs let the canvas draw in between.
@@ -115,10 +126,10 @@ extension Renderer {
 
             guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass(target, clears: index == 0)) else { return nil }
             encoder.setScissorRect(piece)
-            drawBackground(style.background, height: height, on: encoder)
+            drawBackground(style, height: height, on: encoder)
             if scene.showsGround {
                 encoder.setRenderPipelineState(pipelines.pictureGround)
-                bindGround(scene, tone: Self.shadow, tones: tones, width: width, height: height, on: encoder)
+                bindGround(scene, tone: Self.shadow, fade: style.fadesShadows ? 0.07 : 0, tones: tones, width: width, height: height, on: encoder)
                 encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
             }
             if var outline {
@@ -127,14 +138,12 @@ extension Renderer {
                 drawFullscreen(distances ?? model, on: encoder)
             }
             if style.isPixelated {
-                var copy = CopyUniforms(area: SIMD4(0, 0, Float(width), Float(height)), isSharp: 1)
-                encoder.setRenderPipelineState(pipelines.copy)
-                encoder.setFragmentBytes(&copy, length: MemoryLayout<CopyUniforms>.stride, index: 0)
+                copy(model, to: SIMD4(0, 0, Float(width), Float(height)), pipelines.copy, on: encoder)
             } else {
                 encoder.setRenderPipelineState(pipelines.piece)
                 encoder.setFragmentBytes(&pieceUniforms, length: MemoryLayout<PieceUniforms>.stride, index: 0)
+                drawFullscreen(model, on: encoder)
             }
-            drawFullscreen(model, on: encoder)
             encoder.endEncoding()
         }
 
@@ -142,14 +151,13 @@ extension Renderer {
         if scale > 1 {
             guard let large = pipelines.texture(Self.colorFormat, width: width * scale, height: height * scale, storage: .shared),
                   let encoder = commands.makeRenderCommandEncoder(descriptor: pass(large)) else { return nil }
-            var copy = CopyUniforms(area: SIMD4(0, 0, Float(width * scale), Float(height * scale)), isSharp: 1)
-            encoder.setRenderPipelineState(pipelines.copy)
-            encoder.setFragmentBytes(&copy, length: MemoryLayout<CopyUniforms>.stride, index: 0)
-            drawFullscreen(target, on: encoder)
+            copy(target, to: SIMD4(0, 0, Float(width * scale), Float(height * scale)), pipelines.copy, on: encoder)
             encoder.endEncoding()
             result = large
         }
         commands.commit()
+        if layer.width * layer.height > 4_000_000 { layerTarget = nil }
+        pictureOcclusion.shrink()
         return (result, commands)
     }
 
@@ -175,18 +183,25 @@ extension Renderer {
         return (distances, reach)
     }
 
-    private func drawBackground(_ background: PictureStyle.Background, height: Int, on encoder: MTLRenderCommandEncoder) {
-        var colors: [SIMD4<Float>]
-        switch background {
+    private func drawBackground(_ style: PictureStyle, height: Int, on encoder: MTLRenderCommandEncoder) {
+        var gradient: GradientUniforms
+        switch style.background {
         case .clear: return
-        case .color(let color): colors = [color.vector, color.vector]
-        case .gradient(let top, let bottom): colors = [top.vector, bottom.vector]
+        case .color(let color): gradient = GradientUniforms(top: color.vector, bottom: color.vector, height: Float(height), tones: 0)
+        case .gradient(let top, let bottom):
+            gradient = GradientUniforms(top: top.vector, bottom: bottom.vector, height: Float(height), tones: style.isPixelated ? 9 : 0)
         }
-        var area = SIMD4<Float>(0, Float(height), 0, 0)
         encoder.setRenderPipelineState(pipelines.pictureGradient)
-        encoder.setFragmentBytes(&colors, length: MemoryLayout<SIMD4<Float>>.stride * 2, index: 0)
-        encoder.setFragmentBytes(&area, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
+        encoder.setFragmentBytes(&gradient, length: MemoryLayout<GradientUniforms>.stride, index: 0)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
+    }
+
+    /// Enlarges a picture into an area without blurring it.
+    private func copy(_ picture: MTLTexture, to area: SIMD4<Float>, _ pipeline: MTLRenderPipelineState, on encoder: MTLRenderCommandEncoder) {
+        var area = area
+        encoder.setRenderPipelineState(pipeline)
+        encoder.setFragmentBytes(&area, length: MemoryLayout<SIMD4<Float>>.stride, index: 0)
+        drawFullscreen(picture, on: encoder)
     }
 
     private func drawFullscreen(_ texture: MTLTexture, on encoder: MTLRenderCommandEncoder) {
@@ -217,10 +232,7 @@ extension Renderer {
         encoder.setFragmentBytes(&cells, length: MemoryLayout<SIMD4<Float>>.stride * 2, index: 0)
         encoder.setFragmentBytes(&pattern, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
-        var copy = CopyUniforms(area: area, isSharp: 1)
-        encoder.setRenderPipelineState(pipelines.canvasCopy)
-        encoder.setFragmentBytes(&copy, length: MemoryLayout<CopyUniforms>.stride, index: 0)
-        drawFullscreen(picture, on: encoder)
+        copy(picture, to: area, pipelines.canvasCopy, on: encoder)
     }
 
     // MARK: Reading
@@ -252,17 +264,17 @@ extension Renderer {
 
     /// A small picture of a whole project, or of its first sheet when there is no model yet.
     static func thumbnail(of project: Project, size: Int = 512) -> PixelImage? {
-        guard let bounds = project.bounds else { return project.sheets.first.map(\.composite) }
+        guard project.bounds != nil else { return project.sheets.first.map(\.composite) }
         var camera = OrbitCamera()
-        camera.frame(bounds)
-        camera.distance = max(simd_distance(bounds.min, bounds.max) / 2, 0.5) / sin(OrbitCamera.fieldOfView / 2) * 1.05
+        let square = CGSize(width: size, height: size), margin = CGFloat(size) * 0.09
+        camera.fit(project.outerPoints([{ _ in .rest }]), into: CGRect(origin: .zero, size: square).insetBy(dx: margin, dy: margin), of: square)
         let frame = SceneFrame(project: project, camera: camera, plane: WorkPlane(), colors: CanvasColors(.current))
-        return pictures?.picture(of: frame, width: size, height: size)
+        return pictures?.picture(of: frame, style: PictureStyle(fadesShadows: true), width: size, height: size)
     }
 }
 
 /// Textures that hold the model alone. The multisampled ones only live on the graphics chip, so large pictures need little memory.
-private struct ModelLayerTarget {
+struct ModelLayerTarget {
     let width: Int
     let height: Int
     let resolved: MTLTexture
@@ -296,9 +308,11 @@ private nonisolated struct OutlineUniforms {
     var width: Float
 }
 
-private nonisolated struct CopyUniforms {
-    var area: SIMD4<Float>
-    var isSharp: Float
+private nonisolated struct GradientUniforms {
+    var top: SIMD4<Float>
+    var bottom: SIMD4<Float>
+    var height: Float
+    var tones: Float
 }
 
 nonisolated extension RGBA {
