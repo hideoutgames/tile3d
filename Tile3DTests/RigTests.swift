@@ -85,7 +85,7 @@ struct Figure {
 }
 
 private func weights(_ project: Project, _ style: WeightStyle) -> [[AutoWeights.Influence]] {
-    AutoWeights(skeleton: project.skeleton, style: style, pixel: Figure.pixel).influences(for: project.layers.map(\.mesh))
+    AutoWeights(skeleton: project.skeleton, style: style, pixel: Figure.pixel).results(for: project.layers.map(\.mesh)).map(\.vertices)
 }
 
 private extension AutoWeights.Influence {
@@ -520,7 +520,7 @@ struct RigControllerTests {
         let editor = makeEditor(Figure.project(rigged: true, rows: 4))
         let rig = editor.rigging!
         let result = weights(editor.project, .rigid)
-        grouped(editor) { editor.change { $0.layers[0].mesh.apply(result[0]) } }
+        grouped(editor) { editor.change { $0.layers[0].mesh.apply(AutoWeights.Result(vertices: result[0], faces: $0.layers[0].mesh.faces.map { _ in -1 })) } }
         let before = editor.project.layers[0].mesh.vertices
         rig.tool = .paint
         let head = editor.project.skeleton.bones[1].id
@@ -542,7 +542,7 @@ struct RigControllerTests {
         let editor = makeEditor(Figure.project(rigged: true))
         let rig = editor.rigging!
         let result = weights(editor.project, .rigid)
-        grouped(editor) { editor.change { $0.layers[0].mesh.apply(result[0]) } }
+        grouped(editor) { editor.change { $0.layers[0].mesh.apply(AutoWeights.Result(vertices: result[0], faces: $0.layers[0].mesh.faces.map { _ in -1 })) } }
         let skeleton = editor.project.skeleton, revision = editor.project.layers[0].mesh.revision
         rig.tool = .test
         rig.beginStroke(touch(SIMD3(6, 14, 0), editor))

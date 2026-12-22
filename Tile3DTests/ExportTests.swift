@@ -12,6 +12,8 @@ private protocol ReadableModel {
     var clips: [String] { get }
     /// File units per metre.
     var unitsPerMetre: Float { get }
+    /// The name of the layer that each layer hangs from.
+    var parents: [String: String] { get }
     /// Every mesh by name, with one entry for each corner of each polygon.
     func corners(clip: String?, seconds: Double) throws -> [String: [Corner]]
 }
@@ -38,9 +40,10 @@ private enum Format: CaseIterable {
 /// Where the app shows every face corner of a layer.
 private func shownPositions(of layer: ModelLayer, in project: Project, clip: Clip?, frame: Double) -> [SIMD3<Float>] {
     let skin = project.skeleton.skinMatrices { clip?.pose(of: .bone($0), at: frame) ?? .rest }
-    let place = layer.matrix(for: clip?.pose(of: .layer(layer.id), at: frame) ?? .rest)
-    return layer.mesh.faces.flatMap(\.indices).map { index in
-        let vertex = layer.mesh.vertices[index]
+    let place = project.layerMatrices { clip?.pose(of: .layer($0), at: frame) ?? .rest }[layer.id] ?? .identity
+    let mesh = project.hasRig ? layer.mesh.takenApart() : layer.mesh
+    return mesh.faces.flatMap(\.indices).map { index in
+        let vertex = mesh.vertices[index]
         var position = vertex.position
         if vertex.isWeighted {
             position = (0..<4).filter { vertex.weights[$0] > 0 }.reduce(.zero) { sum, slot in
@@ -52,8 +55,9 @@ private func shownPositions(of layer: ModelLayer, in project: Project, clip: Cli
     }
 }
 
-/// Compares a file with the app at one moment. Corners are paired up by their place at rest and their texture.
-private func expectSameShape(_ file: any ReadableModel, as project: Project, clip: Clip?, frame: Double, scale: Float = 1,
+/// Compares a file with the app at one moment. Corners are paired up by their place at rest. Where parts touch, several
+/// corners share a place, and one of them has to match.
+private func expectSameShape(_ file: any ReadableModel, as project: Project, clip: Clip?, frame: Double, scale: Float = 1, tolerance: Float = 1e-3,
                              sourceLocation: SourceLocation = #_sourceLocation) throws {
     let rest = try file.corners(clip: nil, seconds: 0)
     let posed = try file.corners(clip: clip?.name, seconds: frame / Double(clip?.framesPerSecond ?? 1))
@@ -65,13 +69,11 @@ private func expectSameShape(_ file: any ReadableModel, as project: Project, cli
         let shown = shownPositions(of: layer, in: project, clip: clip, frame: frame)
         var worst: Float = 0
         for (index, corner) in restCorners.enumerated() {
-            let match = restShown.indices.min {
-                distance_squared(restShown[$0], corner.position / factor) < distance_squared(restShown[$1], corner.position / factor)
-            }!
-            worst = max(worst, distance(restShown[match], corner.position / factor))
-            worst = max(worst, distance(shown[match], posedCorners[index].position / factor))
+            let gaps = restShown.map { distance($0, corner.position / factor) }, least = gaps.min()!
+            let matches = gaps.indices.filter { gaps[$0] < least + 1e-4 }
+            worst = max(worst, least, matches.map { distance(shown[$0], posedCorners[index].position / factor) }.min()!)
         }
-        #expect(worst < 1e-3, "\(layer.name) at frame \(frame)", sourceLocation: sourceLocation)
+        #expect(worst < tolerance, "\(layer.name) at frame \(frame)", sourceLocation: sourceLocation)
     }
 }
 
@@ -184,7 +186,7 @@ private enum Sample {
             $0.setKey(Keyframe(frame: 14, pose: Pose(translation: SIMD3(0, 0, -0.5), rotation: turn(40, SIMD3(0, 1, 1)))))
         }
 
-        var blink = Clip(name: "Blink", frameCount: 10, framesPerSecond: 24)
+        var blink = Clip(name: "Blink", frameCount: 10, framesPerSecond: 24, loops: false)
         blink.updateTrack(.bone(upper)) {
             $0.setKey(Keyframe(frame: 2, pose: Pose(rotation: turn(30, .forward)), easing: .hold))
             $0.setKey(Keyframe(frame: 5, pose: Pose(translation: .up, rotation: turn(-30, .forward)), easing: .hold))
@@ -269,6 +271,85 @@ struct ExportTests {
         for frame in 0...24 { try expectSameShape(file, as: project, clip: project.clips[0], frame: Double(frame)) }
     }
 
+    /// A body with an arm that carries a hand, a hidden shoulder in between and a hat that stays where it is.
+    private static func family() -> Project {
+        var project = Sample.rigged()
+        project.skeleton = Skeleton()
+        let sheet = project.sheets[0].id
+        func layer(_ name: String, _ corner: SIMD3<Float>, pivot: SIMD3<Float>? = nil, parent: UUID? = nil) -> ModelLayer {
+            var layer = ModelLayer(name: name)
+            layer.mesh.addBlock(at: corner, size: 1, uv: { _ in Sample.tile(0, 0) }, sheet: sheet)
+            (layer.pivot, layer.parent) = (pivot, parent)
+            return layer
+        }
+        let body = layer("Body", .zero)
+        var shoulder = layer("Shoulder", SIMD3(1, 1, 0), pivot: SIMD3(1, 1, 0.5), parent: body.id)
+        shoulder.isVisible = false
+        let arm = layer("Arm", SIMD3(1, 0, 0), pivot: SIMD3(1, 1, 0.5), parent: shoulder.id)
+        let hand = layer("Hand", SIMD3(2, 0, 0), parent: arm.id)
+        // The hand comes first in the list, but it still has to follow the arm.
+        project.layers = [hand, arm, shoulder, body, layer("Hat", SIMD3(0, 3, 0))]
+        var wave = Clip(name: "Wave", frameCount: 20, framesPerSecond: 10)
+        func turn(_ degrees: Float, _ axis: SIMD3<Float>) -> simd_quatf { simd_quatf(angle: degrees * .pi / 180, axis: simd_normalize(axis)) }
+        wave.setPose(Pose(translation: SIMD3(0, 0.5, 0), rotation: turn(20, .up)), of: .layer(body.id), at: 4)
+        wave.setPose(Pose(rotation: turn(40, SIMD3(0, 1, 1)), scale: SIMD3(1.2, 1, 1)), of: .layer(shoulder.id), at: 9)
+        wave.setPose(Pose(rotation: turn(-70, .forward)), of: .layer(arm.id), at: 6)
+        wave.setPose(Pose(translation: SIMD3(0.2, 0, 0), rotation: turn(50, .right)), of: .layer(hand.id), at: 12)
+        project.clips = [wave]
+        return project
+    }
+
+    @Test(arguments: Format.allCases)
+    fileprivate func layersFollowTheirParents(format: Format) throws {
+        let project = Self.family(), file = try format.read(project)
+        for frame in 0...20 { try expectSameShape(file, as: project, clip: project.clips[0], frame: Double(frame)) }
+        var options = ExportOptions()
+        options.includesAnimations = false
+        #expect(try format.read(project, options: options).parents == ["Arm": "Body", "Hand": "Arm"])
+        // The hidden layer only takes part because it moves the others.
+        #expect(try file.parents == ["Shoulder": "Body", "Arm": "Shoulder", "Hand": "Arm"])
+    }
+
+    @Test(arguments: Format.allCases)
+    fileprivate func layersThatMoveOnTopOfTheirBonesFollowParentsToo(format: Format) throws {
+        var project = Sample.rigged()
+        let cape = project.layers.firstIndex { $0.name == "Cape" }!, wheel = project.layers.firstIndex { $0.name == "Wheel" }!
+        project.setParent(ofLayer: project.layers[cape].id, to: project.layers[wheel].id)
+        project.setParent(ofLayer: project.layers[0].id, to: project.layers[cape].id)
+        project.setParent(ofLayer: project.layers[1].id, to: project.layers[cape].id)
+        let file = try format.read(project)
+        for frame in 0...24 { try expectSameShape(file, as: project, clip: project.clips[0], frame: Double(frame)) }
+    }
+
+    @Test(arguments: Format.allCases)
+    fileprivate func loopsAndCurvesMatchBetweenFrames(format: Format) throws {
+        var project = Self.family()
+        for (index, easing) in Easing.allCases.enumerated() {
+            let target = TrackTarget.layer(project.layers[index % 4].id)
+            for frame in project.clips[0].track(target)?.keys.map(\.frame) ?? [] { project.clips[0].setEasing(easing, of: [KeyID(target: target, frame: frame)]) }
+        }
+        let file = try format.read(project)
+        for step in 0...160 where step % 8 != 7 {
+            try expectSameShape(file, as: project, clip: project.clips[0], frame: Double(step) / 8, tolerance: 0.03)
+        }
+    }
+
+    @Test(arguments: Format.allCases)
+    fileprivate func readyMadeMotionKeepsBlocksWhole(format: Format) throws {
+        var project = Body.grown
+        project.skeleton = Body.fitted(.person, project)
+        let meshes = project.layers.map(\.mesh)
+        project.clips = [Motion.walk, .jump].compactMap { $0.clip(named: $0.rawValue, skeleton: project.skeleton, meshes: meshes) }
+        // Nobody has opened Rig since, so the exporter has to attach the model.
+        let file = try format.read(project)
+        #expect(file.clips == ["walk", "jump"])
+        project.addMissingWeights()
+        #expect(project.layers[0].mesh.takenApart().faces.count > project.layers[0].mesh.faces.count)
+        for clip in project.clips {
+            for frame in stride(from: 0, through: clip.frameCount, by: 3) { try expectSameShape(file, as: project, clip: clip, frame: Double(frame), tolerance: 2e-3) }
+        }
+    }
+
     @Test(arguments: Format.allCases)
     fileprivate func nothingVisibleIsAnError(format: Format) {
         #expect(throws: ExportError.self) { try format.read(.starter()) }
@@ -351,6 +432,31 @@ struct GLBTests {
         #expect(try mode(tile: Sample.tile(1.5, 0)) == "MASK")
     }
 
+    @Test func onlyTilesThatShineThroughAreBlended() throws {
+        var project = Sample.still()
+        project.layers = [ModelLayer(name: "Window")]
+        let sheet = project.sheets[0].id
+        for (index, tile) in [Sample.tile(0, 0), Sample.tile(2, 0), Sample.tile(3, 0), Sample.tile(0, 1)].enumerated() {
+            let x = Float(index)
+            project.layers[0].mesh.setFace([SIMD3(x, 0, 0), SIMD3(x + 1, 0, 0), SIMD3(x + 1, 1, 0), SIMD3(x, 1, 0)], uv: tile, sheet: sheet)
+        }
+        let file = try GLBReader(GLBExporter.data(for: project, name: "Test", options: ExportOptions()))
+        try file.validate()
+        #expect(file.list("materials").map { $0["alphaMode"] as? String } == ["MASK", "BLEND"])
+        #expect(file.list("materials").map { $0["name"] as? String } == ["Blocks", "Blocks Clear"])
+        // Both show the same picture, which is only in the file once.
+        #expect(file.list("images").count == 1 && file.list("textures").count == 1)
+        let counts = file.list("meshes")[0].list("primitives").map { file.list("accessors")[$0.int("indices")!].int("count")! }
+        #expect(counts == [18, 6])
+        let binary = try FBXReader(FBXExporter.data(for: project, name: "Test", options: ExportOptions()))
+        #expect(binary.objects.filter { $0.name == "Video" }.count == 1 && binary.objects.filter { $0.name == "Material" }.count == 2)
+    }
+
+    @Test func clipsSayWhetherTheyLoop() throws {
+        let file = try GLBReader(GLBExporter.data(for: Sample.rigged(), name: "Test", options: ExportOptions()))
+        #expect(file.list("animations").map { $0.object("extras")["loop"] as? Bool } == [true, false])
+    }
+
     @Test func texturesAreUnchangedAndSharp() throws {
         let project = Sample.still()
         let file = try GLBReader(GLBExporter.data(for: project, name: "Test", options: ExportOptions()))
@@ -380,7 +486,8 @@ struct GLBTests {
         let channel = animations[0].list("channels").first {
             $0.object("target").int("node") == wheel && $0.object("target")["path"] as? String == "rotation"
         }!
-        #expect(file.floats(animations[0].list("samplers")[channel.int("sampler")!].int("input")!).count <= 5)
+        // After that the wheel turns back to where the loop begins, which is a curve.
+        #expect(file.floats(animations[0].list("samplers")[channel.int("sampler")!].int("input")!).filter { $0[0] <= 1.5 }.count <= 4)
     }
 
     @Test func jointsSitAtTheirBones() throws {
@@ -430,6 +537,13 @@ private struct GLBReader: ReadableModel {
     }
 
     func list(_ key: String) -> [JSON] { json.list(key) }
+
+    var parents: [String: String] {
+        let nodes = list("nodes"), joints = Set(list("skins").flatMap { $0["joints"] as? [Int] ?? [] })
+        return Dictionary(uniqueKeysWithValues: nodes.indices.filter { !joints.contains($0) }.flatMap { index in
+            (nodes[index]["children"] as? [Int] ?? []).map { (nodes[$0]["name"] as! String, nodes[index]["name"] as! String) }
+        })
+    }
 
     // MARK: Data
 
@@ -892,6 +1006,12 @@ private struct FBXReader: ReadableModel {
     }
 
     var clips: [String] { objects.filter { $0.name == "AnimationStack" }.map(name) }
+
+    var parents: [String: String] {
+        let models = objects.filter { $0.name == "Model" && $0.values[2].text != "LimbNode" }
+        let names = Dictionary(uniqueKeysWithValues: models.map { ($0.values[0].integer, name(of: $0)) })
+        return Dictionary(uniqueKeysWithValues: connections.compactMap { link in names[link.child].flatMap { child in names[link.parent].map { (child, $0) } } })
+    }
 
     private func children(of id: Int64, _ record: String) -> [Record] {
         let ids = Set(connections.filter { $0.parent == id }.map(\.child))

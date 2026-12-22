@@ -126,25 +126,49 @@ nonisolated extension Skeleton {
         return add(parent: id, head: bone.tail, tail: bone.tail + (bone.tail - bone.head))
     }
 
+    /// Where the plane between left and right stands, along the axis across the model.
+    private var middle: Float {
+        let axis = facing.mirrorAxis
+        let pairs = bones.compactMap { bone -> Float? in
+            guard BoneSide(name: bone.name) == .left, let other = bones.first(where: { $0.name == BoneSide.swapped(bone.name) }) else { return nil }
+            return (bone.head[axis] + other.head[axis]) / 2
+        }
+        if !pairs.isEmpty { return pairs.reduce(0, +) / Float(pairs.count) }
+        // Bones that were fitted to a model beside the origin still have a middle of their own.
+        return bones.first { $0.role == .hips }?.head[axis] ?? 0
+    }
+
+    /// The same place on the other side of the model.
+    func mirrored(_ point: SIMD3<Float>, middle: Float? = nil) -> SIMD3<Float> {
+        var result = point
+        result[facing.mirrorAxis] = 2 * (middle ?? self.middle) - point[facing.mirrorAxis]
+        return result
+    }
+
+    /// The joint on the other side that belongs to this one, if both sides look the same right now.
+    func twin(of joint: Joint) -> Joint? {
+        guard let bone = bone(joint.bone), let other = counterpart(of: bone.id).flatMap({ self.bone($0) }) else { return nil }
+        return simd_distance(mirrored(bone.position(joint.end)), other.position(joint.end)) < Self.touchDistance * 4 ? Joint(bone: other.id, end: joint.end) : nil
+    }
+
+    func isInMiddle(_ point: SIMD3<Float>) -> Bool { simd_distance(mirrored(point), point) < Self.touchDistance * 2 }
+
     /// Whether a bone or something that hangs from it lies beside the middle, so that it has another side.
     func canMirror(_ id: Int) -> Bool {
         ([id] + descendants(of: id)).contains { bone($0).map { !isCentered($0) } ?? false }
     }
 
-    private func isCentered(_ bone: Bone) -> Bool {
-        abs(bone.head.x) < Self.touchDistance && abs(bone.tail.x) < Self.touchDistance
-    }
+    private func isCentered(_ bone: Bone) -> Bool { isInMiddle(bone.head) && isInMiddle(bone.tail) }
 
     private func isMirrored(_ a: Bone, _ b: Bone) -> Bool {
-        let flip = SIMD3<Float>(-1, 1, 1)
-        return simd_distance(a.head * flip, b.head) < Self.touchDistance && simd_distance(a.tail * flip, b.tail) < Self.touchDistance
+        simd_distance(mirrored(a.head), b.head) < Self.touchDistance && simd_distance(mirrored(a.tail), b.tail) < Self.touchDistance
     }
 
-    /// Builds the other side of a limb across x, or updates it when it is already there.
+    /// Builds the other side of a limb, or updates it when it is already there.
     /// Bones in the middle stay as they are. Returns the bone that matches the given one.
     @discardableResult
     mutating func mirror(_ id: Int) -> Int? {
-        let flip = SIMD3<Float>(-1, 1, 1)
+        let middle = middle, side = facing.side
         var match: [Int: Int] = [:]
         var written: Set<Int> = []
         for source in [id] + descendants(of: id) {
@@ -154,7 +178,8 @@ nonisolated extension Skeleton {
                 continue
             }
             if BoneSide(name: bone.name) == nil {
-                let side: BoneSide = bone.head.x + bone.tail.x >= 0 ? .left : .right
+                let place = (bone.head + bone.tail) / 2
+                let side: BoneSide = dot(place - mirrored(place, middle: middle), side) >= 0 ? .left : .right
                 let twin = bones.first { $0.id != source && $0.parent == bone.parent && isMirrored(bone, $0) }
                 bone.name = availableName(bone.name + side.rawValue, for: source)
                 update(source) { $0.name = bone.name }
@@ -163,13 +188,14 @@ nonisolated extension Skeleton {
             }
             let name = BoneSide.swapped(bone.name)!
             let parent = bone.parent.map { match[$0] ?? counterpart(of: $0) ?? $0 }
+            let head = mirrored(bone.head, middle: middle), tail = mirrored(bone.tail, middle: middle)
             let twin: Int
             if let existing = bones.first(where: { $0.name == name })?.id {
                 twin = existing
-                update(twin) { ($0.head, $0.tail) = (bone.head * flip, bone.tail * flip) }
+                update(twin) { ($0.head, $0.tail) = (head, tail) }
                 setParent(of: twin, to: parent)
             } else {
-                twin = add(name: name, parent: parent, head: bone.head * flip, tail: bone.tail * flip)
+                twin = add(name: name, role: bone.role, parent: parent, head: head, tail: tail)
             }
             match[source] = twin
             written.insert(twin)
@@ -178,7 +204,7 @@ nonisolated extension Skeleton {
     }
 
     /// The bone with the same name on the other side.
-    private func counterpart(of id: Int) -> Int? {
+    func counterpart(of id: Int) -> Int? {
         guard let name = bone(id).flatMap({ BoneSide.swapped($0.name) }) else { return nil }
         return bones.first { $0.name == name }?.id
     }
@@ -190,8 +216,9 @@ nonisolated extension Project {
         guard let bone = skeleton.bone(id) else { return }
         for layer in layers.indices {
             let affected = layers[layer].mesh.vertices.indices.filter { layers[layer].mesh.vertices[$0].weight(of: id) > 0 }
-            guard !affected.isEmpty else { continue }
-            layers[layer].mesh.updateVertices(affected) { _, vertex in vertex.replaceBone(id, with: bone.parent) }
+            if !affected.isEmpty { layers[layer].mesh.updateVertices(affected) { _, vertex in vertex.replaceBone(id, with: bone.parent) } }
+            guard layers[layer].mesh.faces.contains(where: { $0.bone == Int32(id) }) else { continue }
+            layers[layer].mesh.updateFaces { if $1.bone == Int32(id) { $1.bone = Int32(bone.parent ?? -1) } }
         }
         skeleton.remove(id)
         for clip in clips.indices { clips[clip].tracks.removeAll { $0.target == .bone(id) } }

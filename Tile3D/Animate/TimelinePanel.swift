@@ -6,6 +6,9 @@ extension Easing {
         case .linear: "Linear"
         case .smooth: "Smooth"
         case .hold: "Hold"
+        case .easeIn: "Ease In"
+        case .easeOut: "Ease Out"
+        case .overshoot: "Overshoot"
         }
     }
 
@@ -14,6 +17,7 @@ extension Easing {
         case .linear: "line.diagonal"
         case .smooth: "point.bottomleft.forward.to.point.topright.scurvepath"
         case .hold: "stairs"
+        case .easeIn, .easeOut, .overshoot: "line.diagonal"
         }
     }
 }

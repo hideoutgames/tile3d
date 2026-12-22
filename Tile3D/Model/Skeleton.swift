@@ -8,16 +8,84 @@ nonisolated struct Bone: Codable, Identifiable, Sendable, Equatable {
     var parent: Int?
     var head: SIMD3<Float>
     var tail: SIMD3<Float>
+    /// What the bone is for. Ready made motion looks for this. Nil for bones that were placed by hand.
+    var role: BoneRole?
 
     var length: Float { simd_distance(head, tail) }
+}
+
+nonisolated enum BoneRole: String, Codable, Sendable {
+    /// The body of anything that is not a person, and the lower end of a person's body.
+    case hips
+    case spine, neck, head
+    case upperArm, forearm, thigh, shin, foot
+    /// Front legs of an animal. Its back legs are `thigh` and `shin`.
+    case frontThigh, frontShin
+    case wing, wingTip, tail
+    /// Part of a chain.
+    case link
+}
+
+/// Where the front of a model is.
+nonisolated enum Facing: String, Codable, CaseIterable, Sendable {
+    /// Along positive z, which is where models face unless something else is known.
+    case front
+    /// Along positive x, then negative z, then negative x.
+    case right, back, left
+
+    var forward: SIMD3<Float> {
+        switch self {
+        case .front: .forward
+        case .right: .right
+        case .back: -.forward
+        case .left: -.right
+        }
+    }
+
+    /// Toward the model's own left side.
+    var side: SIMD3<Float> { cross(.up, forward) }
+
+    /// 0 when left and right differ along x, 2 when they differ along z.
+    var mirrorAxis: Int { self == .front || self == .back ? 0 : 2 }
+
+    /// Turns something that faces positive z so that it faces this way.
+    var turn: simd_quatf {
+        let quarters: Float = switch self {
+        case .front: 0
+        case .right: 1
+        case .back: 2
+        case .left: 3
+        }
+        return simd_quatf(angle: quarters * .pi / 2, axis: .up)
+    }
+
+    var next: Facing { Self.allCases[(Self.allCases.firstIndex(of: self)! + 1) % 4] }
+}
+
+/// How the model follows its bones.
+nonisolated enum WeightStyle: String, Codable, Sendable {
+    /// Every tile follows a single bone and keeps its shape.
+    case rigid
+    /// Points near a joint follow both bones a little.
+    case smooth
 }
 
 /// Bones ordered so that a parent always comes before its children.
 nonisolated struct Skeleton: Codable, Sendable, Equatable {
     private(set) var bones: [Bone] = []
     private var nextID = 0
+    /// Nil in files from before this was stored.
+    private var direction: Facing?
+    var weightStyle: WeightStyle?
+    /// Weights that were painted by hand stay as they are when bones change.
+    var isPainted: Bool?
 
     var isEmpty: Bool { bones.isEmpty }
+
+    var facing: Facing {
+        get { direction ?? .front }
+        set { direction = newValue }
+    }
 
     func index(of id: Int?) -> Int? { bones.firstIndex { $0.id == id } }
     func bone(_ id: Int?) -> Bone? { bones.first { $0.id == id } }
@@ -28,10 +96,10 @@ nonisolated struct Skeleton: Codable, Sendable, Equatable {
     }
 
     @discardableResult
-    mutating func add(name: String? = nil, parent: Int?, head: SIMD3<Float>, tail: SIMD3<Float>) -> Int {
+    mutating func add(name: String? = nil, role: BoneRole? = nil, parent: Int?, head: SIMD3<Float>, tail: SIMD3<Float>) -> Int {
         let id = nextID
         nextID += 1
-        bones.append(Bone(id: id, name: name ?? uniqueName(), parent: parent, head: head, tail: tail))
+        bones.append(Bone(id: id, name: name ?? uniqueName(), parent: parent, head: head, tail: tail, role: role))
         return id
     }
 

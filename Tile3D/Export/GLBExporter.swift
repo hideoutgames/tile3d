@@ -6,12 +6,13 @@ nonisolated enum GLBExporter {
     static func data(for project: Project, name: String, options: ExportOptions) throws -> Data {
         let scene = try ExportScene(project, options: options, rotation: .quaternion)
         var file = GLBFile()
+        for image in scene.images { file.add(image) }
         for material in scene.materials { file.add(material, options: options) }
-        for part in scene.parts { file.add(part, of: scene) }
+        for index in scene.parts.indices { file.addPart(index, of: scene) }
         file.addSkeleton(of: scene)
         for animation in scene.animations { file.add(animation, of: scene) }
 
-        let roots = scene.parts.indices.map { $0 } + (scene.joints.isEmpty ? [] : [scene.parts.count])
+        let roots = scene.parts.indices.filter { scene.parts[$0].parent == nil } + (scene.joints.isEmpty ? [] : [scene.parts.count])
         file.document.scenes = [GLTF.Scene(name: name, nodes: roots)]
         if options.isUnlit { file.document.extensionsUsed = [GLTF.Material.Extensions.unlitName] }
         return try file.encoded()
@@ -53,44 +54,51 @@ private nonisolated struct GLBFile {
 
     // MARK: Model
 
-    /// A material, its texture and its image share one index.
+    /// An image and its texture share one index.
+    mutating func add(_ image: ExportScene.Picture) {
+        document.images.append(GLTF.Image(name: image.name, bufferView: addView(image.image.pngData)))
+        document.textures.append(GLTF.Texture(source: document.images.count - 1))
+    }
+
     mutating func add(_ material: ExportScene.Material, options: ExportOptions) {
-        let index = document.materials.count
-        document.images.append(GLTF.Image(name: material.name, bufferView: addView(material.image.pngData)))
-        document.textures.append(GLTF.Texture(source: index))
         let mode = switch material.alpha {
         case .opaque: "OPAQUE"
         case .mask: "MASK"
         case .blend: "BLEND"
         }
         document.materials.append(GLTF.Material(
-            name: material.name, pbrMetallicRoughness: .init(baseColorTexture: .init(index: index)),
+            name: material.name, pbrMetallicRoughness: .init(baseColorTexture: .init(index: material.image)),
             alphaMode: mode, alphaCutoff: material.alpha == .mask ? 0.5 : nil,
             doubleSided: options.isDoubleSided, extensions: options.isUnlit ? .init() : nil))
     }
 
-    /// A layer, its mesh and its node share one index.
-    mutating func add(_ part: ExportScene.Part, of scene: ExportScene) {
-        let groups = Dictionary(grouping: part.mesh.faces.indices) { scene.material(of: part.mesh.faces[$0].sheet) }
-        let primitives = groups.sorted { $0.key < $1.key }.map { material, faces in
-            addPrimitive(faces, of: part, material: material, image: scene.materials[material].image)
+    /// A layer and its node share one index.
+    mutating func addPart(_ index: Int, of scene: ExportScene) {
+        let part = scene.parts[index], offset = scene.offset(ofPart: index)
+        let children = scene.parts.indices.filter { scene.parts[$0].parent == index }
+        var node = GLTF.Node(name: part.name, translation: offset == .zero ? nil : offset.numbers, children: children.isEmpty ? nil : children)
+        if let mesh = part.mesh {
+            let groups = Dictionary(grouping: mesh.faces.indices) { part.materials[$0] }
+            let primitives = groups.sorted { $0.key < $1.key }.map { material, faces in
+                addPrimitive(faces, of: part, mesh: mesh, material: material, image: scene.images[scene.materials[material].image].image)
+            }
+            document.meshes.append(GLTF.Mesh(name: part.name, primitives: primitives))
+            node.mesh = document.meshes.count - 1
+            node.skin = part.isSkinned ? 0 : nil
         }
-        document.meshes.append(GLTF.Mesh(name: part.name, primitives: primitives))
-        document.nodes.append(GLTF.Node(
-            name: part.name, translation: part.origin == .zero ? nil : part.origin.numbers,
-            mesh: document.meshes.count - 1, skin: part.isSkinned ? 0 : nil))
+        document.nodes.append(node)
     }
 
-    private mutating func addPrimitive(_ faces: [Int], of part: ExportScene.Part, material: Int, image: PixelImage) -> GLTF.Primitive {
+    private mutating func addPrimitive(_ faces: [Int], of part: ExportScene.Part, mesh: Mesh, material: Int, image: PixelImage) -> GLTF.Primitive {
         var positions: [Float] = [], normals: [Float] = [], uvs: [Float] = [], weights: [Float] = []
         var joints: [UInt16] = [], tints: [Float] = []
-        let isTinted = faces.contains { part.mesh.faces[$0].isTinted }
+        let isTinted = faces.contains { mesh.faces[$0].isTinted }
         var indices: [UInt32] = []
         for index in faces {
-            let face = part.mesh.faces[index], normal = part.normals[index]
+            let face = mesh.faces[index], normal = part.normals[index]
             let first = UInt32(positions.count / 3)
             for corner in 0..<face.count {
-                let position = part.mesh.position(face[corner]), uv = face.uv(at: corner)
+                let position = mesh.position(face[corner]), uv = face.uv(at: corner)
                 positions += [position.x, position.y, position.z]
                 normals += [normal.x, normal.y, normal.z]
                 uvs += [uv.x / Float(image.width), uv.y / Float(image.height)]
@@ -154,7 +162,7 @@ private nonisolated struct GLBFile {
     // MARK: Animations
 
     mutating func add(_ animation: ExportScene.Animation, of scene: ExportScene) {
-        var result = GLTF.Animation(name: animation.name)
+        var result = GLTF.Animation(name: animation.name, extras: .init(loop: animation.loops))
         var inputs: [[Float]: Int] = [:]
         for (target, path, curve) in animation.channels {
             let times = curve.frames.map { Float(animation.seconds(at: $0)) }
