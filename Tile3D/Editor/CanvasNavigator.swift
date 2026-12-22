@@ -18,10 +18,12 @@ struct CanvasNavigator: View {
     }
 }
 
-/// Three axes that turn with the camera. Tapping one looks along it.
+/// Three axes that turn with the camera. Tapping one looks along it, dragging turns the view, and two taps show everything.
 private struct Compass: View {
     let editor: Editor
     private let size: CGFloat = 76
+    /// How much of the current drag has already turned the camera.
+    @State private var turned = CGSize.zero
 
     private struct Tip: Identifiable {
         let id: Int
@@ -71,10 +73,17 @@ private struct Compass: View {
         }
         .frame(width: size, height: size)
         .padding(6)
-        .glassEffect(.regular, in: .circle)
-        .contextMenu {
-            Button("Show Everything", systemImage: "arrow.up.left.and.arrow.down.right") { editor.focus() }
-        }
+        .contentShape(.circle)
+        // A drag that starts on a tip turns the view instead of tapping the tip.
+        .highPriorityGesture(
+            DragGesture(minimumDistance: 4)
+                .onChanged { value in
+                    editor.camera.orbit(by: CGPoint(x: (value.translation.width - turned.width) * 2, y: (value.translation.height - turned.height) * 2))
+                    turned = value.translation
+                }
+                .onEnded { _ in turned = .zero })
+        .onTapGesture(count: 2) { editor.focus() }
+        .accessibilityAction(named: "Show Everything") { editor.focus() }
     }
 
     private func look(along direction: SIMD3<Float>) {
