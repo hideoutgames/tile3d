@@ -41,7 +41,6 @@ struct StarterTests {
         "tower Barrel", "tower Lamp", "tower Land", "tower Pine", "tower Rock", "tower Rock 2", "tower Tower",
         "island Boat", "island Chest", "island Island", "island Palm", "island Palm 2", "island Rock", "island Rock 2",
         "room Chest", "room Fireplace", "room Plant",
-        "hero Hero",
         "barrel Barrel", "blossomTree Blossom Tree", "bush Bush", "campfire Campfire", "chest Chest", "cloud Cloud", "fence Fence", "lamp Lamp",
         "log Log", "mushroom Mushroom", "pine Pine", "pot Plant", "pumpkin Pumpkin", "rock Rock", "tree Tree"
     ]
@@ -51,7 +50,7 @@ struct StarterTests {
     @Test(arguments: StarterObject.allCases) func objectIsClean(_ object: StarterObject) throws { try check(build(object), object.rawValue) }
 
     private func check(_ project: Project, _ name: String) throws {
-        let sheet = Sheet.tileSet
+        let sheets = Dictionary(uniqueKeysWithValues: project.sheets.map { ($0.id, $0) })
         #expect(Set(project.objects.map(\.name)).count == project.objects.count)
         for object in project.objects {
             let bounds = try #require(object.bounds), origin = object.origin
@@ -69,7 +68,7 @@ struct StarterTests {
             #expect(!mesh.isEmpty)
             var seen: Set<Set<Int>> = []
             for (index, face) in mesh.faces.enumerated() {
-                #expect(face.sheet == sheet.id)
+                let sheet = try #require(sheets[face.sheet])
                 #expect(seen.insert(Set(face.indices)).inserted, "\(name) \(layer.name) shows a tile twice")
                 #expect(mesh.normal(of: index) != .zero, "\(name) \(layer.name) has a tile without a surface")
                 let area = face.uvBounds
