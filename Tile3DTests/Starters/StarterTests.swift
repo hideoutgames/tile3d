@@ -23,7 +23,7 @@ struct StarterTests {
         case .island: Scene.island()
         case .tower: Scene.tower()
         case .market: Scene.market()
-        case .room: Scene.room()
+        case .room: Room.project()
         case .treasure: Treasure.project()
         case .forest: Scene.forest()
         case .hero: Hero.project()
