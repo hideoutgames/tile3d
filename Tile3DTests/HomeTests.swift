@@ -59,7 +59,9 @@ struct HomeTests {
                 low = CGPoint(x: min(low.x, CGFloat(x)), y: min(low.y, CGFloat(y)))
                 high = CGPoint(x: max(high.x, CGFloat(x)), y: max(high.y, CGFloat(y)))
             } }
-            #expect(abs((low.x + high.x) / 2 - world.center.x) < 8 && abs((low.y + high.y) / 2 - world.center.y) < 8)
+            // It turns around its middle, so a tree may reach a little farther on one side than on the other.
+            let middle = CGPoint(x: (low.x + high.x) / 2, y: (low.y + high.y) / 2)
+            #expect(hypot(middle.x - world.center.x, middle.y - world.center.y) < world.size * 0.08, "\(middle) instead of \(world.center)")
             #expect(abs(max(high.x - low.x, high.y - low.y) - world.size) < 14)
         }
     }

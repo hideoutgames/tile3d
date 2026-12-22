@@ -19,7 +19,7 @@ struct StarterTests {
 
     private func build(_ scene: StarterScene) -> Project {
         switch scene {
-        case .cottage: Scene.cottage()
+        case .cottage: Cottage.project()
         case .tower: Scene.tower()
         case .island: Scene.island()
         case .room: Room.project()
@@ -37,13 +37,11 @@ struct StarterTests {
 
     /// Every pixel is a square of the same size. These are not done yet.
     private static let uneven: Set<String> = [
-        "cottage Barrel", "cottage Blossom Tree", "cottage Bush", "cottage Bush 2", "cottage Cottage", "cottage Fence", "cottage Lamp", "cottage Land", "cottage Rock", "cottage Tree",
-        "tower Barrel", "tower Lamp", "tower Land", "tower Pine", "tower Rock", "tower Rock 2", "tower Tower",
-        "island Boat", "island Chest", "island Island", "island Palm", "island Palm 2", "island Rock", "island Rock 2",
-        "room Chest", "room Fireplace", "room Plant",
-        "hero Hero",
-        "barrel Barrel", "blossomTree Blossom Tree", "bush Bush", "campfire Campfire", "chest Chest", "cloud Cloud", "fence Fence", "lamp Lamp",
-        "log Log", "mushroom Mushroom", "pine Pine", "pot Plant", "pumpkin Pumpkin", "rock Rock", "tree Tree"
+        "cottage Land",
+        "tower Land", "tower Tower",
+        "island Boat", "island Island", "island Palm", "island Palm 2",
+        "room Fireplace",
+        "hero Hero"
     ]
 
     @Test(arguments: StarterScene.allCases) func sceneIsClean(_ scene: StarterScene) throws { try check(build(scene), scene.rawValue) }
@@ -127,8 +125,12 @@ struct StarterTests {
         try banner.pngData.write(to: Self.pictures!.appending(path: "banner.png"))
     }
 
-    /// From the front, the back and above.
+    /// From the front, the back and above, with a list of what everything costs.
     private func draw(_ project: Project, _ name: String) throws {
+        if let folder = Self.pictures {
+            let lines = project.objects.map { object in "\(object.name): " + object.layers.map { "\($0.name) \($0.mesh.faces.count)" }.joined(separator: ", ") }
+            try lines.joined(separator: "\n").write(to: folder.appending(path: "\(name).txt"), atomically: true, encoding: .utf8)
+        }
         let project = project.merged()
         guard let folder = Self.pictures, let bounds = project.bounds else { return }
         let side = StarterScene(rawValue: name) == nil ? 480 : 1400
