@@ -1,28 +1,37 @@
 import SwiftUI
 import simd
 
-/// What people do with whole layers. Every one of these is a single step to undo.
+/// What people do with whole layers, no matter which object they belong to. Every one of these is a single step to undo.
 extension Editor {
+    /// Continues with a layer, and with its object.
     func activateLayer(_ id: UUID) {
+        guard let object = project.object(ofLayer: id) else { return }
+        if object.id != project.activeObject.id { activate(object.id) }
         if id != activeLayer?.id { modeling.clearSelection() }
         activeLayerID = id
         if mode == .animate { animation.select(.layer(id)) }
     }
 
-    func updateLayer(_ id: UUID, _ body: (inout ModelLayer) -> Void) {
-        guard let index = project.layerIndex(id) else { return }
-        change { body(&$0.layers[index]) }
+    /// Changes the object of a layer, as if it was the active one.
+    private func change(around id: UUID, _ body: (inout Project) -> Void) {
+        guard let object = project.object(ofLayer: id)?.id else { return }
+        change { $0.within(object, body) }
         modeling.clearSelection()
+    }
+
+    func updateLayer(_ id: UUID, _ body: (inout ModelLayer) -> Void) {
+        change(around: id) { project in
+            if let index = project.layerIndex(id) { body(&project.layers[index]) }
+        }
     }
 
     /// Shows or hides a layer together with everything that follows it.
     func toggleLayer(_ id: UUID) {
-        guard let index = project.layerIndex(id) else { return }
-        let isVisible = !project.layers[index].isVisible, group = project.followers(ofLayer: id).union([id])
-        change { project in
+        change(around: id) { project in
+            guard let index = project.layerIndex(id) else { return }
+            let isVisible = !project.layers[index].isVisible, group = project.followers(ofLayer: id).union([id])
             for index in project.layers.indices where group.contains(project.layers[index].id) { project.layers[index].isVisible = isVisible }
         }
-        modeling.clearSelection()
     }
 
     /// The new layer goes above the active one and follows the same parent.
@@ -40,37 +49,43 @@ extension Editor {
 
     func duplicateLayer(_ id: UUID) {
         var copy: UUID?
-        change { copy = $0.duplicateLayer(id) { String(localized: "\($0) copy") } }
-        modeling.clearSelection()
+        change(around: id) { copy = $0.duplicateLayer(id) { String(localized: "\($0) copy") } }
         if let copy { activateLayer(copy) }
     }
 
+    /// An object always keeps one layer.
     func deleteLayer(_ id: UUID) {
-        guard project.layers.count > 1, project.layerIndex(id) != nil else { return }
-        change { $0.removeLayer(id) }
-        modeling.clearSelection()
+        guard let object = project.object(ofLayer: id), object.layers.count > 1 else { return }
+        change(around: id) { $0.removeLayer(id) }
         validate()
     }
 
     func mergeLayer(_ id: UUID, into target: UUID) {
-        change { $0.mergeLayer(id, into: target) }
-        modeling.clearSelection()
+        change(around: id) { $0.mergeLayer(id, into: target) }
         activateLayer(target)
         validate()
     }
 
-    /// Moves a layer in the list and lets it follow another one, or none.
-    func moveLayer(_ id: UUID, under parent: UUID?, above sibling: UUID?) {
-        guard let index = project.layerIndex(id) else { return }
-        let isNew = parent != nil && parent != project.layers[index].parent
+    /// Moves a layer in the list, into another object, or lets it follow another layer.
+    func moveLayer(_ id: UUID, toObject target: UUID? = nil, under parent: UUID?, above sibling: UUID?) {
+        guard let source = project.object(ofLayer: id), let old = source.layers.first(where: { $0.id == id }) else { return }
+        let target = target ?? source.id, isNew = parent != nil && parent != old.parent
         change { project in
-            project.moveLayer(id, under: parent, above: sibling)
+            project.moveLayer(id, toObject: target, under: parent, above: sibling)
             // A hand turns where it meets the arm, not in its own middle.
-            if isNew, let parent, let index = project.layerIndex(id), project.layers[index].pivot == nil {
+            guard isNew, let parent else { return }
+            project.within(target) { project in
+                guard let index = project.layerIndex(id), project.layers[index].pivot == nil else { return }
                 project.layers[index].pivot = project.naturalPivot(ofLayer: id, on: parent)
             }
         }
+        modeling.clearSelection()
+        if target != source.id { activateLayer(id) }
+        validate()
+        rigging.updateWeights(onlyMissing: true)
     }
+
+    func moveObject(_ id: UUID, above other: UUID?) { change { $0.moveObject(id, above: other) } }
 
     func selectContents(ofLayer id: UUID) {
         if mode != .model { mode = .model }
@@ -79,8 +94,8 @@ extension Editor {
     }
 
     func setIgnoresBones(_ ignores: Bool, ofLayer id: UUID) {
-        guard let index = project.layerIndex(id) else { return }
-        change { project in
+        change(around: id) { project in
+            guard let index = project.layerIndex(id) else { return }
             project.layers[index].ignoresBones = ignores ? true : nil
             project.layers[index].mesh.removeWeights()
         }

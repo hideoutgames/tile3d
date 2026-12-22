@@ -2,7 +2,7 @@ import simd
 
 /// Turns changes made in the space of the model into poses, which are relative to a parent.
 nonisolated struct PoseSpace: Sendable {
-    /// What the parent bone does to its children. Identity for layers and for bones without a parent.
+    /// What the parent does to its children. Identity for whatever has no parent.
     var parent = simd_float4x4.identity
     /// The point a part turns around while the model is at rest.
     var pivot: SIMD3<Float>
@@ -132,18 +132,24 @@ nonisolated extension Skeleton {
         return limb
     }
 
-    /// Which way a limb folds when it is straight. Knees go forward, elbows and everything else go back.
+    /// Which way a limb folds when it is straight. Knees go forward, elbows and the back legs of animals go back.
     private func bend(of limb: [Bone]) -> SIMD3<Float> {
-        guard let first = limb.first, let last = limb.last else { return .forward }
+        guard let first = limb.first, let last = limb.last else { return facing.forward }
         let line = (last.tail - first.head).normalizedOrZero
         if limb.count > 1 {
             let elbow = (limb[1].head - first.head).across(line)
             if simd_length(elbow) > simd_distance(last.tail, first.head) * 0.02 { return simd_normalize(elbow) }
         }
+        switch first.role {
+        case .thigh: return kind == .person ? facing.forward : -facing.forward
+        case .frontThigh: return facing.forward
+        case .upperArm, .wing: return -facing.forward
+        default: break
+        }
         let heights = bones.flatMap { [$0.head.y, $0.tail.y] }
         let low = heights.min() ?? 0, high = heights.max() ?? 0
         let isLeg = line.y < -0.5 && last.tail.y < low + (high - low) * 0.2
-        return isLeg ? .forward : -.forward
+        return isLeg ? facing.forward : -facing.forward
     }
 
     /// A foot sits at an angle to the leg. It keeps its direction while the leg moves.
@@ -153,8 +159,8 @@ nonisolated extension Skeleton {
         return dot(leg, foot) < 0.75
     }
 
-    /// Poses for a limb whose end is dragged to a place in the model.
-    func reach(_ id: Int, to target: SIMD3<Float>, from pose: (Int) -> Pose) -> [Int: Pose] {
+    /// Poses for a limb whose end is dragged to a place in the model. A foot keeps its direction, or takes the given one.
+    func reach(_ id: Int, to target: SIMD3<Float>, turn: simd_quatf? = nil, from pose: (Int) -> Pose) -> [Int: Pose] {
         let limb = limb(endingAt: id)
         guard let first = limb.first else { return [:] }
         let matrices = skinMatrices(pose)
@@ -163,9 +169,9 @@ nonisolated extension Skeleton {
         var joints = limb.map { matrix($0.id).transform(point: $0.head) }
         joints.append(matrix(id).transform(point: limb.last!.tail))
         var target = target
-        let keepsFoot = endsInFoot(limb)
+        let keepsFoot = endsInFoot(limb), footTurn = turn ?? matrix(id).turn
         if keepsFoot {
-            target -= joints[3] - joints[2]
+            target -= footTurn.act(matrix(id).turn.inverse.act(joints[3] - joints[2]))
             joints.removeLast()
         }
         let bend = matrix(first.parent).turn.act(bend(of: keepsFoot ? Array(limb.dropLast()) : limb))
@@ -178,15 +184,43 @@ nonisolated extension Skeleton {
             var next = pose(bone.id)
             if index + 1 < solved.count {
                 let end = index + 1 < limb.count ? limb[index + 1].head + pose(limb[index + 1].id).translation : bone.tail
-                let current = space.matrix(next).transform(direction: end - bone.head)
-                next = space.turned(next, by: simd_quatf(turning: current, to: solved[index + 1] - solved[index]))
+                next = space.aimed(next, end, along: solved[index + 1] - solved[index])
             } else {
-                next.rotation = simd_normalize(parent.turn.inverse * matrix(bone.id).turn)
+                next.rotation = simd_normalize(parent.turn.inverse * footTurn)
             }
             result[bone.id] = next
             parent = space.matrix(next)
         }
         return result
+    }
+
+    /// Poses for a limb whose knee or elbow is dragged. What is below stays as close to its place as it can.
+    /// The bone is the one above the joint.
+    func bend(_ id: Int, to target: SIMD3<Float>, from pose: (Int) -> Pose) -> [Int: Pose] {
+        guard let upper = bone(id), let lower = children(of: id).first else { return [:] }
+        let matrices = skinMatrices(pose)
+        func matrix(_ bone: Int?) -> simd_float4x4 { index(of: bone).map { matrices[$0] } ?? .identity }
+        let foot = children(of: lower.id).first
+        let end = foot.map { matrix($0.id).transform(point: $0.head) } ?? matrix(lower.id).transform(point: lower.tail)
+
+        let space = PoseSpace(parent: matrix(upper.parent), pivot: upper.head)
+        let first = space.aimed(pose(id), lower.head + pose(lower.id).translation, along: target - space.center(pose(id)))
+        let below = PoseSpace(parent: space.matrix(first), pivot: lower.head)
+        let tip = foot.map { $0.head + pose($0.id).translation } ?? lower.tail
+        let second = below.aimed(pose(lower.id), tip, along: end - below.center(pose(lower.id)))
+        var result = [id: first, lower.id: second]
+        if let foot {
+            result[foot.id] = pose(foot.id)
+            result[foot.id]!.rotation = simd_normalize(below.matrix(second).turn.inverse * matrix(foot.id).turn)
+        }
+        return result
+    }
+}
+
+nonisolated extension PoseSpace {
+    /// Turns a part so that a point of it lies in a direction, as seen from where the part turns.
+    func aimed(_ pose: Pose, _ point: SIMD3<Float>, along direction: SIMD3<Float>) -> Pose {
+        turned(pose, by: simd_quatf(turning: matrix(pose).transform(direction: point - pivot), to: direction))
     }
 }
 
