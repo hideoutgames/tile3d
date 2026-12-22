@@ -28,6 +28,8 @@ struct MeshUniforms {
     float isGrounded;
     /// The smallest copy of the sheet whose pixels never cross from one tile to the next.
     float lastLevel;
+    /// Whether the sheet has pixels that let light through.
+    int hasGlass;
 };
 
 constant int cornerOrder[6] = { 0, 1, 2, 0, 2, 3 };
@@ -221,7 +223,34 @@ static float3 withEdges(float3 color, MeshVaryings in, constant MeshUniforms &me
     return mix(color, mesh.edgeColor.rgb, mesh.edgeColor.a * max(max(lines.x, lines.y), max(lines.z, lines.w)));
 }
 
-struct SolidFragment {
+/// The color of a tile in the light, without its holes.
+static float3 tileColor(MeshVaryings in, float4 texel, bool front, constant Uniforms &uniforms, constant MeshUniforms &mesh, constant View &view,
+                        texture2d<float> occlusionMap, depth2d<float> depthMap, texture2d<float> normalMap) {
+    float3 color = texel.rgb / max(texel.a, 0.001) * in.tint;
+    if (mesh.weightJoint >= 0) color = heat(in.weight) * (0.75 + 0.25 * dot(color, float3(0.3, 0.59, 0.11)));
+    float3 normal = in.normal * (front ? 1.0 : -1.0);
+    float2 open = 1;
+    if (mesh.isGrounded * uniforms.lighting > 0) {
+        open = readOcclusion(in.position.xy, in.place, normal, uniforms, view, occlusionMap, depthMap, normalMap);
+    }
+    return withEdges(shaded(color, normal, front, open, uniforms, mesh), in, mesh);
+}
+
+/// Tiles without any holes. The graphics chip can skip those that are hidden behind others.
+fragment float4 tileFragment(MeshVaryings in [[stage_in]],
+                             bool front [[front_facing]],
+                             constant Uniforms &uniforms [[buffer(1)]],
+                             constant MeshUniforms &mesh [[buffer(2)]],
+                             constant View &occlusionView [[buffer(3)]],
+                             texture2d<float> sheet [[texture(0)]],
+                             texture2d<float> occlusionMap [[texture(2)]],
+                             depth2d<float> depthMap [[texture(3)]],
+                             texture2d<float> normalMap [[texture(4)]]) {
+    float4 texel = sampleTile(sheet, in.uv, in.area, mesh.lastLevel);
+    return float4(tileColor(in, texel, front, uniforms, mesh, occlusionView, occlusionMap, depthMap, normalMap), 1) * mesh.opacity;
+}
+
+struct CutoutFragment {
     float4 color [[color(0)]];
     uint mask [[sample_mask]];
 };
@@ -232,25 +261,18 @@ static uint coverage(float alpha) {
     return masks[int(saturate(alpha) * 4 + 0.5)];
 }
 
-fragment SolidFragment meshFragment(MeshVaryings in [[stage_in]],
-                                    bool front [[front_facing]],
-                                    constant Uniforms &uniforms [[buffer(1)]],
-                                    constant MeshUniforms &mesh [[buffer(2)]],
-                                    constant View &occlusionView [[buffer(3)]],
-                                    texture2d<float> sheet [[texture(0)]],
-                                    texture2d<float> occlusionMap [[texture(2)]],
-                                    depth2d<float> depthMap [[texture(3)]],
-                                    texture2d<float> normalMap [[texture(4)]]) {
+fragment CutoutFragment cutoutFragment(MeshVaryings in [[stage_in]],
+                                       bool front [[front_facing]],
+                                       constant Uniforms &uniforms [[buffer(1)]],
+                                       constant MeshUniforms &mesh [[buffer(2)]],
+                                       constant View &occlusionView [[buffer(3)]],
+                                       texture2d<float> sheet [[texture(0)]],
+                                       texture2d<float> occlusionMap [[texture(2)]],
+                                       depth2d<float> depthMap [[texture(3)]],
+                                       texture2d<float> normalMap [[texture(4)]]) {
     float4 texel = sampleTile(sheet, in.uv, in.area, mesh.lastLevel);
     if (texel.a < 0.125) discard_fragment();
-    float3 color = texel.rgb / max(texel.a, 0.001) * in.tint;
-    if (mesh.weightJoint >= 0) color = heat(in.weight) * (0.75 + 0.25 * dot(color, float3(0.3, 0.59, 0.11)));
-    float3 normal = in.normal * (front ? 1.0 : -1.0);
-    float2 open = 1;
-    if (mesh.isGrounded * uniforms.lighting > 0) {
-        open = readOcclusion(in.position.xy, in.place, normal, uniforms, occlusionView, occlusionMap, depthMap, normalMap);
-    }
-    color = withEdges(shaded(color, normal, front, open, uniforms, mesh), in, mesh);
+    float3 color = tileColor(in, texel, front, uniforms, mesh, occlusionView, occlusionMap, depthMap, normalMap);
     return { float4(color, 1) * mesh.opacity, coverage(texel.a) };
 }
 
@@ -271,9 +293,9 @@ fragment float4 glassFragment(MeshVaryings in [[stage_in]],
 }
 
 /// Fills in the depth of see through objects, so that only their outer side shows.
-fragment SolidFragment depthFragment(MeshVaryings in [[stage_in]],
-                                     constant MeshUniforms &mesh [[buffer(2)]],
-                                     texture2d<float> sheet [[texture(0)]]) {
+fragment CutoutFragment depthFragment(MeshVaryings in [[stage_in]],
+                                      constant MeshUniforms &mesh [[buffer(2)]],
+                                      texture2d<float> sheet [[texture(0)]]) {
     float alpha = sampleTile(sheet, in.uv, in.area, mesh.lastLevel).a;
     if (alpha < 0.125) discard_fragment();
     return { float4(0), coverage(alpha) };
@@ -313,22 +335,24 @@ static float4 texelAt(texture2d<float> sheet, float2 uv, float4 area) {
     return sheet.read(uint2(clamp(at, 0.0, float2(sheet.get_width(), sheet.get_height()) - 1)));
 }
 
+fragment float4 surfaceFragment(MapVaryings in [[stage_in]], bool front [[front_facing]]) {
+    return float4(in.normal * (front ? 0.5 : -0.5) + 0.5, 1);
+}
+
 /// Only solid pixels hide what is around them.
-fragment float4 surfaceFragment(MapVaryings in [[stage_in]], bool front [[front_facing]], texture2d<float> sheet [[texture(0)]]) {
+fragment float4 surfaceCutoutFragment(MapVaryings in [[stage_in]], bool front [[front_facing]], texture2d<float> sheet [[texture(0)]]) {
     if (texelAt(sheet, in.uv, in.area).a < 0.5) discard_fragment();
     return float4(in.normal * (front ? 0.5 : -0.5) + 0.5, 1);
 }
 
-fragment void shadowFragment(MapVaryings in [[stage_in]],
-                             constant int &hasGlass [[buffer(0)]],
-                             texture2d<float> solid [[texture(0)]],
-                             texture2d<float> glass [[texture(1)]]) {
+fragment void shadowCutoutFragment(MapVaryings in [[stage_in]],
+                                   constant MeshUniforms &mesh [[buffer(2)]],
+                                   texture2d<float> solid [[texture(0)]],
+                                   texture2d<float> glass [[texture(1)]]) {
     float alpha = texelAt(solid, in.uv, in.area).a;
-    if (hasGlass != 0 && alpha < 0.5) {
+    if (mesh.hasGlass != 0 && alpha < 0.5) {
         // Clear pixels block a share of the map that matches their alpha. Soft shadows turn that into an even tone.
-        constexpr float pattern[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
-        uint2 cell = uint2(in.position.xy) & 3;
-        if (texelAt(glass, in.uv, in.area).a * 0.8 > (pattern[cell.y * 4 + cell.x] + 0.5) / 16) alpha = 1;
+        if (texelAt(glass, in.uv, in.area).a * 0.8 > spread(uint2(in.position.xy))) alpha = 1;
     }
     if (alpha < 0.5) discard_fragment();
 }

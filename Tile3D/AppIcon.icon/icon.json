@@ -1,0 +1,49 @@
+{
+ "fill": "system-dark",
+ "groups": [
+  {
+   "name": "Cube",
+   "layers": [
+    {
+     "name": "Top",
+     "image-name": "Top.svg",
+     "fill": {
+      "solid": "extended-gray:1.00000,1.00000"
+     },
+     "glass": true
+    },
+    {
+     "name": "Left",
+     "image-name": "Left.svg",
+     "fill": {
+      "solid": "extended-gray:1.00000,0.80000"
+     },
+     "glass": true
+    },
+    {
+     "name": "Right",
+     "image-name": "Right.svg",
+     "fill": {
+      "solid": "extended-gray:1.00000,0.60000"
+     },
+     "glass": true
+    }
+   ],
+   "shadow": {
+    "kind": "neutral",
+    "opacity": 0.35
+   },
+   "specular": true,
+   "lighting": "individual",
+   "translucency": {
+    "enabled": false,
+    "value": 0.3
+   }
+  }
+ ],
+ "supported-platforms": {
+  "squares": [
+   "iOS"
+  ]
+ }
+}

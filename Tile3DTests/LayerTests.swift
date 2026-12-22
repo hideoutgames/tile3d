@@ -108,6 +108,11 @@ struct LayerTreeTests {
         var project = Humanoid.project()
         project.clips = [Humanoid.walk(in: project)]
         var json = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(project)) as? [String: Any])
+        // There was only one object, and its parts were at the top.
+        let object = try #require((json["objects"] as? [[String: Any]])?.first)
+        for key in ["layers", "skeleton", "clips"] { json[key] = object[key] }
+        for key in ["objects", "activeObject"] { json[key] = nil }
+        json["version"] = 1
         var skeleton = try #require(json["skeleton"] as? [String: Any])
         for key in ["direction", "weightStyle", "isPainted", "center"] { skeleton[key] = nil }
         skeleton["bones"] = (skeleton["bones"] as? [[String: Any]])?.map { bone in bone.filter { $0.key != "role" } }

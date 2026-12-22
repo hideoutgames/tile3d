@@ -118,6 +118,8 @@ final class Editor {
     }
 
     var notice: Notice?
+    /// How many fingers are on the canvas right now.
+    @ObservationIgnored var canvasFingers = 0
     /// Where the canvas was touched last.
     @ObservationIgnored var lastTouch = CGPoint(x: 400, y: 400)
 
@@ -207,13 +209,13 @@ final class Editor {
     }
 
     func frameModel() {
-        camera.frame(project.bounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2)))
+        camera.frame(project.sceneBounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2)))
     }
 
     /// Fits the camera to the selection, or to the whole model.
     func focus() {
         if mode == .pixel, !pixels.paintsOnModel { return pixels.showAll() }
-        withCameraAnimation { $0.frame(modeling.selectionBounds ?? project.bounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2))) }
+        withCameraAnimation { $0.frame(modeling.selectionBounds ?? project.sceneBounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2))) }
     }
 
     /// Shows the point that the camera circles, for as long as it is being moved.
@@ -250,6 +252,7 @@ final class Editor {
                 next.distance = start.distance + (end.distance - start.distance) * eased
                 next.target = simd_mix(start.target, end.target, SIMD3(repeating: eased))
                 next.coveredHeight = start.coveredHeight + (end.coveredHeight - start.coveredHeight) * eased
+                next.offset = simd_mix(start.offset, end.offset, SIMD2(repeating: eased))
                 camera = next
                 if t >= 1 { break }
                 try? await Task.sleep(for: .milliseconds(8))
@@ -306,6 +309,11 @@ final class CanvasSettings {
     /// New tiles land on whole cells instead of snapping steps.
     var placesOnCells = CanvasSettings.stored("canvas.cells", true) { didSet { store("canvas.cells", placesOnCells) } }
 
+    /// A duplicate is moved the way the object before it was moved.
+    var repeatsMovement = CanvasSettings.stored("objects.repeatsMovement", true) { didSet { store("objects.repeatsMovement", repeatsMovement) } }
+    /// Panels that stay open next to the work.
+    var showsLayers = CanvasSettings.stored("panel.layers", false) { didSet { store("panel.layers", showsLayers) } }
+    var showsLibrary = CanvasSettings.stored("panel.library", false) { didSet { store("panel.library", showsLibrary) } }
     /// The panel at the trailing edge is folded to a small swatch.
     var foldsPanels = CanvasSettings.stored("canvas.foldsPanels", false) { didSet { store("canvas.foldsPanels", foldsPanels) } }
 

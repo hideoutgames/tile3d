@@ -76,6 +76,12 @@ struct FullscreenVaryings {
     float4 position [[position]];
 };
 
+/// Sixteen evenly spread values that repeat every four pixels.
+static inline float spread(uint2 pixel) {
+    constexpr float values[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
+    return (values[(pixel.y & 3) * 4 + (pixel.x & 3)] + 0.5) / 16;
+}
+
 static inline float3 withTones(float3 light, float tones) {
     if (tones <= 0) return light;
     float strength = max(light.g, 0.001);

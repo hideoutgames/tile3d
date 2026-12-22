@@ -3,7 +3,7 @@ import SwiftUI
 /// Sizes shared by everything that floats over the canvas.
 enum Metrics {
     static let margin: CGFloat = 16
-    static let panelWidth: CGFloat = 244
+    static let panelWidth: CGFloat = 272
     static let panelRadius: CGFloat = 28
     static let toolSize: CGFloat = 44
 }
@@ -185,6 +185,9 @@ struct FoldingPanel<Content: View, Swatch: View>: View {
                     .glassEffectID("panel", in: namespace)
             }
         }
+        .background {
+            GeometryReader { Color.clear.preference(key: ModePanelFrame.self, value: $0.frame(in: .global)) }
+        }
     }
 
     private func fold(_ folds: Bool) { withAnimation(.snappy(duration: 0.3)) { settings.foldsPanels = folds } }
@@ -272,10 +275,8 @@ struct BarSymbol: View {
     }
 }
 
-/// The content of a popover: a title, one optional action and whatever belongs below.
-///
-/// A navigation stack inside a document window would bring the document's own back button along.
-struct PopoverPanel<Action: View, Content: View>: View {
+/// The content of a side panel: a title, one optional action and whatever belongs below. The end of the header stays free for closing.
+struct PanelContent<Action: View, Content: View>: View {
     let title: LocalizedStringResource
     @ViewBuilder let action: Action
     @ViewBuilder let content: Content
@@ -285,10 +286,11 @@ struct PopoverPanel<Action: View, Content: View>: View {
             HStack {
                 Text(title).font(.headline).accessibilityAddTraits(.isHeader)
                 Spacer()
-                action.labelStyle(.iconOnly).font(.title3)
+                action.labelStyle(.iconOnly).font(.body.weight(.medium))
             }
-            .padding(.horizontal, 20)
-            .frame(height: 56)
+            .padding(.leading, 18)
+            .padding(.trailing, 58)
+            .frame(height: 46)
             content
         }
     }

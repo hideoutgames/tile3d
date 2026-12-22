@@ -34,6 +34,9 @@ struct SettingsView: View {
                     Toggle("Light", isOn: $settings.isLit)
                     Toggle("Shadows", isOn: $settings.showsShadows)
                 }
+                Section("Objects") {
+                    Toggle("Repeat Movement When Duplicating", isOn: $settings.repeatsMovement)
+                }
                 Section("About") {
                     LabeledContent("Version", value: Self.version)
                     NavigationLink("Acknowledgements") { Acknowledgements() }

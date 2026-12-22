@@ -47,10 +47,7 @@ extension Renderer {
 
     /// Draws a picture right away. Places with nothing in them stay transparent unless a background is given.
     func picture(of frame: SceneFrame, width: Int, height: Int, background: RGBA? = nil) -> PixelImage? {
-        picture(of: frame, style: PictureStyle(background: background.map { .color($0) } ?? .clear), width: width, height: height)
-    }
-
-    private func picture(of frame: SceneFrame, style: PictureStyle, width: Int, height: Int) -> PixelImage? {
+        let style = PictureStyle(background: background.map { .color($0) } ?? .clear)
         guard let result = compose(frame, style, width: width, height: height) else { return nil }
         result.commands.waitUntilCompleted()
         return result.commands.status == .completed ? Self.image(from: result.texture) : nil
@@ -70,34 +67,19 @@ extension Renderer {
     func compose(
         _ frame: SceneFrame, _ style: PictureStyle, width: Int, height: Int, scale: Int = 1, detail: Int = 2, into target: (any MTLTexture)? = nil
     ) -> (texture: any MTLTexture, commands: any MTLCommandBuffer)? {
-        let limit = 16384
-        guard width > 0, height > 0, width * scale <= limit, height * scale <= limit, var commands = makeCommandBuffer(),
+        let limit = 16384, longSide = max(width, height)
+        guard min(width, height) > 0, longSide * scale <= limit, var commands = makeCommandBuffer(),
               let target = target ?? pipelines.texture(Self.colorFormat, width: width, height: height, storage: scale > 1 ? .private : .shared) else { return nil }
-        let detail = style.isPixelated ? min(8, max(2, Self.largestPiece / max(width, height))) : detail
-        let window = frame.window ?? SceneWindow(aspect: Float(width) / Float(height)), size = CGSize(width: width, height: height)
+        let detail = style.isPixelated ? min(8, max(2, Self.largestPiece / longSide)) : detail
         var frame = frame
-        frame.window = window
-        let mapScale = min(style.isPixelated ? 4 : 1, Self.largestMap / Float(max(width, height)))
+        frame.window = frame.window ?? SceneWindow(aspect: Float(width) / Float(height))
+        let mapScale = min(style.isPixelated ? 4 : 1, Self.largestMap / Float(longSide))
         guard let scene = prepare(frame, width: width, height: height, mapScale: mapScale, mapMargin: 0.15, isPicture: true, commands: commands) else { return nil }
-        let tones: Float = style.isPixelated ? 6 : 0
-
-        var distances: MTLTexture?, outline: OutlineUniforms?
-        if let wanted = style.outline {
-            var uniforms = OutlineUniforms(color: wanted.color.vector, size: SIMD2(Float(width), Float(height)), width: 0)
-            if style.isPixelated {
-                uniforms.width = max((wanted.width * Float(max(width, height))).rounded(), 1)
-            } else if let map = distanceMap(scene, share: wanted.width, width: width, height: height, commands: commands) {
-                (distances, uniforms.width) = map
-            }
-            outline = uniforms
-        }
+        var picture = Picture(scene: scene, style: style, target: target, detail: detail)
+        if let outline = style.outline { addOutline(outline, to: &picture, commands: commands) }
 
         let side = Self.largestPiece / detail
         let columns = (width + side - 1) / side, rows = (height + side - 1) / side
-        if layerTarget?.width != min(width, side) * detail || layerTarget?.height != min(height, side) * detail {
-            layerTarget = ModelLayerTarget(pipelines, width: min(width, side) * detail, height: min(height, side) * detail)
-        }
-        guard let layer = layerTarget else { return nil }
         for index in 0..<columns * rows {
             if index > 0 {
                 // Short jobs let the canvas draw in between.
@@ -107,80 +89,111 @@ extension Renderer {
             }
             let left = index % columns * side, top = index / columns * side
             let piece = MTLScissorRect(x: left, y: top, width: min(side, width - left), height: min(side, height - top))
-            let area = CGRect(x: left, y: top, width: layer.width / detail, height: layer.height / detail)
-            guard let encoder = commands.makeRenderCommandEncoder(descriptor: layer.pass) else { return nil }
-            encode(scene, window: window.part(area, in: size), width: layer.width, height: layer.height, lineScale: Float(detail), tones: tones, isPicture: true, into: encoder)
-            encoder.endEncoding()
-
-            var model = layer.resolved
-            var pieceUniforms = PieceUniforms(origin: SIMD2(Float(left), Float(top)), detail: Int32(detail))
-            if style.isPixelated {
-                guard let pixels = pipelines.texture(Self.colorFormat, width: width, height: height),
-                      let encoder = commands.makeRenderCommandEncoder(descriptor: pass(pixels)) else { return nil }
-                encoder.setRenderPipelineState(pipelines.pixel)
-                encoder.setFragmentBytes(&pieceUniforms, length: MemoryLayout<PieceUniforms>.stride, index: 0)
-                drawFullscreen(model, on: encoder)
-                encoder.endEncoding()
-                model = pixels
-            }
-
-            guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass(target, clears: index == 0)) else { return nil }
-            encoder.setScissorRect(piece)
-            drawBackground(style, height: height, on: encoder)
-            if scene.showsGround {
-                encoder.setRenderPipelineState(pipelines.pictureGround)
-                bindGround(scene, tone: Self.shadow, fade: style.fadesShadows ? 0.07 : 0, tones: tones, width: width, height: height, on: encoder)
-                encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
-            }
-            if var outline {
-                encoder.setRenderPipelineState(style.isPixelated ? pipelines.pixelOutline : pipelines.outline)
-                encoder.setFragmentBytes(&outline, length: MemoryLayout<OutlineUniforms>.stride, index: 0)
-                drawFullscreen(distances ?? model, on: encoder)
-            }
-            if style.isPixelated {
-                copy(model, to: SIMD4(0, 0, Float(width), Float(height)), pipelines.copy, on: encoder)
-            } else {
-                encoder.setRenderPipelineState(pipelines.piece)
-                encoder.setFragmentBytes(&pieceUniforms, length: MemoryLayout<PieceUniforms>.stride, index: 0)
-                drawFullscreen(model, on: encoder)
-            }
-            encoder.endEncoding()
+            guard draw(piece, of: picture, isFirst: index == 0, commands: commands) else { return nil }
         }
 
         var result = target
         if scale > 1 {
             guard let large = pipelines.texture(Self.colorFormat, width: width * scale, height: height * scale, storage: .shared),
                   let encoder = commands.makeRenderCommandEncoder(descriptor: pass(large)) else { return nil }
-            copy(target, to: SIMD4(0, 0, Float(width * scale), Float(height * scale)), pipelines.copy, on: encoder)
+            copy(target, to: SIMD4(0, 0, Float(large.width), Float(large.height)), pipelines.copy, on: encoder)
             encoder.endEncoding()
             result = large
         }
         commands.commit()
-        if layer.width * layer.height > 4_000_000 { layerTarget = nil }
+        if let layerTarget, layerTarget.width * layerTarget.height > 4_000_000 { self.layerTarget = nil }
         pictureOcclusion.shrink()
         return (result, commands)
     }
 
-    /// Measures how far every place is from the model, and says how wide an outline is on this map.
-    private func distanceMap(_ scene: Scene, share: Float, width: Int, height: Int, commands: MTLCommandBuffer) -> (MTLTexture, Float)? {
-        let shrink = min(1, 2048 / Float(max(width, height)))
-        let mapWidth = max(Int(Float(width) * shrink), 1), mapHeight = max(Int(Float(height) * shrink), 1)
-        let reach = share * Float(max(mapWidth, mapHeight))
-        guard let layer = ModelLayerTarget(pipelines, width: mapWidth, height: mapHeight),
-              let encoder = commands.makeRenderCommandEncoder(descriptor: layer.pass),
-              let rows = pipelines.texture(RenderPipelines.distanceFormat, width: mapWidth, height: mapHeight),
-              let distances = pipelines.texture(RenderPipelines.distanceFormat, width: mapWidth, height: mapHeight) else { return nil }
-        encode(scene, width: mapWidth, height: mapHeight, lineScale: 1, isPicture: true, into: encoder)
-        encoder.endEncoding()
-        for (pipeline, source, target) in [(pipelines.rowDistance, layer.resolved, rows), (pipelines.columnDistance, rows, distances)] {
-            guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass(target)) else { return nil }
-            var steps = Int32(reach.rounded(.up)) + 2
-            encoder.setRenderPipelineState(pipeline)
-            encoder.setFragmentBytes(&steps, length: MemoryLayout<Int32>.stride, index: 0)
-            drawFullscreen(source, on: encoder)
-            encoder.endEncoding()
+    /// What all pieces of a picture have in common.
+    private struct Picture {
+        let scene: Scene
+        let style: PictureStyle
+        let target: MTLTexture
+        let detail: Int
+        var outline: OutlineUniforms?
+        /// How far every place is from the model, for soft outlines.
+        var distances: MTLTexture?
+
+        /// Pixel art gets by with a few tones of light.
+        var tones: Float { style.isPixelated ? 6 : 0 }
+    }
+
+    /// Draws the model for one piece, and everything that belongs behind it.
+    private func draw(_ piece: MTLScissorRect, of picture: Picture, isFirst: Bool, commands: MTLCommandBuffer) -> Bool {
+        let scene = picture.scene, style = picture.style, target = picture.target, detail = picture.detail
+        let width = target.width, height = target.height, side = Self.largestPiece / detail
+        // Pieces at the edge are as large as the others, so that they can share a target.
+        let layerWidth = min(width, side) * detail, layerHeight = min(height, side) * detail
+        if layerTarget?.width != layerWidth || layerTarget?.height != layerHeight {
+            layerTarget = ModelLayerTarget(pipelines, width: layerWidth, height: layerHeight)
         }
-        return (distances, reach)
+        guard let layer = layerTarget, let encoder = commands.makeRenderCommandEncoder(descriptor: layer.pass) else { return false }
+        let area = CGRect(x: piece.x, y: piece.y, width: layerWidth / detail, height: layerHeight / detail)
+        encode(scene, part: area, of: CGSize(width: width, height: height), width: layerWidth, height: layerHeight, tones: picture.tones, into: encoder)
+        encoder.endEncoding()
+
+        var model = layer.resolved, uniforms = PieceUniforms(origin: SIMD2(Float(piece.x), Float(piece.y)), detail: Int32(detail))
+        if style.isPixelated {
+            guard let pixels = pipelines.texture(Self.colorFormat, width: width, height: height),
+                  let encoder = commands.makeRenderCommandEncoder(descriptor: pass(pixels)) else { return false }
+            encoder.setRenderPipelineState(pipelines.pixel)
+            encoder.setFragmentBytes(&uniforms, length: MemoryLayout<PieceUniforms>.stride, index: 0)
+            drawFullscreen(model, on: encoder)
+            encoder.endEncoding()
+            model = pixels
+        }
+
+        guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass(target, clears: isFirst)) else { return false }
+        encoder.setScissorRect(piece)
+        drawBackground(style, height: height, on: encoder)
+        if scene.showsGround {
+            encoder.setRenderPipelineState(pipelines.pictureGround)
+            bindGround(scene, tone: Self.shadow, fade: style.fadesShadows ? 0.07 : 0, tones: picture.tones, width: width, height: height, on: encoder)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
+        }
+        if var outline = picture.outline {
+            encoder.setRenderPipelineState(style.isPixelated ? pipelines.pixelOutline : pipelines.outline)
+            encoder.setFragmentBytes(&outline, length: MemoryLayout<OutlineUniforms>.stride, index: 0)
+            drawFullscreen(picture.distances ?? model, on: encoder)
+        }
+        if style.isPixelated {
+            copy(model, to: SIMD4(0, 0, Float(width), Float(height)), pipelines.copy, on: encoder)
+        } else {
+            encoder.setRenderPipelineState(pipelines.piece)
+            encoder.setFragmentBytes(&uniforms, length: MemoryLayout<PieceUniforms>.stride, index: 0)
+            drawFullscreen(model, on: encoder)
+        }
+        encoder.endEncoding()
+        return true
+    }
+
+    /// Hard pixels find their outline by themselves. Others measure how far every place is from the model.
+    private func addOutline(_ outline: PictureStyle.Outline, to picture: inout Picture, commands: MTLCommandBuffer) {
+        let width = picture.target.width, height = picture.target.height, longSide = Float(max(width, height))
+        var uniforms = OutlineUniforms(color: outline.color.vector, size: SIMD2(Float(width), Float(height)), width: max((outline.width * longSide).rounded(), 1))
+        if !picture.style.isPixelated {
+            let shrink = min(1, 2048 / longSide)
+            let mapWidth = max(Int(Float(width) * shrink), 1), mapHeight = max(Int(Float(height) * shrink), 1)
+            uniforms.width = outline.width * Float(max(mapWidth, mapHeight))
+            guard let layer = ModelLayerTarget(pipelines, width: mapWidth, height: mapHeight),
+                  let rows = pipelines.texture(RenderPipelines.distanceFormat, width: mapWidth, height: mapHeight),
+                  let distances = pipelines.texture(RenderPipelines.distanceFormat, width: mapWidth, height: mapHeight),
+                  let encoder = commands.makeRenderCommandEncoder(descriptor: layer.pass) else { return }
+            encode(picture.scene, width: mapWidth, height: mapHeight, into: encoder)
+            encoder.endEncoding()
+            for (pipeline, source, target) in [(pipelines.rowDistance, layer.resolved, rows), (pipelines.columnDistance, rows, distances)] {
+                guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass(target)) else { return }
+                var steps = Int32(uniforms.width.rounded(.up)) + 2
+                encoder.setRenderPipelineState(pipeline)
+                encoder.setFragmentBytes(&steps, length: MemoryLayout<Int32>.stride, index: 0)
+                drawFullscreen(source, on: encoder)
+                encoder.endEncoding()
+            }
+            picture.distances = distances
+        }
+        picture.outline = uniforms
     }
 
     private func drawBackground(_ style: PictureStyle, height: Int, on encoder: MTLRenderCommandEncoder) {
@@ -264,12 +277,16 @@ extension Renderer {
 
     /// A small picture of a whole project, or of its first sheet when there is no model yet.
     static func thumbnail(of project: Project, size: Int = 512) -> PixelImage? {
-        guard project.bounds != nil else { return project.sheets.first.map(\.composite) }
+        let project = project.merged()
+        guard let bounds = project.bounds else { return project.sheets.first.map(\.composite) }
         var camera = OrbitCamera()
         let square = CGSize(width: size, height: size), margin = CGFloat(size) * 0.09
-        camera.fit(project.outerPoints([{ _ in .rest }]), into: CGRect(origin: .zero, size: square).insetBy(dx: margin, dy: margin), of: square)
-        let frame = SceneFrame(project: project, camera: camera, plane: WorkPlane(), colors: CanvasColors(.current))
-        return pictures?.picture(of: frame, style: PictureStyle(fadesShadows: true), width: size, height: size)
+        camera.fit(
+            project.outerPoints([{ _ in .rest }]), around: (bounds.min + bounds.max) / 2, into: CGRect(origin: .zero, size: square).insetBy(dx: margin, dy: margin), of: square)
+        var frame = SceneFrame(project: project, camera: camera, plane: WorkPlane(), colors: CanvasColors(.current))
+        // The edge of a small picture would cut the shadow off.
+        frame.light.shadesGround = false
+        return pictures?.picture(of: frame, width: size, height: size)
     }
 }
 

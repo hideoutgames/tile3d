@@ -152,6 +152,11 @@ nonisolated struct Mesh: Sendable {
         self.faces = faces
     }
 
+    /// An earlier state, together with the number that everything prepared for it is filed under.
+    init(vertices: [Vertex], faces: [Face], revision: Revision) {
+        (self.vertices, self.faces, self.revision) = (vertices, faces, revision)
+    }
+
     /// Direct access for operations that change a lot at once.
     mutating func edit(_ body: (inout [Vertex], inout [Face]) -> Void) {
         body(&vertices, &faces)
@@ -273,6 +278,7 @@ nonisolated struct Mesh: Sendable {
         }
         changed()
         if let existing = self.face(using: Set(corners)) {
+            face.bone = faces[existing].bone
             faces[existing] = face
             return existing
         }

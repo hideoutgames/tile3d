@@ -409,6 +409,17 @@ struct LookPictures {
         try await save(figure, "figure") { $0.isPixelated = true; $0.pixelCount = 64; $0.hasOutline = true }
     }
 
+    @Test func largest() async throws {
+        let project = Look.castle(), renderer = try #require(Renderer.pictures), start = ContinuousClock.now
+        let frame = Look.frame(project, Look.camera(project))
+        let style = PictureStyle(background: .gradient(.white, .black), outline: .init(color: .black, width: 0.006))
+        let texture = try await renderer.texture(of: frame, style: style, width: 8192, height: 8192)
+        let drawn = ContinuousClock.now
+        let data = await Renderer.pngData(from: texture)
+        let text = "drawn in \((drawn - start) / .seconds(1)) s, written in \((ContinuousClock.now - drawn) / .seconds(1)) s, \(data.count) bytes"
+        try text.write(to: #require(Look.folder).appending(path: "largest.txt"), atomically: true, encoding: .utf8)
+    }
+
     @Test func grids() throws {
         var frame = Look.frame(Look.castle(), Look.camera(Look.castle()))
         frame.overlay.showsGrid = true
@@ -427,11 +438,16 @@ struct LookPictures {
         frame.camera.pitch = 0.05
         try Look.save(Look.canvas(frame), "grid-orthographic-flat")
         frame.camera = Look.camera(Look.castle(), pitch: 0.2)
-        frame.plane.orientation = .front
-        frame.plane.origin = SIMD3(0, 0, 3)
+        frame.plane = WorkPlane(facing: .forward, through: SIMD3(0, 2, 3))
         try Look.save(Look.canvas(frame), "grid-front")
-        frame.plane.orientation = .floor
-        frame.plane.origin = SIMD3(0, 2, 0)
+        frame.fadingPlane = frame.plane
+        frame.fadingPlaneOpacity = 0.4
+        frame.plane = WorkPlane(facing: .right, through: SIMD3(1, 3, 0))
+        frame.planeOpacity = 0.6
+        try Look.save(Look.canvas(frame), "grid-changing")
+        frame.fadingPlane = nil
+        frame.plane = WorkPlane(facing: .up, through: SIMD3(0, 2, 0))
+        frame.planeOpacity = 1
         try Look.save(Look.canvas(frame), "grid-raised")
         frame = Look.frame(.starter(), OrbitCamera())
         frame.overlay.showsGrid = true
@@ -448,26 +464,13 @@ struct LookPictures {
         frame.overlay.showsGrid = true
         frame.edgeOpacity = 0.14
         try Look.save(Look.canvas(frame), "hills")
-        for (name, change) in [
-            ("turning", { $0.camera.yaw += 0.03 }), ("still", { _ in }),
-            ("without light", { $0.isLit = false; $0.camera.yaw += 0.03 }),
-            ("close", { $0.isLit = true; $0.camera.yaw += 0.03; $0.camera.distance = 14 }),
-            ("posing", { $0.layerTransforms[$0.project.layers[0].id] = simd_float4x4(translation: SIMD3(0, $0.camera.yaw, 0)); $0.camera.yaw += 0.03 }),
-            ("framed", {
-                $0.camera.yaw += 0.03
-                $0.picture = FramedPicture(area: CGRect(x: 40, y: 80, width: 740, height: 740), style: PictureStyle(background: .color(.white), outline: .init(color: .black, width: 0.006)))
-            }),
-            ("framed pixels", {
-                $0.camera.yaw += 0.03
-                $0.picture = FramedPicture(area: CGRect(x: 40, y: 80, width: 740, height: 740), style: PictureStyle(outline: .init(color: .black, width: 0.006), isPixelated: true), pixelSize: (256, 256))
-            }),
-            ("editing", { $0.project.layers[0].mesh.update(face: 5) { $0.setTint(.black, at: 0) } })
-        ] as [(String, (inout SceneFrame) -> Void)] {
+
+        func measure(_ name: String, scale: Int = 2, _ change: (inout SceneFrame) -> Void) throws {
             var gpu: [Double] = [], cpu: [Double] = []
             for _ in 0..<40 {
                 change(&frame)
                 let start = ContinuousClock.now
-                let commands = try Look.encode(frame).commands
+                let commands = try Look.encode(frame, scale: scale).commands
                 cpu.append((ContinuousClock.now - start) / .milliseconds(1))
                 commands.commit()
                 commands.waitUntilCompleted()
@@ -476,6 +479,25 @@ struct LookPictures {
             func middle(_ values: [Double]) -> String { values.sorted()[values.count / 2].formatted(.number.precision(.fractionLength(2))) }
             lines.append("\(name): graphics \(middle(gpu)) ms, at best \(gpu.min()!.formatted(.number.precision(.fractionLength(2)))) ms, processor \(middle(cpu)) ms")
         }
+        let square = CGRect(x: 40, y: 80, width: 740, height: 740)
+        try measure("turning") { $0.camera.yaw += 0.03 }
+        try measure("turning, large", scale: 4) { $0.camera.yaw += 0.03 }
+        try measure("still") { _ in }
+        try measure("still, large", scale: 4) { _ in }
+        frame.isLit = false
+        try measure("without light") { $0.camera.yaw += 0.03 }
+        try measure("without light, large", scale: 4) { $0.camera.yaw += 0.03 }
+        frame.isLit = true
+        frame.camera.distance = 14
+        try measure("close") { $0.camera.yaw += 0.03 }
+        try measure("close, large", scale: 4) { $0.camera.yaw += 0.03 }
+        try measure("posing") { $0.layerTransforms[$0.project.layers[0].id] = simd_float4x4(translation: SIMD3(0, $0.camera.yaw, 0)) }
+        try measure("painting") { $0.project.sheets[0].layers[0].image[3, 3] = RGBA(r: UInt8.random(in: 0...255), g: 0, b: 0, a: 255) }
+        try measure("editing") { $0.project.layers[0].mesh.update(face: 5) { $0.setTint(.black, at: 0) } }
+        frame.picture = FramedPicture(area: square, style: PictureStyle(background: .color(.white), outline: .init(color: .black, width: 0.006)))
+        try measure("framed") { $0.camera.yaw += 0.03 }
+        frame.picture = FramedPicture(area: square, style: PictureStyle(outline: .init(color: .black, width: 0.006), isPixelated: true), pixelSize: (256, 256))
+        try measure("framed pixels") { $0.camera.yaw += 0.03 }
         try lines.joined(separator: "\n").write(to: #require(Look.folder).appending(path: "speed.txt"), atomically: true, encoding: .utf8)
     }
 }

@@ -4,6 +4,8 @@ import SwiftUI
 struct TilePanel: View {
     let editor: Editor
     @Bindable var modeling: ModelingController
+    /// How tall the sheet may get before it scrolls.
+    var maxHeight: CGFloat = 400
 
     var body: some View {
         if let sheet = editor.activeSheet {
@@ -11,11 +13,8 @@ struct TilePanel: View {
                 SheetMenu(editor: editor)
                     .padding(.leading, 8)
                     .padding(.trailing, 44)
-                tiles(of: sheet)
-                    // Very long or very tall sheets scroll instead of getting tiny.
-                    .aspectRatio(min(max(CGFloat(sheet.width) / CGFloat(sheet.height), 0.75), 1.35), contentMode: .fit)
-                    .clipShape(.rect(cornerRadius: 14))
-                    .padding(.horizontal, 6)
+                let fit = SheetFit(sheet, width: Metrics.panelWidth, maxHeight: maxHeight)
+                tiles(of: sheet, fit).frame(height: fit.height)
                 if modeling.editsTexture {
                     textureControls
                 } else {
@@ -28,10 +27,10 @@ struct TilePanel: View {
         }
     }
 
-    private func tiles(of sheet: Sheet) -> some View {
+    private func tiles(of sheet: Sheet, _ fit: SheetFit) -> some View {
         let isEditing = modeling.editsTexture
         return TileSheet(
-            sheet: sheet, area: modeling.brush.area,
+            sheet: sheet, fit: fit, area: modeling.brush.area,
             texture: isEditing ? modeling.textureArea : nil,
             outlines: isEditing ? modeling.textureOutlines : [],
             pick: { modeling.brush.area = $0 },
@@ -110,7 +109,7 @@ private struct RecentTiles: View {
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 14)
+        .padding(.horizontal, 10)
         .padding(.top, 4)
         .animation(.snappy(duration: 0.25), value: modeling.recentTiles)
     }
