@@ -30,6 +30,8 @@ nonisolated struct ImageDetail: Equatable {
     /// How many of the pixels of the screen are drawn in each direction.
     var pixels: Float = 1
     var shadowSize = 2048
+    /// Looks at more places to find out how much light there is. In motion, nobody sees the difference.
+    var isFine = true
 
     static let full = ImageDetail()
 }
@@ -59,8 +61,8 @@ nonisolated struct CanvasPace {
     func detail(for kind: Kind) -> ImageDetail {
         switch kind {
         case .still: .full
-        case .turning: ImageDetail(pixels: [1, 0.75, 0.6][turning.step], shadowSize: turning.step > 0 ? 1024 : 2048)
-        case .changing: ImageDetail(shadowSize: changing.step > 0 ? 1024 : 2048)
+        case .turning: ImageDetail(pixels: [1, 0.75, 0.6][turning.step], shadowSize: turning.step > 0 ? 1024 : 2048, isFine: false)
+        case .changing: ImageDetail(shadowSize: changing.step > 0 ? 1024 : 2048, isFine: false)
         }
     }
 

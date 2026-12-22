@@ -356,8 +356,14 @@ fragment void shadowCutoutFragment(CutoutVaryings in [[stage_in]],
 }
 
 /// How close to the ground the lowest part above it is.
-fragment half4 contactFragment(CutoutVaryings in [[stage_in]], constant float2 &ground [[buffer(0)]], texture2d<half> sheet [[texture(0)]]) {
-    if (texelAt(sheet, in.uv, in.area).a < 0.5h) discard_fragment();
-    float close = saturate(1 - (in.place.y - ground.x) / ground.y);
+static half closeness(float height, constant float2 &ground) {
+    float close = saturate(1 - (height - ground.x) / ground.y);
     return half(close * close);
+}
+
+fragment half4 contactFragment(SurfaceVaryings in [[stage_in]], constant float2 &ground [[buffer(0)]]) { return closeness(in.place.y, ground); }
+
+fragment half4 contactCutoutFragment(CutoutVaryings in [[stage_in]], constant float2 &ground [[buffer(0)]], texture2d<half> sheet [[texture(0)]]) {
+    if (texelAt(sheet, in.uv, in.area).a < 0.5h) discard_fragment();
+    return closeness(in.place.y, ground);
 }

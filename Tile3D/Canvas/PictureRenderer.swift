@@ -234,12 +234,13 @@ extension Renderer {
 
     // MARK: On the canvas
 
-    /// Shows a finished picture on the canvas, with a pattern behind the places that stay empty.
-    func drawPicture(_ picture: MTLTexture, _ framed: FramedPicture, scale: Float, colors: CanvasColors, on encoder: MTLRenderCommandEncoder) {
+    /// Shows a finished picture on the canvas, with a pattern behind the places that stay empty. It comes before anything
+    /// else, so that nothing behind it costs any time.
+    func drawPicture(_ picture: MTLTexture, _ framed: FramedPicture, scale: Float, colors: CanvasColors, width: Int, height: Int, on encoder: MTLRenderCommandEncoder) {
         var area = SIMD4<Float>(Float(framed.area.minX), Float(framed.area.minY), Float(framed.area.width), Float(framed.area.height)) * scale
         area = area.rounded(.toNearestOrAwayFromZero)
         encoder.setScissorRect(MTLScissorRect(x: Int(area.x), y: Int(area.y), width: Int(area.z), height: Int(area.w)))
-        encoder.setDepthStencilState(pipelines.depthOff)
+        encoder.setDepthStencilState(pipelines.depthWrite)
         var cells = [colors.empty.0, colors.empty.1]
         var pattern = SIMD4<Float>(area.x, area.y, 12 * scale, 0)
         encoder.setRenderPipelineState(pipelines.canvasChecker)
@@ -247,6 +248,7 @@ extension Renderer {
         encoder.setFragmentBytes(&pattern, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         copy(picture, to: area, pipelines.canvasCopy, on: encoder)
+        encoder.setScissorRect(MTLScissorRect(x: 0, y: 0, width: width, height: height))
     }
 
     // MARK: Reading
