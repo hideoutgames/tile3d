@@ -3,13 +3,14 @@ import SwiftUI
 /// Everything that fingers and Apple Pencil can do on the canvas, shown instead of described.
 struct GesturesView: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    private let settings = CanvasSettings.shared
 
     var body: some View {
         ScrollView {
             TimelineView(.animation(paused: reduceMotion)) { timeline in
                 let time = timeline.date.timeIntervalSinceReferenceDate
                 VStack(alignment: .leading, spacing: 26) {
-                    section("Fingers", Gesture.fingers, time)
+                    section("Fingers", settings.drawsWithFinger ? Gesture.drawingFingers : Gesture.fingers, time)
                     section("Apple Pencil", Gesture.pencil, time)
                 }
                 .padding(24)
@@ -32,15 +33,17 @@ struct GesturesView: View {
 }
 
 private enum Gesture: CaseIterable {
-    case tap, drag, pressDrag, press, pinch, move, undo, redo, pencilDrag, pencilHover
+    case tap, drag, pressDrag, press, pinch, move, undo, redo, fingerDrag, twoFingers, pencilDrag, pencilHover
 
     static let fingers: [Gesture] = [.tap, .drag, .pressDrag, .press, .pinch, .move, .undo, .redo]
+    /// When one finger draws, two of them do the turning.
+    static let drawingFingers: [Gesture] = [.tap, .fingerDrag, .press, .twoFingers, .move, .undo, .redo]
     static let pencil: [Gesture] = [.pencilDrag, .pencilHover]
 
     var duration: Double {
         switch self {
-        case .drag, .pinch, .move: 3.6
-        case .pressDrag, .pencilDrag, .pencilHover: 3.4
+        case .drag, .pinch, .move, .twoFingers: 3.6
+        case .pressDrag, .fingerDrag, .pencilDrag, .pencilHover: 3.4
         default: 2.8
         }
     }
@@ -49,7 +52,8 @@ private enum Gesture: CaseIterable {
         switch self {
         case .tap: "Place or Select"
         case .drag: "Turn"
-        case .pressDrag, .pencilDrag: "Draw"
+        case .pressDrag, .fingerDrag, .pencilDrag: "Draw"
+        case .twoFingers: "Turn and Zoom"
         case .press: "Options"
         case .pinch: "Zoom"
         case .move: "Move"
@@ -69,7 +73,8 @@ private enum Gesture: CaseIterable {
         case .move: "Drag with three fingers"
         case .undo: "Tap with two fingers"
         case .redo: "Tap with three fingers"
-        case .pencilDrag: "Drag"
+        case .twoFingers: "Drag or pinch"
+        case .fingerDrag, .pencilDrag: "Drag"
         case .pencilHover: "Hover"
         }
     }
@@ -124,7 +129,13 @@ private struct GestureScene {
             let swing = sin(t * 2 * .pi)
             cube(at: middle, side: unit * 1.7, yaw: .pi / 4 + swing * 0.75)
             finger(CGPoint(x: middle.x + swing * size.width * 0.24, y: size.height * 0.8), press: 1)
-        case .pressDrag, .pencilDrag:
+        case .twoFingers:
+            let swing = sin(t * 2 * .pi), spread = 0.5 - 0.5 * cos(t * 2 * .pi)
+            cube(at: middle, side: unit * (1.2 + 0.6 * spread), yaw: .pi / 4 + swing * 0.75)
+            for side in [-1.0, 1] {
+                finger(CGPoint(x: middle.x + swing * size.width * 0.1 + side * size.width * (0.14 + 0.14 * spread), y: middle.y - side * size.height * (0.1 + 0.12 * spread)), press: 1)
+            }
+        case .pressDrag, .fingerDrag, .pencilDrag:
             floor()
             let way = ease(t, 0.34, 0.74), x = -1 + 2 * way
             for index in 0..<3 where x > Double(index) - 1.5 {
@@ -134,12 +145,12 @@ private struct GestureScene {
             if gesture == .pencilDrag {
                 pencil(place, opacity: fade(t, in: 0.14, out: 0.84))
             } else {
-                finger(place, press: t > 0.2 && t < 0.78 ? 1 : 0, hold: ease(t, 0.18, 0.32), opacity: fade(t, in: 0.1, out: 0.84))
+                finger(place, press: t > 0.2 && t < 0.78 ? 1 : 0, hold: gesture == .pressDrag ? ease(t, 0.18, 0.32) : 0, opacity: fade(t, in: 0.1, out: 0.84))
             }
         case .press:
             floor()
-            block(0, 0)
-            let place = point(0, 0, 1)
+            block(0, 0, height: 0.6)
+            let place = point(0, 0, 0.6)
             finger(place, press: t > 0.2 && t < 0.86 ? 1 : 0, hold: ease(t, 0.2, 0.46), opacity: fade(t, in: 0.1, out: 0.92))
             menu(at: CGPoint(x: place.x, y: place.y - unit * 0.5), scale: ease(t, 0.46, 0.54) * (1 - ease(t, 0.9, 0.96)))
         case .pinch:
@@ -287,8 +298,8 @@ private struct GestureScene {
     }
 }
 
-/// The colors of the cube in the app icon.
-enum TileColor {
+/// Warm sides that stand out from the sky.
+private enum TileColor {
     static let top = Color(red: 0.98, green: 0.82, blue: 0.40)
     static let left = Color(red: 0.90, green: 0.47, blue: 0.35)
     static let right = Color(red: 0.62, green: 0.23, blue: 0.33)
