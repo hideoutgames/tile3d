@@ -181,7 +181,9 @@ final class RigController: CanvasController {
     func extend(_ id: Int) {
         var child: Int?
         change { child = $0.skeleton.extend(id) }
-        selection = child.map { BoneSelection(bone: $0, part: .tail) }
+        guard let child else { return }
+        select(child)
+        selection?.part = .tail
     }
 
     func canMirror(_ id: Int) -> Bool { skeleton.canMirror(id) }
@@ -271,7 +273,7 @@ final class RigController: CanvasController {
     /// The place for a joint under a finger: in the middle of the model there, or beside it at the depth of the chain.
     private func place(for touch: CanvasTouch) -> SIMD3<Float>? {
         if let hit = volume(touch) {
-            let reach = 22 * touch.camera.unitsPerPoint(at: hit.near, in: touch.size)
+            let reach = 28 * touch.camera.unitsPerPoint(at: hit.near, in: touch.size)
             return hit.joint(in: editor.project.layers[hit.layer].mesh, camera: touch.camera, reach: reach, step: snapStep)
         }
         let middle = editor.project.bounds.map { ($0.min + $0.max) / 2 } ?? .zero
@@ -658,11 +660,14 @@ final class RigController: CanvasController {
         func depth(_ bone: Bone) -> Float { dot((bone.head + bone.tail) / 2, camera.back) }
         for bone in bones.sorted(by: { depth($0) < depth($1) }) {
             let isSelected = bone.id == selection?.bone
-            if let parent = bones.first(where: { $0.id == bone.parent }), simd_distance(parent.tail, bone.head) > Skeleton.touchDistance,
-               simd_distance(parent.head, bone.head) > Skeleton.touchDistance {
-                frame.overlay.line(parent.tail, bone.head, frame.colors.label.opacity(0.35 * strength), width: 1.5, onTop: true)
+            if let parent = bones.first(where: { $0.id == bone.parent }) {
+                // Ties a bone that starts somewhere else to the closest end of its parent.
+                let end = [parent.tail, parent.head].min { simd_distance($0, bone.head) < simd_distance($1, bone.head) }!
+                if simd_distance(end, bone.head) > Skeleton.touchDistance {
+                    frame.overlay.line(end, bone.head, frame.colors.label.opacity(0.35 * strength), width: 1.5, onTop: true)
+                }
             }
-            let color = isSelected ? accent : SIMD4(0.93, 0.94, 0.96, 0.95 * strength)
+            let color = isSelected ? accent.opacity(tool == .paint ? 0.75 : 1) : SIMD4(0.93, 0.94, 0.96, 0.95 * strength)
             BoneShape(head: bone.head, tail: bone.tail)
                 .draw(into: &frame.overlay, camera: camera, size: size, color: color, outline: outline.opacity(isSelected ? 1 : strength))
         }

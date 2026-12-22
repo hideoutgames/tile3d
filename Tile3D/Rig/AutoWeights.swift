@@ -178,6 +178,7 @@ nonisolated struct AutoWeights: Sendable {
     // MARK: Seams
 
     /// Gives points of separate parts that meet at a joint the same weights, so that no gap opens between them.
+    /// Parts that only touch, such as an arm beside the body, stay apart.
     private func joinSeams(_ meshes: [Mesh], _ shares: inout [[[Int: Float]]]) {
         struct Place { var mesh: Int, vertex: Int }
         var groups: [SIMD3<Int32>: [Place]] = [:]
@@ -196,7 +197,7 @@ nonisolated struct AutoWeights: Sendable {
                 let joined = group.indices.filter { other in
                     guard let bone = mains[other] else { return false }
                     return bone.id == main.id || areJoined(bone, main)
-                        && abs(bone.distance(to: position) - main.distance(to: position)) < blendZone(bone, main)
+                        && simd_distance(bone.closestPoint(to: position), main.closestPoint(to: position)) < pixel
                 }
                 var sum: [Int: Float] = [:]
                 for other in joined { sum.merge(old[other]) { $0 + $1 } }

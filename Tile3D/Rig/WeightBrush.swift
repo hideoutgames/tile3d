@@ -3,7 +3,7 @@ import simd
 
 /// Changes how strongly one bone moves the points under a round brush.
 nonisolated struct WeightBrush: Sendable {
-    enum Mode: CaseIterable, Sendable { case add, subtract, smooth }
+    enum Mode: Sendable { case add, subtract, smooth }
 
     var mode: Mode
     var bone: Int

@@ -178,6 +178,18 @@ struct RigPickingTests {
         #expect(simd_distance(joint, SIMD3(2, 6, 0) * Figure.pixel) < 1e-4)
     }
 
+    @Test func aTapNearAnEdgeStillFindsTheRightDepth() throws {
+        let project = Figure.project()
+        let camera = OrbitCamera(target: SIMD3(0, 1, 0), yaw: 0.5, pitch: 0.3, distance: 6)
+        // Close to the lower front edge of the head, where the finger only cuts a corner.
+        let finger = try #require(camera.project(SIMD3(0, 24.3, 4) * Figure.pixel, in: size))
+        let hit = try #require(VolumeHit(camera.ray(through: finger, in: size), layers: project.layers))
+        let joint = hit.joint(in: project.layers[0].mesh, camera: camera, reach: 0.001, step: 0)
+        #expect(abs(joint.z) < 1e-4)
+        let place = try #require(camera.project(joint, in: size))
+        #expect(hypot(place.x - finger.x, place.y - finger.y) < 0.5)
+    }
+
     @Test func thinTilesTakeTheJointOnTheirSurface() throws {
         var layer = ModelLayer(name: "")
         layer.mesh.setFace([SIMD3(-1, 0, 0.5), SIMD3(1, 0, 0.5), SIMD3(1, 2, 0.5), SIMD3(-1, 2, 0.5)], uv: Figure.unit, sheet: UUID())
@@ -293,6 +305,16 @@ struct AutoWeightTests {
                 #expect(rigid[layer][index].weight(of: own) == 1)
                 #expect(abs(smooth[layer][index].weight(of: own) - (vertex.position.y == 0.5 ? 0.5 : 1)) < 0.01)
             }
+        }
+    }
+
+    @Test func anArmBesideTheBodyLeavesTheBodyAlone() {
+        let project = Figure.project(rigged: true, rows: 3)
+        let result = weights(project, .smooth)[0]
+        let arms = [bone("Arm.L", in: project), bone("Arm.R", in: project)]
+        let count = project.layers[0].mesh.vertices.count / Figure.Part.allCases.count
+        for vertex in count..<2 * count {
+            #expect(arms.allSatisfy { result[vertex].weight(of: $0) == 0 })
         }
     }
 

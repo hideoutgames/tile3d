@@ -68,7 +68,7 @@ struct RigView: View {
         if rigging.isStartingBone { return "Tap where the bone ends" }
         if !editor.project.hasRig { return rigging.tool == .add ? "Tap the model to place a joint" : "Add a bone first" }
         if rigging.tool == .test {
-            if !rigging.hasWeights { return "Add weights first" }
+            if !rigging.hasWeights { return "Tap Auto Weights first" }
             if !rigging.hasTested { return "Drag a part of the model" }
         }
         return nil
@@ -252,6 +252,8 @@ private struct BrushBar: View {
             }
             .glassBar()
         }
+        // Keeps clear of the compass.
+        .padding(.horizontal, 96)
     }
 
     private var modes: some View {

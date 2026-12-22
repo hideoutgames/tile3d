@@ -2,7 +2,6 @@ import simd
 
 nonisolated extension Mesh {
     struct Crossing: Sendable {
-        var face: Int
         var distance: Float
         /// Whether the ray goes in through the front of the face.
         var isEntry: Bool
@@ -17,7 +16,7 @@ nonisolated extension Mesh {
             var distance = ray.distance(toTriangle: a, b, c)
             if distance == nil, face.count == 4 { distance = ray.distance(toTriangle: a, c, position(face[3])) }
             guard let distance else { continue }
-            all.append(Crossing(face: index, distance: distance, isEntry: dot(normal(of: index), ray.direction) < 0))
+            all.append(Crossing(distance: distance, isEntry: dot(normal(of: index), ray.direction) < 0))
         }
         all.sort { $0.distance < $1.distance }
         var result: [Crossing] = []
@@ -108,20 +107,32 @@ nonisolated struct VolumeHit: Sendable {
         return crossings.dropFirst().first { $0.distance > first.distance + 1e-4 }?.distance
     }
 
-    /// Where a joint goes: inside the part, pulled to its middle along each axis when that is close by.
-    /// `reach` is how far a joint may move for that, as seen on screen, and `step` is the snapping distance.
+    /// Where a joint goes: at the depth where the part is centered, still under the finger, and then pulled to the
+    /// middle of the part along the other directions when that is close by. `reach` is how far that may move the
+    /// joint as seen on screen, and `step` is the snapping distance.
     func joint(in mesh: Mesh, camera: OrbitCamera, reach: Float, step: Float) -> SIMD3<Float> {
-        let start = middle
-        guard far != nil else { return start.snapped(to: step) }
-        var result = start.snapped(to: step)
+        guard let far, near != far else { return middle.snapped(to: step) }
+        let start = middle, direction = normalize(far - near)
+        // The middle and the thickness of the part along each axis.
+        let walls = (0..<3).map { axis -> (middle: Float, size: Float)? in
+            var side = SIMD3<Float>.zero
+            side[axis] = 1
+            guard let ahead = mesh.crossings(Ray(origin: start, direction: side), faces: piece).first?.distance,
+                  let behind = mesh.crossings(Ray(origin: start, direction: -side), faces: piece).first?.distance else { return nil }
+            return (start[axis] + (ahead - behind) / 2, ahead + behind)
+        }
+        // The axis that the ray crosses in the shortest way decides the depth.
+        let depth = (0..<3).filter { walls[$0] != nil && abs(direction[$0]) > 0.05 }
+            .min { walls[$0]!.size / abs(direction[$0]) < walls[$1]!.size / abs(direction[$1]) }
+        var place = start
+        if let depth { place += direction * ((walls[depth]!.middle - start[depth]) / direction[depth]) }
+        var result = place.snapped(to: step)
         for axis in 0..<3 {
-            var direction = SIMD3<Float>.zero
-            direction[axis] = 1
-            guard let ahead = mesh.crossings(Ray(origin: start, direction: direction), faces: piece).first?.distance,
-                  let behind = mesh.crossings(Ray(origin: start, direction: -direction), faces: piece).first?.distance else { continue }
-            let shift = (ahead - behind) / 2
-            let seen = abs(shift) * length(SIMD2(dot(direction, camera.right), dot(direction, camera.up)))
-            if seen <= reach { result[axis] = start[axis] + shift }
+            guard let wall = walls[axis] else { continue }
+            var side = SIMD3<Float>.zero
+            side[axis] = 1
+            let seen = abs(wall.middle - place[axis]) * length(SIMD2(dot(side, camera.right), dot(side, camera.up)))
+            if axis == depth || seen <= reach { result[axis] = wall.middle }
         }
         return result
     }
