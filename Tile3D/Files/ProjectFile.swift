@@ -11,9 +11,8 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
     @MainActor var saveFailed: (() -> Void)?
 
     private let loaded = Mutex<Project?>(nil)
-    /// The picture for the main menu, the way it is on disk. Drawing a new one would interrupt people at work, so it waits until they leave.
-    private let picture = Mutex<Data?>(nil)
-    @MainActor private var pictureIsOld = false
+    /// The file on disk has no picture for the main menu yet.
+    @MainActor private var needsPicture = false
     @MainActor private var isLeaving = false
     private let access: ScopedAccess
 
@@ -35,15 +34,15 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
     /// Saves what is left to save, with a new picture.
     @MainActor func closeProject() async {
         isLeaving = true
-        if pictureIsOld { updateChangeCount(.done) }
+        if needsPicture { updateChangeCount(.done) }
         _ = await withCheckedContinuation { answer in close { answer.resume(returning: $0) } }
     }
 
     /// Saves everything while the app is on its way to the background. During work the system saves by itself.
     @MainActor func saveNow() async {
-        guard hasUnsavedChanges || pictureIsOld else { return }
+        guard hasUnsavedChanges || needsPicture else { return }
         isLeaving = true
-        if pictureIsOld { updateChangeCount(.done) }
+        if needsPicture { updateChangeCount(.done) }
         _ = await withCheckedContinuation { answer in autosave { answer.resume(returning: $0) } }
         isLeaving = false
     }
@@ -53,8 +52,6 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
     override func read(from url: URL) throws {
         let project = try ProjectPackage.read(FileWrapper(url: url))
         loaded.withLock { $0 = project }
-        let data = try? Data(contentsOf: url.appending(path: ProjectPackage.previewFile))
-        picture.withLock { $0 = data }
     }
 
     @MainActor private func takeLoadedProject() {
@@ -84,19 +81,16 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
         // Saving starts on the main thread, where the project lives. The slow part follows in `writeContents`.
         MainActor.assumeIsolated {
             let project = document.project
-            pictureIsOld = !isLeaving
-            guard isLeaving else { return SavedProject(project: project, preview: .same) }
-            return SavedProject(project: project, preview: .new(project.isSceneEmpty ? nil : Renderer.thumbnail(of: project)))
+            // Drawing the picture would interrupt people at work, so it waits until they leave. If that never happens, because
+            // the app was stopped, the main menu finds no picture and draws one itself.
+            needsPicture = !isLeaving
+            return SavedProject(project: project, preview: isLeaving && !project.isSceneEmpty ? Renderer.thumbnail(of: project) : nil)
         }
     }
 
     override func writeContents(_ contents: Any, to url: URL, for operation: UIDocument.SaveOperation, originalContentsURL: URL?) throws {
         guard let saved = contents as? SavedProject else { throw CocoaError(.fileWriteUnknown) }
-        if case .new(let image) = saved.preview {
-            let data = image?.pngData
-            picture.withLock { $0 = data }
-        }
-        try ProjectPackage.write(saved.project, picture: picture.withLock { $0 }).write(to: url, options: [], originalContentsURL: nil)
+        try ProjectPackage.write(saved.project, preview: saved.preview).write(to: url, options: [], originalContentsURL: nil)
     }
 
     override func handleError(_ error: any Error, userInteractionPermitted: Bool) {
