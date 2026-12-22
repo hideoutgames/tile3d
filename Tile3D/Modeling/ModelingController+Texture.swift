@@ -29,7 +29,7 @@ extension ModelingController {
         let faces = selection.faces
         guard !faces.isEmpty else { return }
         editor.changeMesh { body(&$0, faces) }
-        remember(selection)
+        remember()
     }
 
     func turnTexture() { changeTexture { $0.turnTexture(of: $1) } }
@@ -75,7 +75,7 @@ extension ModelingController {
     }
 
     func endTextureDrag() {
-        remember(selection)
+        remember()
         editor.endChange()
         dragLabel = nil
     }

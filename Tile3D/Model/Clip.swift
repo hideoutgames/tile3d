@@ -102,6 +102,10 @@ nonisolated struct Track: Codable, Sendable {
 
     mutating func removeKey(at frame: Int) { keys.removeAll { $0.frame == frame } }
 
+    mutating func changePoses(_ change: (inout Pose) -> Void) {
+        for index in keys.indices { change(&keys[index].pose) }
+    }
+
     /// The pose at a moment. In a loop of the given length, the last key leads back to the first one.
     func pose(at time: Double, loop: Int? = nil) -> Pose {
         guard let first = keys.first, let last = keys.last else { return .rest }

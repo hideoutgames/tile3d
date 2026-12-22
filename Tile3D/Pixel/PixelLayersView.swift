@@ -11,7 +11,7 @@ struct PixelLayersView: View {
 
     var body: some View {
         let layers = pixels.sheet?.layers ?? []
-        PopoverPanel(title: "Layers") {
+        PanelContent(title: "Layers") {
             Button("Add Layer", systemImage: "plus", action: add)
         } content: {
             List {
@@ -30,7 +30,6 @@ struct PixelLayersView: View {
             .scrollBounceBehavior(.basedOnSize)
             if let layer = pixels.layer { options(for: layer) }
         }
-        .frame(width: 320, height: min(CGFloat(layers.count) * (Self.rowHeight + 1), 400) + 56 + 72)
         .alert("Rename Layer", isPresented: Binding { renaming != nil } set: { if !$0 { renaming = nil } }) {
             TextField("Name", text: $name)
             Button("Cancel", role: .cancel) {}

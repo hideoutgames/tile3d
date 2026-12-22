@@ -4,6 +4,7 @@ import SwiftUI
 struct ModelingView: View {
     let editor: Editor
     @Bindable var modeling: ModelingController
+    @State private var height: CGFloat = 800
 
     init(editor: Editor) {
         self.editor = editor
@@ -27,7 +28,7 @@ struct ModelingView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
 
             if showsTiles {
-                TilePanel(editor: editor, modeling: modeling)
+                TilePanel(editor: editor, modeling: modeling, maxHeight: max(height * 0.5, 160))
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
@@ -35,6 +36,7 @@ struct ModelingView: View {
             ModelBar(editor: editor, modeling: modeling)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         .animation(.snappy(duration: 0.25), value: modeling.tool)
         .animation(.snappy(duration: 0.25), value: showsTiles)
     }

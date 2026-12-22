@@ -7,61 +7,73 @@ nonisolated extension Mesh {
         addBlocks(at: corner, count: .one, size: size, uv: { side, _ in uv(side) }, sheet: sheet)
     }
 
+    mutating func addBlocks(at corner: SIMD3<Float>, count: SIMD3<Int>, size: Float,
+                            uv: (BlockSide, SIMD2<Int>) -> [SIMD2<Float>], sheet: UUID) {
+        var builder = MeshBuilder(self)
+        builder.addBlocks(at: corner, count: count, size: size, uv: uv, sheet: sheet)
+        self = builder.mesh
+    }
+}
+
+nonisolated extension MeshBuilder {
     /// Fills a box with blocks and leaves only the skin. Space that is already filled stays as it is, apart from the
     /// texture of sides that can be seen.
     mutating func addBlocks(at corner: SIMD3<Float>, count: SIMD3<Int>, size: Float,
                             uv: (BlockSide, SIMD2<Int>) -> [SIMD2<Float>], sheet: UUID) {
         let filled = filledCells(at: corner, count: count, size: size)
-        var builder = MeshBuilder(self)
         for z in 0..<count.z {
             for y in 0..<count.y {
                 for x in 0..<count.x {
-                    let cell = SIMD3(x, y, z)
+                    let cell = SIMD3(x, y, z), isRim = any(cell .== 0) || any(cell .== count &- 1)
+                    // Without a model in the way there is nothing to do inside of the box.
+                    if filled == nil, !isRim { continue }
                     for side in BlockSide.allCases {
                         let next = cell &+ side.step
                         let isInside = all(next .>= 0) && all(next .< count)
                         // Neighbors look at the same place, so one of the two is enough.
-                        if isInside, side.step.x + side.step.y + side.step.z < 0 { continue }
-                        if isInside, filled == nil { continue }
-                        let base = SIMD3<Float>(Float(x), Float(y), Float(z))
+                        if isInside, filled == nil || side.step.x + side.step.y + side.step.z < 0 { continue }
+                        let base = SIMD3<Float>(cell)
                         let points = side.corners.map { corner + (base + $0) * size }
-                        let known = builder.face(at: points)
+                        let known = face(at: points)
                         if isInside {
-                            if let known { builder.drop(known) }
+                            if let known { drop(known) }
                         } else if known != nil || filled?[(z * count.y + y) * count.x + x] != true {
-                            builder.add(points, uv: uv(side, side.place(of: cell, in: count)), sheet: sheet, meeting: .join)
+                            add(points, uv: uv(side, side.place(of: cell, in: count)), sheet: sheet, meeting: .join)
                         }
                     }
                 }
             }
         }
-        self = builder.mesh
     }
 
     /// Which cells of a box are inside the model. A cell is inside when it is enclosed along every axis, so that single
     /// tiles do not count as walls of something. Nil when the model does not reach into the box.
     private func filledCells(at corner: SIMD3<Float>, count: SIMD3<Int>, size: Float) -> [Bool]? {
-        let far = corner + SIMD3<Float>(Float(count.x), Float(count.y), Float(count.z)) * size
-        guard let bounds, all(bounds.min .< far - size * 0.25), all(bounds.max .> corner + size * 0.25) else { return nil }
-        var result = [Bool](repeating: true, count: count.x * count.y * count.z)
-
-        for axis in 0..<3 {
-            let u = (axis + 1) % 3, v = (axis + 2) % 3
-            var direction = SIMD3<Float>.zero
-            direction[axis] = 1
-            // Where the model crosses the middle line of each column of cells, and whether it closes there.
-            var crossings = [[(place: Float, closes: Bool)]](repeating: [], count: count[u] * count[v])
-            for (index, face) in faces.enumerated() {
-                let points = positions(of: index)
-                let low = points.dropFirst().reduce(points[0], simd_min), high = points.dropFirst().reduce(points[0], simd_max)
+        let far = corner + SIMD3<Float>(count) * size
+        // Where the model crosses the middle line of each column of cells along each axis, and whether it closes there.
+        var crossings = (0..<3).map { axis in
+            [[(place: Float, closes: Bool)]](repeating: [], count: count[(axis + 1) % 3] * count[(axis + 2) % 3])
+        }
+        var isTouched = false
+        for face in faces {
+            let a = vertices[face[0]].position, b = vertices[face[1]].position, c = vertices[face[2]].position
+            let d = face.count == 4 ? vertices[face[3]].position : c
+            let low = simd_min(simd_min(a, b), simd_min(c, d)), high = simd_max(simd_max(a, b), simd_max(c, d))
+            // A face matters when it covers a column of the box along at least one axis.
+            let covers = (low .< far) .& (high .> corner)
+            guard covers[0] && covers[1] || covers[1] && covers[2] || covers[2] && covers[0] else { continue }
+            let normal = normal(of: face)
+            for axis in 0..<3 {
+                let u = (axis + 1) % 3, v = (axis + 2) % 3
+                guard covers[u], covers[v], abs(normal[axis]) > 1e-4 else { continue }
                 func cells(_ side: Int) -> ClosedRange<Int>? {
                     let first = max(Int(((low[side] - corner[side]) / size - 0.5).rounded(.up)), 0)
                     let last = min(Int(((high[side] - corner[side]) / size - 0.5).rounded(.down)), count[side] - 1)
                     return first <= last ? first...last : nil
                 }
                 guard let us = cells(u), let vs = cells(v) else { continue }
-                let slope = normal(of: index)[axis]
-                guard abs(slope) > 1e-4 else { continue }
+                var direction = SIMD3<Float>.zero
+                direction[axis] = 1
                 for vCell in vs {
                     for uCell in us {
                         var origin = SIMD3<Float>.zero
@@ -69,15 +81,20 @@ nonisolated extension Mesh {
                         origin[v] = corner[v] + (Float(vCell) + 0.5) * size
                         origin[axis] = low[axis] - size
                         let ray = Ray(origin: origin, direction: direction)
-                        var distance = ray.distance(toTriangle: points[0], points[1], points[2])
-                        if distance == nil, face.count == 4 { distance = ray.distance(toTriangle: points[0], points[2], points[3]) }
-                        if let distance { crossings[vCell * count[u] + uCell].append((origin[axis] + distance, slope > 0)) }
+                        guard let distance = ray.distance(toTriangle: a, b, c) ?? (face.count == 4 ? ray.distance(toTriangle: a, c, d) : nil) else { continue }
+                        crossings[axis][vCell * count[u] + uCell].append((origin[axis] + distance, normal[axis] > 0))
+                        isTouched = true
                     }
                 }
             }
+        }
+        guard isTouched else { return nil }
+        var result = [Bool](repeating: true, count: count.x * count.y * count.z)
+        for axis in 0..<3 {
+            let u = (axis + 1) % 3, v = (axis + 2) % 3
             for vCell in 0..<count[v] {
                 for uCell in 0..<count[u] {
-                    let column = crossings[vCell * count[u] + uCell]
+                    let column = crossings[axis][vCell * count[u] + uCell]
                     for step in 0..<count[axis] {
                         let middle = corner[axis] + (Float(step) + 0.5) * size
                         var ahead = 0, behind = 0

@@ -41,18 +41,20 @@ nonisolated struct PointIndex {
     }
 }
 
-/// Adds many faces to a mesh at once. Shares corners with what is there and notices faces at the same place.
+/// Adds faces to a mesh. Shares corners with what is there and notices faces at the same place.
+///
+/// Getting ready takes a while in large models, so a drag prepares one builder and starts every step with a copy of it.
 nonisolated struct MeshBuilder {
     private(set) var vertices: [Vertex]
     private(set) var faces: [Face]
     private var points: PointIndex
     private var places: [SIMD4<Int32>: Int32]
-    private var isDropped: [Bool]
+    /// Faces that are gone, but still have their number.
+    private var dropped: Set<Int> = []
 
-    init(_ mesh: Mesh = Mesh()) {
+    init(_ mesh: Mesh = Mesh(), without excluded: Set<Int> = []) {
         vertices = mesh.vertices
-        faces = mesh.faces
-        isDropped = [Bool](repeating: false, count: faces.count)
+        faces = excluded.isEmpty ? mesh.faces : mesh.faces.indices.filter { !excluded.contains($0) }.map { mesh.faces[$0] }
         points = PointIndex(capacity: vertices.count)
         places = Dictionary(minimumCapacity: faces.count)
         for (index, vertex) in vertices.enumerated() { points.insert(index, at: vertex.position) }
@@ -70,23 +72,18 @@ nonisolated struct MeshBuilder {
         return c
     }
 
-    func vertex(at position: SIMD3<Float>) -> Int? { points.find(position) }
+    // MARK: Reading
 
-    mutating func vertex(_ new: Vertex) -> Int {
-        if let known = points.find(new.position) { return known }
-        vertices.append(new)
-        points.insert(vertices.count - 1, at: new.position)
-        return vertices.count - 1
-    }
+    func vertex(at position: SIMD3<Float>) -> Int? { points.find(position) }
 
     /// The face with exactly these corners, in any order.
     func face(at corners: [SIMD3<Float>]) -> Int? {
-        var face = Face(corners: SIMD4(repeating: -1), uv: .zero, sheet: Self.nowhere)
+        var place = Face(corners: SIMD4(repeating: -1), uv: .zero, sheet: Self.nowhere)
         for (slot, corner) in corners.enumerated() {
             guard let vertex = points.find(corner) else { return nil }
-            face[slot] = vertex
+            place[slot] = vertex
         }
-        return places[Self.place(of: face)].map(Int.init)
+        return places[Self.place(of: place)].map(Int.init)
     }
 
     private static let nowhere = UUID()
@@ -96,6 +93,8 @@ nonisolated struct MeshBuilder {
         return (face.count == 4 ? cross(c - a, vertices[face[3]].position - b) : cross(b - a, c - a)).normalizedOrZero
     }
 
+    // MARK: Adding
+
     enum Meeting {
         /// The new face takes the place of the old one.
         case replace
@@ -103,21 +102,32 @@ nonisolated struct MeshBuilder {
         case join
     }
 
+    /// The number of a vertex at the same place, or of a new one.
+    mutating func add(_ vertex: Vertex) -> Int {
+        if let known = points.find(vertex.position) { return known }
+        vertices.append(vertex)
+        points.insert(vertices.count - 1, at: vertex.position)
+        return vertices.count - 1
+    }
+
     /// Adds a face whose corners are already vertices here. Returns its number, or nil if nothing is left of it.
     @discardableResult
     mutating func add(_ face: Face, meeting: Meeting = .replace) -> Int? {
-        guard Set(face.indices).count == face.count else { return nil }
+        let c = face.corners
+        guard c.x != c.y, c.y != c.z, c.z != c.x, c.w < 0 || c.w != c.x && c.w != c.y && c.w != c.z else { return nil }
         let place = Self.place(of: face)
         if let known = places[place].map(Int.init) {
             if meeting == .join, dot(normal(of: faces[known]), normal(of: face)) < 0 {
                 drop(known)
                 return nil
             }
+            // A new picture on an old tile leaves it with its bone.
+            var face = face
+            if face.bone < 0 { face.bone = faces[known].bone }
             faces[known] = face
             return known
         }
         faces.append(face)
-        isDropped.append(false)
         places[place] = Int32(faces.count - 1)
         return faces.count - 1
     }
@@ -126,7 +136,7 @@ nonisolated struct MeshBuilder {
     mutating func add(_ corners: [SIMD3<Float>], uv: [SIMD2<Float>], sheet: UUID, meeting: Meeting = .replace) -> Int? {
         var face = Face(corners: SIMD4(repeating: -1), uv: .zero, sheet: sheet)
         for (slot, corner) in corners.enumerated() {
-            face[slot] = vertex(Vertex(position: corner))
+            face[slot] = add(Vertex(position: corner))
             face.setUV(uv[slot], at: slot)
         }
         return add(face, meeting: meeting)
@@ -134,7 +144,7 @@ nonisolated struct MeshBuilder {
 
     /// Adds another mesh the way a block is added.
     mutating func join(_ other: Mesh) {
-        let map = other.vertices.map { vertex($0) }
+        let map = other.vertices.map { add($0) }
         for var face in other.faces {
             for corner in 0..<face.count { face[corner] = map[face[corner]] }
             add(face, meeting: .join)
@@ -142,25 +152,38 @@ nonisolated struct MeshBuilder {
     }
 
     mutating func drop(_ face: Int) {
-        guard !isDropped[face] else { return }
-        isDropped[face] = true
+        guard dropped.insert(face).inserted else { return }
         let place = Self.place(of: faces[face])
         if places[place] == Int32(face) { places[place] = nil }
     }
 
-    /// The new number of each face that is left.
-    var faceMap: [Int?] {
-        var next = 0
-        return isDropped.map { dropped in
-            guard !dropped else { return nil }
-            next += 1
-            return next - 1
-        }
+    // MARK: Result
+
+    /// The numbers that some faces have in the finished mesh. Faces that are gone have none.
+    func numbers(of selected: some Sequence<Int>) -> Set<Int> {
+        let gone = dropped.sorted()
+        return Set(selected.compactMap { face in
+            guard !dropped.contains(face) else { return nil }
+            return face - gone.partitioningIndex { $0 >= face }
+        })
     }
 
     var mesh: Mesh {
-        var result = Mesh(vertices: vertices, faces: isDropped.contains(true) ? faces.indices.filter { !isDropped[$0] }.map { faces[$0] } : faces)
+        guard !dropped.isEmpty else { return Mesh(vertices: vertices, faces: faces) }
+        var result = Mesh(vertices: vertices, faces: faces.indices.filter { !dropped.contains($0) }.map { faces[$0] })
         result.removeUnusedVertices()
         return result
+    }
+}
+
+private nonisolated extension Array {
+    /// The first place where a condition holds that is false before and true after it.
+    func partitioningIndex(where condition: (Element) -> Bool) -> Int {
+        var low = 0, high = count
+        while low < high {
+            let middle = (low + high) / 2
+            if condition(self[middle]) { high = middle } else { low = middle + 1 }
+        }
+        return low
     }
 }

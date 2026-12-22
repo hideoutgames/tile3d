@@ -68,6 +68,91 @@ struct LayerTreeTests {
         #expect(project.clips[0].track(.layer(hand.id))?.keys.map(\.frame) == [0, 4])
     }
 
+    // MARK: Several objects
+
+    /// The family, and a second object that holds the hat alone.
+    private func scene() -> (project: Project, ids: [String: UUID]) {
+        var (project, ids) = family()
+        let hat = project.layers.first { $0.name == "Hat" }!
+        project.layers.removeAll { $0.id == hat.id }
+        project.objects[0].name = "Person"
+        let first = project.objects[0].id
+        project.add(SceneObject(name: "Wardrobe", layers: [hat]))
+        for object in project.objects { ids[object.name] = object.id }
+        project.activate(first)
+        return (project, ids)
+    }
+
+    private func rows(_ project: Project, folded: Set<UUID> = []) -> [String] {
+        project.outline(folded: folded).map { row in
+            let name = switch row.item {
+            case .object(let id): project.objects.first { $0.id == id }!.name
+            case .layer(let id): project.allLayers.first { $0.id == id }!.name
+            }
+            return String(repeating: "-", count: row.depth) + name
+        }
+    }
+
+    @Test func theOutlineListsObjectsAndTheirLayers() {
+        let (project, ids) = scene()
+        #expect(rows(project) == ["Person", "-Body", "--Arm", "---Hand", "Wardrobe", "-Hat"])
+        #expect(rows(project, folded: [ids["Body"]!, ids["Wardrobe"]!]) == ["Person", "-Body", "Wardrobe"])
+        #expect(project.outline(folded: []).map(\.object) == Array(repeating: ids["Person"]!, count: 4) + Array(repeating: ids["Wardrobe"]!, count: 2))
+        // Looking at an object does not take it in hand.
+        #expect(project.activeObjectID == ids["Person"])
+    }
+
+    @Test func layersMoveBetweenObjects() throws {
+        var (project, ids) = scene()
+        var clip = Clip(name: "Test")
+        clip.setPose(Pose(translation: .up), of: .layer(ids["Hand"]!), at: 4)
+        clip.setPose(Pose(translation: .up), of: .layer(ids["Body"]!), at: 4)
+        project.clips = [clip]
+        project.moveLayer(ids["Arm"]!, toObject: ids["Wardrobe"]!, under: ids["Hat"], above: nil)
+        #expect(rows(project) == ["Person", "-Body", "Wardrobe", "-Hat", "--Arm", "---Hand"])
+        // The motion of the arm belongs to the object it came from.
+        #expect(project.clips[0].tracks.map(\.target) == [.layer(ids["Body"]!)])
+        // A layer alone in its object takes the object with it, and the place it goes to takes over.
+        project.moveLayer(ids["Body"]!, toObject: ids["Wardrobe"]!, under: nil, above: ids["Hat"])
+        #expect(rows(project) == ["Wardrobe", "-Body", "-Hat", "--Arm", "---Hand"])
+        #expect(project.activeObjectID == ids["Wardrobe"])
+    }
+
+    @Test func layersOfOtherObjectsKeepNoForeignBones() throws {
+        var project = RigidPartTests.rigged(Body.grown, .person)
+        let layer = project.layers[0].id
+        project.layers.append(ModelLayer(name: "Empty"))
+        project.add(.empty(named: "Other"))
+        let other = project.activeObjectID
+        project.moveLayer(layer, toObject: other, under: nil, above: nil)
+        let moved = try #require(project.layers.first { $0.id == layer })
+        #expect(moved.mesh.faces.allSatisfy { $0.bone < 0 } && !moved.mesh.vertices.contains(where: \.isWeighted))
+    }
+
+    @Test func objectsChangePlaces() {
+        var (project, ids) = scene()
+        project.moveObject(ids["Wardrobe"]!, above: ids["Person"])
+        #expect(project.objects.map(\.name) == ["Wardrobe", "Person"])
+        project.moveObject(ids["Wardrobe"]!, above: nil)
+        #expect(project.objects.map(\.name) == ["Person", "Wardrobe"])
+    }
+
+    @Test @MainActor func theEditorFollowsLayersIntoOtherObjects() {
+        let (project, ids) = scene()
+        let editor = Editor(document: ProjectDocument(project: project))
+        editor.activateLayer(ids["Hat"]!)
+        #expect(editor.project.activeObjectID == ids["Wardrobe"] && editor.activeLayer?.id == ids["Hat"])
+        editor.updateLayer(ids["Hand"]!) { $0.isLocked = true }
+        #expect(editor.project.allLayers.first { $0.id == ids["Hand"] }?.isLocked == true)
+        // Changing something elsewhere keeps what is in hand.
+        #expect(editor.project.activeObjectID == ids["Wardrobe"] && editor.activeLayer?.id == ids["Hat"])
+        editor.toggleLayer(ids["Arm"]!)
+        #expect(editor.project.allLayers.filter { !$0.isVisible }.map(\.name).sorted() == ["Arm", "Hand"])
+        editor.moveLayer(ids["Hand"]!, toObject: ids["Wardrobe"]!, under: ids["Hat"], above: nil)
+        #expect(rows(editor.project) == ["Person", "-Body", "--Arm", "Wardrobe", "-Hat", "--Hand"])
+        #expect(editor.activeLayer?.id == ids["Hand"] && editor.activeLayer?.pivot != nil)
+    }
+
     @Test func removingAndMergingKeepTheRest() throws {
         var (project, ids) = family()
         var other = project

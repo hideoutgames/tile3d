@@ -55,8 +55,21 @@ struct ViewPictures {
     }
 
     @Test func layers() async throws {
-        try await ViewPicture.save("view-layers", size: CGSize(width: 244, height: 420), LayersView(editor: figure()))
-        try await ViewPicture.save("view-layers-dark", size: CGSize(width: 244, height: 200), style: .dark, LayersView(editor: figure()))
+        try await ViewPicture.save("view-layers", size: CGSize(width: Metrics.panelWidth, height: 420), LayersView(editor: figure()))
+        let editor = figure()
+        editor.updateObject(editor.project.activeObjectID) { $0.name = "Hero" }
+        for (name, project) in [("Guard Dog", Body.dog()), ("Bird", Body.bird), ("Treasure", Body.all.last!.project)] {
+            var object = project.activeObject
+            (object.id, object.name) = (UUID(), name)
+            editor.change {
+                $0.objects.append(object)
+                $0.sheets += project.sheets
+            }
+        }
+        editor.updateObject(editor.project.objects[2].id) { $0.isVisible = false }
+        try await ViewPicture.save("view-scene", size: CGSize(width: Metrics.panelWidth, height: 560), wait: .seconds(2), LayersView(editor: editor))
+        editor.activate(editor.project.objects[1].id)
+        try await ViewPicture.save("view-scene-dark", size: CGSize(width: Metrics.panelWidth, height: 300), style: .dark, wait: .seconds(2), LayersView(editor: editor))
     }
 
     /// The canvas of Animate mode with everything that it can show.

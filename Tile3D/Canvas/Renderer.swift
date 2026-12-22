@@ -152,7 +152,7 @@ final class Renderer {
         let mapWindow = window.expanded(by: mapMargin), mapSize = SIMD2(Float(width), Float(height)) * mapScale * (1 + 2 * mapMargin)
         let mapWidth = max(Int(mapSize.x), 1), mapHeight = max(Int(mapSize.y), 1)
         // The floor of the grid, or the lowest point of a model that reaches below it.
-        let ground = min(rest.low.y, project.sceneToCanvas.translation.y)
+        let ground = min(rest.low.y, 0)
         let light = LightUniforms(frame.light, around: bounds, ground: ground)
         var scene = Scene(
             frame: frame, parts: parts, joints: joints, jointBuffer: jointBuffer, light: light, window: window, mapWindow: mapWindow,
@@ -433,10 +433,7 @@ final class Renderer {
         // away, so only the edge of a very wide area fades.
         let viewer = camera.isOrthographic ? camera.target : camera.position
         let sight = camera.isOrthographic ? camera.visibleLength * 4 : camera.distance * 2
-        // The floor belongs to the scene, not to the object that is being edited.
-        let scene = frame.project.sceneToCanvas
-        draw(origin: scene.translation, right: scene.transform(direction: .right), up: scene.transform(direction: -.forward), color: colors.grid,
-             around: camera.isOrthographic ? viewer * SIMD3(1, 0, 1) : viewer, reach: sight) {
+        draw(origin: .zero, right: .right, up: -.forward, color: colors.grid, around: camera.isOrthographic ? viewer * SIMD3(1, 0, 1) : viewer, reach: sight) {
             $0.rightColor = colors.axis(0).opacity(0.5)
             $0.upColor = colors.axis(2).opacity(0.5)
             if isOnFloor { $0.stepsPerUnit = steps }

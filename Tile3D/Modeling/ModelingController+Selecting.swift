@@ -33,9 +33,11 @@ extension ModelingController {
         if !selection.isEmpty { selection = ModelSelection() }
     }
 
-    /// Notes what is selected in the current version of the model.
-    func remember(_ selection: ModelSelection) {
-        if let revision = editor.activeLayer?.mesh.revision { knownSelections.set(selection, for: revision) }
+    /// Notes what belongs to the current version of the model.
+    func remember() {
+        guard let revision = editor.activeLayer?.mesh.revision else { return }
+        knownSelections.set(selection, for: revision)
+        if let draft { knownDrafts.set(draft, for: revision) }
     }
 
     func convertSelection(from old: ElementKind) {
