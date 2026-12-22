@@ -36,9 +36,10 @@ struct PixelLayersView: View {
         }
     }
 
-    /// The active layer: how opaque it is, and whether empty pixels stay empty.
+    /// How opaque the active layer is.
     private func options(for layer: PixelLayer) -> some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 14) {
+            Text("Opacity").font(.callout).fixedSize().accessibilityHidden(true)
             Slider(value: Binding { layer.opacity } set: { value in update(layer.id) { $0.opacity = value } }, in: 0...1) {
                 Text("Opacity")
             } onEditingChanged: { editing in
@@ -50,12 +51,8 @@ struct PixelLayersView: View {
                 .lineLimit(1)
                 .fixedSize()
                 .frame(width: 42, alignment: .trailing)
-            BarButton(title: "Lock Empty Pixels", symbol: layer.locksAlpha ? "checkerboard.shield" : "checkerboard.rectangle", isOn: layer.locksAlpha) {
-                update(layer.id) { $0.locksAlpha.toggle() }
-            }
         }
-        .padding(.leading, 18)
-        .padding(.trailing, 8)
+        .padding(.horizontal, 18)
         .frame(height: Self.optionsHeight)
     }
 
@@ -76,6 +73,7 @@ struct PixelLayersView: View {
         switch action {
         case .show: update(layer.id) { $0.isVisible.toggle() }
         case .lock: update(layer.id) { $0.isLocked.toggle() }
+        case .protect: update(layer.id) { $0.locksAlpha.toggle() }
         case .rename(let name): update(layer.id) { $0.name = name }
         case .duplicate: duplicate(layer)
         case .merge: mergeDown(layer.id)
@@ -132,7 +130,7 @@ struct PixelLayersView: View {
 
 private struct PixelLayerRow: View, Equatable {
     enum Action {
-        case show, lock, rename(String), duplicate, merge, delete
+        case show, lock, protect, rename(String), duplicate, merge, delete
     }
 
     let layer: PixelLayer
@@ -150,7 +148,7 @@ private struct PixelLayerRow: View, Equatable {
     static func == (a: PixelLayerRow, b: PixelLayerRow) -> Bool {
         a.isActive == b.isActive && a.count == b.count && a.isLowest == b.isLowest && a.renaming == b.renaming
             && a.layer.id == b.layer.id && a.layer.image.revision == b.layer.image.revision && a.layer.name == b.layer.name
-            && a.layer.isVisible == b.layer.isVisible && a.layer.isLocked == b.layer.isLocked
+            && a.layer.isVisible == b.layer.isVisible && a.layer.isLocked == b.layer.isLocked && a.layer.locksAlpha == b.layer.locksAlpha
     }
 
     var body: some View {
@@ -168,6 +166,8 @@ private struct PixelLayerRow: View, Equatable {
             title
             if layer.isLocked {
                 button("Unlock", "lock.fill", size: .caption, width: 26) { act(.lock) }
+            } else if layer.locksAlpha {
+                button("Stop Protecting Empty Pixels", "checkerboard.shield", size: .footnote, width: 26) { act(.protect) }.foregroundStyle(.tint)
             }
             if isActive, renaming != layer.id {
                 Menu { menu } label: { symbol("ellipsis", .callout, width: 30) }
@@ -230,6 +230,11 @@ private struct PixelLayerRow: View, Equatable {
         Button("Duplicate", systemImage: "plus.square.on.square") { act(.duplicate) }
         Section {
             Button(layer.isLocked ? "Unlock" : "Lock", systemImage: layer.isLocked ? "lock.open" : "lock") { act(.lock) }
+            Toggle(isOn: Binding { layer.locksAlpha } set: { _ in act(.protect) }) {
+                Text("Protect Empty Pixels")
+                Text("Only paint over what is there")
+                Image(systemName: "checkerboard.shield")
+            }
             if !isLowest { Button("Merge Down", systemImage: "arrow.down.to.line") { act(.merge) } }
         }
         if count > 1 {

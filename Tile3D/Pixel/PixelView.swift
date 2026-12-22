@@ -99,7 +99,7 @@ private struct TileMenu: View {
             }
             .menuActionDismissBehavior(.disabled)
             Section {
-                Button("Outline", systemImage: "square.dashed") { pixels.outlineShapes() }
+                if pixels.canOutline { OutlineButton(pixels: pixels) }
                 Button("Adjust Colors", systemImage: "slider.horizontal.3") { pixels.beginAdjusting() }
                 Button("Swap with Another Tile", systemImage: "arrow.left.arrow.right") { pixels.beginSwapping() }
             }
@@ -130,9 +130,24 @@ private struct TileMenu: View {
     }
 }
 
+/// Draws a line around the shapes of a tile or a selection.
+struct OutlineButton: View {
+    let pixels: PixelController
+
+    var body: some View {
+        Button { pixels.outlineShapes() } label: {
+            Text("Add Outline")
+            Text("Around the shape, in the current color")
+            Image(systemName: Symbols.outline)
+        }
+    }
+}
+
 enum Symbols {
     static let flipHorizontally = "arrow.left.and.right.righttriangle.left.righttriangle.right"
     static let flipVertically = "arrow.up.and.down.righttriangle.up.righttriangle.down"
+    /// A shape with a line around it.
+    static let outline = "inset.filled.square"
 }
 
 /// Single keys for a connected keyboard, the same ones that other pixel editors use.
