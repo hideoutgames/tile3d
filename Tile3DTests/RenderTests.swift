@@ -3,6 +3,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import simd
+import SwiftUI
 import Testing
 @testable import Tile3D
 
@@ -203,6 +204,26 @@ struct RenderTests {
         await export.keepFitted()
         try await Task.sleep(for: .milliseconds(450))
         #expect(editor.camera.distance == camera.distance && !export.isFitted)
+    }
+
+    /// The view on the canvas has to notice when the camera has turned.
+    @Test func theFrameFollowsATurn() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let editor = makeEditor(Look.castle()), export = editor.export!, window = UIWindow(windowScene: scene)
+        defer { window.isHidden = true }
+        editor.mode = .export
+        export.kind = .picture
+        window.rootViewController = UIHostingController(rootView: PictureFrame(export: export))
+        window.isHidden = false
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(export.pictureArea.width > 100 && export.isFitted)
+        let before = editor.camera
+        for _ in 0..<10 {
+            editor.camera.yaw += 0.08
+            try await Task.sleep(for: .milliseconds(16))
+        }
+        try await Task.sleep(for: .milliseconds(900))
+        #expect(editor.camera.target != before.target)
     }
 
     /// Everybody in the scene is in the picture and moves along.

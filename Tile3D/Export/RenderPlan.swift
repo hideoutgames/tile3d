@@ -22,6 +22,9 @@ struct RenderPlan {
         var turn: Float = 0
     }
 
+    /// Whether the model shows all of its sides.
+    var turns: Bool { kind == .sprites || kind == .video && (clip == nil || turnsClip) }
+
     /// The single shot of a picture.
     var still: Shot { Shot(frame: clipFrame) }
 

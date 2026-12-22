@@ -51,7 +51,7 @@ final class ExportController: CanvasController {
     var clipID: UUID? { didSet { startTime = .now } }
     /// The moment of the animation that a picture shows.
     var clipFrame = 0.0
-    var turnsClip = false
+    var turnsClip = false { didSet { if turnsClip != oldValue, isFitted, tab == .render { fitPicture() } } }
 
     /// There is nothing to edit, so fingers only move the view.
     var editsOnlyWhereGrabbed: Bool { true }
@@ -198,11 +198,11 @@ final class ExportController: CanvasController {
 
     /// Puts the whole model in the middle of the picture, with room for everything it does.
     func fitPicture(from turn: (inout OrbitCamera) -> Void = { _ in }) {
-        let project = project
+        let project = project, plan = plan
         guard let bounds = project.sceneBounds, pictureArea.width > 1 else { return }
         let middle = (bounds.min + bounds.max) / 2
         var points = project.outerPoints(at: plan.moments(of: project.activeObjectID))
-        if kind != .picture { points = (0..<16).flatMap { step in points.map { middle + ($0 - middle).turned(by: Float(step) / 16 * 2 * .pi) } } }
+        if plan.turns { points = (0..<16).flatMap { step in points.map { middle + ($0 - middle).turned(by: Float(step) / 16 * 2 * .pi) } } }
         editor.withCameraAnimation { camera in
             turn(&camera)
             camera.compose(points, around: middle, in: pictureArea.insetBy(dx: pictureArea.width * 0.1, dy: pictureArea.height * 0.1), of: canvasSize)
