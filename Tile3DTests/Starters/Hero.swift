@@ -1,3 +1,4 @@
+import Foundation
 import simd
 @testable import Tile3D
 
@@ -85,11 +86,12 @@ enum Hero {
             }
         }
 
-        var project = Scene.project([("Body", body), ("Sword", sword), ("Shield", shield)])
+        var project = Scene.project("hero", [("Body", body), ("Sword", sword), ("Shield", shield)])
         project.skeleton = skeleton
         project.clips = [walk(hips: hips, chest: chest, head: head, arms: (leftArm, rightArm), legs: (leftLeg, rightLeg)),
                          idle(hips: hips, chest: chest, head: head, arms: (leftArm, rightArm)),
                          strike(hips: hips, chest: chest, head: head, arms: (leftArm, rightArm), legs: (leftLeg, rightLeg))]
+        for clip in project.clips.indices { project.clips[clip].id = UUID(named: "hero \(project.clips[clip].name)") }
         return project
     }
 

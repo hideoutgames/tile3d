@@ -32,13 +32,20 @@ enum Tile {
 enum Piece {
     // MARK: Nature
 
-    /// A ball of leaves. Every tile of a block is pushed out onto the ball, so tiles stay almost square.
-    static func crown(size: SIMD3<Int> = SIMD3(3, 3, 3), radius: SIMD3<Float>, center: SIMD3<Float>, salt: UInt64, blossoms: Bool = false) -> Sculptor {
-        let top = blossoms ? Tile.blossomTop : Tile.leafTop, side = blossoms ? Tile.blossom : Tile.leaf, bottom = blossoms ? Tile.blossomShade : Tile.leafShade
+    /// What a ball is made of, from the lit top to the underside.
+    struct Cover {
+        var top: Skin, side: Skin, bottom: Skin
+        static let leaves = Cover(top: Tile.leafTop, side: Tile.leaf, bottom: Tile.leafShade)
+        static let blossoms = Cover(top: Tile.blossomTop, side: Tile.blossom, bottom: Tile.blossomShade)
+        static let snow = Cover(top: Tile.snowTop, side: Tile.snowTop, bottom: Tile.snowTop)
+    }
+
+    /// Every tile of a block is pushed out onto a ball, so tiles stay almost square.
+    static func ball(size: SIMD3<Int> = SIMD3(3, 3, 3), radius: SIMD3<Float>, center: SIMD3<Float>, salt: UInt64, cover: Cover = .leaves) -> Sculptor {
         var part = Sculptor()
         var cells: Set<SIMD3<Int>> = []
         for x in 0..<size.x { for y in 0..<size.y { for z in 0..<size.z { cells.insert(SIMD3(x, y, z)) } } }
-        part.blocks(cells) { cell, face in face == .top ? top : face == .bottom || cell.y == 0 && size.y > 1 ? bottom : side }
+        part.blocks(cells) { cell, face in face == .top ? cover.top : face == .bottom || cell.y == 0 && size.y > 1 ? cover.bottom : cover.side }
         let middle = SIMD3(Float(size.x), Float(size.y), Float(size.z)) * 8
         part.shift { p in
             let out = ((p - middle) / middle).normalizedOrZero
@@ -51,12 +58,12 @@ enum Piece {
         var part = Sculptor()
         part.taper(.zero, bottom: SIMD2(13, 13), top: SIMD2(8, 8), height: 6, skin: Skin(5, 2, 1, 10))
         part.taper(SIMD3(0, 6, 0), bottom: SIMD2(8, 8), top: SIMD2(6, 6), height: trunk - 6, skin: Skin(5, 1, 4))
-        let middle = trunk + radius * 0.6
-        part.add(crown(radius: SIMD3(radius, radius * 0.86, radius), center: SIMD3(0, middle, 0), salt: salt, blossoms: blossoms))
+        let middle = trunk + radius * 0.6, cover = blossoms ? Cover.blossoms : .leaves
+        part.add(ball(radius: SIMD3(radius, radius * 0.86, radius), center: SIMD3(0, middle, 0), salt: salt, cover: cover))
         // Smaller balls on both sides turn the crown into a cloud.
         let small = radius * 0.62
-        part.add(crown(size: SIMD3(2, 2, 2), radius: SIMD3(small, small * 0.85, small), center: SIMD3(-radius * 0.72, middle - radius * 0.28, radius * 0.42).rounded(.toNearestOrAwayFromZero), salt: salt + 11, blossoms: blossoms))
-        part.add(crown(size: SIMD3(2, 2, 2), radius: SIMD3(small, small * 0.85, small) * 0.9, center: SIMD3(radius * 0.7, middle - radius * 0.1, -radius * 0.45).rounded(.toNearestOrAwayFromZero), salt: salt + 23, blossoms: blossoms))
+        part.add(ball(size: SIMD3(2, 2, 2), radius: SIMD3(small, small * 0.85, small), center: SIMD3(-radius * 0.72, middle - radius * 0.28, radius * 0.42).rounded(.toNearestOrAwayFromZero), salt: salt + 11, cover: cover))
+        part.add(ball(size: SIMD3(2, 2, 2), radius: SIMD3(small, small * 0.85, small) * 0.9, center: SIMD3(radius * 0.7, middle - radius * 0.1, -radius * 0.45).rounded(.toNearestOrAwayFromZero), salt: salt + 23, cover: cover))
         return part
     }
 
@@ -92,10 +99,20 @@ enum Piece {
         return part
     }
 
-    static func bush(blossoms: Bool = false, salt: UInt64 = 9) -> Sculptor {
-        var part = crown(size: SIMD3(2, 1, 1), radius: SIMD3(15, 12, 11), center: SIMD3(-3, 4, 0), salt: salt, blossoms: blossoms)
-        part.add(crown(size: SIMD3(2, 1, 2), radius: SIMD3(11, 11, 11), center: SIMD3(10, 3, 3), salt: salt + 4, blossoms: blossoms))
-        part.shift { SIMD3($0.x, max($0.y, 0), $0.z) }
+    static func bush(salt: UInt64 = 9) -> Sculptor {
+        var part = ball(size: SIMD3(2, 1, 1), radius: SIMD3(15, 12, 11), center: SIMD3(-3, 4, 0), salt: salt)
+        part.add(ball(size: SIMD3(2, 1, 2), radius: SIMD3(11, 11, 11), center: SIMD3(10, 3, 3), salt: salt + 4))
+        part.flattenFoot()
+        return part
+    }
+
+    /// Flat below, like the clouds of a calm summer day.
+    static func cloud() -> Sculptor {
+        var part = ball(radius: SIMD3(26, 22, 20), center: SIMD3(2, 6, 0), salt: 41, cover: .snow)
+        part.add(ball(radius: SIMD3(20, 14, 15), center: SIMD3(-26, 4, 4), salt: 43, cover: .snow))
+        part.add(ball(radius: SIMD3(21, 15, 15), center: SIMD3(28, 4, -2), salt: 47, cover: .snow))
+        part.add(ball(size: SIMD3(2, 2, 2), radius: SIMD3(12, 8, 10), center: SIMD3(46, 2, 2), salt: 53, cover: .snow))
+        part.flattenFoot()
         return part
     }
 

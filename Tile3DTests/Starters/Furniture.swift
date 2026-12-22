@@ -151,6 +151,7 @@ extension Piece {
         case .rock: return rock(2, 2, height: 16, salt: 30)
         case .mushroom: return mushroom()
         case .log: return log()
+        case .cloud: return cloud()
         case .campfire: return campfire()
         case .crate: return crate()
         case .barrel: return barrel()

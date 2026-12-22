@@ -1,3 +1,4 @@
+import Foundation
 import simd
 @testable import Tile3D
 
@@ -32,13 +33,14 @@ enum Treasure {
         var chest = Sculptor(), top = Sculptor()
         chest.add(box, at: place)
         top.add(lid, at: place)
-        var project = Scene.project([("Ground", land), ("Chest", chest), ("Lid", top), ("Treasure", scene)])
+        var project = Scene.project("treasure", [("Ground", land), ("Chest", chest), ("Lid", top), ("Treasure", scene)])
         project.layers[2].pivot = (place + SIMD3(0, height, -depth / 2)) / 16
         var clip = Clip(name: "Open", frameCount: 36, framesPerSecond: 24, loops: false)
         clip.updateTrack(.layer(project.layers[2].id)) { track in
             func turn(_ degrees: Float) -> Pose { Pose(rotation: simd_quatf(angle: -degrees * .pi / 180, axis: .right)) }
             for (frame, degrees) in [(0, Float(0)), (4, 0), (7, 6), (9, 0), (18, 112), (22, 100), (26, 105)] { track.setKey(Keyframe(frame: frame, pose: turn(degrees))) }
         }
+        clip.id = UUID(named: "treasure open")
         project.clips = [clip]
         return project
     }

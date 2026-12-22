@@ -176,6 +176,18 @@ struct Sculptor {
         }
     }
 
+    /// Cuts off everything below the ground and closes the shape there.
+    mutating func flattenFoot() {
+        shift { SIMD3($0.x, max($0.y, 0), $0.z) }
+        dropCollapsedTiles()
+    }
+
+    /// Removes tiles that lost their surface because their corners ended up in one place or on one line.
+    mutating func dropCollapsedTiles() {
+        mesh.weld()
+        mesh.removeFaces(Set(mesh.faces.indices.filter { mesh.normal(of: $0) == .zero }))
+    }
+
     /// Moves shared corners by whole pixels.
     mutating func shift(_ change: (Point) -> Point) {
         mesh.updateVertices(mesh.vertices.indices) { _, vertex in
@@ -198,6 +210,15 @@ struct Sculptor {
             vertex.position = p + place * Self.pixel
         }
         mesh.append(copy)
+    }
+}
+
+extension UUID {
+    /// The same name always gives the same id, so files only change when a model does.
+    init(named name: String) {
+        var dice = Dice(name.utf8.reduce(5381) { $0 &* 33 &+ UInt64($1) })
+        let bytes = (0..<16).map { _ in UInt8(dice.roll(0...255)) }
+        self = NSUUID(uuidBytes: bytes) as UUID
     }
 }
 

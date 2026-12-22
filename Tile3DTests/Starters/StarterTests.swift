@@ -31,7 +31,7 @@ struct StarterTests {
     }
 
     private func build(_ object: StarterObject) -> Project {
-        Scene.project([(String(localized: object.title), Piece.object(object))])
+        Scene.project(object.rawValue, [(String(localized: object.title), Piece.object(object))])
     }
 
     // MARK: Checks

@@ -1,12 +1,14 @@
+import Foundation
 import simd
 @testable import Tile3D
 
 /// The projects in the template picker.
 enum Scene {
-    static func project(_ layers: [(name: String, part: Sculptor)]) -> Project {
+    static func project(_ scene: String, _ layers: [(name: String, part: Sculptor)]) -> Project {
         var project = Project.tileSet()
         project.layers = layers.map { name, part in
             var layer = ModelLayer(name: name)
+            layer.id = UUID(named: "\(scene) \(name)")
             layer.mesh = part.mesh
             return layer
         }
@@ -50,7 +52,7 @@ enum Scene {
         trees.add(Piece.tree(trunk: 16, radius: 18, salt: 2), at: SIMD3(74, 0, -30))
         trees.add(Piece.bush(), at: SIMD3(-46, 0, -58))
         trees.add(Piece.bush(salt: 3), at: SIMD3(52, 0, -56), quarters: 1)
-        return project([("Land", land), ("House", house), ("Roof", roof), ("Garden", garden), ("Trees", trees)])
+        return project("cottage", [("Land", land), ("House", house), ("Roof", roof), ("Garden", garden), ("Trees", trees)])
     }
 
     // MARK: Island
@@ -96,7 +98,7 @@ enum Scene {
         things.plant(SIMD3(6, 10, -4), Tile.fern)
         things.plant(SIMD3(-30, 9, -24), Tile.grass, turned: true)
         things.plant(SIMD3(-16, 10, -2), Tile.tulip)
-        return project([("Sea", sea), ("Beach", land), ("Palms", palms), ("Things", things)])
+        return project("island", [("Sea", sea), ("Beach", land), ("Palms", palms), ("Things", things)])
     }
 
     private static func palm(lean: SIMD2<Float>, height: Float, salt: UInt64) -> Sculptor {
@@ -244,7 +246,7 @@ enum Scene {
         things.add(Piece.rock(height: 11, salt: 12), at: SIMD3(38, 0, -16))
         things.add(Piece.rock(height: 6, salt: 13), at: SIMD3(30, 0, -32))
         for (x, z, skin) in [(-42, 8, Tile.fern), (22, 40, Tile.daisy), (46, 2, Tile.grass), (-8, 50, Tile.grass)] { things.plant(SIMD3(Float(x), 0, Float(z)), skin) }
-        return project([("Land", land), ("Tower", walls), ("Roof", roof), ("Things", things)])
+        return project("tower", [("Land", land), ("Tower", walls), ("Roof", roof), ("Things", things)])
     }
 
     // MARK: Forest
@@ -273,7 +275,7 @@ enum Scene {
         for (x, z, skin) in [(28, -8, Tile.fern), (-48, -14, Tile.fern), (18, 50, Tile.grass), (0, 44, Tile.daisy), (68, 8, Tile.grass), (-44, 38, Tile.tulip), (40, 52, Tile.grass)] {
             things.plant(SIMD3(Float(x), 0, Float(z)), skin, turned: x % 4 == 0)
         }
-        return project([("Land", land), ("Trees", trees), ("Things", things)])
+        return project("forest", [("Land", land), ("Trees", trees), ("Things", things)])
     }
 
     // MARK: Market
@@ -331,7 +333,7 @@ enum Scene {
             goods.plant(SIMD3(Float(x), 0, Float(z)), skin, turned: x % 4 == 0)
         }
         let side = SIMD3<Float>(8, 0, 0)
-        return project([("Land", land), ("Stall", stall.moved(side)), ("Roof", roof.moved(side)), ("Goods", goods.moved(side))])
+        return project("market", [("Land", land), ("Stall", stall.moved(side)), ("Roof", roof.moved(side)), ("Goods", goods.moved(side))])
     }
 
     /// An open box, full to the brim.
@@ -403,7 +405,7 @@ enum Scene {
         let chest = Piece.chest()
         for part in [chest.body, chest.lid] { things.add(part, at: SIMD3(-28, 0, 6), quarters: 1) }
         things.add(Piece.pot(), at: SIMD3(far + 8, 0, near - 9))
-        return project([("Room", shell), ("Furniture", furniture), ("Things", things)])
+        return project("room", [("Room", shell), ("Furniture", furniture), ("Things", things)])
     }
 }
 
@@ -416,9 +418,7 @@ extension Sculptor {
             let round = flat / length * radius
             return SIMD3(round.x, p.y, round.y)
         }
-        // Corners that landed on the same line leave tiles without a surface.
-        mesh.weld()
-        mesh.removeFaces(Set(mesh.faces.indices.filter { mesh.normal(of: $0) == .zero }))
+        dropCollapsedTiles()
     }
 
     /// Lowers the outer corners of a flat surface and softens its outline.
