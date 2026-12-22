@@ -86,7 +86,7 @@ enum Hero {
             }
         }
 
-        var project = Scene.project("hero", [("Body", body), ("Sword", sword), ("Shield", shield)])
+        var project = Scene.project("hero", [Thing("Hero", [.init("Body", body), .init("Sword", sword), .init("Shield", shield)])])
         project.skeleton = skeleton
         project.clips = [walk(hips: hips, chest: chest, head: head, arms: (leftArm, rightArm), legs: (leftLeg, rightLeg)),
                          idle(hips: hips, chest: chest, head: head, arms: (leftArm, rightArm)),
