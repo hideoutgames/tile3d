@@ -11,6 +11,8 @@ struct RenderPlan {
     var clipFrame = 0.0
     /// Turns the model while the clip plays.
     var turnsClip = false
+    /// What all other objects do meanwhile.
+    var otherClips: [UUID: Clip] = [:]
 
     // MARK: Shots
 
@@ -72,18 +74,29 @@ struct RenderPlan {
         }
     }
 
-    /// Moments that tell how much room the clip needs.
-    var moments: [Double] {
-        guard let clip, kind != .picture else { return [clipFrame] }
-        return (0..<8).map { Double($0) / 8 * Double(clip.frameCount) }
+    /// How the objects stand at some moments that tell how much room the clip needs. The clip belongs to the given object.
+    func moments(of leader: UUID) -> [Project.ObjectPose] {
+        let frames = clip.map { clip in kind == .picture ? [clipFrame] : (0..<8).map { Double($0) / 8 * Double(clip.frameCount) } } ?? [0]
+        return frames.map { frame in
+            { object in object.id == leader ? pose(clip, at: frame) : pose(otherClips[object.id], at: frame, isOther: true) }
+        }
+    }
+
+    /// Other objects are as far in their clips as the time says, and begin again whenever they are through.
+    private func pose(_ shown: Clip?, at frame: Double, isOther: Bool = false) -> (TrackTarget) -> Pose {
+        guard let clip, let shown else { return { _ in .rest } }
+        let frame = isOther ? shown.frame(after: frame / Double(clip.framesPerSecond)) : frame
+        return { shown.pose(of: $0, at: frame) }
     }
 
     /// Puts the model and the light where a shot needs them. The light stays with the camera.
     func apply(_ shot: Shot, to frame: inout SceneFrame) {
-        if let bounds = frame.project.bounds { frame.camera.turn(by: shot.turn, around: (bounds.min + bounds.max) / 2) }
+        if let bounds = frame.project.sceneBounds { frame.camera.turn(by: shot.turn, around: (bounds.min + bounds.max) / 2) }
         frame.isLit = settings.isLit
         frame.light = SceneLight(yaw: frame.camera.yaw + settings.sunYaw, pitch: settings.sunPitch, castsShadows: settings.hasShadow)
-        if let clip, let moment = shot.frame { frame.apply { clip.pose(of: $0, at: moment) } }
+        guard clip != nil, let moment = shot.frame else { return }
+        frame.apply(pose(clip, at: moment))
+        frame.objectPoses = otherClips.mapValues { pose($0, at: moment, isOther: true) }
     }
 
     // MARK: Sprites

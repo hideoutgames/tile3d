@@ -1,14 +1,24 @@
 #include "Scene.h"
 
-struct FaceData {
-    int4 corners;
-    float2 uv[4];
-    uchar4 tint[4];
+/// Where one corner of a tile is. Tiles never share corners, because each has a direction, texture and color of its own.
+struct Point {
+    packed_float3 position;
+    /// Points away from the front, for tiles that do not follow joints.
+    uint normal;
 };
 
-struct PointData {
-    float4 position;
-    float4 weights;
+/// What a corner looks like.
+struct Corner {
+    packed_float2 uv;
+    /// The part of the sheet that the whole tile shows.
+    packed_float4 area;
+    /// A color, and then the number of the corner. Triangles add 4.
+    uchar4 tint;
+};
+
+/// The joints that a corner follows.
+struct Influences {
+    packed_float4 weights;
     ushort4 joints;
 };
 
@@ -26,176 +36,142 @@ struct MeshUniforms {
     float depthBias;
     /// Whether the occlusion map knows about these faces.
     float isGrounded;
-    /// The smallest copy of the sheet whose pixels never cross from one tile to the next.
-    float lastLevel;
+    /// In pixels of the sheet.
+    float tileSize;
     /// Whether the sheet has pixels that let light through.
     int hasGlass;
 };
 
-constant int cornerOrder[6] = { 0, 1, 2, 0, 2, 3 };
-
-static float3 place(PointData point, constant MeshUniforms &mesh, const device float4x4 *joints) {
-    float4 position = float4(point.position.xyz, 1);
-    if (mesh.hasJoints != 0 && dot(point.weights, 1) > 0) {
-        position = (joints[point.joints.x] * point.weights.x + joints[point.joints.y] * point.weights.y
-                  + joints[point.joints.z] * point.weights.z + joints[point.joints.w] * point.weights.w) * position;
+static float3 place(uint id, constant MeshUniforms &mesh, const device Point *points, const device float4x4 *joints,
+                    const device Influences *influences) {
+    float4 position = float4(points[id].position, 1);
+    if (mesh.hasJoints != 0) {
+        Influences in = influences[id];
+        float4 weights = in.weights;
+        if (dot(weights, 1) > 0) {
+            position = (joints[in.joints.x] * weights.x + joints[in.joints.y] * weights.y
+                      + joints[in.joints.z] * weights.z + joints[in.joints.w] * weights.w) * position;
+        }
     }
     return (mesh.transform * position).xyz;
 }
 
-/// A face with its corners where the pose puts them.
-struct PlacedFace {
-    float3 corners[4];
-    float3 normal;
-    /// The part of the sheet that it shows.
-    float4 area;
-    int count;
-};
-
-static PlacedFace placed(FaceData face, const device PointData *points, constant MeshUniforms &mesh, const device float4x4 *joints) {
-    PlacedFace out;
-    out.count = face.corners.w < 0 ? 3 : 4;
-    float2 low = face.uv[0], high = low;
-    for (int index = 0; index < out.count; index++) {
-        out.corners[index] = place(points[face.corners[index]], mesh, joints);
-        low = min(low, face.uv[index]);
-        high = max(high, face.uv[index]);
-    }
-    float3 normal = out.count == 4 ? cross(out.corners[2] - out.corners[0], out.corners[3] - out.corners[1])
-                                   : cross(out.corners[1] - out.corners[0], out.corners[2] - out.corners[0]);
-    out.normal = length_squared(normal) > 0 ? normalize(normal) : float3(0, 1, 0);
-    out.area = float4(low, high);
-    return out;
+/// Moves toward the middle of a pixel of the sheet, except for a soft edge.
+static float2 sharpened(float2 at, float2 sharpness) {
+    float2 seam = floor(at + 0.5);
+    return seam + clamp((at - seam) * sharpness, -0.5, 0.5);
 }
 
 /// Follows the texture without mixing in pixels of the next tile. The result is multiplied with its alpha.
 ///
-/// Large pixels get edges that are exactly one screen pixel soft. Small ones are averaged over the area that a screen pixel covers.
-static float4 sampleTile(texture2d<float> sheet, float2 uv, float4 area, float lastLevel) {
-    constexpr sampler linearSampler(filter::linear, mip_filter::nearest, address::clamp_to_edge);
-    constexpr float mostTaps = 4;
-    float2 across = dfdx(uv), down = dfdy(uv);
-    float2 reach = max(float2(length(across), length(down)), 1e-5);
-    float level = clamp(ceil(log2(max(reach.x, reach.y) / mostTaps)), 0.0, lastLevel);
-    float shrink = exp2(-level);
-    uv *= shrink;
-    area *= shrink;
-    float2 taps = clamp(ceil(reach * shrink), 1.0, mostTaps);
-    across *= shrink / taps.x;
-    down *= shrink / taps.y;
-    float2 softness = clamp(abs(across) + abs(down), 1e-4, 1.0);
-    float2 middle = (area.xy + area.zw) * 0.5, inner = max((area.zw - area.xy) * 0.5 - 0.5, 0.0);
-    float2 size = float2(sheet.get_width(uint(level)), sheet.get_height(uint(level)));
+/// Large pixels get edges that are exactly one screen pixel soft. Small ones are averaged over the area that a screen
+/// pixel covers. There are no loops in here, because this runs for every pixel and they make it twice as slow.
+static half4 sampleTile(texture2d<half> sheet, float2 uv, float4 area, float tileSize) {
+    constexpr sampler pixels(filter::linear, address::clamp_to_edge, coord::pixel);
+    constexpr sampler copies(filter::linear, mip_filter::nearest, address::clamp_to_edge);
+    float2 across = dfdx(uv), down = dfdy(uv), softness = abs(across) + abs(down) + 1e-4;
+    float2 reach = float2(length_squared(across), length_squared(down));
+    if (max(reach.x, reach.y) <= 1) {
+        float2 low = area.xy + 0.5;
+        return sheet.sample(pixels, clamp(sharpened(uv, 1 / softness), low, max(area.zw - 0.5, low)));
+    }
+    // Four samples along the longer side of what a screen pixel covers. A smaller copy of the sheet does the rest.
+    // Tiles have whole pixels in every copy, so their edges stay where they are.
+    float widest = max(min(reach.x, reach.y), max(reach.x, reach.y) / 9);
+    float level = clamp(round(log2(widest) * 0.5), 0.0, float(sheet.get_num_mip_levels() - 1));
+    float shrink = floor(tileSize * exp2(-level)) / tileSize;
+    float2 scale = 1 / float2(sheet.get_width(uint(level)), sheet.get_height(uint(level)));
+    float2 middle = (area.xy + area.zw) * 0.5 * shrink, inner = max((area.zw - area.xy) * 0.5 * shrink - 0.5, 0.0);
+    float2 low = middle - inner, high = middle + inner, sharpness = 1 / min(softness * shrink, 1.0);
+    float2 along = (reach.x > reach.y ? across : down) * shrink * 0.25;
+    uv = uv * shrink - along * 1.5;
+    half4 sum = sheet.sample(copies, clamp(sharpened(uv, sharpness), low, high) * scale, metal::level(level));
+    sum += sheet.sample(copies, clamp(sharpened(uv + along, sharpness), low, high) * scale, metal::level(level));
+    sum += sheet.sample(copies, clamp(sharpened(uv + along * 2, sharpness), low, high) * scale, metal::level(level));
+    sum += sheet.sample(copies, clamp(sharpened(uv + along * 3, sharpness), low, high) * scale, metal::level(level));
+    return sum * 0.25h;
+}
+
+/// Makes a smaller copy of a sheet from the next larger one. Every pixel is the average of exactly the area that it covers.
+fragment float4 shrinkFragment(FullscreenVaryings in [[stage_in]], constant float2 &ratio [[buffer(0)]], texture2d<float> source [[texture(0)]]) {
+    float2 from = floor(in.position.xy) * ratio, to = from + ratio;
     float4 sum = 0;
-    for (float y = 0; y < taps.y; y++) {
-        for (float x = 0; x < taps.x; x++) {
-            float2 at = uv + across * (x - (taps.x - 1) * 0.5) + down * (y - (taps.y - 1) * 0.5);
-            float2 seam = floor(at + 0.5);
-            at = seam + clamp((at - seam) / softness, -0.5, 0.5);
-            at = clamp(at, middle - inner, middle + inner);
-            sum += sheet.sample(linearSampler, at / size, metal::level(level));
+    for (float y = floor(from.y); y < to.y - 1e-3; y++) {
+        for (float x = floor(from.x); x < to.x - 1e-3; x++) {
+            float2 covered = min(to, float2(x, y) + 1) - max(from, float2(x, y));
+            sum += source.read(uint2(x, y)) * (covered.x * covered.y);
         }
     }
-    return sum / (taps.x * taps.y);
+    return sum / (ratio.x * ratio.y);
 }
 
 // MARK: Color
 
 struct MeshVaryings {
     float4 position [[position, invariant]];
-    float3 place;
+    float3 seen;
     float2 uv;
-    float3 tint;
-    float weight;
-    /// How far away the four sides are, in space.
+    /// How far away the sides are, from 0 to 1 across the whole tile.
     float4 sides;
-    /// The same for the corner that is farthest from each side.
-    float4 span [[flat]];
-    float3 normal [[flat]];
+    half3 tint;
+    half weight;
     float4 area [[flat]];
+    half3 normal [[flat]];
 };
 
 vertex MeshVaryings meshVertex(uint id [[vertex_id]],
-                               const device FaceData *faces [[buffer(0)]],
+                               const device Point *points [[buffer(0)]],
                                constant Uniforms &uniforms [[buffer(1)]],
                                constant MeshUniforms &mesh [[buffer(2)]],
                                const device float4x4 *joints [[buffer(3)]],
-                               const device PointData *points [[buffer(4)]],
-                               const device uint *order [[buffer(5)]]) {
-    FaceData data = faces[order[id / 6]];
-    PlacedFace face = placed(data, points, mesh, joints);
-    int corner = min(cornerOrder[id % 6], face.count - 1);
+                               const device Influences *influences [[buffer(4)]],
+                               const device Corner *corners [[buffer(5)]]) {
+    Corner corner = corners[id];
+    float3 at = place(id, mesh, points, joints, influences), normal;
+    if (mesh.hasJoints != 0) {
+        // Every corner may go its own way, so the direction only shows once all of them are in place.
+        uint first = id & ~3u;
+        float3 other[4];
+        for (uint index = 0; index < 4; index++) other[index] = place(first + index, mesh, points, joints, influences);
+        normal = cross(other[2] - other[0], other[3] - other[1]);
+    } else {
+        normal = (mesh.transform * float4(unpack_unorm10a2_to_float(points[id].normal).xyz * 2 - 1, 0)).xyz;
+    }
 
     MeshVaryings out;
-    out.place = face.corners[corner];
-    out.position = uniforms.viewProjection * float4(out.place, 1);
+    out.position = uniforms.viewProjection * float4(at, 1);
     out.position.z -= mesh.depthBias * uniforms.depthUnit;
-    out.normal = face.normal;
-    out.uv = data.uv[corner];
-    out.area = face.area;
-    out.tint = float3(data.tint[corner].rgb) / 255.0;
-    out.sides = 1e4;
-    out.span = 1e4;
-    if (mesh.edgeColor.a > 0) {
-        for (int side = 0; side < face.count; side++) {
-            float3 along = face.corners[(side + 1) % face.count] - face.corners[side];
-            float3 inward = length_squared(along) > 0 ? normalize(cross(face.normal, along)) : float3(0);
-            out.sides[side] = dot(out.place - face.corners[side], inward);
-            out.span[side] = 0;
-            for (int index = 0; index < face.count; index++) {
-                out.span[side] = max(out.span[side], dot(face.corners[index] - face.corners[side], inward));
-            }
-        }
-    }
+    out.seen = seen(uniforms.view, at);
+    out.normal = half3(length_squared(normal) > 0 ? normalize(normal) : float3(0, 1, 0));
+    out.uv = corner.uv;
+    out.area = corner.area;
+    out.tint = half3(corner.tint.rgb) / 255;
+    // Corners go around from the lower left. The third side of a triangle runs back to where it began.
+    constexpr float2 grid[4] = { {0, 0}, {1, 0}, {1, 1}, {0, 1} };
+    float2 share = grid[corner.tint.a & 3];
+    out.sides = corner.tint.a < 4 ? float4(share, 1 - share) : float4(share.x - share.y, share.y, 1 - share.x, 1);
     out.weight = 0;
-    if (mesh.weightJoint >= 0) {
-        PointData point = points[data.corners[corner]];
+    if (mesh.weightJoint >= 0 && mesh.hasJoints != 0) {
+        Influences in = influences[id];
         for (int slot = 0; slot < 4; slot++) {
-            if (point.weights[slot] > 0 && int(point.joints[slot]) == mesh.weightJoint) out.weight += point.weights[slot];
+            if (in.weights[slot] > 0 && int(in.joints[slot]) == mesh.weightJoint) out.weight += half(in.weights[slot]);
         }
     }
     return out;
 }
 
-static float3 heat(float value) {
-    float3 cold = float3(0.16, 0.20, 0.44);
-    float3 cool = float3(0.10, 0.62, 0.72);
-    float3 warm = float3(0.98, 0.78, 0.25);
-    float3 hot = float3(0.96, 0.30, 0.22);
-    if (value < 0.33) return mix(cold, cool, value / 0.33);
-    if (value < 0.66) return mix(cool, warm, (value - 0.33) / 0.33);
-    return mix(warm, hot, (value - 0.66) / 0.34);
-}
-
-/// Reads how open a surface is and how much sun it gets, from places on the same surface only.
-static float2 readOcclusion(float2 pixel, float3 place, float3 normal, constant Uniforms &uniforms, constant View &view,
-                            texture2d<float> occlusionMap, depth2d<float> depthMap, texture2d<float> normalMap) {
-    float2 at = uniforms.occlusionArea.xy + pixel * uniforms.occlusionArea.zw - 0.5;
-    float2 base = floor(at), part = at - base;
-    int2 last = int2(occlusionMap.get_width(), occlusionMap.get_height()) - 1;
-    float2 sum = 0;
-    float total = 0;
-    for (int index = 0; index < 4; index++) {
-        int2 corner = int2(index & 1, index >> 1);
-        uint2 texel = uint2(clamp(int2(base) + corner, int2(0), last));
-        float depth = depthMap.read(texel);
-        float weight = 1e-4;
-        if (depth < 1) {
-            float3 other = placeAt(view, float2(texel) + 0.5, depth);
-            float4 surface = normalMap.read(texel);
-            float allowed = 0.004 + unitsPerPixel(view, depth) * 0.75;
-            float same = step(0.5, surface.a) * saturate(1.5 - abs(dot(other - place, normal)) / allowed)
-                       * saturate(dot(surface.xyz * 2 - 1, normal) * 8 - 7);
-            weight += same * (corner.x ? part.x : 1 - part.x) * (corner.y ? part.y : 1 - part.y);
-        }
-        sum += occlusionMap.read(texel).xy * weight;
-        total += weight;
-    }
-    return sum / total;
+static half3 heat(half value) {
+    constexpr half3 cold = half3(0.16h, 0.20h, 0.44h);
+    constexpr half3 cool = half3(0.10h, 0.62h, 0.72h);
+    constexpr half3 warm = half3(0.98h, 0.78h, 0.25h);
+    constexpr half3 hot = half3(0.96h, 0.30h, 0.22h);
+    if (value < 0.33h) return mix(cold, cool, value / 0.33h);
+    if (value < 0.66h) return mix(cool, warm, (value - 0.33h) / 0.33h);
+    return mix(warm, hot, (value - 0.66h) / 0.34h);
 }
 
 /// The shadow at one place without help from its surroundings, for faces that let light through.
-static float quickShadow(float3 place, float3 normal, constant Light &light, depth2d<float> shadowMap) {
+static half quickShadow(float3 place, float3 normal, constant Light &light, depth2d<float> shadowMap) {
     constexpr sampler compare(filter::linear, address::clamp_to_edge, compare_func::less_equal);
     float3 start = place + normal * light.shadowTexel * 2 - light.shadowOrigin.xyz;
     float2 at = float2(dot(start, light.shadowRight.xyz), dot(start, light.shadowDown.xyz));
@@ -204,61 +180,62 @@ static float quickShadow(float3 place, float3 normal, constant Light &light, dep
     for (int y = -1; y <= 1; y++) {
         for (int x = -1; x <= 1; x++) sum += shadowMap.sample_compare(compare, at + float2(x, y) * 1.5 / shadowMap.get_width(), depth);
     }
-    return mix(1.0, sum / 9, 0.92 * light.shadowStrength);
+    return half(mix(1.0, sum / 9, 0.92 * light.shadowStrength));
 }
 
-static float3 shaded(float3 color, float3 normal, bool front, float2 open, constant Uniforms &uniforms, constant MeshUniforms &mesh) {
+static half3 shaded(half3 color, half3 normal, bool front, half2 open, constant Uniforms &uniforms, constant MeshUniforms &mesh) {
     // Light that bounces between bright surfaces keeps their corners colorful.
-    float3 bounced = ((open.x * (2.0404 * color - 0.3324) - (4.7951 * color - 0.6417)) * open.x + (2.7552 * color + 0.6903)) * open.x;
-    float3 light = daylight(normal, uniforms.light, mix(float3(open.x), max(float3(open.x), bounced), 0.5), open.y);
-    if (!front) light *= 1 - mesh.backShade;
-    light = withTones(light, uniforms.tones);
-    return color * mix(float3(1), light, uniforms.lighting);
+    half3 bounced = ((open.x * (2.0404h * color - 0.3324h) - (4.7951h * color - 0.6417h)) * open.x + (2.7552h * color + 0.6903h)) * open.x;
+    half3 light = daylight(normal, uniforms.light, 0.5h * (open.x + max(half3(open.x), bounced)), open.y);
+    if (!front) light *= 1 - half(mesh.backShade);
+    return color * withTones(light, uniforms.tones);
 }
 
-static float3 withEdges(float3 color, MeshVaryings in, constant MeshUniforms &mesh) {
+static half3 withEdges(half3 color, float4 sides, constant MeshUniforms &mesh, float scale) {
     if (mesh.edgeColor.a <= 0) return color;
-    float4 change = max(fwidth(in.sides), 1e-6);
-    float4 lines = saturate(mesh.edgeWidth * 0.5 + 0.5 - in.sides / change) * smoothstep(5, 24, in.span / change);
-    return mix(color, mesh.edgeColor.rgb, mesh.edgeColor.a * max(max(lines.x, lines.y), max(lines.z, lines.w)));
+    float4 across = dfdx(sides), down = dfdy(sides);
+    float4 pixels = rsqrt(max(across * across + down * down, 1e-12));
+    half4 lines = half4(saturate(mesh.edgeWidth * 0.5 + 0.5 - sides * pixels) * smoothstep(2.5 * scale, 12 * scale, pixels));
+    return mix(color, half3(mesh.edgeColor.rgb), half(mesh.edgeColor.a) * max(max(lines.x, lines.y), max(lines.z, lines.w)));
 }
 
 /// The color of a tile in the light, without its holes.
-static float3 tileColor(MeshVaryings in, float4 texel, bool front, constant Uniforms &uniforms, constant MeshUniforms &mesh, constant View &view,
-                        texture2d<float> occlusionMap, depth2d<float> depthMap, texture2d<float> normalMap) {
-    float3 color = texel.rgb / max(texel.a, 0.001) * in.tint;
-    if (mesh.weightJoint >= 0) color = heat(in.weight) * (0.75 + 0.25 * dot(color, float3(0.3, 0.59, 0.11)));
-    float3 normal = in.normal * (front ? 1.0 : -1.0);
-    float2 open = 1;
-    if (mesh.isGrounded * uniforms.lighting > 0) {
-        open = readOcclusion(in.position.xy, in.place, normal, uniforms, view, occlusionMap, depthMap, normalMap);
+static half3 tileColor(MeshVaryings in, half4 texel, bool front, constant Uniforms &uniforms, constant MeshUniforms &mesh, constant View &view,
+                       texture2d<half> occlusionMap, texture2d<float> distanceMap, texture2d<uint> facingMap) {
+    float3 across = dfdx(in.seen), down = dfdy(in.seen);
+    half3 color = texel.rgb / max(texel.a, 0.004h) * in.tint;
+    if (mesh.weightJoint >= 0) color = heat(in.weight) * (0.75h + 0.25h * dot(color, half3(0.3h, 0.59h, 0.11h)));
+    if (uniforms.lighting > 0) {
+        half2 open = 1;
+        if (mesh.isGrounded > 0) open = readOcclusion(in.position.xy, in.seen, across, down, false, uniforms, view, occlusionMap, distanceMap, facingMap);
+        color = shaded(color, front ? in.normal : -in.normal, front, open, uniforms, mesh);
     }
-    return withEdges(shaded(color, normal, front, open, uniforms, mesh), in, mesh);
+    return withEdges(color, in.sides, mesh, uniforms.lineScale);
 }
 
-/// Tiles without any holes. The graphics chip can skip those that are hidden behind others.
-fragment float4 tileFragment(MeshVaryings in [[stage_in]],
-                             bool front [[front_facing]],
-                             constant Uniforms &uniforms [[buffer(1)]],
-                             constant MeshUniforms &mesh [[buffer(2)]],
-                             constant View &occlusionView [[buffer(3)]],
-                             texture2d<float> sheet [[texture(0)]],
-                             texture2d<float> occlusionMap [[texture(2)]],
-                             depth2d<float> depthMap [[texture(3)]],
-                             texture2d<float> normalMap [[texture(4)]]) {
-    float4 texel = sampleTile(sheet, in.uv, in.area, mesh.lastLevel);
-    return float4(tileColor(in, texel, front, uniforms, mesh, occlusionView, occlusionMap, depthMap, normalMap), 1) * mesh.opacity;
+/// Tiles without any holes. The graphics chip skips those that are hidden behind others.
+fragment half4 tileFragment(MeshVaryings in [[stage_in]],
+                            bool front [[front_facing]],
+                            constant Uniforms &uniforms [[buffer(1)]],
+                            constant MeshUniforms &mesh [[buffer(2)]],
+                            constant View &occlusionView [[buffer(3)]],
+                            texture2d<half> sheet [[texture(0)]],
+                            texture2d<half> occlusionMap [[texture(2)]],
+                            texture2d<float> distanceMap [[texture(3)]],
+                            texture2d<uint> facingMap [[texture(4)]]) {
+    half4 texel = sampleTile(sheet, in.uv, in.area, mesh.tileSize);
+    return half4(tileColor(in, texel, front, uniforms, mesh, occlusionView, occlusionMap, distanceMap, facingMap), 1) * half(mesh.opacity);
 }
 
 struct CutoutFragment {
-    float4 color [[color(0)]];
+    half4 color [[color(0)]];
     uint mask [[sample_mask]];
 };
 
 /// The edges of painted holes cover only some samples of a pixel, the same as the edges of the model.
-static uint coverage(float alpha) {
+static uint coverage(half alpha) {
     constexpr uint masks[5] = { 0x0, 0x1, 0x9, 0xD, 0xF };
-    return masks[int(saturate(alpha) * 4 + 0.5)];
+    return masks[int(saturate(alpha) * 4 + 0.5h)];
 }
 
 fragment CutoutFragment cutoutFragment(MeshVaryings in [[stage_in]],
@@ -266,100 +243,121 @@ fragment CutoutFragment cutoutFragment(MeshVaryings in [[stage_in]],
                                        constant Uniforms &uniforms [[buffer(1)]],
                                        constant MeshUniforms &mesh [[buffer(2)]],
                                        constant View &occlusionView [[buffer(3)]],
-                                       texture2d<float> sheet [[texture(0)]],
-                                       texture2d<float> occlusionMap [[texture(2)]],
-                                       depth2d<float> depthMap [[texture(3)]],
-                                       texture2d<float> normalMap [[texture(4)]]) {
-    float4 texel = sampleTile(sheet, in.uv, in.area, mesh.lastLevel);
-    if (texel.a < 0.125) discard_fragment();
-    float3 color = tileColor(in, texel, front, uniforms, mesh, occlusionView, occlusionMap, depthMap, normalMap);
-    return { float4(color, 1) * mesh.opacity, coverage(texel.a) };
+                                       texture2d<half> sheet [[texture(0)]],
+                                       texture2d<half> occlusionMap [[texture(2)]],
+                                       texture2d<float> distanceMap [[texture(3)]],
+                                       texture2d<uint> facingMap [[texture(4)]]) {
+    half4 texel = sampleTile(sheet, in.uv, in.area, mesh.tileSize);
+    half3 color = tileColor(in, texel, front, uniforms, mesh, occlusionView, occlusionMap, distanceMap, facingMap);
+    if (texel.a < 0.125h) discard_fragment();
+    return { half4(color, 1) * half(mesh.opacity), coverage(texel.a) };
 }
 
 /// Pixels that let light through. They come after everything solid, from back to front.
-fragment float4 glassFragment(MeshVaryings in [[stage_in]],
-                              bool front [[front_facing]],
-                              constant Uniforms &uniforms [[buffer(1)]],
-                              constant MeshUniforms &mesh [[buffer(2)]],
-                              texture2d<float> sheet [[texture(0)]],
-                              depth2d<float> shadowMap [[texture(1)]]) {
-    float4 texel = sampleTile(sheet, in.uv, in.area, mesh.lastLevel);
-    if (texel.a < 0.004) discard_fragment();
-    float3 color = texel.rgb / max(texel.a, 0.001) * in.tint;
-    float3 normal = in.normal * (front ? 1.0 : -1.0);
-    float sun = mesh.isGrounded * uniforms.lighting > 0 ? quickShadow(in.place, normal, uniforms.light, shadowMap) : 1;
-    color = withEdges(shaded(color, normal, front, float2(1, sun), uniforms, mesh), in, mesh);
-    return float4(color, 1) * texel.a * mesh.opacity;
+fragment half4 glassFragment(MeshVaryings in [[stage_in]],
+                             bool front [[front_facing]],
+                             constant Uniforms &uniforms [[buffer(1)]],
+                             constant MeshUniforms &mesh [[buffer(2)]],
+                             texture2d<half> sheet [[texture(0)]],
+                             depth2d<float> shadowMap [[texture(1)]]) {
+    half4 texel = sampleTile(sheet, in.uv, in.area, mesh.tileSize);
+    half3 color = texel.rgb / max(texel.a, 0.004h) * in.tint, normal = front ? in.normal : -in.normal;
+    if (uniforms.lighting > 0) {
+        float3 place = uniforms.view.camera[3].xyz + fromCamera(uniforms.view, in.seen);
+        half sun = mesh.isGrounded > 0 ? quickShadow(place, float3(normal), uniforms.light, shadowMap) : 1;
+        color = shaded(color, normal, front, half2(1, sun), uniforms, mesh);
+    }
+    color = withEdges(color, in.sides, mesh, uniforms.lineScale);
+    if (texel.a < 0.004h) discard_fragment();
+    return half4(color, 1) * texel.a * half(mesh.opacity);
 }
 
 /// Fills in the depth of see through objects, so that only their outer side shows.
 fragment CutoutFragment depthFragment(MeshVaryings in [[stage_in]],
                                       constant MeshUniforms &mesh [[buffer(2)]],
-                                      texture2d<float> sheet [[texture(0)]]) {
-    float alpha = sampleTile(sheet, in.uv, in.area, mesh.lastLevel).a;
-    if (alpha < 0.125) discard_fragment();
-    return { float4(0), coverage(alpha) };
+                                      texture2d<half> sheet [[texture(0)]]) {
+    half alpha = sampleTile(sheet, in.uv, in.area, mesh.tileSize).a;
+    if (alpha < 0.125h) discard_fragment();
+    return { half4(0), coverage(alpha) };
 }
 
 // MARK: Maps that light needs
 
-struct MapVaryings {
+/// Only where a tile is, for those without holes.
+vertex float4 shadowVertex(uint id [[vertex_id]],
+                           const device Point *points [[buffer(0)]],
+                           constant float4x4 &matrix [[buffer(1)]],
+                           constant MeshUniforms &mesh [[buffer(2)]],
+                           const device float4x4 *joints [[buffer(3)]],
+                           const device Influences *influences [[buffer(4)]]) {
+    return matrix * float4(place(id, mesh, points, joints, influences), 1);
+}
+
+struct SurfaceVaryings {
     float4 position [[position]];
+    float3 place;
+};
+
+vertex SurfaceVaryings surfaceVertex(uint id [[vertex_id]],
+                                     const device Point *points [[buffer(0)]],
+                                     constant float4x4 &matrix [[buffer(1)]],
+                                     constant MeshUniforms &mesh [[buffer(2)]],
+                                     const device float4x4 *joints [[buffer(3)]],
+                                     const device Influences *influences [[buffer(4)]]) {
+    float3 at = place(id, mesh, points, joints, influences);
+    return { matrix * float4(at, 1), at };
+}
+
+struct CutoutVaryings {
+    float4 position [[position]];
+    float3 place;
     float2 uv;
-    float height;
-    float3 normal [[flat]];
     float4 area [[flat]];
 };
 
-vertex MapVaryings mapVertex(uint id [[vertex_id]],
-                             const device FaceData *faces [[buffer(0)]],
-                             constant float4x4 &matrix [[buffer(1)]],
-                             constant MeshUniforms &mesh [[buffer(2)]],
-                             const device float4x4 *joints [[buffer(3)]],
-                             const device PointData *points [[buffer(4)]],
-                             const device uint *order [[buffer(5)]]) {
-    FaceData data = faces[order[id / 6]];
-    PlacedFace face = placed(data, points, mesh, joints);
-    int corner = min(cornerOrder[id % 6], face.count - 1);
-    MapVaryings out;
-    out.position = matrix * float4(face.corners[corner], 1);
-    out.uv = data.uv[corner];
-    out.height = face.corners[corner].y;
-    out.normal = face.normal;
-    out.area = face.area;
-    return out;
+vertex CutoutVaryings cutoutVertex(uint id [[vertex_id]],
+                                   const device Point *points [[buffer(0)]],
+                                   constant float4x4 &matrix [[buffer(1)]],
+                                   constant MeshUniforms &mesh [[buffer(2)]],
+                                   const device float4x4 *joints [[buffer(3)]],
+                                   const device Influences *influences [[buffer(4)]],
+                                   const device Corner *corners [[buffer(5)]]) {
+    float3 at = place(id, mesh, points, joints, influences);
+    return { matrix * float4(at, 1), at, corners[id].uv, corners[id].area };
 }
 
-static float4 texelAt(texture2d<float> sheet, float2 uv, float4 area) {
+static half4 texelAt(texture2d<half> sheet, float2 uv, float4 area) {
     float2 at = clamp(uv, area.xy + 0.01, max(area.zw - 0.01, area.xy + 0.01));
     return sheet.read(uint2(clamp(at, 0.0, float2(sheet.get_width(), sheet.get_height()) - 1)));
 }
 
-fragment float4 surfaceFragment(MapVaryings in [[stage_in]], bool front [[front_facing]]) {
-    return float4(in.normal * (front ? 0.5 : -0.5) + 0.5, 1);
+static Surface surface(float3 place, constant View &view) {
+    float3 at = seen(view, place);
+    return { -at.z, packedFacing(facing(view, at, dfdx(at), dfdy(at)), false) };
 }
+
+fragment Surface surfaceFragment(SurfaceVaryings in [[stage_in]], constant View &view [[buffer(0)]]) { return surface(in.place, view); }
 
 /// Only solid pixels hide what is around them.
-fragment float4 surfaceCutoutFragment(MapVaryings in [[stage_in]], bool front [[front_facing]], texture2d<float> sheet [[texture(0)]]) {
-    if (texelAt(sheet, in.uv, in.area).a < 0.5) discard_fragment();
-    return float4(in.normal * (front ? 0.5 : -0.5) + 0.5, 1);
+fragment Surface surfaceCutoutFragment(CutoutVaryings in [[stage_in]], constant View &view [[buffer(0)]], texture2d<half> sheet [[texture(0)]]) {
+    Surface result = surface(in.place, view);
+    if (texelAt(sheet, in.uv, in.area).a < 0.5h) discard_fragment();
+    return result;
 }
 
-fragment void shadowCutoutFragment(MapVaryings in [[stage_in]],
+fragment void shadowCutoutFragment(CutoutVaryings in [[stage_in]],
                                    constant MeshUniforms &mesh [[buffer(2)]],
-                                   texture2d<float> solid [[texture(0)]],
-                                   texture2d<float> glass [[texture(1)]]) {
-    float alpha = texelAt(solid, in.uv, in.area).a;
-    if (mesh.hasGlass != 0 && alpha < 0.5) {
-        // Clear pixels block a share of the map that matches their alpha. Soft shadows turn that into an even tone.
-        if (texelAt(glass, in.uv, in.area).a * 0.8 > spread(uint2(in.position.xy))) alpha = 1;
-    }
-    if (alpha < 0.5) discard_fragment();
+                                   texture2d<half> solid [[texture(0)]],
+                                   texture2d<half> glass [[texture(1)]]) {
+    half alpha = texelAt(solid, in.uv, in.area).a;
+    // Clear pixels block a share of the map that matches their alpha. Soft shadows turn that into an even tone.
+    if (mesh.hasGlass != 0 && alpha < 0.5h && texelAt(glass, in.uv, in.area).a * 0.8h > half(spread(uint2(in.position.xy)))) alpha = 1;
+    if (alpha < 0.5h) discard_fragment();
 }
 
 /// How close to the ground the lowest part above it is.
-fragment float4 contactFragment(MapVaryings in [[stage_in]], constant float2 &ground [[buffer(0)]], texture2d<float> sheet [[texture(0)]]) {
-    if (texelAt(sheet, in.uv, in.area).a < 0.5) discard_fragment();
-    float close = saturate(1 - (in.height - ground.x) / ground.y);
-    return close * close;
+fragment half4 contactFragment(CutoutVaryings in [[stage_in]], constant float2 &ground [[buffer(0)]], texture2d<half> sheet [[texture(0)]]) {
+    if (texelAt(sheet, in.uv, in.area).a < 0.5h) discard_fragment();
+    float close = saturate(1 - (in.place.y - ground.x) / ground.y);
+    return half(close * close);
 }

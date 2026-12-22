@@ -2,16 +2,11 @@ import SwiftUI
 
 /// Options for sharing the model and pictures of it.
 struct ExportView: View {
-    let editor: Editor
-    @Bindable var export: ExportController
-    @Environment(\.documentConfiguration) private var document
+    @Bindable private var export: ExportController
+    /// Files get the name of the project.
+    private let name: String
 
-    init(editor: Editor) {
-        self.editor = editor
-        export = editor.export
-    }
-
-    private var name: String { document?.fileURL?.deletingPathExtension().lastPathComponent ?? String(localized: "Model") }
+    init(editor: Editor, name: String = String(localized: "Model")) { (export, self.name) = (editor.export, name) }
 
     var body: some View {
         FoldingPanel("Export", width: 312) {

@@ -26,7 +26,7 @@ struct TileGridTests {
     }
 
     @Test func findsAnotherSize() {
-        for sheet in BuiltInTemplate.blocks.project.sheets {
+        for sheet in Project.blocks().sheets {
             #expect(TileGrid(recognizing: sheet.composite) == TileGrid(tileSize: 18), "\(sheet.name)")
         }
     }

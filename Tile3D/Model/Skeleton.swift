@@ -48,16 +48,6 @@ nonisolated struct Skeleton: Sendable, Equatable {
 
     var isEmpty: Bool { bones.isEmpty }
 
-    /// Adds the bones of another object under other ids, only to draw both at once.
-    mutating func append(_ other: Skeleton, movingIDsBy offset: Int) {
-        bones += other.bones.map { bone in
-            var bone = bone
-            bone.id += offset
-            bone.parent = bone.parent.map { $0 + offset }
-            return bone
-        }
-    }
-
     func index(of id: Int?) -> Int? { bones.firstIndex { $0.id == id } }
     func bone(_ id: Int?) -> Bone? { bones.first { $0.id == id } }
     func children(of id: Int?) -> [Bone] { bones.filter { $0.parent == id } }

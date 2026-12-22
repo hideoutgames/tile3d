@@ -9,6 +9,8 @@ struct SidePanels: View {
     @State private var frame = CGRect.zero
     /// The panel with the text field that somebody types into.
     @State private var typing: Kind?
+    /// Where the panel of the mode was last. Some tools have none, and the panels beside it must not jump away under a finger then.
+    @State private var lastModePanel: CGRect?
 
     private enum Kind { case layers, library }
 
@@ -18,14 +20,15 @@ struct SidePanels: View {
     }
 
     private var shown: [Kind] {
-        (settings.showsLayers ? [.layers] : []) + (settings.showsLibrary && editor.mode == .model ? [.library] : [])
+        // The list of the scene grows while people place things, so it is the last one. Nothing moves away under a finger then.
+        (settings.showsLibrary && editor.mode == .model ? [.library] : []) + (settings.showsLayers ? [.layers] : [])
     }
 
     var body: some View {
         let kinds = shown
         let frames = PanelLayout.frames(
             for: kinds.map(height), width: Metrics.panelWidth, in: CGRect(origin: .zero, size: frame.size),
-            below: modePanel?.offsetBy(dx: -frame.minX, dy: -frame.minY))
+            below: (modePanel ?? lastModePanel)?.offsetBy(dx: -frame.minX, dy: -frame.minY))
         ZStack(alignment: .topLeading) {
             Color.clear
             ForEach(Array(zip(kinds, frames)), id: \.0) { kind, place in
@@ -40,6 +43,11 @@ struct SidePanels: View {
             }
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+        .onChange(of: modePanel, initial: true) { if let modePanel { lastModePanel = modePanel } }
+        // Whoever changes the mode, opens or closes a panel, or turns the screen expects them to line up again.
+        .onChange(of: editor.mode) { lastModePanel = nil }
+        .onChange(of: kinds) { lastModePanel = modePanel }
+        .onChange(of: frame.size) { lastModePanel = modePanel }
         .onChange(of: frames.map(\.minX).min().map { $0 + frame.minX }, initial: true) { editor.pixels.sidePanelEdge = $1 }
         .animation(.snappy(duration: 0.28), value: kinds)
         .animation(.snappy(duration: 0.28), value: modePanel)
@@ -106,22 +114,30 @@ nonisolated struct PanelLayout {
     static let gap: CGFloat = 12
 
     static func frames(for heights: [Height], width: CGFloat, in area: CGRect, below panel: CGRect?) -> [CGRect] {
-        var result: [CGRect] = []
-        var x = area.maxX - width, y = panel.map { max($0.maxY + gap, area.minY) } ?? area.minY
+        // Every panel goes to the first column with enough room, counted from the trailing edge.
+        var columns: [(x: CGFloat, y: CGFloat, panels: [Int])] = [(area.maxX - width, panel.map { max($0.maxY + gap, area.minY) } ?? area.minY, [])]
         for (index, height) in heights.enumerated() {
-            if area.maxY - y < height.least, y > area.minY {
+            func room(_ column: (x: CGFloat, y: CGFloat, panels: [Int])) -> CGFloat {
+                area.maxY - column.y - column.panels.reduce(0) { $0 + heights[$1].least + gap }
+            }
+            if let column = columns.firstIndex(where: { room($0) >= height.least || ($0.panels.isEmpty && $0.y <= area.minY) }) {
+                columns[column].panels.append(index)
+            } else {
                 // A wide panel of the mode pushes the next column farther away.
-                x = min(x, panel?.minX ?? x) - gap - width
-                y = area.minY
+                let x = columns.count == 1 ? min(columns[0].x, panel?.minX ?? columns[0].x) : columns[columns.count - 1].x
+                columns.append((x - gap - width, area.minY, [index]))
             }
-            var room = area.maxY - y
-            if index + 1 < heights.count {
-                let next = heights[index + 1].least + gap
-                if room - next >= height.least { room -= next }
+        }
+        var result = [CGRect](repeating: .zero, count: heights.count)
+        for column in columns {
+            var y = column.y
+            for (place, index) in column.panels.enumerated() {
+                // The panels below get what they would like to have, as long as enough is left for this one.
+                let below = column.panels[(place + 1)...].reduce(0) { $0 + heights[$1].ideal + gap }
+                let room = max(area.maxY - y - below, min(heights[index].least, area.maxY - y))
+                result[index] = CGRect(x: column.x, y: y, width: width, height: max(min(heights[index].ideal, room), 0))
+                y = result[index].maxY + gap
             }
-            let frame = CGRect(x: x, y: y, width: width, height: max(min(height.ideal, room), 0))
-            result.append(frame)
-            y = frame.maxY + gap
         }
         return result
     }

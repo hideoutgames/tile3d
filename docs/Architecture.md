@@ -22,10 +22,13 @@ Each mode has a controller and a view. The controller implements `CanvasControll
 
 A `SceneFrame` describes one image with values only, and `Renderer` draws it when something has changed.
 
-* `SceneGeometry` keeps meshes and sheets on the graphics chip. Shaders read whole faces, so they know the exact part of the sheet that a tile shows and never touch its neighbors. Clear pixels live in a texture of their own and are drawn last, from back to front.
+* `SceneGeometry` keeps meshes and sheets on the graphics chip. Tiles share no corners, so each knows the exact part of the sheet that it shows and never touches its neighbors. After an edit only the tiles that changed are written again. Clear pixels live in a texture of their own and are drawn last, from back to front.
 * `LightMaps` holds the shadow map, a map of what is close to the ground, and a map of how open every visible place is. Each is drawn again only when something it depends on has changed.
+* `Setting.metal` draws everything behind the model in one go: the backdrop, the shadow on the floor and the grid.
 * Colors are drawn exactly as painted without light, and never brighter than that with it.
 * The shaders share `Scene.h`. Its structs have twins in Swift, so change both.
+
+Older iPads have to fill many pixels with a small graphics chip, so a few rules keep the canvas fast. Tiles without holes must not blend or discard, because then the chip skips what is hidden. Shaders that run for every pixel have no loops, and leave early where nothing is to be done. `CanvasPace` measures every image. When the chip cannot keep up, images get fewer pixels while the camera moves, and all of them again a tenth of a second after it stops.
 
 ## Modeling
 
