@@ -152,7 +152,9 @@ final class Renderer {
         commands.commit()
     }
 
-    private func encode(_ frame: SceneFrame, size: CGSize, scale: Float, into encoder: MTLRenderCommandEncoder) {
+    func makeCommandBuffer() -> MTLCommandBuffer? { queue.makeCommandBuffer() }
+
+    func encode(_ frame: SceneFrame, size: CGSize, scale: Float, into encoder: MTLRenderCommandEncoder) {
         let aspect = Float(size.width / max(size.height, 1))
         let camera = frame.camera
         var uniforms = Uniforms(

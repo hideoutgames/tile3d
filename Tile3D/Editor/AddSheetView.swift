@@ -89,6 +89,55 @@ struct AddSheetView: View {
     }
 }
 
+/// Changes the name, tile size and dimensions of a sheet.
+struct EditSheetView: View {
+    let editor: Editor
+    let sheet: Sheet
+    @Environment(\.dismiss) private var dismiss
+    @State private var name: String
+    @State private var tileSize: Int
+    @State private var columns: Int
+    @State private var rows: Int
+
+    init(editor: Editor, sheet: Sheet) {
+        (self.editor, self.sheet) = (editor, sheet)
+        _name = State(initialValue: sheet.name)
+        _tileSize = State(initialValue: sheet.tileSize)
+        _columns = State(initialValue: sheet.columns)
+        _rows = State(initialValue: sheet.rows)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                TextField("Name", text: $name)
+                Section {
+                    Stepper(value: $tileSize, in: 4...256) { LabeledContent("Tile Size", value: "\(tileSize) px") }
+                    Stepper(value: $columns, in: 1...128) { LabeledContent("Columns", value: columns.formatted()) }
+                    Stepper(value: $rows, in: 1...128) { LabeledContent("Rows", value: rows.formatted()) }
+                }
+            }
+            .onChange(of: tileSize) { _, size in
+                // A new tile size divides the same picture differently.
+                columns = max(1, sheet.width / size)
+                rows = max(1, sheet.height / size)
+            }
+            .navigationTitle("Edit Sheet")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(role: .confirm) {
+                        editor.updateSheet(sheet.id, name: name, tileSize: tileSize, columns: columns, rows: rows)
+                        dismiss()
+                    }
+                }
+            }
+        }
+        .presentationDetents([.medium])
+    }
+}
+
 nonisolated extension PixelImage {
     /// Closes the gaps that some sheets have between tiles.
     func removingSpacing(_ spacing: Int, tileSize: Int) -> PixelImage {

@@ -4,8 +4,7 @@ import SwiftUI
 struct SheetMenu: View {
     let editor: Editor
     @State private var isAdding = false
-    @State private var isRenaming = false
-    @State private var name = ""
+    @State private var isEditing = false
 
     var body: some View {
         Menu {
@@ -15,14 +14,11 @@ struct SheetMenu: View {
             .pickerStyle(.inline)
             Section {
                 Button("Add Sheet", systemImage: "plus") { isAdding = true }
-                Button("Rename", systemImage: "pencil") {
-                    name = editor.activeSheet?.name ?? ""
-                    isRenaming = true
-                }
+                Button("Edit Sheet", systemImage: "pencil") { isEditing = true }
             }
             Section {
-                Button("Use for Layer", systemImage: "square.3.layers.3d.middle.filled") { editor.useActiveSheet(forWholeModel: false) }
-                Button("Use for Whole Model", systemImage: "cube") { editor.useActiveSheet(forWholeModel: true) }
+                Button("Apply to Layer", systemImage: "square.3.layers.3d.middle.filled") { editor.useActiveSheet(forWholeModel: false) }
+                Button("Apply to Model", systemImage: "cube") { editor.useActiveSheet(forWholeModel: true) }
             }
             if editor.project.sheets.count > 1 {
                 Section {
@@ -47,10 +43,8 @@ struct SheetMenu: View {
         .accessibilityLabel(Text("Tile Sheet"))
         .accessibilityValue(editor.activeSheet?.name ?? "")
         .sheet(isPresented: $isAdding) { AddSheetView(editor: editor) }
-        .alert("Rename Sheet", isPresented: $isRenaming) {
-            TextField("Name", text: $name)
-            Button("Cancel", role: .cancel) {}
-            Button("Rename") { editor.renameActiveSheet(name) }
+        .sheet(isPresented: $isEditing) {
+            if let sheet = editor.activeSheet { EditSheetView(editor: editor, sheet: sheet) }
         }
     }
 }
@@ -69,10 +63,18 @@ extension Editor {
         modeling.brush = TileBrush()
     }
 
-    func renameActiveSheet(_ name: String) {
-        let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !name.isEmpty, let index = project.sheetIndex(activeSheet?.id) else { return }
-        change { $0.sheets[index].name = name }
+    func updateSheet(_ id: UUID, name: String, tileSize: Int, columns: Int, rows: Int) {
+        guard let index = project.sheetIndex(id) else { return }
+        change { project in
+            let sheet = project.sheets[index]
+            if !name.isEmpty { project.sheets[index].name = name }
+            project.sheets[index].tileSize = tileSize
+            // Leave odd leftovers at the edges alone unless the size really changes.
+            if columns != sheet.width / tileSize || rows != sheet.height / tileSize {
+                project.sheets[index].resize(width: columns * tileSize, height: rows * tileSize)
+            }
+        }
+        modeling.brush = TileBrush()
     }
 
     /// Removes the sheet. Faces that used it move to the next one.

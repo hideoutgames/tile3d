@@ -21,31 +21,42 @@ final class ProjectDocument: Document {
         FileWrapperDocumentReader(configuration) { try ProjectPackage.read($0) }
     }
 
-    nonisolated func writer(configuration: sending WriteConfiguration) -> sending FileWrapperDocumentWriter<Project> {
-        FileWrapperDocumentWriter(configuration) { project, _ in try ProjectPackage.write(project) }
+    nonisolated func writer(configuration: sending WriteConfiguration) -> sending FileWrapperDocumentWriter<SavedProject> {
+        FileWrapperDocumentWriter(configuration) { saved, _ in try ProjectPackage.write(saved.project, preview: saved.preview) }
     }
 
-    func snapshot(contentType: UTType) async throws -> sending Project { project }
+    func snapshot(contentType: UTType) async throws -> sending SavedProject {
+        SavedProject(project: project, preview: Renderer.thumbnail(of: project))
+    }
 
     func apply(snapshot: sending Project, previous: sending Project?) async throws { project = snapshot }
 }
 
-/// The folder that a project is saved as: a JSON file and one PNG per pixel layer.
+/// What gets written to disk.
+nonisolated struct SavedProject: Sendable {
+    var project: Project
+    var preview: PixelImage?
+}
+
+/// The folder that a project is saved as: a JSON file, one PNG per pixel layer and a preview picture.
 nonisolated enum ProjectPackage {
     private static let projectFile = "Project.json"
     private static let imagesFolder = "Images"
+    static let previewFile = "Preview.png"
 
-    static func write(_ project: Project) throws -> FileWrapper {
+    static func write(_ project: Project, preview: PixelImage? = nil) throws -> FileWrapper {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         var images: [String: FileWrapper] = [:]
         for layer in project.sheets.flatMap(\.layers) {
             images["\(layer.id.uuidString).png"] = FileWrapper(regularFileWithContents: layer.image.pngData)
         }
-        return FileWrapper(directoryWithFileWrappers: [
+        var files = [
             projectFile: FileWrapper(regularFileWithContents: try encoder.encode(project)),
             imagesFolder: FileWrapper(directoryWithFileWrappers: images)
-        ])
+        ]
+        if let preview { files[previewFile] = FileWrapper(regularFileWithContents: preview.pngData) }
+        return FileWrapper(directoryWithFileWrappers: files)
     }
 
     static func read(_ wrapper: FileWrapper) throws -> Project {

@@ -96,7 +96,7 @@ final class SheetCanvasView: UIScrollView, UIScrollViewDelegate {
         contentSize = size
         let fit = min(bounds.width / size.width, bounds.height / size.height)
         // Big sheets open zoomed in far enough for tiles to be easy to hit.
-        let comfortable = 26 / CGFloat(sheet.tileSize)
+        let comfortable = 20 / CGFloat(sheet.tileSize)
         minimumZoomScale = fit
         maximumZoomScale = max(fit, 64 / CGFloat(sheet.tileSize), comfortable) * 2
         zoomScale = max(fit, min(comfortable, maximumZoomScale))

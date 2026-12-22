@@ -764,7 +764,7 @@ final class ModelingController: CanvasController {
         if elementKind != .face { frame.edgeOpacity = 0.4 }
         for face in selection.faces where face < mesh.faces.count {
             let points = mesh.positions(of: face)
-            frame.overlay.fill(points, accent.opacity(0.28))
+            frame.overlay.fill(points, accent.opacity(0.14))
             frame.overlay.outline(points, accent, width: 2)
             frame.overlay.outline(points, accent.opacity(0.25), width: 1.5, onTop: true)
         }

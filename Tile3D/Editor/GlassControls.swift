@@ -84,6 +84,28 @@ struct BarSymbol: View {
     }
 }
 
+/// The content of a popover: a title, one optional action and whatever belongs below.
+///
+/// A navigation stack inside a document window would bring the document's own back button along.
+struct PopoverPanel<Action: View, Content: View>: View {
+    let title: LocalizedStringResource
+    @ViewBuilder let action: Action
+    @ViewBuilder let content: Content
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack {
+                Text(title).font(.headline).accessibilityAddTraits(.isHeader)
+                Spacer()
+                action.labelStyle(.iconOnly).font(.title3)
+            }
+            .padding(.horizontal, 20)
+            .frame(height: 56)
+            content
+        }
+    }
+}
+
 extension View {
     /// A floating panel with content, such as the tile sheet.
     func glassPanel() -> some View {

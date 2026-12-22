@@ -4,6 +4,9 @@ import SwiftUI
 struct EditorView: View {
     @State private var editor: Editor
     @State private var showsLayers = false
+    @State private var showsLibrary = false
+    @State private var isSavingTemplate = false
+    @State private var templateName = ""
     @Environment(\.undoManager) private var undoManager
 
     init(document: ProjectDocument) {
@@ -12,27 +15,43 @@ struct EditorView: View {
 
     var body: some View {
         ZStack {
-            SceneCanvas(editor: editor)
-                .ignoresSafeArea()
+            if showsFlatSheet {
+                PixelCanvasHost(editor: editor).ignoresSafeArea()
+            } else {
+                SceneCanvas(editor: editor).ignoresSafeArea()
+            }
             modeView
                 .padding(.horizontal, Metrics.margin)
                 .padding(.bottom, Metrics.margin)
                 .padding(.top, 8)
-            CanvasNavigator(editor: editor)
-                .padding(Metrics.margin)
+            if !showsFlatSheet { CanvasNavigator(editor: editor).padding(Metrics.margin) }
         }
+        // Naming something must not push the tools around.
+        .ignoresSafeArea(.keyboard)
         .overlay(alignment: .top) { DragLabel(text: editor.canvasController?.dragLabel) }
         .toolbar { toolbar }
+        .toolbarRole(.editor)
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .navigationBarTitleDisplayMode(.inline)
+        .toolbarTitleMenu {
+            RenameButton()
+            Button("Save as Template", systemImage: "doc.badge.plus") { isSavingTemplate = true }
+        }
+        .alert("Save as Template", isPresented: $isSavingTemplate) {
+            TextField("Name", text: $templateName)
+            Button("Cancel", role: .cancel) {}
+            Button("Save") { try? Shelf.templates.save(editor.project, name: templateName) }
+        }
         .onChange(of: undoManager, initial: true) { editor.undoManager = undoManager }
         .background { KeyboardShortcuts(editor: editor) }
     }
 
+    private var showsFlatSheet: Bool { editor.mode == .pixel && !editor.pixels.paintsOnModel }
+
     @ViewBuilder private var modeView: some View {
         switch editor.mode {
         case .model: ModelingView(editor: editor)
-        case .pixel: EmptyView()
+        case .pixel: PixelView(editor: editor)
         case .rig: RigView(editor: editor)
         case .animate: AnimateView(editor: editor)
         case .export: ExportView(editor: editor)
@@ -40,7 +59,8 @@ struct EditorView: View {
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        ToolbarItem(placement: .principal) {
+        // The principal place belongs to the document title and its menu.
+        ToolbarItem(placement: .secondaryAction) {
             Picker("Mode", selection: Bindable(editor).mode.animation(.snappy(duration: 0.25))) {
                 ForEach(EditorMode.allCases) { Text($0.title).tag($0) }
             }
@@ -53,8 +73,14 @@ struct EditorView: View {
         ToolbarSpacer(.fixed, placement: .topBarTrailing)
         ToolbarItemGroup(placement: .topBarTrailing) {
             Button("Layers", systemImage: "square.3.layers.3d") { showsLayers.toggle() }
-                .popover(isPresented: $showsLayers) { LayersView(editor: editor) }
-            CanvasMenu(editor: editor)
+                .popover(isPresented: $showsLayers) {
+                    if editor.mode == .pixel { PixelLayersView(editor: editor) } else { LayersView(editor: editor) }
+                }
+            if editor.mode == .model {
+                Button("Library", systemImage: "shippingbox") { showsLibrary.toggle() }
+                    .popover(isPresented: $showsLibrary) { LibraryView(editor: editor) { showsLibrary = false } }
+            }
+            if !showsFlatSheet { CanvasMenu(editor: editor) }
         }
     }
 }
@@ -142,6 +168,11 @@ private struct KeyboardShortcuts: View {
         Group {
             ForEach(Array(EditorMode.allCases.enumerated()), id: \.element) { index, mode in
                 shortcut(mode.title, KeyEquivalent(Character("\(index + 1)"))) { editor.mode = mode }
+            }
+            if editor.mode == .pixel {
+                Button("Delete") { editor.pixels.deleteSelection() }.keyboardShortcut(.delete, modifiers: [])
+                shortcut("Copy", "c") { editor.pixels.copySelection() }
+                shortcut("Paste", "v") { editor.pixels.paste() }
             }
             if editor.mode == .model {
                 Button("Delete") { editor.modeling.deleteSelection() }.keyboardShortcut(.delete, modifiers: [])

@@ -138,6 +138,30 @@ struct ProjectTests {
         #expect(opened.clips[0].pose(of: .bone(bone), at: 4).translation == .up)
     }
 
+    @Test func objectsBringTheirSheetsOnlyOnce() {
+        var project = BuiltInTemplate.blocks.project
+        #expect(project.sheets.map(\.name) == ["Stone", "Sand", "Marble", "Rock"])
+        #expect(project.pixelsPerUnit == 18)
+        let known = project.sheets[1]
+        var copy = known
+        copy.id = UUID()
+        let new = Sheet(name: "New", width: 32, height: 32, tileSize: 16)
+        let map = project.adopt([copy, new])
+        #expect(project.sheets.count == 5)
+        #expect(map[copy.id] == known.id)
+        #expect(map[new.id] == project.sheets[4].id)
+    }
+
+    @Test @MainActor func picturesHaveTransparentCorners() throws {
+        var project = Project.starter()
+        let sheet = project.sheets[0]
+        project.layers[0].mesh.addBlock(at: .zero, size: 1, uv: { _ in [SIMD2(0, 16), SIMD2(16, 16), SIMD2(16, 0), .zero] }, sheet: sheet.id)
+        let picture = try #require(Renderer.thumbnail(of: project, size: 256))
+        #expect(picture[0, 0] == .clear)
+        #expect(picture[128, 128].a == 255)
+        #expect(picture[128, 128].b > picture[128, 128].r)
+    }
+
     @Test func swappingSheetsKeepsTileNumbers() {
         var project = Project.starter()
         let old = project.sheets[0]

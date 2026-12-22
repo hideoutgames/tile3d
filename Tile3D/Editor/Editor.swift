@@ -25,7 +25,11 @@ final class Editor {
     @ObservationIgnored var undoManager: UndoManager?
 
     var mode = EditorMode.model {
-        willSet { if mode != newValue { canvasController?.finish() } }
+        willSet {
+            guard mode != newValue else { return }
+            canvasController?.finish()
+            if mode == .pixel { pixels.finish() }
+        }
     }
     var camera = OrbitCamera()
     var previewCamera = OrbitCamera()
@@ -34,6 +38,7 @@ final class Editor {
     var activeSheetID: UUID?
 
     private(set) var modeling: ModelingController!
+    private(set) var pixels: PixelController!
     private(set) var rigging: RigController!
     private(set) var animation: AnimationController!
     @ObservationIgnored private var openChange: Project?
@@ -43,6 +48,7 @@ final class Editor {
         activeLayerID = document.project.layers.last?.id
         activeSheetID = document.project.sheets.first?.id
         modeling = ModelingController(editor: self)
+        pixels = PixelController(editor: self)
         rigging = RigController(editor: self)
         animation = AnimationController(editor: self)
         frameModel()
@@ -123,6 +129,7 @@ final class Editor {
         if project.layerIndex(activeLayerID) == nil { activeLayerID = project.layers.last?.id }
         if project.sheetIndex(activeSheetID) == nil { activeSheetID = project.sheets.first?.id }
         modeling.validate()
+        pixels.validate()
         rigging.validate()
         animation.validate()
     }
@@ -140,7 +147,8 @@ final class Editor {
         case .model: modeling
         case .rig: rigging
         case .animate: animation
-        case .pixel, .export: nil
+        case .pixel: pixels.paintsOnModel ? pixels : nil
+        case .export: nil
         }
     }
 

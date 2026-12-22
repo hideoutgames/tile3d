@@ -7,7 +7,9 @@ struct LayersView: View {
     @State private var name = ""
 
     var body: some View {
-        NavigationStack {
+        PopoverPanel(title: "Layers") {
+            Button("Add Layer", systemImage: "plus") { editor.addLayer() }
+        } content: {
             List {
                 ForEach(editor.project.layers.reversed()) { layer in
                     LayerRow(
@@ -43,11 +45,6 @@ struct LayersView: View {
             }
             .listStyle(.plain)
             .scrollBounceBehavior(.basedOnSize)
-            .navigationTitle("Layers")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                Button("Add Layer", systemImage: "plus") { editor.addLayer() }
-            }
         }
         .frame(width: 300, height: min(CGFloat(editor.project.layers.count) * 52 + 76, 460))
         .alert("Rename Layer", isPresented: Binding { renaming != nil } set: { if !$0 { renaming = nil } }) {
