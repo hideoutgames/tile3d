@@ -72,7 +72,7 @@ extension ModelingController {
             active = handle
             // The middle of a selection wanders while it turns, but what it turns around does not.
             if case .turn = handle { shown = start }
-        case .pull(let index, var start, _, _, _):
+        case .pull(let index, var start, _, _):
             active = .pull(index)
             start.center += currentMove.translation
             shown = start
@@ -87,7 +87,7 @@ extension ModelingController {
         var active: SolidHandle?
         switch stroke {
         case .none: break
-        case .resize(let handle, _, _, _): active = handle
+        case .resize(let handle, _, _, _, _): active = handle
         default: return
         }
         for handle in solidHandles(frame.camera) where active == nil || active == handle {

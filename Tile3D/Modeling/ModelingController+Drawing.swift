@@ -10,7 +10,8 @@ struct TileStroke {
     var origin: SIMD2<Float>
     /// From where the finger meets the plane to where the stroke began on the model.
     var offset: SIMD3<Float>
-    var base: Mesh
+    /// The model as it was, or with what was drawn so far when drawing freely.
+    var builder: MeshBuilder
     var done: Set<SIMD2<Int>> = []
     var last = SIMD2<Int>.zero
 }
@@ -19,6 +20,7 @@ struct BlockStroke {
     var plane: WorkPlane
     var first: SIMD3<Int>
     var last: SIMD3<Int>
+    var builder: MeshBuilder
     var done: Set<SIMD3<Int>> = []
 }
 
@@ -88,7 +90,8 @@ extension ModelingController {
         // An upright plane stays where it was put to work, so that the next row can go on top.
         if plane.orientation == self.plane.orientation, plane.orientation != .floor { self.plane.origin = plane.origin }
         let tiles = TileStroke(
-            style: style, plane: plane, camera: touch.camera, origin: placement(of: point, on: plane, touch.camera), offset: point - met, base: mesh)
+            style: style, plane: plane, camera: touch.camera, origin: placement(of: point, on: plane, touch.camera), offset: point - met,
+            builder: MeshBuilder(mesh))
         moveTiles(tiles, touch)
     }
 
@@ -99,6 +102,7 @@ extension ModelingController {
         let steps = ((tiles.plane.local(point, facing: tiles.camera) - tiles.origin) / length + 1e-3).rounded(.down)
         let limit: Float = tiles.style == .free ? 512 : 127
         let cell = SIMD2<Int>(simd_clamp(steps, SIMD2(repeating: -limit), SIMD2(repeating: limit)))
+        if case .tiles = stroke, cell == tiles.last { return }
         let phase = SIMD2((brush.columns - 1) / 2, (brush.rows - 1) / 2)
         // Places on the plane, and which tile of the brush each of them shows.
         var cells: [(place: SIMD2<Int>, shown: SIMD2<Int>)] = []
@@ -121,14 +125,14 @@ extension ModelingController {
             dragLabel = "\(high.x - low.x + 1) × \(high.y - low.y + 1)"
         }
         tiles.last = cell
-        stroke = .tiles(tiles)
-        guard !cells.isEmpty else { return }
-
-        var builder = MeshBuilder(tiles.style == .free ? editor.activeLayer?.mesh ?? tiles.base : tiles.base)
+        var builder = tiles.builder
         for cell in cells {
             let corner = tiles.origin + SIMD2(Float(cell.place.x), Float(cell.place.y)) * length
             add(corner, shown: cell.shown, on: tiles.plane, tiles.camera, sheet: sheet, to: &builder)
         }
+        if tiles.style == .free { tiles.builder = builder }
+        stroke = .tiles(tiles)
+        guard !cells.isEmpty else { return }
         let mesh = builder.mesh
         editor.changeMesh { $0 = mesh }
     }
@@ -166,13 +170,13 @@ extension ModelingController {
     // MARK: Blocks
 
     func beginBlocks(_ touch: CanvasTouch) {
-        guard let footing = footing(for: touch, staysUpright: false) else { return }
+        guard let footing = footing(for: touch, staysUpright: false), let mesh = editor.activeLayer?.mesh else { return }
         editor.beginChange()
         noteTile()
         // A drag goes on in the layer of cells that the first block started, along the surface that was touched.
         let middle = (SIMD3<Float>(footing.cell) + 0.5) * tileLength
         let plane = WorkPlane(facing: footing.side.direction, through: middle)
-        addBlocks([footing.cell], to: BlockStroke(plane: plane, first: footing.cell, last: footing.cell))
+        addBlocks([footing.cell], to: BlockStroke(plane: plane, first: footing.cell, last: footing.cell, builder: MeshBuilder(mesh)))
     }
 
     func moveBlocks(_ blocks: BlockStroke, _ touch: CanvasTouch) {
@@ -184,20 +188,20 @@ extension ModelingController {
         var blocks = blocks
         blocks.last = cells.last ?? blocks.last
         let new = cells.filter { blocks.done.insert($0).inserted }
-        stroke = .blocks(blocks)
-        guard !new.isEmpty, let sheet = editor.activeSheet else { return }
-        editor.changeMesh { mesh in
-            for cell in new {
-                addBlock(cell, shown: cell &- blocks.first, sheet: sheet, to: &mesh)
-                let other = SIMD3(-cell.x - 1, cell.y, cell.z)
-                if isMirrored, other != cell { addBlock(other, shown: other &- blocks.first, sheet: sheet, to: &mesh) }
-            }
+        guard !new.isEmpty, let sheet = editor.activeSheet else { return stroke = .blocks(blocks) }
+        for cell in new {
+            addBlock(cell, shown: cell &- blocks.first, sheet: sheet, to: &blocks.builder)
+            let other = SIMD3(-cell.x - 1, cell.y, cell.z)
+            if isMirrored, other != cell { addBlock(other, shown: other &- blocks.first, sheet: sheet, to: &blocks.builder) }
         }
+        stroke = .blocks(blocks)
+        let mesh = blocks.builder.mesh
+        editor.changeMesh { $0 = mesh }
     }
 
-    private func addBlock(_ cell: SIMD3<Int>, shown: SIMD3<Int>, sheet: Sheet, to mesh: inout Mesh) {
+    private func addBlock(_ cell: SIMD3<Int>, shown: SIMD3<Int>, sheet: Sheet, to builder: inout MeshBuilder) {
         let corner = SIMD3<Float>(cell) * tileLength
-        mesh.addBlocks(at: corner, count: .one, size: tileLength, uv: { side, _ in
+        builder.addBlocks(at: corner, count: .one, size: tileLength, uv: { side, _ in
             let noise = brush.noise(at: corner + side.direction * tileLength)
             return brush.corners(cell: brush.cell(side.place(of: shown, in: .one), on: side), tileSize: sheet.tileSize, noise: noise)
         }, sheet: sheet.id)
@@ -207,8 +211,8 @@ extension ModelingController {
         guard let sheet = editor.activeSheet else { return nil }
         if let kind = tool.solid { return solid(kind, for: touch)?.mesh(brush: brush, sheet: sheet, tileLength: tileLength) }
         guard let footing = footing(for: touch, staysUpright: false) else { return nil }
-        var mesh = Mesh()
-        addBlock(footing.cell, shown: .zero, sheet: sheet, to: &mesh)
-        return mesh
+        var builder = MeshBuilder()
+        addBlock(footing.cell, shown: .zero, sheet: sheet, to: &builder)
+        return builder.mesh
     }
 }

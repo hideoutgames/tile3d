@@ -33,7 +33,8 @@ final class ModelingController: CanvasController {
     var selection = ModelSelection() {
         didSet {
             selectionVersion &+= 1
-            remember(selection)
+            // What is selected in the middle of a drag is of no use later.
+            if case .none = stroke { remember() }
         }
     }
     /// Dragging a box also reaches what is hidden behind the model.
@@ -70,15 +71,15 @@ final class ModelingController: CanvasController {
         case none
         case tiles(TileStroke)
         case blocks(BlockStroke)
-        case footprint(Footing)
-        case resize(SolidHandle, start: SIMD3<Float>, ray: Ray, draft: SolidDraft)
+        case footprint(Footing, MeshBuilder)
+        case resize(SolidHandle, start: SIMD3<Float>, ray: Ray, draft: SolidDraft, MeshBuilder)
         /// Faces that were painted or erased so far, by layer.
         case faces([UUID: Set<Int>])
         case cut
         case shade(ShadeStroke)
         case marquee(from: CGPoint, to: CGPoint, kept: ModelSelection, map: ScreenMap?)
         case gizmo(TransformGizmo.Handle, TransformGizmo, start: Ray, base: Mesh, points: [Int], faces: [Int])
-        case pull(Int, TransformGizmo, start: Ray, base: Mesh, kept: ModelSelection)
+        case pull(Int, TransformGizmo, start: Ray, MeshPull)
     }
 
     var stroke = Stroke.none
@@ -163,15 +164,15 @@ final class ModelingController: CanvasController {
         case .none: break
         case .tiles(let tiles): moveTiles(tiles, touch)
         case .blocks(let blocks): moveBlocks(blocks, touch)
-        case .footprint(let footing): moveFootprint(from: footing, touch)
-        case .resize(let handle, let start, let ray, let draft): resize(handle, from: start, ray: ray, draft: draft, touch)
+        case .footprint(let footing, let builder): moveFootprint(from: footing, over: builder, touch)
+        case .resize(let handle, let start, let ray, let draft, let builder): resize(handle, from: start, ray: ray, draft: draft, over: builder, touch)
         case .faces: applyToFaces(touch)
         case .cut: planCut(touch)
         case .shade(let shading): moveShading(shading, touch)
         case .marquee(let from, _, let kept, let map): moveMarquee(from: from, kept: kept, map: map, touch)
         case .gizmo(let handle, let gizmo, let start, let base, let points, let faces):
             transform(handle, gizmo, from: start, base: base, points: points, faces: faces, touch)
-        case .pull(let index, let gizmo, let start, let base, let kept): pull(index, gizmo, from: start, base: base, kept: kept, touch)
+        case .pull(let index, let gizmo, let start, let pull): drag(pull, index, gizmo, from: start, touch)
         }
     }
 
@@ -186,6 +187,7 @@ final class ModelingController: CanvasController {
         }
         stroke = .none
         dragLabel = nil
+        remember()
     }
 
     func cancelStroke() {
@@ -235,14 +237,14 @@ final class ModelingController: CanvasController {
 
 /// Remembers what belonged to a version of the model, so that undo can bring it back.
 struct History<Value> {
-    private var entries: [(revision: Revision, value: Value)] = []
+    private var values: [Revision: Value] = [:]
+    private var order: [Revision] = []
 
-    subscript(revision: Revision?) -> Value? { entries.last { $0.revision == revision }?.value }
+    subscript(revision: Revision?) -> Value? { revision.flatMap { values[$0] } }
 
     mutating func set(_ value: Value, for revision: Revision) {
-        entries.removeAll { $0.revision == revision }
-        entries.append((revision, value))
-        if entries.count > 64 { entries.removeFirst() }
+        if values.updateValue(value, forKey: revision) == nil { order.append(revision) }
+        if order.count > 400 { values[order.removeFirst()] = nil }
     }
 }
 
@@ -273,6 +275,7 @@ struct ModelingCache {
         return edges
     }
 
+    var borderEdges: [Edge] = []
     var selectionOverlay: (version: Int, revision: Revision, dark: Bool, overlay: SceneOverlay)?
     var gizmo: (version: Int, revision: Revision, isCopy: Bool, gizmo: TransformGizmo?)?
 }

@@ -40,10 +40,21 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
     private var shownSize = CGSize.zero
     private var imageKey: [AnyHashable] = []
     private var fittedSize = CGSize.zero
+    private var shownLines: Lines?
     private var start = CGPoint.zero
     private var grip: Grip?
     /// Keeps the outline of tiles at the rim in view.
     static let margin: CGFloat = 8
+
+    /// Everything that the lines over the sheet depend on.
+    private struct Lines: Equatable {
+        var tileSize: Int
+        var size: CGSize
+        var zoom: CGFloat
+        var area: PixelRect
+        var texture: TextureArea?
+        var outlines: [[SIMD2<Float>]]
+    }
 
     private enum Grip {
         case area(TextureArea)
@@ -168,6 +179,11 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
 
     private func updateLines() {
         guard let source else { return }
+        // This is asked for after every change of the model, and most of those change nothing here.
+        let next = Lines(
+            tileSize: source.sheet.tileSize, size: shownSize, zoom: zoomScale, area: source.area, texture: source.texture, outlines: source.outlines)
+        guard next != shownLines else { return }
+        shownLines = next
         let sheet = source.sheet, point = 1 / max(zoomScale, 0.001), tile = CGFloat(sheet.tileSize)
         let grid = UIBezierPath()
         for column in 0..<sheet.columns where column > 0 {

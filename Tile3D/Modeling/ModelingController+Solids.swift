@@ -152,7 +152,8 @@ extension ModelingController {
     func beginSolid(_ kind: SolidKind, _ touch: CanvasTouch) {
         if let draft, let handle = solidHandle(at: touch) {
             editor.beginChange()
-            stroke = .resize(handle, start: place(of: handle, on: draft, touch.camera, touch.size), ray: touch.ray, draft: draft)
+            stroke = .resize(
+                handle, start: place(of: handle, on: draft, touch.camera, touch.size), ray: touch.ray, draft: draft, MeshBuilder(draft.base))
             return
         }
         draft = nil
@@ -160,15 +161,15 @@ extension ModelingController {
               let layer = editor.activeLayer, layer.isEditable else { return }
         editor.beginChange()
         noteTile()
-        stroke = .footprint(footing)
-        let roof = roof(kind, touch)
+        let roof = roof(kind, touch), builder = MeshBuilder(layer.mesh)
+        stroke = .footprint(footing, builder)
         show(SolidDraft(
             solid: roof ?? solid(kind, at: footing, touch.camera), side: footing.side, base: layer.mesh, brush: brush, sheet: sheet,
-            tileLength: tileLength, isMirrored: isMirrored, isDrawn: roof != nil))
+            tileLength: tileLength, isMirrored: isMirrored, isDrawn: roof != nil), over: builder)
     }
 
     /// Draws the footprint from the first cell to the one under the finger.
-    func moveFootprint(from footing: Footing, _ touch: CanvasTouch) {
+    func moveFootprint(from footing: Footing, over builder: MeshBuilder, _ touch: CanvasTouch) {
         guard var draft else { return }
         var level = footing.place
         level[footing.side.axis] = footing.base
@@ -182,21 +183,22 @@ extension ModelingController {
         guard next != draft.solid else { return }
         draft.solid = next
         draft.isDrawn = true
-        show(draft)
+        show(draft, over: builder)
     }
 
     /// Puts a shape into the model it was placed in, instead of what it looked like before.
-    private func show(_ draft: SolidDraft) {
-        var mesh = draft.base
-        add(draft.solid, of: draft, to: &mesh)
+    private func show(_ draft: SolidDraft, over builder: MeshBuilder) {
+        var builder = builder
+        add(draft.solid, of: draft, to: &builder)
         if draft.isMirrored {
             var other = draft.solid
             other.origin.x = -other.origin.x - other.size.x * draft.tileLength
-            if other.kind == .box { add(other, of: draft, to: &mesh) } else { join(draft, mirrored: true, to: &mesh) }
+            if other.kind == .box { add(other, of: draft, to: &builder) } else { join(draft, mirrored: true, to: &builder) }
         }
+        let mesh = builder.mesh
         editor.changeMesh { $0 = mesh }
         self.draft = draft
-        if let revision = editor.activeLayer?.mesh.revision { knownDrafts.set(draft, for: revision) }
+        if case .none = stroke { remember() }
 
         var options = options(for: draft.solid.kind)
         let size = draft.solid.kind == .wall ? SIMD3(max(draft.solid.size.x, draft.solid.size.z), draft.solid.size.y, 0) : draft.side.standing(draft.solid.size)
@@ -205,28 +207,26 @@ extension ModelingController {
         solidOptions[draft.solid.kind] = options
     }
 
-    private func add(_ solid: Solid, of draft: SolidDraft, to mesh: inout Mesh) {
+    private func add(_ solid: Solid, of draft: SolidDraft, to builder: inout MeshBuilder) {
         let length = draft.tileLength, corner = solid.origin / length
         // Boxes of whole tiles melt into other blocks.
         let isWhole = simd_distance(solid.size, solid.size.rounded(.toNearestOrAwayFromZero)) < 1e-3
             && simd_distance(corner, corner.rounded(.toNearestOrAwayFromZero)) < 1e-3
-        guard solid.kind == .box, isWhole else { return join(draft, mirrored: false, to: &mesh) }
+        guard solid.kind == .box, isWhole else { return join(draft, mirrored: false, to: &builder) }
         let brush = draft.brush, tileSize = draft.sheet.tileSize
-        mesh.addBlocks(at: solid.origin, count: SIMD3<Int>(solid.size.rounded(.toNearestOrAwayFromZero)), size: length, uv: { side, cell in
+        builder.addBlocks(at: solid.origin, count: SIMD3<Int>(solid.size.rounded(.toNearestOrAwayFromZero)), size: length, uv: { side, cell in
             let noise = brush.noise(at: SIMD3(Float(cell.x), Float(cell.y), 0) + side.direction * 100 + corner)
             return brush.corners(cell: brush.cell(cell, on: side), tileSize: tileSize, noise: noise)
         }, sheet: draft.sheet.id)
     }
 
-    private func join(_ draft: SolidDraft, mirrored isMirrored: Bool, to mesh: inout Mesh) {
+    private func join(_ draft: SolidDraft, mirrored isMirrored: Bool, to builder: inout MeshBuilder) {
         var shape = draft.solid.mesh(brush: draft.brush, sheet: draft.sheet, tileLength: draft.tileLength)
         if isMirrored {
             shape.updateVertices(shape.vertices.indices) { _, vertex in vertex.position.x = -vertex.position.x }
             shape.flip(Set(shape.faces.indices))
         }
-        var builder = MeshBuilder(mesh)
         builder.join(shape)
-        mesh = builder.mesh
     }
 
     // MARK: Adjusting
@@ -264,7 +264,7 @@ extension ModelingController {
         return best?.handle
     }
 
-    func resize(_ handle: SolidHandle, from start: SIMD3<Float>, ray: Ray, draft old: SolidDraft, _ touch: CanvasTouch) {
+    func resize(_ handle: SolidHandle, from start: SIMD3<Float>, ray: Ray, draft old: SolidDraft, over builder: MeshBuilder, _ touch: CanvasTouch) {
         let direction = handle.direction, length = old.tileLength
         guard let a = ray.parameter(alongAxis: direction, through: start), let b = touch.ray.parameter(alongAxis: direction, through: start) else { return }
         let step = placingStep / length
@@ -275,7 +275,7 @@ extension ModelingController {
         if !handle.isUpper { next.solid.origin[handle.axis] -= (size - old.solid.size[handle.axis]) * length }
         dragLabel = label(for: next.solid.size)
         guard next.solid != draft?.solid else { return }
-        show(next)
+        show(next, over: builder)
     }
 
     private func label(for size: SIMD3<Float>, without axis: Int? = nil) -> String {
@@ -288,7 +288,7 @@ extension ModelingController {
     private func adjust(_ kind: SolidKind, _ change: (inout Solid) -> Void) {
         if var draft, draft.solid.kind == kind {
             change(&draft.solid)
-            show(draft)
+            show(draft, over: MeshBuilder(draft.base))
         } else {
             var options = options(for: kind), solid = Solid(kind: kind, origin: .zero, size: options.size, detail: options.detail, turns: options.turns)
             change(&solid)
