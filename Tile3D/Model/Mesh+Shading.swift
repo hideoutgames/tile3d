@@ -67,7 +67,9 @@ nonisolated struct TriangleTree: Sendable {
                         depth -= 1
                         let index = Int(stack[depth]), node = nodes[index]
                         let first = (node.low - ray.origin) * inverse, second = (node.high - ray.origin) * inverse
-                        guard max(simd_min(first, second).max(), 0) <= min(simd_max(first, second).min(), nearest) else { continue }
+                        // Boxes around tiles are flat, so without some room a ray that meets the very edge of one would miss it.
+                        let enter = max(simd_min(first, second).max(), 0), leave = min(simd_max(first, second).min(), nearest)
+                        guard enter <= leave * 1.00001 + 1e-5 else { continue }
                         if node.count == 0 {
                             guard depth + 2 <= stack.count else { continue }
                             stack[depth] = node.start

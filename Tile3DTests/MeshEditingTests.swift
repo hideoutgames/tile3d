@@ -522,13 +522,33 @@ struct ShadingTests {
         var mesh = Mesh()
         for step in 0..<12 { box(.one, at: SIMD3(Float(step * 7 % 5), Float(step % 4), Float(step * 3 % 7)), in: &mesh) }
         let tree = TriangleTree([mesh])
-        var generator = SystemRandomNumberGenerator()
-        for _ in 0..<200 {
+        var generator = SeededGenerator(seed: 7)
+        for _ in 0..<20_000 {
             let origin = SIMD3<Float>.random(in: -4...9, using: &generator)
             let ray = Ray(origin: origin, direction: simd_normalize(SIMD3<Float>.random(in: 0...5, using: &generator) - origin))
             let expected = mesh.hit(ray)?.distance, found = tree.hit(ray, within: 1000)
             #expect((expected == nil) == (found == nil))
             if let expected, let found { #expect(abs(expected - found) < 1e-3) }
+        }
+    }
+
+    /// Rays toward the edges and corners of tiles are the hardest ones, because the boxes around tiles are flat.
+    @Test func theTreeFindsTheEdgesOfTiles() {
+        var mesh = Mesh()
+        for step in 0..<12 { box(.one, at: SIMD3(Float(step * 7 % 5), Float(step % 4), Float(step * 3 % 7)), in: &mesh) }
+        let tree = TriangleTree([mesh])
+        var generator = SeededGenerator(seed: 11)
+        for face in mesh.faces.indices {
+            let points = mesh.positions(of: face)
+            for corner in points.indices {
+                for share in [Float(0), 0.25, 0.5, 0.8] {
+                    let target = simd_mix(points[corner], points[(corner + 1) % points.count], SIMD3(repeating: share))
+                    let origin = SIMD3<Float>.random(in: -6...12, using: &generator), distance = simd_distance(origin, target)
+                    let ray = Ray(origin: origin, direction: (target - origin) / distance)
+                    // The look at every tile may miss an edge too, but the tree must never know less.
+                    if let expected = mesh.hit(ray)?.distance { #expect(abs((tree.hit(ray, within: 1000) ?? .infinity) - expected) < 1e-3) }
+                }
+            }
         }
     }
 
@@ -538,5 +558,20 @@ struct ShadingTests {
         for _ in 0..<5 { mesh.tint(.black, amounts: [0: SIMD4(0.5, 0, 0, 0)], over: base) }
         let tints = (0..<4).map { mesh.faces[0].tint(at: $0).r }.sorted()
         #expect(tints == [128, 255, 255, 255])
+    }
+}
+
+/// Random numbers that are the same in every run, so that a failure can be looked at again.
+struct SeededGenerator: RandomNumberGenerator {
+    private var state: UInt64
+
+    init(seed: UInt64) { state = seed }
+
+    mutating func next() -> UInt64 {
+        state &+= 0x9E37_79B9_7F4A_7C15
+        var value = state
+        value = (value ^ (value >> 30)) &* 0xBF58_476D_1CE4_E5B9
+        value = (value ^ (value >> 27)) &* 0x94D0_49BB_1331_11EB
+        return value ^ (value >> 31)
     }
 }

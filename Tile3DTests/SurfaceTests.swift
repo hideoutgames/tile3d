@@ -47,7 +47,7 @@ struct SurfaceTests {
             mesh.addBlock(at: place, size: 1, uv: { _ in [.zero, SIMD2(16, 0), SIMD2(16, 16), SIMD2(0, 16)] }, sheet: sheet)
         }
         let tree = FaceTree(mesh)
-        var random = SystemRandomNumberGenerator(), hits = 0
+        var random = SeededGenerator(seed: 5), hits = 0
         for _ in 0..<600 {
             let origin = SIMD3<Float>.random(in: -15...25, using: &random), target = SIMD3<Float>.random(in: 0...9, using: &random)
             let ray = Ray(origin: origin, direction: simd_normalize(target - origin))
