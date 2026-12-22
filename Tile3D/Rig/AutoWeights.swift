@@ -51,6 +51,8 @@ nonisolated struct AutoWeights: Sendable {
         let vertices: [Int]
         /// Normals of the faces around each vertex, added up.
         let outward: [Int: SIMD3<Float>]
+        /// Whether the faces enclose a space without holes.
+        let isClosed: Bool
 
         init(mesh: Mesh, faces: [Int]) {
             (self.mesh, self.faces) = (mesh, faces)
@@ -61,10 +63,15 @@ nonisolated struct AutoWeights: Sendable {
             }
             self.outward = outward
             vertices = outward.keys.sorted()
+            var sides: [Edge: Int] = [:]
+            for edge in faces.flatMap({ mesh.faces[$0].edges }) { sides[edge, default: 0] += 1 }
+            isClosed = sides.values.allSatisfy { $0 % 2 == 0 }
         }
 
-        /// How much of a bone runs inside the piece or along its surface, from 0 to 1.
+        /// How much of a bone runs inside the piece, from 0 to 1. For open shapes such as flat figures, running along
+        /// the surface counts too.
         func coverage(of bone: Bone, margin: Float) -> Float {
+            let margin = isClosed ? 0 : margin
             let samples = 10
             let inside = (0..<samples).filter { index in
                 let point = simd_mix(bone.head, bone.tail, SIMD3(repeating: (Float(index) + 0.5) / Float(samples)))
@@ -80,7 +87,7 @@ nonisolated struct AutoWeights: Sendable {
                 let corners = mesh.positions(of: face)
                 for triangle in mesh.faces[face].triangles {
                     let a = corners[triangle.0] - point, b = corners[triangle.1] - point, c = corners[triangle.2] - point
-                    if Self.distance(to: a, b, c) < margin { return true }
+                    if margin > 0, Self.distance(to: a, b, c) < margin { return true }
                     let la = length(a), lb = length(b), lc = length(c)
                     angle += 2 * atan2(dot(a, cross(b, c)), la * lb * lc + dot(a, b) * lc + dot(b, c) * la + dot(c, a) * lb)
                 }

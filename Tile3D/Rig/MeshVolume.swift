@@ -113,26 +113,33 @@ nonisolated struct VolumeHit: Sendable {
     func joint(in mesh: Mesh, camera: OrbitCamera, reach: Float, step: Float) -> SIMD3<Float> {
         guard let far, near != far else { return middle.snapped(to: step) }
         let start = middle, direction = normalize(far - near)
-        // The middle and the thickness of the part along each axis.
-        let walls = (0..<3).map { axis -> (middle: Float, size: Float)? in
+        // Where the part begins and ends along each axis.
+        let walls = (0..<3).map { axis -> ClosedRange<Float>? in
             var side = SIMD3<Float>.zero
             side[axis] = 1
             guard let ahead = mesh.crossings(Ray(origin: start, direction: side), faces: piece).first?.distance,
                   let behind = mesh.crossings(Ray(origin: start, direction: -side), faces: piece).first?.distance else { return nil }
-            return (start[axis] + (ahead - behind) / 2, ahead + behind)
+            return start[axis] - behind...start[axis] + ahead
         }
+        func center(_ wall: ClosedRange<Float>) -> Float { (wall.lowerBound + wall.upperBound) / 2 }
+        func travel(_ axis: Int) -> Float { (walls[axis]!.upperBound - walls[axis]!.lowerBound) / abs(direction[axis]) }
         // The axis that the ray crosses in the shortest way decides the depth.
-        let depth = (0..<3).filter { walls[$0] != nil && abs(direction[$0]) > 0.05 }
-            .min { walls[$0]!.size / abs(direction[$0]) < walls[$1]!.size / abs(direction[$1]) }
+        let depth = (0..<3).filter { walls[$0] != nil && abs(direction[$0]) > 0.05 }.min { travel($0) < travel($1) }
         var place = start
-        if let depth { place += direction * ((walls[depth]!.middle - start[depth]) / direction[depth]) }
+        if let depth { place += direction * ((center(walls[depth]!) - start[depth]) / direction[depth]) }
         var result = place.snapped(to: step)
         for axis in 0..<3 {
             guard let wall = walls[axis] else { continue }
             var side = SIMD3<Float>.zero
             side[axis] = 1
-            let seen = abs(wall.middle - place[axis]) * length(SIMD2(dot(side, camera.right), dot(side, camera.up)))
-            if axis == depth || seen <= reach { result[axis] = wall.middle }
+            let seen = abs(center(wall) - place[axis]) * length(SIMD2(dot(side, camera.right), dot(side, camera.up)))
+            // A spine belongs on the line that the model is mirrored across, so parts there pull twice as far.
+            let isOnMirrorLine = axis == 0 && abs(center(wall)) < Skeleton.touchDistance
+            if axis == depth || seen <= reach * (isOnMirrorLine ? 2 : 1) {
+                result[axis] = center(wall)
+            } else {
+                result[axis] = min(max(result[axis], wall.lowerBound), wall.upperBound)
+            }
         }
         return result
     }

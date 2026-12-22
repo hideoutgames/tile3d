@@ -184,10 +184,8 @@ struct RigPickingTests {
         // Close to the lower front edge of the head, where the finger only cuts a corner.
         let finger = try #require(camera.project(SIMD3(0, 24.3, 4) * Figure.pixel, in: size))
         let hit = try #require(VolumeHit(camera.ray(through: finger, in: size), layers: project.layers))
-        let joint = hit.joint(in: project.layers[0].mesh, camera: camera, reach: 0.001, step: 0)
-        #expect(abs(joint.z) < 1e-4)
-        let place = try #require(camera.project(joint, in: size))
-        #expect(hypot(place.x - finger.x, place.y - finger.y) < 0.5)
+        let joint = hit.joint(in: project.layers[0].mesh, camera: camera, reach: 0.1, step: Figure.pixel)
+        #expect(simd_distance(joint, SIMD3(0, 24, 0) * Figure.pixel) < 1e-4)
     }
 
     @Test func thinTilesTakeTheJointOnTheirSurface() throws {
@@ -306,6 +304,17 @@ struct AutoWeightTests {
                 #expect(abs(smooth[layer][index].weight(of: own) - (vertex.position.y == 0.5 ? 0.5 : 1)) < 0.01)
             }
         }
+    }
+
+    @Test func aShoulderBoneDoesNotSplitTheArm() {
+        var project = Figure.project(rigged: true, rows: 3)
+        let spine = bone("Spine", in: project), arm = bone("Arm.L", in: project)
+        let shoulder = project.skeleton.add(name: "Shoulder.L", parent: spine, head: SIMD3(0, 22, 0) * Figure.pixel, tail: SIMD3(6, 20, 0) * Figure.pixel)
+        project.skeleton.place([Joint(bone: arm, end: .head): SIMD3(6, 20, 0) * Figure.pixel])
+        project.skeleton.setParent(of: arm, to: shoulder)
+        let result = weights(project, .rigid)[0]
+        let count = project.layers[0].mesh.vertices.count / Figure.Part.allCases.count
+        for vertex in 2 * count..<3 * count { #expect(result[vertex].weight(of: arm) == 1) }
     }
 
     @Test func anArmBesideTheBodyLeavesTheBodyAlone() {
