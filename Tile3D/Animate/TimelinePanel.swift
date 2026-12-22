@@ -191,8 +191,11 @@ private struct KeyButtons: View {
                 .accessibilityLabel("Motion")
                 BarButton(title: "Delete Keys", symbol: "trash") { animation.deleteSelectedKeys() }
             }
-            AddKeyButton(animation: animation)
-            PoseMenu(animation: animation)
+            Group {
+                AddKeyButton(animation: animation)
+                PoseMenu(animation: animation)
+            }
+            .disabled(!animation.hasModel)
             BarButton(title: animation.isExpanded ? "Hide Tracks" : "Show Tracks", symbol: animation.isExpanded ? "chevron.down" : "chevron.up") {
                 withAnimation(.snappy(duration: 0.3)) { animation.isExpanded.toggle() }
             }

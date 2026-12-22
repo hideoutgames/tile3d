@@ -340,10 +340,12 @@ final class AnimationController: CanvasController {
         return [.rotate, .move, .scale]
     }
 
+    var hasModel: Bool { !editor.project.isEmpty }
+
     /// A short hint for the first steps.
     var hint: LocalizedStringResource? {
         guard clips.isEmpty, selection == nil else { return nil }
-        return editor.project.isEmpty ? "Build a model to animate it" : "Tap a part to pose it"
+        return hasModel ? "Tap a part to pose it" : "Build a model to animate it"
     }
 
     func finish() {

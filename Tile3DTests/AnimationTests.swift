@@ -90,6 +90,14 @@ struct ClipEditingTests {
         #expect(clip.pose(of: left, at: 24) == clip.pose(of: left, at: 0))
     }
 
+    @Test func aWalkCycleLoopsWithoutAJump() {
+        let project = Humanoid.project(), walk = Humanoid.walk(in: project)
+        #expect(walk.keyFrames == [0, 6, 12, 18, 24])
+        for track in walk.tracks { #expect(track.pose(at: 0).matches(track.pose(at: 24))) }
+        let leg = Humanoid.bone("Thigh.L", in: project), other = Humanoid.bone("Thigh.R", in: project)
+        #expect(walk.pose(of: leg, at: 0).matches(walk.pose(of: other, at: 12).mirrored))
+    }
+
     @Test func removingTheLastKeyRemovesTheTrack() {
         var clip = clip([left: [3], right: [3, 5]])
         clip.removeKeys(clip.keys(at: 3))
@@ -489,16 +497,40 @@ enum Humanoid {
         return project
     }
 
+    /// Two steps that loop. The second one is the first one mirrored.
+    static func walk(in project: Project) -> Clip {
+        func turn(_ angle: Float) -> Pose { Pose(rotation: simd_quatf(angle: angle, axis: .right)) }
+        func poses(_ angles: [String: Float], lift: Float) -> [TrackTarget: Pose] {
+            var result = Dictionary(uniqueKeysWithValues: angles.map { (bone($0.key, in: project), turn($0.value)) })
+            result[bone("Hips", in: project)] = Pose(translation: SIMD3(0, lift, 0))
+            return result
+        }
+        let stride = poses(
+            ["Thigh.L": -0.6, "Shin.L": 0.15, "Thigh.R": 0.5, "Shin.R": 0.35, "Upper Arm.L": 0.6, "Upper Arm.R": -0.6, "Forearm.L": -0.2, "Forearm.R": -0.5],
+            lift: -0.12)
+        let pass = poses(
+            ["Thigh.L": 0, "Shin.L": 0, "Thigh.R": -0.5, "Shin.R": 0.9, "Upper Arm.L": 0, "Upper Arm.R": 0, "Forearm.L": -0.3, "Forearm.R": -0.3],
+            lift: 0)
+        var clip = Clip(name: "Walk")
+        for (frame, pose) in [(0, stride), (6, pass), (12, project.mirrored(stride)), (18, project.mirrored(pass))] {
+            for (target, value) in pose { clip.setPose(value, of: target, at: frame) }
+        }
+        clip.closeLoop()
+        return clip
+    }
+
     static func bone(_ name: String, in project: Project) -> TrackTarget {
         .bone(project.skeleton.bones.first { $0.name == name }!.id)
     }
 
-    /// Puts two sample projects into the app's folder on the simulator. Run with TEST_RUNNER_SAVE_SAMPLES=1.
+    /// Puts sample projects into the app's folder on the simulator. Run with TEST_RUNNER_SAVE_SAMPLES=1.
     @Test(.enabled(if: ProcessInfo.processInfo.environment["SAVE_SAMPLES"] != nil))
     static func saveSamples() throws {
-        for (name, isRigged) in [("Figure", true), ("Figure Layers", false)] {
+        var walking = project()
+        walking.clips = [walk(in: walking)]
+        for (name, project) in [("Figure", project()), ("Figure Layers", project(isRigged: false)), ("Figure Walk", walking)] {
             let url = URL.documentsDirectory.appending(path: "\(name).tile3d")
-            try ProjectPackage.write(project(isRigged: isRigged)).write(to: url, options: .atomic, originalContentsURL: nil)
+            try ProjectPackage.write(project).write(to: url, options: .atomic, originalContentsURL: nil)
         }
     }
 }

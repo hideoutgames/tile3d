@@ -44,7 +44,7 @@ nonisolated struct TimelineLayout: Equatable, Sendable {
     func frame(at x: CGFloat) -> Int { min(max(Int(time(at: x).rounded()), 0), frameCount) }
 
     /// Frames between two numbers on the ruler.
-    var labelStep: Int { [1, 2, 4, 6, 12, 24, 48, 120].first { CGFloat($0) * pointsPerFrame >= 44 } ?? 240 }
+    var labelStep: Int { [1, 2, 4, 6, 12, 24, 48, 120].first { CGFloat($0) * pointsPerFrame >= 56 } ?? 240 }
 
     // MARK: Rows
 
