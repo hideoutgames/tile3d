@@ -244,7 +244,7 @@ struct SkeletonFittingTests {
         #expect(try place("Leg.L", .head, in: skeleton).y == 4)
     }
 
-    @Test(arguments: Facing.allCases) func theFrontIsFoundFromTheFeet(facing: Facing) throws {
+    @Test(arguments: [Facing.front, .right, .back, .left]) func theFrontIsFoundFromTheFeet(facing: Facing) throws {
         // The sword reaches further than the arms and only exists on one side.
         let project = Body.armed(facing: facing, at: SIMD3(20, 0, 8)), skeleton = Body.fitted(.person, project)
         #expect(skeleton.facing == facing)
@@ -256,7 +256,7 @@ struct SkeletonFittingTests {
     }
 
     @Test func animalsKeepTheirHeadInFront() throws {
-        for facing in Facing.allCases {
+        for facing in [Facing.front, .right, .back, .left] {
             let skeleton = Body.fitted(.animal, Body.dog(facing: facing))
             #expect(skeleton.facing == facing)
             #expect(names(skeleton) == ["Body", "Head", "Tail", "Front Leg.L", "Front Leg.R", "Back Leg.L", "Back Leg.R"])

@@ -14,6 +14,7 @@ extension AnimationController {
         frame.tileLength = editor.activeSheet.map(project.tileLength) ?? 1
         frame.overlay.showsGrid = CanvasSettings.shared.showsGrid
         frame.apply(pose)
+        frame.objectPoses = otherPoses
         // Only the model shows while it plays.
         guard !isPlaying else { return }
 
