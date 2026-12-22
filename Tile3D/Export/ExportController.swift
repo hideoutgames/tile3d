@@ -155,6 +155,16 @@ final class ExportController: CanvasController {
         return max(simd_distance(camera.target, fittedCamera.target), abs(camera.distance - fittedCamera.distance)) < camera.distance * 0.001
     }
 
+    /// Changes whenever the view turns or a finger lands or lifts.
+    var turning: [Float] { [editor.camera.yaw, editor.camera.pitch, Float(editor.canvasFingers)] }
+
+    /// After a turn, another side of the model needs a little more or less room. Whoever zooms or moves decides for themselves.
+    func keepFitted() {
+        guard tab == .render, editor.canvasFingers == 0, isFitted, let fittedCamera else { return }
+        let camera = editor.camera
+        if abs(camera.yaw - fittedCamera.yaw) + abs(camera.pitch - fittedCamera.pitch) > 1e-3 { fitPicture() }
+    }
+
     /// Called when the frame on the canvas gets a new place or shape.
     func place(_ area: CGRect, in size: CGSize) {
         guard area != pictureArea || size != canvasSize else { return }

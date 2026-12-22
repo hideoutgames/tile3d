@@ -103,7 +103,7 @@ struct EditorView: View {
         case .pixel: PixelView(editor: editor)
         case .rig: RigView(editor: editor)
         case .animate: AnimateView(editor: editor)
-        case .export: ExportView(export: editor.export, name: share.deletingPathExtension().lastPathComponent)
+        case .export: ExportView(editor: editor, name: share.deletingPathExtension().lastPathComponent)
         }
     }
 

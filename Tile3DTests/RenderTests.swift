@@ -169,6 +169,36 @@ struct RenderTests {
         #expect(different < 1024 * 1024 / 200)
     }
 
+    @Test func turnedModelsStayInTheFrame() async throws {
+        var project = Look.castle()
+        project.objects[0].layers[0].mesh.setFace(
+            [SIMD3(3, 0, 1), SIMD3(14, 0, 1), SIMD3(14, 0, 0), SIMD3(3, 0, 0)], uv: Look.tile(1, 1, size: 18), sheet: project.sheets[0].id)
+        let editor = makeEditor(project), export = editor.export!, points = project.outerPoints([{ _ in .rest }])
+        // Looks along the long side first.
+        editor.camera.yaw = 1.5
+        export.kind = .picture
+        export.place(area, in: size)
+        try await Task.sleep(for: .milliseconds(450))
+        func missing() -> CGFloat {
+            let places = points.compactMap { editor.camera.project($0, in: size) }
+            return places.map { max(area.minX - $0.x, $0.x - area.maxX, area.minY - $0.y, $0.y - area.maxY) }.max() ?? 0
+        }
+        #expect(missing() < 0)
+        editor.camera.yaw = 0.1
+        #expect(missing() > 0)
+        export.keepFitted()
+        try await Task.sleep(for: .milliseconds(450))
+        #expect(missing() < 0 && export.isFitted)
+
+        // Someone who zooms wants to see a part.
+        editor.camera.zoom(by: 3)
+        let camera = editor.camera
+        editor.camera.yaw += 1
+        export.keepFitted()
+        try await Task.sleep(for: .milliseconds(450))
+        #expect(editor.camera.distance == camera.distance && !export.isFitted)
+    }
+
     /// Everybody in the scene is in the picture and moves along.
     @Test func sceneMovesTogether() async throws {
         var project = moving()

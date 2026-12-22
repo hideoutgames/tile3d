@@ -26,6 +26,10 @@ struct PictureFrame: View {
             .allowsHitTesting(false)
             .accessibilityHidden(true)
             .onChange(of: Place(area: area, size: size), initial: true) { export.place(area, in: size) }
+            .task(id: export.turning) {
+                try? await Task.sleep(for: .milliseconds(180))
+                if !Task.isCancelled { export.keepFitted() }
+            }
 
             if !export.isFitted, !export.isEmpty {
                 Button("Fit", systemImage: "arrow.up.left.and.arrow.down.right") { export.fitPicture() }
