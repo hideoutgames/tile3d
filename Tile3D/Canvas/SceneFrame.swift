@@ -60,6 +60,11 @@ struct SceneFrame {
     var camera: OrbitCamera
     /// The plane that tiles are drawn on. Its grid shows in addition to the floor when it is another one.
     var plane: WorkPlane
+    /// How visible the grid of that plane is, from 0 to 1.
+    var planeOpacity: Float = 1
+    /// The plane that was used before, while its grid fades.
+    var fadingPlane: WorkPlane?
+    var fadingPlaneOpacity: Float = 0
     var overlay = SceneOverlay()
     /// Shows every color exactly as it was painted when off.
     var isLit = true

@@ -3,10 +3,16 @@ import simd
 
 extension ModelingController {
     func decorate(_ frame: inout SceneFrame, size: CGSize) {
-        // Only tiles are drawn on a plane that can be moved. Everything else stands on the floor.
         frame.plane = WorkPlane()
-        if case .draw = tool { frame.plane = plane }
-        if case .tiles(let tiles) = stroke { frame.plane = tiles.plane }
+        if tool.places {
+            drawingPlane.follow(
+                frame.camera, size: size, tile: tileLength, fingers: { [weak editor] in editor?.canvasFingers ?? 0 }, isBusy: { [weak self] in self?.isDrawing ?? false })
+            canvasSize = size
+            frame.plane = plane
+            frame.planeOpacity = drawingPlane.opacity
+            frame.fadingPlane = drawingPlane.leaving
+            frame.fadingPlaneOpacity = drawingPlane.leavingOpacity
+        }
         frame.tileLength = tileLength
         frame.snapStep = snapStep
         frame.overlay.showsGrid = settings.showsGrid

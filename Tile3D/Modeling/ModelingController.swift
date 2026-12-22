@@ -34,7 +34,7 @@ final class ModelingController: CanvasController {
         didSet {
             selectionVersion &+= 1
             // What is selected in the middle of a drag is of no use later.
-            if case .none = stroke { remember() }
+            if !isDrawing { remember() }
         }
     }
     /// Dragging a box also reaches what is hidden behind the model.
@@ -50,7 +50,8 @@ final class ModelingController: CanvasController {
     @ObservationIgnored var lastTap: (element: AnyHashable, time: Date)?
 
     // Drawing
-    var plane = WorkPlane()
+    let drawingPlane = DrawingPlane()
+    var plane: WorkPlane { drawingPlane.plane }
     var solidOptions: [SolidKind: SolidOptions] = [:]
     /// The shape that was placed last and can still be adjusted.
     var draft: SolidDraft?
@@ -85,6 +86,8 @@ final class ModelingController: CanvasController {
     var stroke = Stroke.none
     var preview: Preview?
     @ObservationIgnored var cache = ModelingCache()
+    /// The size of the canvas in the last frame.
+    @ObservationIgnored var canvasSize = CGSize(width: 1, height: 1)
 
     enum Preview {
         case tiles(Mesh)
@@ -93,6 +96,12 @@ final class ModelingController: CanvasController {
     }
 
     init(editor: Editor) { self.editor = editor }
+
+    /// Whether a finger or the Pencil is changing something right now.
+    var isDrawing: Bool {
+        if case .none = stroke { return false }
+        return true
+    }
 
     // MARK: Measures
 
@@ -142,6 +151,7 @@ final class ModelingController: CanvasController {
 
     func beginStroke(_ touch: CanvasTouch) {
         preview = nil
+        if !tool.places, let hit = hit(touch) { drawingPlane.lastPlace = hit.point }
         switch tool {
         case .select: beginSelecting(touch)
         case .draw(let style): beginTiles(style, touch)
@@ -183,7 +193,10 @@ final class ModelingController: CanvasController {
         case .gizmo, .pull:
             finishShaping()
             editor.endChange()
-        case .tiles, .blocks, .footprint, .resize, .faces, .shade: editor.endChange()
+        case .tiles(let tiles):
+            drawingPlane.settle(on: tiles.plane)
+            editor.endChange()
+        case .blocks, .footprint, .resize, .faces, .shade: editor.endChange()
         }
         stroke = .none
         dragLabel = nil
@@ -195,6 +208,9 @@ final class ModelingController: CanvasController {
         case .none: break
         case .marquee(_, _, let kept, _): selection = kept
         case .cut: preview = nil
+        case .tiles:
+            drawingPlane.settle(on: plane)
+            editor.cancelChange()
         // Going back to the old model also brings back the selection.
         default: editor.cancelChange()
         }
@@ -217,9 +233,9 @@ final class ModelingController: CanvasController {
 
     func menu(_ touch: CanvasTouch) -> UIMenu? {
         guard let hit = hit(touch) else {
-            guard case .draw = tool, plane != WorkPlane() else { return nil }
+            guard tool.places, drawingPlane.direction != .automatic || !plane.isFloor else { return nil }
             return UIMenu(children: [
-                UIAction(title: String(localized: "Reset Grid")) { [weak self] _ in self?.plane = WorkPlane() }
+                UIAction(title: String(localized: "Reset Grid")) { [weak self] _ in self?.drawingPlane.reset() }
             ])
         }
         let mesh = hit.mesh

@@ -49,23 +49,58 @@ extension ModelingController {
     /// Keeps drawing in the plane of one tile, also where there is nothing yet.
     func alignPlane(to face: Int, in mesh: Mesh) {
         if case .draw = tool {} else { tool = .tile }
-        plane = plane(on: face, in: mesh, normal: mesh.normal(of: face))
+        drawingPlane.hold(plane(on: face, in: mesh, normal: mesh.normal(of: face)))
+    }
+
+    func choose(_ direction: DrawingPlane.Direction) {
+        drawingPlane.choose(direction, editor.camera, size: canvasSize, tile: tileLength)
+    }
+
+    /// Where a touch meets the plane in use. There always is a place: a touch that goes past the floor into the sky meets
+    /// an upright plane, and one that meets the floor in front of an upright plane brings that plane there.
+    func ground(for touch: CanvasTouch) -> (plane: WorkPlane, point: SIMD3<Float>)? {
+        let reach = max(touch.camera.distance * 6, 64 * tileLength)
+        func hit(_ plane: WorkPlane) -> SIMD3<Float>? {
+            plane.hit(touch.ray).flatMap { simd_distance($0, touch.camera.target) < reach ? $0 : nil }
+        }
+        let point = hit(plane)
+        if plane.orientation == .front || plane.orientation == .side {
+            if let floor = hit(WorkPlane()), touch.ray.origin.y > 0, point.map({ $0.y < 0 }) ?? true {
+                return stand(plane, at: floor, step: tileLength)
+            }
+        } else if point == nil, plane.orientation == .floor, drawingPlane.direction == .automatic {
+            let upright = drawingPlane.upright(for: touch.camera, size: touch.size, tile: tileLength)
+            return hit(upright).map { (upright, $0) }
+        }
+        return point.map { (plane, $0) }
+    }
+
+    /// Moves a plane to where the finger is.
+    private func stand(_ plane: WorkPlane, at point: SIMD3<Float>, step: Float) -> (plane: WorkPlane, point: SIMD3<Float>) {
+        var moved = plane
+        moved.move(to: point, step: step)
+        let normal = moved.normal
+        return (moved, point + normal * dot(moved.origin - point, normal))
+    }
+
+    /// The part of the model in front of the plane under a finger.
+    func surface(at touch: CanvasTouch, inFrontOf ground: SIMD3<Float>?) -> Hit? {
+        guard let hit = hit(touch) else { return nil }
+        let limit = ground.map { simd_distance($0, touch.ray.origin) } ?? .infinity
+        return hit.distance < limit + tileLength * 0.02 ? hit : nil
     }
 
     /// Where a touch draws. What is seen under the finger decides: a surface in front of the plane is continued, and a
     /// plane in front of the model is used as it is.
     private func canvas(for touch: CanvasTouch) -> (plane: WorkPlane, point: SIMD3<Float>)? {
-        let onPlane = plane.hit(touch.ray)
-        guard plane.orientation != .surface, let hit = hit(touch),
-              hit.distance < (onPlane.map { simd_distance($0, touch.ray.origin) } ?? .infinity) + tileLength * 0.02 else {
-            return onPlane.map { (plane, $0) }
-        }
-        if plane.orientation == .floor { return (plane(on: hit.face, in: hit.mesh, normal: hit.normal), hit.point) }
-        // Someone who chose an upright plane wants to build that way, so it moves to where the model was touched.
-        var moved = plane
-        moved.move(to: hit.point, step: abs(dot(hit.normal, plane.normal)) > 0.999 ? 0 : placingStep)
-        let normal = moved.normal
-        return (moved, hit.point + normal * dot(moved.origin - hit.point, normal))
+        let ground = ground(for: touch)
+        guard drawingPlane.direction != .surface, let hit = surface(at: touch, inFrontOf: ground?.point) else { return ground }
+        let isSeenWell = dot(hit.normal, touch.camera.directionToViewer(from: hit.point)) > 0.3
+        // A surface wins over the floor, and in a view from the side when it can be seen well. Someone who chose an
+        // upright plane, or looks across the floor, wants to build upward from where the finger is.
+        let wins = plane.orientation == .floor || drawingPlane.direction == .automatic && isSeenWell
+        if wins { return (plane(on: hit.face, in: hit.mesh, normal: hit.normal), hit.point) }
+        return stand(plane, at: hit.point, step: abs(dot(hit.normal, plane.normal)) > 0.999 ? 0 : placingStep)
     }
 
     // MARK: Tiles
@@ -87,8 +122,7 @@ extension ModelingController {
         guard let (plane, point) = canvas(for: touch), let mesh = editor.activeLayer?.mesh, let met = plane.hit(touch.ray) else { return }
         editor.beginChange()
         noteTile()
-        // An upright plane stays where it was put to work, so that the next row can go on top.
-        if plane.orientation == self.plane.orientation, plane.orientation != .floor { self.plane.origin = plane.origin }
+        drawingPlane.lastPlace = point
         let tiles = TileStroke(
             style: style, plane: plane, camera: touch.camera, origin: placement(of: point, on: plane, touch.camera), offset: point - met,
             builder: MeshBuilder(mesh))
@@ -102,7 +136,11 @@ extension ModelingController {
         let steps = ((tiles.plane.local(point, facing: tiles.camera) - tiles.origin) / length + 1e-3).rounded(.down)
         let limit: Float = tiles.style == .free ? 512 : 127
         let cell = SIMD2<Int>(simd_clamp(steps, SIMD2(repeating: -limit), SIMD2(repeating: limit)))
-        if case .tiles = stroke, cell == tiles.last { return }
+        if case .tiles = stroke {
+            guard cell != tiles.last else { return }
+            // The grid of a surface helps while a drag goes past its rim. A tap is over before anyone could see it.
+            drawingPlane.visit(tiles.plane)
+        }
         let phase = SIMD2((brush.columns - 1) / 2, (brush.rows - 1) / 2)
         // Places on the plane, and which tile of the brush each of them shows.
         var cells: [(place: SIMD2<Int>, shown: SIMD2<Int>)] = []

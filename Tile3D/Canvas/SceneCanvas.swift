@@ -154,6 +154,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
 
     private static let moveThreshold: CGFloat = 8
     private static let holdDelay = Duration.milliseconds(280)
+    private static let previewDelay = Duration.milliseconds(90)
     /// A second finger that lands this soon was meant to land together with the first.
     private static let gatherTime: TimeInterval = 0.15
 
@@ -182,6 +183,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
             touches.active.append(touch)
         }
         guard let first = touches.active.first else { return }
+        if !isPreview { editor.canvasFingers = touches.active.count }
         editor.lastTouch = first.location(in: self)
         touches.mostFingers = max(touches.mostFingers, touches.active.count)
         switch touches.active.count {
@@ -200,6 +202,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
                 touches.hasMoved = false
             }
             touches.holdTimer?.cancel()
+            controller?.hover(nil)
             touches.action = turnsWithTwoFingers ? .turn : .zoom
             touches.lastSpread = spread
             touches.last = middle
@@ -232,6 +235,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
                 controller.moveStroke(canvasTouch(first))
             } else {
                 touches.action = .orbit
+                controller?.hover(nil)
             }
         case .orbit:
             let location = first.location(in: self)
@@ -279,6 +283,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
     override func touchesEnded(_ ended: Set<UITouch>, with event: UIEvent?) {
         let first = touches.active.first
         touches.active.removeAll { ended.contains($0) }
+        if !isPreview { editor.canvasFingers = touches.active.count }
         guard touches.active.isEmpty, let first else {
             // Lifting one of several fingers ends the gesture calmly instead of turning it into another one.
             if [.zoom, .turn, .pan].contains(touches.action), touches.active.count < 2 { touches.action = .idle }
@@ -314,12 +319,17 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
         if cancelling, touches.action == .stroke { controller?.cancelStroke() }
         if touches.action == .pan || editor.movesOrbitPoint { editor.movesOrbitPoint = false }
         touches = TouchTracker()
+        if !isPreview { editor.canvasFingers = 0 }
     }
 
     private func startHoldTimer(_ touch: UITouch) {
         touches.holdTimer = Task { [weak self] in
-            try? await Task.sleep(for: Self.holdDelay)
+            // Shows first where something will land. Fingers that start to turn the view have moved on by then.
+            try? await Task.sleep(for: Self.previewDelay)
             guard !Task.isCancelled, let self, touches.action == .waiting, touches.active.count == 1 else { return }
+            controller?.hover(canvasTouch(at: touches.start))
+            try? await Task.sleep(for: Self.holdDelay - Self.previewDelay)
+            guard !Task.isCancelled, touches.action == .waiting, touches.active.count == 1 else { return }
             touches.action = .stroke
             touches.isHolding = true
             var start = canvasTouch(touch)

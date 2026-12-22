@@ -470,11 +470,12 @@ final class Renderer {
                 draw(origin: .zero, right: right, up: .up, color: colors.grid.opacity(0.5)) { $0.isWall = 1 }
             }
         }
-        if !isOnFloor {
+        for (plane, opacity) in [(frame.fadingPlane, frame.fadingPlaneOpacity), (plane, frame.planeOpacity)] {
+            guard let plane, !plane.isFloor, opacity > 0 else { continue }
             let axes = plane.axes(facing: camera), normal = plane.normal
             // Lines of planes that follow the axes meet those of the floor.
             let origin = plane.orientation == .surface ? plane.origin : normal * dot(plane.origin, normal)
-            draw(origin: origin, right: axes.right, up: axes.up, color: colors.accent.opacity(0.45)) { $0.stepsPerUnit = steps }
+            draw(origin: origin, right: axes.right, up: axes.up, color: colors.accent.opacity(0.45 * opacity)) { $0.stepsPerUnit = steps }
         }
     }
 

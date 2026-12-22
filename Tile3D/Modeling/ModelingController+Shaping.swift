@@ -242,7 +242,7 @@ extension ModelingController {
     /// Selected edges with a tile on one side only. Stays the same during a stroke, when nobody can use it.
     private var borderEdges: [Edge] {
         guard let mesh = editor.activeLayer?.mesh, elementKind == .edge, selection.edges.count < 512 else { return [] }
-        if case .none = stroke {} else { return cache.borderEdges }
+        if isDrawing { return cache.borderEdges }
         let table = cache.edgeTable(of: mesh)
         cache.borderEdges = selection.edges.filter { table.uses(of: $0).count == 1 }
         return cache.borderEdges

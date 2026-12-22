@@ -117,6 +117,8 @@ final class Editor {
     }
 
     var notice: Notice?
+    /// How many fingers are on the canvas right now.
+    @ObservationIgnored var canvasFingers = 0
     /// Where the canvas was touched last.
     @ObservationIgnored var lastTouch = CGPoint(x: 400, y: 400)
 
