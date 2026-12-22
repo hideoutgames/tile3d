@@ -5,9 +5,18 @@ vertex FullscreenVaryings fullscreenVertex(uint id [[vertex_id]]) {
     return { float4(id == 1 ? 3 : -1, id == 2 ? 3 : -1, 1, 1) };
 }
 
+/// Looks at twice as many places, for images that stay on screen.
+constant bool isFine [[function_constant(0)]];
+
 /// Evenly spread places in a circle.
-constant float2 circle[8] = {
+constant float2 few[8] = {
     {0.250, 0.000}, {-0.319, 0.292}, {0.049, -0.557}, {0.402, 0.524}, {-0.739, -0.131}, {0.700, -0.445}, {-0.234, 0.870}, {-0.446, -0.859}
+};
+constant float2 many[16] = {
+    {0.177, 0.000}, {-0.226, 0.207}, {0.035, -0.394}, {0.285, 0.371},
+    {-0.522, -0.092}, {0.495, -0.315}, {-0.165, 0.616}, {-0.316, -0.608},
+    {0.685, 0.250}, {-0.712, 0.294}, {0.343, -0.734}, {0.254, 0.809},
+    {-0.765, -0.443}, {0.897, -0.197}, {-0.548, 0.779}, {-0.126, -0.976}
 };
 
 /// Averages a circle of the shadow map. Every pixel turns the circle a little, and blurring evens that out.
@@ -33,10 +42,11 @@ static float sunlight(float3 place, float3 normal, float turn, constant Light &l
 
     constexpr float widest = 1.6;
     float2x2 search = spin * (min(widest, max(depth, 0.0) * range * light.softness + light.shadowTexel * 2) / mapLength);
+    const int count = isFine ? 16 : 8;
     float blockers = 0, blockerDepth = 0;
-    for (int index = 0; index < 4; index++) {
+    for (int index = 0; index < count; index += 2) {
         // Four pixels at once.
-        float2 step = search * circle[index * 2];
+        float2 step = search * (isFine ? many[index] : few[index]);
         float4 found = lowMap.gather(nearest, at + step);
         float4 blocks = select(float4(0), float4(1), found < depth + dot(step, tilt) - lowSlack);
         blockers += dot(blocks, 1);
@@ -46,11 +56,11 @@ static float sunlight(float3 place, float3 normal, float turn, constant Light &l
     float gap = max(depth - blockerDepth / blockers, 0.0) * range;
     float2x2 radius = spin * (clamp(gap * light.softness, light.shadowTexel * 1.5, widest) / mapLength);
     float sum = 0;
-    for (int index = 0; index < 8; index++) {
-        float2 step = radius * circle[index];
+    for (int index = 0; index < count; index++) {
+        float2 step = radius * (isFine ? many[index] : few[index]);
         sum += shadowMap.sample_compare(compare, at + step, saturate(depth + dot(step, tilt) - slack));
     }
-    return sum / 8;
+    return sum / count;
 }
 
 /// The highest point in every sixteen pixels of the shadow map.
@@ -96,7 +106,7 @@ fragment uint2 occlusionFragment(FullscreenVaryings in [[stage_in]],
     float unit = unitsPerPixel(view, distance), reach = min(light.occlusionRadius / unit, view.farthest);
     float closed = 0;
     if (reach > 1.5) {
-        constexpr uint steps = 4;
+        const uint steps = isFine ? 6 : 4;
         bool isWide = reach > 48;
         uint2 size = uint2(view.size);
         float limit = 1 / (reach * unit * reach * unit), angle = turn * M_PI_2_F;
@@ -107,7 +117,7 @@ fragment uint2 occlusionFragment(FullscreenVaryings in [[stage_in]],
                 float share = (step + jitter) / steps;
                 float2 at = in.position.xy + along * max(share * share * reach, step + 1.0);
                 if (any(at < 0) || any(at >= view.size)) break;
-                uint level = isWide ? step : 0;
+                uint level = isWide ? (isFine ? step / 2 : step) : 0;
                 uint2 texel = uint2(at) >> level;
                 float other = level == 0 ? distanceMap.read(texel).x : copies.read(copyStart(level, size) + texel).x;
                 if (other == 0) continue;

@@ -41,8 +41,8 @@ struct SpeedTests {
                 report("\(name), \(what): graphics \(number(gpu.sorted()[15])) ms, main thread \(number(cpu.sorted()[15])) ms")
             }
             try measure("turning") { $0.camera.yaw += 0.03 }
-            try measure("turning with 75 percent", detail: ImageDetail(pixels: 0.75)) { $0.camera.yaw += 0.03 }
-            try measure("turning with 60 percent", detail: ImageDetail(pixels: 0.6)) { $0.camera.yaw += 0.03 }
+            try measure("turning with 75 percent", detail: ImageDetail(pixels: 0.75, isFine: false)) { $0.camera.yaw += 0.03 }
+            try measure("turning with 60 percent", detail: ImageDetail(pixels: 0.6, isFine: false)) { $0.camera.yaw += 0.03 }
             try measure("standing still") { _ in }
             frame.light.castsShadows = false
             try measure("turning without shadows") { $0.camera.yaw += 0.03 }
@@ -50,7 +50,7 @@ struct SpeedTests {
             try measure("turning without light") { $0.camera.yaw += 0.03 }
             frame.isLit = true
             frame.light.castsShadows = true
-            for (what, detail) in [("moving a point", ImageDetail.full), ("moving a point with small shadow maps", ImageDetail(shadowSize: 1024))] {
+            for (what, detail) in [("moving a point", ImageDetail.full), ("moving a point with small shadow maps", ImageDetail(shadowSize: 1024, isFine: false))] {
                 try measure(what, detail: detail) { frame in
                     frame.project.layers[0].mesh.updateVertices([0]) { $1.position.y += 0.01 }
                 }

@@ -376,7 +376,7 @@ struct CanvasSpeedTests {
                 return sums
             }
             let rest = try blocks(.full)
-            for detail in [ImageDetail(pixels: 0.75), ImageDetail(pixels: 0.6), ImageDetail(shadowSize: 1024)] {
+            for detail in [ImageDetail(pixels: 0.75, isFine: false), ImageDetail(pixels: 0.6, isFine: false), ImageDetail(shadowSize: 1024, isFine: false)] {
                 let differences = try zip(blocks(detail), rest).map { abs($0 - $1) }
                 #expect(differences.reduce(0, +) / Float(differences.count) < 0.5)
                 #expect(differences.max()! < 12)
@@ -394,14 +394,14 @@ struct CanvasSpeedTests {
             return detail
         }
         #expect(draw(0.02) == .full)
-        for _ in 0..<Pace.count { #expect(draw(0.014) == .full) }
+        for _ in 0..<Pace.count { #expect(draw(0.014).pixels == 1) }
         #expect(draw(0.014).pixels == 0.75)
         // An image after a short rest has everything, and so does one in which only the model changes.
         #expect(draw(0.01, pause: 0.12) == .full)
         #expect(draw(0.003, moves: false).pixels == 1)
         for _ in 0..<Pace.count * 3 { #expect(draw(0.005).pixels == 0.75) }
         for _ in 0..<Pace.count { _ = draw(0.001) }
-        #expect(draw(0.001) == .full)
+        #expect(draw(0.001).pixels == 1)
     }
 }
 

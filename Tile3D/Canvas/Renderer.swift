@@ -173,7 +173,7 @@ final class Renderer {
 
     /// Uploads what has changed and draws the maps that light needs. The margin is for windows that cut through the model.
     func prepare(
-        _ frame: SceneFrame, width: Int, height: Int, mapScale: Float, mapMargin: Float = 0, shadowSize: Int = LightUniforms.shadowSize,
+        _ frame: SceneFrame, width: Int, height: Int, mapScale: Float, mapMargin: Float = 0, detail: ImageDetail = .full,
         isPicture: Bool = false, commands: MTLCommandBuffer
     ) -> Scene? {
         let project = frame.project
@@ -223,12 +223,12 @@ final class Renderer {
             parts: scene.parts.map { .init(mesh: $0.revision, matrix: $0.uniforms.transform) },
             joints: scene.parts.contains { $0.mesh.hasJoints } ? joints : [],
             sheets: holes.revision, light: frame.light, bounds: bounds, ground: ground)
-        shadows.update(for: key, size: shadowSize, commands: commands) { drawShape(of: scene, on: $0, tiles: $1, cutouts: $2) }
+        shadows.update(for: key, size: detail.shadowSize, commands: commands) { drawShape(of: scene, on: $0, tiles: $1, cutouts: $2) }
         scene.light = shadows.light
         var uniforms = uniforms(for: scene, window: mapWindow, width: mapWidth, height: mapHeight, lineScale: 1)
         scene.occlusion.update(
             for: key, camera: frame.camera, window: mapWindow, uniforms: &uniforms, shadows: shadows,
-            showsGround: scene.showsGround, commands: commands) { drawShape(of: scene, on: $0, tiles: $1, cutouts: $2) }
+            showsGround: scene.showsGround, isFine: detail.isFine, commands: commands) { drawShape(of: scene, on: $0, tiles: $1, cutouts: $2) }
         return scene
     }
 
@@ -271,7 +271,7 @@ final class Renderer {
             smallImage = pipelines.texture(Self.colorFormat, width: width, height: height)
         }
         let picture = frame.picture.flatMap { self.picture($0, of: frame, in: CGSize(width: width, height: height), scale: lineScale) }
-        guard let scene = prepare(frame, width: width, height: height, mapScale: scale > 1 ? 0.5 : 1, shadowSize: detail.shadowSize, commands: commands),
+        guard let scene = prepare(frame, width: width, height: height, mapScale: scale > 1 ? 0.5 : 1, detail: detail, commands: commands),
               let samples = samples[isSmall], let image = isSmall ? smallImage : target(),
               let encoder = commands.makeRenderCommandEncoder(descriptor: samples.pass(into: image, clears: false)) else { return }
         encode(scene, window: scene.window, width: width, height: height, lineScale: lineScale, into: encoder)
