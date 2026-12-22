@@ -29,6 +29,8 @@ protocol CanvasController: AnyObject {
     func decorate(_ frame: inout SceneFrame, size: CGSize)
     /// How far the current drag has changed something, such as "8 px".
     var dragLabel: String? { get }
+    /// Height of a panel along the bottom that the view compass has to stay clear of.
+    var bottomInset: CGFloat { get }
     /// Called when another mode takes over.
     func finish()
     /// Called after undo and redo, when selected things may be gone.
@@ -37,6 +39,7 @@ protocol CanvasController: AnyObject {
 
 extension CanvasController {
     var dragLabel: String? { nil }
+    var bottomInset: CGFloat { 0 }
     func finish() {}
     func validate() {}
     func tap(_ touch: CanvasTouch) {}

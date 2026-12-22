@@ -14,6 +14,7 @@ struct CanvasNavigator: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             }
         }
+        .padding(.bottom, editor.canvasController?.bottomInset ?? 0)
     }
 }
 
