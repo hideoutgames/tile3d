@@ -121,19 +121,6 @@ extension Piece {
         return part
     }
 
-    static func campfire() -> Sculptor {
-        var part = Sculptor()
-        for (angle, salt) in [(Float(0), UInt64(1)), (1.05, 2), (2.1, 3), (3.14, 4), (4.2, 5), (5.25, 6)] {
-            part.taper(SIMD3(cos(angle) * 9, 0, sin(angle) * 9).rounded(.toNearestOrAwayFromZero), bottom: SIMD2(6, 6), top: SIMD2(3, 3) + Float(salt % 2), height: 3 + Float(salt % 2), skin: Skin(4, 1, 2, 2), cap: Skin(4, 0, 4, 4))
-        }
-        part.add(log(1, radius: 2), at: SIMD3(0, 0, 2))
-        part.add(log(1, radius: 2), at: SIMD3(1, 1, 0), quarters: 1)
-        for (x, z, height, skin) in [(Float(-2), Float(-1), Float(12), Skin(4, 9, 3, 3)), (3, 0, 9, Skin(4, 9, 3, 3)), (0, 2, 6, Skin(3, 11, 6, 6))] {
-            part.taper(SIMD3(x, 4, z), bottom: SIMD2(5, 4), top: SIMD2(1, 1), height: height, lean: SIMD2(x < 0 ? 1 : -1, 0), skin: skin)
-        }
-        return part
-    }
-
     /// Everything the library offers.
     static func object(_ object: StarterObject) -> Sculptor {
         switch object {
@@ -146,13 +133,16 @@ extension Piece {
         case .sign: return sign()
         case .tree: return tree(radius: 22, salt: 21)
         case .blossomTree: return tree(blossoms: true, radius: 22, salt: 5)
-        case .pine: return pine([(17, 8), (14, 6), (11, 4), (8, 0)])
+        case .pine: return pine([17, 14, 11, 8])
         case .bush: return bush()
         case .rock: return rock(2, 2, height: 16, salt: 30)
         case .mushroom: return mushroom()
         case .log: return log()
         case .cloud: return cloud()
-        case .campfire: return campfire()
+        case .campfire:
+            var part = campfire().base
+            part.add(campfire().flames)
+            return part
         case .crate: return crate()
         case .barrel: return barrel()
         case .chest:

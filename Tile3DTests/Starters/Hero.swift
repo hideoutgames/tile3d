@@ -2,141 +2,229 @@ import Foundation
 import simd
 @testable import Tile3D
 
-/// A small adventurer with a rig and three animations. Looks along positive z.
-enum Hero {
+/// A small adventurer with sword, shield and scarf. Looks along positive z.
+///
+/// Everything is made of whole boxes that follow one bone each, so pixels stay square in every pose. All numbers are pixels.
+struct Hero {
+    private var layers: [(name: String, mesh: Mesh)] = []
+    private var skeleton = Skeleton()
+    private var page = Page()
+
     static func project() -> Project {
-        var body = Sculptor(), sword = Sculptor(), shield = Sculptor()
-        var skeleton = Skeleton()
-        func bone(_ name: String, _ parent: Int?, _ head: SIMD3<Float>, _ tail: SIMD3<Float>) -> Int {
-            skeleton.add(name: name, parent: parent, head: head / 16, tail: tail / 16)
-        }
-        let hips = bone("Hips", nil, SIMD3(0, 10, 0), SIMD3(0, 14, 0))
-        let chest = bone("Chest", hips, SIMD3(0, 14, 0), SIMD3(0, 23, 0))
-        let head = bone("Head", chest, SIMD3(0, 23, 0), SIMD3(0, 38, 0))
-        let leftArm = bone("Left Arm", chest, SIMD3(8, 22, 0), SIMD3(8, 12, 0))
-        let rightArm = bone("Right Arm", chest, SIMD3(-8, 22, 0), SIMD3(-8, 12, 0))
-        let leftLeg = bone("Left Leg", hips, SIMD3(3, 10, 0), SIMD3(3, 0, 0))
-        let rightLeg = bone("Right Leg", hips, SIMD3(-3, 10, 0), SIMD3(-3, 0, 0))
-
-        /// Every block follows one bone, so its tiles never bend.
-        func part(_ bone: Int, of target: inout Sculptor, _ build: (inout Sculptor) -> Void) {
-            var piece = Sculptor()
-            build(&piece)
-            piece.mesh.updateVertices(piece.mesh.vertices.indices) { _, vertex in vertex.setWeight(1, of: bone) }
-            target.mesh.append(piece.mesh)
-        }
-
-        for (bone, x) in [(leftLeg, Float(1)), (rightLeg, -6)] {
-            part(bone, of: &body) { $0.box(SIMD3(x, 0, -3), SIMD3(5, 10, 6)) { side in side == .bottom ? Skin(5, 2, 5, 0) : side == .top ? nil : Skin(7, 14, 0, 6) } }
-        }
-        part(chest, of: &body) {
-            $0.box(SIMD3(-6, 10, -4), SIMD3(12, 13, 8)) { side in
-                switch side {
-                case .front: Skin(4, 14, 2, 0)
-                case .back: Skin(5, 14, 2, 0)
-                case .left, .right: Skin(5, 14, 4, 0)
-                case .top: Skin(5, 14, 1, 3)
-                case .bottom: Skin(5, 14, 1, 7)
-                }
-            }
-        }
-        for (bone, x) in [(leftArm, Float(6)), (rightArm, -10)] {
-            part(bone, of: &body) {
-                $0.box(SIMD3(x, 12, -2), SIMD3(4, 11, 4)) { side in side == .top ? Skin(6, 14, 0, 0) : side == .bottom ? Skin(6, 14, 0, 10) : Skin(6, 14, 0, 2) }
-            }
-        }
-        part(head, of: &body) {
-            let low = SIMD3<Float>(-8, 23, -7), size = SIMD3<Float>(16, 15, 14)
-            $0.box(low, size) { side in
-                switch side {
-                case .front: Skin(0, 14)
-                case .back: Skin(2, 14)
-                case .right: Skin(1, 14)
-                case .top: Skin(3, 14)
-                case .bottom: Skin(6, 14, 0, 9)
-                case .left: nil
-                }
-            }
-            // The other side of the face is the same picture, looking the other way.
-            $0.quad([SIMD3(-8, 23, -7), SIMD3(-8, 23, 7), SIMD3(-8, 38, 7), SIMD3(-8, 38, -7)], x: 16, y: 224, width: 14, height: 15, isMirrored: true)
-        }
-
-        // The sword points forward and up from the right hand.
-        part(rightArm, of: &sword) {
-            $0.box(SIMD3(-9, 12, -4), SIMD3(2, 2, 5)) { side in side == .front ? nil : Skin(5, 1, 1, 0) }
-            $0.box(SIMD3(-11, 12, 1), SIMD3(6, 2, 2)) { _ in Skin(4, 9, 3, 3) }
-            $0.box(SIMD3(-9, 12, 3), SIMD3(2, 2, 13)) { side in side == .back || side == .front ? nil : Skin(3, 9, 0, 0) }
-            $0.map([SIMD3(-9, 12, 16), SIMD3(-7, 12, 16), SIMD3(-8, 14, 19)]) { SIMD2(49 + ($0.x + 8), 146 + ($0.y - 12)) }
-            $0.map([SIMD3(-9, 14, 16), SIMD3(-9, 12, 16), SIMD3(-8, 14, 19)]) { SIMD2(49 + ($0.y - 12) / 2, 146 + ($0.z - 16)) }
-            $0.map([SIMD3(-7, 12, 16), SIMD3(-7, 14, 16), SIMD3(-8, 14, 19)]) { SIMD2(49 + ($0.y - 12) / 2, 146 + ($0.z - 16)) }
-            $0.map([SIMD3(-7, 14, 16), SIMD3(-9, 14, 16), SIMD3(-8, 14, 19)]) { SIMD2(49 + ($0.x + 8) / 2, 146 + ($0.z - 16)) }
-        }
-        // A round shield on the left arm.
-        part(leftArm, of: &shield) {
-            let corners = [SIMD2<Float>(-3, -7), SIMD2(3, -7), SIMD2(7, -3), SIMD2(7, 3), SIMD2(3, 7), SIMD2(-3, 7), SIMD2(-7, 3), SIMD2(-7, -3)]
-            func ring(_ x: Float) -> [SIMD3<Float>] { corners.map { SIMD3(x, 15 - $0.y, -$0.x) } }
-            let inner = ring(10), outer = ring(12)
-            for index in 0..<8 {
-                let next = (index + 1) % 8
-                $0.quad([outer[next], outer[index], inner[index], inner[next]], x: 48, y: 144, width: 6, height: 2)
-            }
-            for order in [[7, 2, 1, 0], [6, 3, 2, 7], [5, 4, 3, 6]] {
-                $0.map(order.map { outer[$0] }) { SIMD2(120 - $0.z, 8 - ($0.y - 15)) }
-                $0.map(order.reversed().map { inner[$0] }) { SIMD2(120 + $0.z, 40 - ($0.y - 15)) }
-            }
-        }
-
-        var project = Scene.project("hero", [Thing("Hero", [.init("Body", body), .init("Sword", sword), .init("Shield", shield)])])
-        project.skeleton = skeleton
-        project.clips = [walk(hips: hips, chest: chest, head: head, arms: (leftArm, rightArm), legs: (leftLeg, rightLeg)),
-                         idle(hips: hips, chest: chest, head: head, arms: (leftArm, rightArm)),
-                         strike(hips: hips, chest: chest, head: head, arms: (leftArm, rightArm), legs: (leftLeg, rightLeg))]
-        for clip in project.clips.indices { project.clips[clip].id = UUID(named: "hero \(project.clips[clip].name)") }
+        var hero = Hero()
+        hero.build()
+        var project = Scene.project("hero", [Thing("Hero", hero.layers.map { layer in
+            var shape = Sculptor()
+            shape.mesh = layer.mesh
+            return .init(layer.name, shape)
+        })])
+        project.sheets = [.hero, .tileSet]
+        project.skeleton = hero.skeleton
+        project.clips = HeroMotion(hero.skeleton, places: hero.layers.flatMap { $0.mesh.vertices.map(\.position) }).clips()
         return project
     }
 
-    // MARK: Animations
+    // MARK: Tools
 
-    /// Degrees around each axis. Positive x swings a hanging limb backward.
-    private static func turn(_ x: Float, _ y: Float = 0, _ z: Float = 0, lift: Float = 0, forward: Float = 0) -> Pose {
-        let rotation = simd_quatf(angle: y * .pi / 180, axis: .up) * simd_quatf(angle: x * .pi / 180, axis: .right) * simd_quatf(angle: z * .pi / 180, axis: .forward)
-        return Pose(translation: SIMD3(0, lift, forward) / 16, rotation: rotation)
+    /// Hands out room on the hero's sheet. Every part of the body has a cell of its own, which fills up like lines of text.
+    private struct Page {
+        static let cell = 32
+        private var corner = SIMD2(0, 0), next = SIMD2(0, 0), line = 0
+
+        mutating func turn(to column: Int, _ row: Int) { (corner, next, line) = (SIMD2(column, row) &* Self.cell, SIMD2(0, 0), 0) }
+
+        /// Leaves room for a picture.
+        mutating func skip(to x: Int, _ y: Int) { (next, line) = (SIMD2(x, y), 0) }
+
+        /// Starts a new line if the sides of a small box would not fit next to each other.
+        mutating func keepTogether(_ width: Int) {
+            if width < 18, next.x + width > Self.cell { (next, line) = (SIMD2(0, next.y + line), 0) }
+        }
+
+        mutating func place(_ width: Int, _ height: Int) -> SIMD2<Int> {
+            if next.x + width > Self.cell { (next, line) = (SIMD2(0, next.y + line), 0) }
+            precondition(next.x + width <= Self.cell && next.y + height <= Self.cell, "The cell at \(corner) is full")
+            defer { (next.x, line) = (next.x + width, max(line, height)) }
+            return corner &+ next
+        }
     }
 
-    private static func key(_ clip: inout Clip, _ bone: Int, _ poses: [(Int, Pose)]) {
-        clip.updateTrack(.bone(bone)) { track in for (frame, pose) in poses { track.setKey(Keyframe(frame: frame, pose: pose)) } }
+    private mutating func bone(_ name: String, _ role: BoneRole? = nil, _ parent: Int?, _ head: SIMD3<Float>, _ tail: SIMD3<Float>) -> Int {
+        skeleton.add(name: name, role: role, parent: parent, head: head / 16, tail: tail / 16)
     }
 
-    private static func walk(hips: Int, chest: Int, head: Int, arms: (Int, Int), legs: (Int, Int)) -> Clip {
-        var clip = Clip(name: "Walk", frameCount: 16, framesPerSecond: 20)
-        key(&clip, legs.0, [(0, turn(-34)), (4, turn(0)), (8, turn(34)), (12, turn(0)), (16, turn(-34))])
-        key(&clip, legs.1, [(0, turn(34)), (4, turn(0)), (8, turn(-34)), (12, turn(0)), (16, turn(34))])
-        key(&clip, arms.0, [(0, turn(24, 0, 4)), (8, turn(-24, 0, 4)), (16, turn(24, 0, 4))])
-        key(&clip, arms.1, [(0, turn(-30, 0, -4)), (8, turn(20, 0, -4)), (16, turn(-30, 0, -4))])
-        key(&clip, hips, [(0, turn(0, 0, 0, lift: -1)), (4, turn(0, 0, 2, lift: 1)), (8, turn(0, 0, 0, lift: -1)), (12, turn(0, 0, -2, lift: 1)), (16, turn(0, 0, 0, lift: -1))])
-        key(&clip, chest, [(0, turn(4, 7)), (8, turn(4, -7)), (16, turn(4, 7))])
-        key(&clip, head, [(0, turn(-3, -6)), (4, turn(-1, 0, -2)), (8, turn(-3, 6)), (12, turn(-1, 0, 2)), (16, turn(-3, -6))])
-        return clip
+    /// Adds a box. Sides that nobody can see have no place on the sheet.
+    private mutating func box(_ low: SIMD3<Float>, _ size: SIMD3<Float>, _ bone: Int, without hidden: Set<BlockSide> = []) {
+        var piece = Sculptor()
+        piece.sheet = Sheet.hero.id
+        let sides = [BlockSide.left, .front, .right, .back, .top, .bottom].filter { !hidden.contains($0) }.map { side in
+            let (right, up) = Sculptor.axes(side)
+            return (side: side, width: Int(dot(simd_abs(right), size)), height: Int(dot(simd_abs(up), size)))
+        }
+        page.keepTogether(sides.reduce(0) { $0 + $1.width })
+        for (side, width, height) in sides {
+            let place = page.place(width, height)
+            piece.quad(side.corners.map { low + $0 * size }, x: place.x, y: place.y, width: width, height: height)
+        }
+        add(piece, to: bone)
     }
 
-    private static func idle(hips: Int, chest: Int, head: Int, arms: (Int, Int)) -> Clip {
-        var clip = Clip(name: "Idle", frameCount: 48, framesPerSecond: 24)
-        key(&clip, chest, [(0, turn(0)), (24, turn(2, 0, 0, lift: 0.5)), (48, turn(0))])
-        key(&clip, head, [(0, turn(0)), (12, turn(1, 5)), (26, turn(-2, 0, 2)), (38, turn(0, -5)), (48, turn(0))])
-        key(&clip, arms.0, [(0, turn(0, 0, 4)), (24, turn(-3, 0, 8)), (48, turn(0, 0, 4))])
-        key(&clip, arms.1, [(0, turn(-10, 0, -4)), (24, turn(-14, 0, -8)), (48, turn(-10, 0, -4))])
-        return clip
+    private mutating func add(_ piece: Sculptor, to bone: Int) {
+        var mesh = piece.mesh
+        mesh.updateVertices(mesh.vertices.indices) { _, vertex in vertex.setWeight(1, of: bone) }
+        layers[layers.count - 1].mesh.append(mesh)
     }
 
-    private static func strike(hips: Int, chest: Int, head: Int, arms: (Int, Int), legs: (Int, Int)) -> Clip {
-        var clip = Clip(name: "Strike", frameCount: 24, framesPerSecond: 24, loops: false)
-        key(&clip, arms.1, [(0, turn(-10)), (7, turn(-165, 0, -12)), (9, turn(-170, 0, -12)), (12, turn(-35, 20)), (15, turn(-28, 24)), (24, turn(-10))])
-        key(&clip, arms.0, [(0, turn(0, 0, 4)), (8, turn(-35, 0, 10)), (13, turn(30, 0, 14)), (24, turn(0, 0, 4))])
-        key(&clip, chest, [(0, turn(0)), (8, turn(-8, -24)), (12, turn(14, 26)), (15, turn(12, 24)), (24, turn(0))])
-        key(&clip, head, [(0, turn(0)), (8, turn(4, 18)), (13, turn(-6, -18)), (24, turn(0))])
-        key(&clip, hips, [(0, turn(0)), (8, turn(0, 0, 0, forward: -1)), (12, turn(0, 0, 0, lift: -1, forward: 3)), (24, turn(0))])
-        key(&clip, legs.0, [(0, turn(0)), (8, turn(-10)), (12, turn(-28)), (24, turn(0))])
-        key(&clip, legs.1, [(0, turn(0)), (8, turn(12)), (12, turn(26)), (24, turn(0))])
-        return clip
+    private mutating func layer(_ name: String, _ column: Int, _ row: Int) {
+        layers.append((name, Mesh()))
+        page.turn(to: column, row)
+    }
+
+    // MARK: Body
+
+    private mutating func build() {
+        let hips = bone("Hips", .hips, nil, SIMD3(0, 12, 0), SIMD3(0, 15, 0))
+        let chest = bone("Chest", .spine, hips, SIMD3(0, 15, 0), SIMD3(0, 24, 0))
+        let head = bone("Head", .head, chest, SIMD3(0, 24, 0), SIMD3(0, 42, 0))
+        buildHead(head)
+        buildHair(head)
+        buildBody(hips, chest)
+        let hands = buildLimbs(hips, chest)
+        buildScarf(chest)
+        buildSword(hands.right)
+        buildShield(hands.left)
+    }
+
+    private mutating func buildHead(_ head: Int) {
+        layer("Head", 0, 0)
+        box(SIMD3(-7, 25, -6), SIMD3(14, 13, 13), head, without: [.top, .back])
+        for x in [Float(7), -8] { box(SIMD3(x, 28, -1), SIMD3(1, 3, 2), head, without: [x > 0 ? .left : .right, .top]) }
+        // Closed eyes wait inside of the head. They only come out to blink.
+        let lids = bone("Eyelids", nil, head, SIMD3(0, 31, 6), SIMD3(0, 31, 8))
+        box(SIMD3(-5, 28, 5), SIMD3(10, 5, 1), lids, without: [.left, .right, .back, .top, .bottom])
+    }
+
+    /// Locks lie on top of each other, so the hair has depth from every side. It is parted on the left.
+    private mutating func buildHair(_ head: Int) {
+        layer("Hair", 1, 0)
+        box(SIMD3(-8, 36, -7), SIMD3(16, 4, 15), head)
+        page.turn(to: 2, 0)
+        // Locks fall to both sides of the parting.
+        box(SIMD3(-7, 40, 2), SIMD3(9, 1, 5), head, without: [.bottom])
+        box(SIMD3(-6, 40, -2), SIMD3(8, 2, 4), head, without: [.bottom])
+        box(SIMD3(-7, 40, -6), SIMD3(9, 1, 4), head, without: [.bottom])
+        box(SIMD3(3, 40, 1), SIMD3(4, 1, 5), head, without: [.bottom])
+        box(SIMD3(4, 40, -5), SIMD3(3, 1, 5), head, without: [.bottom])
+        // Two tufts that no comb can tame
+        for (low, size) in [(SIMD3<Float>(-4, 40, -8), SIMD3<Float>(3, 3, 3)), (SIMD3(-5, 42, -10), SIMD3(2, 2, 3)), (SIMD3(-1, 40, -8), SIMD3(2, 2, 3)), (SIMD3(0, 41, -9), SIMD3(2, 2, 2))] {
+            box(low, size, head)
+        }
+        // The fringe
+        page.turn(to: 3, 0)
+        box(SIMD3(-9, 35, 5), SIMD3(4, 4, 4), head)
+        box(SIMD3(6, 35, 5), SIMD3(3, 4, 4), head)
+        box(SIMD3(-5, 36, 7), SIMD3(3, 3, 3), head, without: [.back])
+        box(SIMD3(3, 36, 7), SIMD3(3, 3, 3), head, without: [.back])
+        box(SIMD3(-2, 36, 7), SIMD3(3, 3, 2), head, without: [.back])
+        box(SIMD3(1, 35, 7), SIMD3(2, 4, 2), head, without: [.back])
+        // Its tips curve in, so that no shadow falls on the eyes.
+        box(SIMD3(-9, 32, 5), SIMD3(4, 3, 3), head, without: [.top])
+        box(SIMD3(6, 32, 5), SIMD3(3, 3, 3), head, without: [.top])
+        box(SIMD3(-5, 33, 7), SIMD3(3, 3, 1), head, without: [.back, .top])
+        box(SIMD3(3, 34, 7), SIMD3(3, 2, 1), head, without: [.back, .top])
+        box(SIMD3(-2, 34, 7), SIMD3(3, 2, 1), head, without: [.back, .top])
+        // Above and behind the ears
+        page.turn(to: 0, 1)
+        box(SIMD3(-8, 31, -2), SIMD3(1, 5, 7), head, without: [.right, .top])
+        box(SIMD3(7, 31, -2), SIMD3(1, 5, 7), head, without: [.left, .top])
+        box(SIMD3(-9, 27, -7), SIMD3(3, 9, 5), head, without: [.right])
+        box(SIMD3(6, 27, -7), SIMD3(3, 9, 5), head, without: [.left])
+        // The back
+        page.turn(to: 1, 1)
+        box(SIMD3(-8, 31, -9), SIMD3(16, 7, 2), head, without: [.front])
+        box(SIMD3(-7, 26, -8), SIMD3(14, 5, 2), head, without: [.front, .top])
+        box(SIMD3(-6, 23, -8), SIMD3(3, 3, 2), head, without: [.top])
+        box(SIMD3(-2, 24, -8), SIMD3(3, 2, 2), head, without: [.top])
+        box(SIMD3(2, 23, -8), SIMD3(4, 3, 2), head, without: [.top])
+    }
+
+    private mutating func buildBody(_ hips: Int, _ chest: Int) {
+        layer("Body", 2, 1)
+        box(SIMD3(-5, 14, -3.5), SIMD3(10, 9, 7), chest, without: [.top, .bottom])
+        box(SIMD3(-5.5, 13, -4), SIMD3(11, 2, 8), hips, without: [.bottom])
+        page.turn(to: 3, 1)
+        box(SIMD3(-6, 11, -4.5), SIMD3(12, 2, 9), hips)
+        box(SIMD3(-2, 12, 4), SIMD3(4, 4, 1), hips, without: [.back])
+        box(SIMD3(-5.5, 10, 4), SIMD3(3, 4, 3), hips, without: [.back])
+    }
+
+    private mutating func buildLimbs(_ hips: Int, _ chest: Int) -> (left: Int, right: Int) {
+        var hands: [Int] = []
+        for (side, x) in [("L", Float(9)), ("R", -9)] {
+            page.turn(to: x > 0 ? 0 : 1, 2)
+            let upper = bone("Upper Arm.\(side)", .upperArm, chest, SIMD3(x, 21, 0), SIMD3(x, 17.5, 0))
+            let lower = bone("Forearm.\(side)", .forearm, upper, SIMD3(x, 17.5, 0), SIMD3(x, 13.5, 0))
+            let hand = bone("Hand.\(side)", nil, lower, SIMD3(x, 13.5, 0), SIMD3(x, 10, 0))
+            box(SIMD3(x - 3, 21, -3), SIMD3(6, 3, 6), upper)
+            box(SIMD3(x - 2.5, 17, -2.5), SIMD3(5, 6, 5), upper, without: [.top])
+            box(SIMD3(x - 2, 13, -2), SIMD3(4, 5, 4), lower, without: [.top, .bottom])
+            box(SIMD3(x - 2.5, 10, -2.5), SIMD3(5, 4, 5), hand)
+            hands.append(hand)
+        }
+        for (side, x) in [("L", Float(3)), ("R", -3)] {
+            page.turn(to: x > 0 ? 2 : 3, 2)
+            let upper = bone("Thigh.\(side)", .thigh, hips, SIMD3(x, 12, 0), SIMD3(x, 7, 0))
+            let lower = bone("Shin.\(side)", .shin, upper, SIMD3(x, 7, 0), SIMD3(x, 3, 0))
+            let foot = bone("Foot.\(side)", .foot, lower, SIMD3(x, 3, 0), SIMD3(x, 1, 5))
+            box(SIMD3(x - 2, 6.5, -2), SIMD3(4, 6, 4), upper)
+            box(SIMD3(x - 2.5, 6, -2.5), SIMD3(5, 2, 5), lower)
+            box(SIMD3(x - 2, 2, -2), SIMD3(4, 4, 4), lower, without: [.top, .bottom])
+            box(SIMD3(x - 2.5, 0, -2.5), SIMD3(5, 3, 6), foot)
+            box(SIMD3(x - 2.5, 0, 3.5), SIMD3(5, 2, 2), foot, without: [.back])
+        }
+        return (hands[0], hands[1])
+    }
+
+    // MARK: Things
+
+    /// Two loose ends hang down the back, each with three joints.
+    private mutating func buildScarf(_ chest: Int) {
+        layer("Scarf", 0, 3)
+        box(SIMD3(-6, 21, -4.5), SIMD3(12, 4, 10), chest)
+        page.turn(to: 1, 3)
+        box(SIMD3(-3, 18, 3), SIMD3(5, 3, 2), chest, without: [.back, .top])
+        box(SIMD3(-3, 19, -6.5), SIMD3(5, 4, 2), chest, without: [.front])
+        for (side, x, z, length) in [("R", Float(-5), Float(-7.5), Float(5)), ("L", 0, -8.5, 4)] {
+            var parent = chest
+            for part in 0..<3 {
+                let top = 20.5 - Float(part) * length, middle = SIMD3(x + 2, top, z + 0.5)
+                parent = bone("Scarf \(part + 1).\(side)", .link, parent, middle, middle - SIMD3(0, length, 0))
+                box(SIMD3(x, top - length, z), SIMD3(4, length, 1), parent)
+            }
+        }
+    }
+
+    private mutating func buildSword(_ hand: Int) {
+        layer("Sword", 2, 3)
+        box(SIMD3(-10, 10, 5), SIMD3(2, 4, 16), hand, without: [.back])
+        box(SIMD3(-11, 8, 3), SIMD3(4, 8, 2), hand)
+        box(SIMD3(-10, 11, 21), SIMD3(2, 2, 2), hand, without: [.back])
+        box(SIMD3(-10, 11, -3), SIMD3(2, 2, 6), hand, without: [.front])
+        box(SIMD3(-10.5, 10.5, -5), SIMD3(3, 3, 2), hand)
+    }
+
+    private mutating func buildShield(_ hand: Int) {
+        layer("Shield", 3, 3)
+        var disc = Sculptor()
+        disc.sheet = Sheet.hero.id
+        // A round board with a raised rim. The arm is behind it.
+        let left = 3 * Page.cell, top = 3 * Page.cell, side = 14
+        disc.cutout(PixelRect(x: left, y: top, width: side, height: side), of: .hero, back: PixelRect(x: left + 16, y: top, width: side, height: side),
+                    origin: SIMD3(13, 7, 7), right: -.forward, up: .up)
+        disc.cutout(PixelRect(x: left, y: top + 16, width: side, height: side), of: .hero, hasBack: false, origin: SIMD3(14, 7, 7), right: -.forward, up: .up)
+        add(disc, to: hand)
+        page.skip(to: 14, 16)
+        box(SIMD3(13, 12, -2), SIMD3(1, 4, 4), hand, without: [.left])
+        box(SIMD3(14, 13, -1), SIMD3(1, 2, 2), hand, without: [.left])
     }
 }

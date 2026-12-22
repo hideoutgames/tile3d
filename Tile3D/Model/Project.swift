@@ -157,6 +157,9 @@ nonisolated struct ModelLayer: Codable, Identifiable, Sendable {
     /// Set for things that belong to the scene and not to the body, such as the ground below a character.
     var ignoresBones: Bool?
 
+    /// How the layer has been moved since it was copied from another one. Nil for layers that are no copies.
+    var sinceCopy: SceneObject.Movement?
+
     var isEditable: Bool { isVisible && !isLocked }
 
     var pivotPoint: SIMD3<Float> {

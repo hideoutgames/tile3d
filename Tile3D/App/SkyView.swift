@@ -135,7 +135,8 @@ private final class SkyCanvasView: MTKView, MTKViewDelegate {
         }
         var colors = CanvasColors(traitCollection)
         (colors.background, colors.sky, colors.ground) = (color, color, color)
-        renderer?.draw(scene.frame(of: sky, size: bounds.size, time: isStill ? 0 : now - began, turn: turn, scroll: scroll, colors: colors), in: self)
+        let frame = scene.frame(of: sky, size: bounds.size, time: isStill ? 0 : now - began, turn: turn, scroll: scroll, colors: colors)
+        renderer?.draw(frame, detail: isStill ? .full : ImageDetail(isFine: false), in: self)
     }
 }
 

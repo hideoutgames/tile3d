@@ -19,10 +19,11 @@ nonisolated extension Skeleton {
 }
 
 nonisolated extension Clip {
-    /// Poses are relative to the model at rest, along the axes of the scene, so they have to turn with the model.
-    mutating func transform(by matrix: simd_float4x4) {
+    /// Poses are relative to the model at rest, along the axes of the scene, so they have to turn with the model, or with
+    /// the parts of it that are moved.
+    mutating func transform(by matrix: simd_float4x4, where isMoved: (TrackTarget) -> Bool = { _ in true }) {
         let directions = matrix.nearestTurn
-        for index in tracks.indices {
+        for index in tracks.indices where isMoved(tracks[index].target) {
             tracks[index].changePoses { pose in
                 let offset = matrix.transform(direction: pose.translation)
                 pose = pose.turned(by: directions)

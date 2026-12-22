@@ -234,12 +234,13 @@ extension Renderer {
 
     // MARK: On the canvas
 
-    /// Shows a finished picture on the canvas, with a pattern behind the places that stay empty.
-    func drawPicture(_ picture: MTLTexture, _ framed: FramedPicture, scale: Float, colors: CanvasColors, on encoder: MTLRenderCommandEncoder) {
+    /// Shows a finished picture on the canvas, with a pattern behind the places that stay empty. It comes before anything
+    /// else, so that nothing behind it costs any time.
+    func drawPicture(_ picture: MTLTexture, _ framed: FramedPicture, scale: Float, colors: CanvasColors, width: Int, height: Int, on encoder: MTLRenderCommandEncoder) {
         var area = SIMD4<Float>(Float(framed.area.minX), Float(framed.area.minY), Float(framed.area.width), Float(framed.area.height)) * scale
         area = area.rounded(.toNearestOrAwayFromZero)
         encoder.setScissorRect(MTLScissorRect(x: Int(area.x), y: Int(area.y), width: Int(area.z), height: Int(area.w)))
-        encoder.setDepthStencilState(pipelines.depthOff)
+        encoder.setDepthStencilState(pipelines.depthWrite)
         var cells = [colors.empty.0, colors.empty.1]
         var pattern = SIMD4<Float>(area.x, area.y, 12 * scale, 0)
         encoder.setRenderPipelineState(pipelines.canvasChecker)
@@ -247,6 +248,7 @@ extension Renderer {
         encoder.setFragmentBytes(&pattern, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         copy(picture, to: area, pipelines.canvasCopy, on: encoder)
+        encoder.setScissorRect(MTLScissorRect(x: 0, y: 0, width: width, height: height))
     }
 
     // MARK: Reading
@@ -276,15 +278,22 @@ extension Renderer {
 
     // MARK: Thumbnails
 
-    /// A small picture of a whole project, or of its first sheet when there is no model yet.
+    /// A small picture of a whole project, or of its first sheet when there is no model yet. Objects that move are shown
+    /// the way their first animation starts.
     static func thumbnail(of project: Project, size: Int = 512) -> PixelImage? {
-        let project = project.merged()
-        guard let bounds = project.bounds else { return project.sheets.first.map(\.composite) }
+        guard let bounds = project.sceneBounds else { return project.sheets.first.map(\.composite) }
+        let start: Project.ObjectPose = { object in
+            guard let clip = object.clips.first else { return { _ in .rest } }
+            return { clip.pose(of: $0, at: 0) }
+        }
         var camera = OrbitCamera()
         let square = CGSize(width: size, height: size), margin = CGFloat(size) * 0.09
         camera.fit(
-            project.outerPoints([{ _ in .rest }]), around: (bounds.min + bounds.max) / 2, into: CGRect(origin: .zero, size: square).insetBy(dx: margin, dy: margin), of: square)
+            project.outerPoints(at: [start]), around: (bounds.min + bounds.max) / 2, into: CGRect(origin: .zero, size: square).insetBy(dx: margin, dy: margin), of: square)
         var frame = SceneFrame(project: project, camera: camera, plane: WorkPlane(), colors: CanvasColors(.current))
+        for object in project.objects where !object.clips.isEmpty {
+            if object.id == project.activeObjectID { frame.apply(start(object)) } else { frame.objectPoses[object.id] = start(object) }
+        }
         // The edge of a small picture would cut the shadow off.
         frame.light.shadesGround = false
         return pictures?.picture(of: frame, width: size, height: size)

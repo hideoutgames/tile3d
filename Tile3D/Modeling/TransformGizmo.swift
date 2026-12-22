@@ -87,7 +87,8 @@ nonisolated struct TransformGizmo: Sendable {
 
     // MARK: Picking
 
-    func handle(at location: CGPoint, camera: OrbitCamera, size: CGSize) -> Handle? {
+    /// Drags begin close to a handle. A tap has to be on what is drawn, because it could also be meant for the model.
+    func handle(at location: CGPoint, camera: OrbitCamera, size: CGSize, isTap: Bool = false) -> Handle? {
         let unit = camera.unitsPerPoint(at: center, in: size)
         func gap(_ point: SIMD3<Float>) -> CGFloat {
             guard let place = camera.project(point, in: size) else { return .infinity }
@@ -95,6 +96,7 @@ nonisolated struct TransformGizmo: Sendable {
         }
         var best: (handle: Handle, gap: CGFloat)?
         func consider(_ handle: Handle, _ gap: CGFloat, reach: CGFloat = Self.reach) {
+            let reach = isTap ? reach * 0.55 : reach
             // Distances count as shares of the reach, so that large handles win over small ones next to them.
             if gap < reach, gap / reach < best.map({ $0.gap }) ?? 1 { best = (handle, gap / reach) }
         }

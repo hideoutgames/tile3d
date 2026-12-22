@@ -5,39 +5,56 @@ struct ModelBar: View {
     let editor: Editor
     @Bindable var modeling: ModelingController
     @State private var room: CGFloat = 0
-    @State private var width: CGFloat = 0
+    /// How far the bar reaches to the right.
+    @State private var edge: CGFloat = 0
 
     var body: some View {
-        GlassEffectContainer(spacing: 12) {
-            HStack(spacing: 12) {
-                switch modeling.tool {
-                case .select: SelectionBar(editor: editor, modeling: modeling, isNarrow: room < 760)
-                case .draw:
-                    DirectionPicker(modeling: modeling)
-                    HeightStepper(modeling: modeling)
-                    SnapButton(editor: editor)
-                case .block: ShapeButton(editor: editor, modeling: modeling)
-                case .solid(let kind):
-                    ShapeButton(editor: editor, modeling: modeling)
-                    if kind == .plane || kind == .wall { DirectionPicker(modeling: modeling) }
-                    SolidBar(kind: kind, modeling: modeling)
-                    SnapButton(editor: editor)
-                case .cut: SnapButton(editor: editor)
-                case .shade(let style): ShadeBar(style: style, modeling: modeling)
-                case .fill, .clear: EmptyView()
+        GlassEffectContainer(spacing: SteadyBar.spacing) {
+            SteadyBar {
+                Group(subviews: content) { subviews in
+                    ForEach(subviews) { part in
+                        part.background {
+                            GeometryReader { Color.clear.preference(key: BarEdge.self, value: $0.frame(in: .named("bar")).maxX) }
+                        }
+                        .layoutValue(key: IsSteady.self, value: part.containerValues.isSteady)
+                    }
                 }
             }
-            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .onPreferenceChange(BarEdge.self) { edge = $0 }
         }
-        .frame(maxWidth: .infinity)
+        .coordinateSpace(.named("bar"))
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { room = $0 }
         .onChange(of: reachesCompass, initial: true) {
             withAnimation(.snappy(duration: 0.25)) { modeling.bottomInset = reachesCompass ? 60 : 0 }
         }
     }
 
+    @ViewBuilder private var content: some View {
+        switch modeling.tool {
+        case .select: SelectionBar(editor: editor, modeling: modeling, isNarrow: room < 760)
+        case .draw:
+            SnapButton(editor: editor)
+            DirectionPicker(modeling: modeling)
+            HeightStepper(modeling: modeling)
+        case .block: ShapeButton(editor: editor, modeling: modeling)
+        case .solid(let kind):
+            SnapButton(editor: editor)
+            ShapeButton(editor: editor, modeling: modeling)
+            if kind == .plane || kind == .wall { DirectionPicker(modeling: modeling) }
+            SolidBar(kind: kind, modeling: modeling)
+        case .cut: SnapButton(editor: editor)
+        case .shade(let style): ShadeBar(style: style, modeling: modeling)
+        case .fill, .clear: EmptyView()
+        }
+    }
+
     /// The compass sits in the corner and moves up when the bar needs the space.
-    private var reachesCompass: Bool { (room + width) / 2 > room - 96 }
+    private var reachesCompass: Bool { edge > room - 96 }
+}
+
+private extension ContainerValues {
+    /// Whether this part of the bar stays where it is while others come and go.
+    @Entry var isSteady = false
 }
 
 /// Which plane new things are drawn on. Auto follows the view.
@@ -191,9 +208,11 @@ private struct SelectionBar: View {
     let isNarrow: Bool
 
     var body: some View {
+        SnapButton(editor: editor)
         GlassPicker(
             title: "Select", items: ElementKind.allCases.map { ToolItem(value: $0, title: $0.title, symbol: $0.symbol) },
             selection: $modeling.elementKind, usesSymbols: isNarrow)
+            .containerValue(\.isSteady, true)
         selectMenu.glassBar()
 
         if !modeling.selection.isEmpty {
@@ -205,7 +224,7 @@ private struct SelectionBar: View {
                 case .face:
                     BarButton(title: "Duplicate", symbol: "plus.square.on.square") { modeling.duplicateSelection() }
                 case .object:
-                    BarButton(title: "Duplicate", symbol: "plus.square.on.square") { modeling.duplicateObjects() }
+                    BarButton(title: "Duplicate", symbol: "plus.square.on.square") { modeling.duplicateWhole() }
                     BarButton(title: "Move Origin", symbol: "scope", isOn: modeling.movesOrigin) { modeling.movesOrigin.toggle() }
                 case .edge:
                     if modeling.canBridge { BarTextButton("Bridge") { modeling.bridgeSelection() } }
@@ -219,7 +238,6 @@ private struct SelectionBar: View {
             }
             .glassBar()
         }
-        SnapButton(editor: editor)
     }
 
     private var selectMenu: some View {
@@ -242,7 +260,7 @@ private struct SelectionBar: View {
                 Button("Invert", systemImage: "circle.lefthalf.filled") { modeling.invertSelection() }
             }
             if modeling.elementKind == .object {
-                Button("Paste", systemImage: "doc.on.clipboard") { modeling.pasteObjects() }.disabled(!editor.canPasteObjects)
+                Button("Paste", systemImage: "doc.on.clipboard") { modeling.paste() }.disabled(!modeling.canPaste)
             } else {
                 Toggle("Select Through", systemImage: "square.3.layers.3d", isOn: $modeling.selectsThrough)
             }
@@ -257,13 +275,16 @@ private struct SelectionBar: View {
     private var objectMenu: some View {
         Menu {
             Section {
-                Button("Copy", systemImage: "doc.on.doc") { modeling.copyObjects() }
-                Button("Paste", systemImage: "doc.on.clipboard") { modeling.pasteObjects() }.disabled(!editor.canPasteObjects)
+                Button("Copy", systemImage: "doc.on.doc") { modeling.copyWhole() }
+                Button("Paste", systemImage: "doc.on.clipboard") { modeling.paste() }.disabled(!modeling.canPaste)
             }
             Section {
-                mirrorMenu { modeling.mirrorObjects(axis: $0) }
+                mirrorMenu { modeling.mirrorWhole(axis: $0) }
                 if modeling.selection.objects.count > 1 {
                     Button("Join", systemImage: "arrow.triangle.merge") { modeling.joinObjects() }
+                }
+                if !modeling.selection.layers.isEmpty {
+                    Button("Move to New Object", systemImage: "cube") { modeling.moveLayerToNewObject() }
                 }
             }
             Section("Origin") {

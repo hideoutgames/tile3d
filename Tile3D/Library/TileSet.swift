@@ -2,15 +2,19 @@ import Foundation
 
 nonisolated extension Sheet {
     /// The tile sheet that new models start with. The id stays the same, so objects from the library find it again.
-    static let tileSet: Sheet = {
-        let image = Bundle.main.url(forResource: "Tiles", withExtension: "png")
+    static let tileSet = Sheet(picture: "Tiles", title: String(localized: "Tiles"), tileSize: 16, id: "71E5E7A0-3D00-4000-8000-00000000000")
+    /// The skin of the hero. Each cell holds one part of the body.
+    static let hero = Sheet(picture: "Hero", title: String(localized: "Hero"), tileSize: 32, id: "71E5E7A0-3D00-4000-8000-00000000001")
+
+    /// A picture that comes with the app. The id lacks its last digit, which is 1 for the sheet and 2 for its layer.
+    private init(picture: String, title: String, tileSize: Int, id: String) {
+        let image = Bundle.main.url(forResource: picture, withExtension: "png")
             .flatMap { try? Data(contentsOf: $0) }
-            .flatMap(PixelImage.init(data:)) ?? PixelImage(width: 128, height: 256)
-        var sheet = Sheet(name: String(localized: "Tiles"), image: image, tileSize: 16)
-        sheet.id = UUID(uuidString: "71E5E7A0-3D00-4000-8000-000000000001")!
-        sheet.layers[0].id = UUID(uuidString: "71E5E7A0-3D00-4000-8000-000000000002")!
-        return sheet
-    }()
+            .flatMap(PixelImage.init(data:)) ?? PixelImage(width: 128, height: 128)
+        self.init(name: title, image: image, tileSize: tileSize)
+        self.id = UUID(uuidString: id + "1")!
+        layers[0].id = UUID(uuidString: id + "2")!
+    }
 }
 
 nonisolated extension Palette {

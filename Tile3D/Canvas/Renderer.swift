@@ -69,8 +69,10 @@ final class Renderer {
     var device: MTLDevice { pipelines.device }
     private let queue: MTLCommandQueue
     private let shadows: ShadowMaps
-    /// The canvas and a picture inside it each have their own view.
+    /// The canvas and a picture inside it each have their own view. Images with fewer pixels have maps of their own as
+    /// well, because making new ones whenever the camera starts or stops would take too long.
     private let canvasOcclusion: OcclusionMap
+    private let movingOcclusion: OcclusionMap
     let pictureOcclusion: OcclusionMap
     /// Kept from one picture to the next, because a preview draws many of the same size.
     var layerTarget: ModelLayerTarget?
@@ -135,8 +137,10 @@ final class Renderer {
 
     init?() {
         guard let pipelines = RenderPipelines.shared, let queue = pipelines.device.makeCommandQueue(), let shadows = ShadowMaps(pipelines),
-              let canvasOcclusion = OcclusionMap(pipelines), let pictureOcclusion = OcclusionMap(pipelines) else { return nil }
-        (self.pipelines, self.queue, self.shadows, self.canvasOcclusion, self.pictureOcclusion) = (pipelines, queue, shadows, canvasOcclusion, pictureOcclusion)
+              let canvasOcclusion = OcclusionMap(pipelines), let movingOcclusion = OcclusionMap(pipelines),
+              let pictureOcclusion = OcclusionMap(pipelines) else { return nil }
+        (self.pipelines, self.queue, self.shadows) = (pipelines, queue, shadows)
+        (self.canvasOcclusion, self.movingOcclusion, self.pictureOcclusion) = (canvasOcclusion, movingOcclusion, pictureOcclusion)
         memory = FrameMemory(pipelines.device)
     }
 
@@ -173,7 +177,7 @@ final class Renderer {
 
     /// Uploads what has changed and draws the maps that light needs. The margin is for windows that cut through the model.
     func prepare(
-        _ frame: SceneFrame, width: Int, height: Int, mapScale: Float, mapMargin: Float = 0, shadowSize: Int = LightUniforms.shadowSize,
+        _ frame: SceneFrame, width: Int, height: Int, mapScale: Float, mapMargin: Float = 0, detail: ImageDetail = .full,
         isPicture: Bool = false, commands: MTLCommandBuffer
     ) -> Scene? {
         let project = frame.project
@@ -212,7 +216,7 @@ final class Renderer {
         var scene = Scene(
             frame: frame, parts: parts, joints: joints, jointPlace: jointPlace, light: shadows.light, window: window, mapWindow: mapWindow,
             mapView: ViewUniforms(frame.camera, window: mapWindow, width: mapWidth, height: mapHeight),
-            occlusion: isPicture ? pictureOcclusion : canvasOcclusion,
+            occlusion: isPicture ? pictureOcclusion : detail.pixels < 1 ? movingOcclusion : canvasOcclusion,
             hasMaps: frame.isLit && !bounds.isEmpty, showsGround: false, lowest: bounds.low.y)
         guard scene.hasMaps else { return scene }
 
@@ -223,12 +227,12 @@ final class Renderer {
             parts: scene.parts.map { .init(mesh: $0.revision, matrix: $0.uniforms.transform) },
             joints: scene.parts.contains { $0.mesh.hasJoints } ? joints : [],
             sheets: holes.revision, light: frame.light, bounds: bounds, ground: ground)
-        shadows.update(for: key, size: shadowSize, commands: commands) { drawShape(of: scene, on: $0, tiles: $1, cutouts: $2) }
+        shadows.update(for: key, size: detail.shadowSize, commands: commands) { drawShape(of: scene, on: $0, tiles: $1, cutouts: $2) }
         scene.light = shadows.light
         var uniforms = uniforms(for: scene, window: mapWindow, width: mapWidth, height: mapHeight, lineScale: 1)
         scene.occlusion.update(
             for: key, camera: frame.camera, window: mapWindow, uniforms: &uniforms, shadows: shadows,
-            showsGround: scene.showsGround, commands: commands) { drawShape(of: scene, on: $0, tiles: $1, cutouts: $2) }
+            showsGround: scene.showsGround, isFine: detail.isFine, commands: commands) { drawShape(of: scene, on: $0, tiles: $1, cutouts: $2) }
         return scene
     }
 
@@ -271,11 +275,13 @@ final class Renderer {
             smallImage = pipelines.texture(Self.colorFormat, width: width, height: height)
         }
         let picture = frame.picture.flatMap { self.picture($0, of: frame, in: CGSize(width: width, height: height), scale: lineScale) }
-        guard let scene = prepare(frame, width: width, height: height, mapScale: scale > 1 ? 0.5 : 1, shadowSize: detail.shadowSize, commands: commands),
+        // Little of the canvas is left to see around a picture, and that is dimmed.
+        let mapScale: Float = (scale > 1 ? 0.5 : 1) * (picture == nil ? 1 : 0.5)
+        guard let scene = prepare(frame, width: width, height: height, mapScale: mapScale, detail: detail, commands: commands),
               let samples = samples[isSmall], let image = isSmall ? smallImage : target(),
               let encoder = commands.makeRenderCommandEncoder(descriptor: samples.pass(into: image, clears: false)) else { return }
+        if let framed = frame.picture, let picture { drawPicture(picture, framed, scale: lineScale, colors: frame.colors, width: width, height: height, on: encoder) }
         encode(scene, window: scene.window, width: width, height: height, lineScale: lineScale, into: encoder)
-        if let framed = frame.picture, let picture { drawPicture(picture, framed, scale: lineScale, colors: frame.colors, on: encoder) }
         encoder.endEncoding()
 
         guard isSmall, let target = target(), let encoder = commands.makeRenderCommandEncoder(descriptor: pass(target)) else { return }

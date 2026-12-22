@@ -139,8 +139,10 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in self?.setNeedsDisplay() }
         }
-        while let image = images.first, image.commands.status == .completed {
-            pace.add(image.commands.gpuEndTime - image.commands.gpuStartTime, of: image.kind, between: 1 / Double(window?.screen.maximumFramesPerSecond ?? 60))
+        while let image = images.first, [.completed, .error].contains(image.commands.status) {
+            if image.commands.status == .completed {
+                pace.add(image.commands.gpuEndTime - image.commands.gpuStartTime, of: image.kind, between: 1 / Double(window?.screen.maximumFramesPerSecond ?? 60))
+            }
             images.removeFirst()
         }
         #if !targetEnvironment(simulator)

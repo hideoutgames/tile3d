@@ -78,7 +78,10 @@ extension ModelingController {
     /// Draws a line around selected objects, and shows them where they are being dragged.
     private func drawObjects(into frame: inout SceneFrame) {
         let colors = frame.colors, move = objectMove ?? .identity
-        if let objectMove { for id in selection.objects { frame.objectTransforms[id] = objectMove } }
+        if let objectMove {
+            for id in selection.objects { frame.objectTransforms[id] = objectMove }
+            for id in movedLayers { frame.layerTransforms[id] = objectMove }
+        }
         for contour in objectContours {
             for (start, end) in contour.lines(frame.camera, moved: move) {
                 frame.overlay.line(start, end, colors.selection, width: 3.5)
