@@ -456,6 +456,21 @@ import UIKit
         #expect(mesh.faces.count == 20)
     }
 
+    /// Undo always has something to take back that people can see.
+    @Test(arguments: 0..<4) func strokesThatChangeNothingAreNoSteps(index: Int) {
+        let tool = [ModelTool.erase, .paint, .shade(.shadow), .tile][index]
+        buildBox(1, 1, 1)
+        modeling.brush.area = PixelRect(x: 0, y: 0, width: 1, height: 1)
+        modeling.tool = tool
+        let steps = editor.changeCount, revision = mesh.revision
+        // Far beside the box, or onto a tile that already looks like this.
+        if tool == .tile || tool == .paint { inOneStep { modeling.tap(touch(screen(SIMD3(0.5, 1, 0.5)))) } }
+        if tool != .tile { inOneStep { modeling.tap(touch(CGPoint(x: 40, y: 40))) } }
+        #expect(editor.changeCount == steps)
+        #expect(mesh.revision == revision)
+        #expect(mesh.faces.count == 6)
+    }
+
     @Test func paintReachesAsFarAsItShould() {
         buildBox(3, 2, 3)
         modeling.brush.area = PixelRect(x: 3, y: 0, width: 1, height: 1)

@@ -192,7 +192,7 @@ extension ModelingController {
 
     func objectGizmo(_ camera: OrbitCamera, _ size: CGSize) -> TransformGizmo? {
         guard selectsObjects, let origin = objectOrigin, let bounds = objectBounds else { return nil }
-        var gizmo = TransformGizmo(center: origin, extent: bounds.max - bounds.min, isWhole: true, tip: tip(TransformGizmo.tipDirection(camera)))
+        var gizmo = TransformGizmo(center: origin, extent: bounds.max - bounds.min, isWhole: true, tips: TransformGizmo.tipDirections(camera).compactMap(tip))
         gizmo.onlyMoves = movesOrigin
         let isInSight = camera.project(origin, in: size).map(CGRect(origin: .zero, size: size).insetBy(dx: 24, dy: 24).contains) ?? false
         if !movesOrigin, !isInSight {

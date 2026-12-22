@@ -27,8 +27,10 @@ nonisolated struct TransformGizmo: Sendable {
     var pulls: [SIMD3<Float>] = []
     /// Whole objects keep their origin where it is. Parts of a model keep the side across from the finger.
     var isWhole = false
-    /// The point of whole objects that sticks out to the upper right, where they can be scaled.
-    var tip: SIMD3<Float>?
+    /// Points of whole objects that stick out, where they can be scaled. The first one that is free of handles gets the knob.
+    var tips: [SIMD3<Float>] = []
+    /// Where the knob is while it is dragged. It must not change to another point on the way.
+    var heldKnob: SIMD3<Float>?
     /// Leaves out everything that depends on the center, for a center that is not the one to turn around.
     var onlyMoves = false
 
@@ -57,15 +59,22 @@ nonisolated struct TransformGizmo: Sendable {
     /// Points that do not have any size look the same after turning.
     private var turns: Bool { !onlyMoves && extent.max() > 1e-3 }
 
-    static func tipDirection(_ camera: OrbitCamera) -> SIMD3<Float> { camera.right * 0.8 + camera.up * 0.6 }
+    /// Where to look for points that stick out: at the upper right first.
+    static func tipDirections(_ camera: OrbitCamera) -> [SIMD3<Float>] {
+        [(0.8, 0.6), (-0.8, 0.6), (0.8, -0.6), (-0.8, -0.6)].map { camera.right * $0.0 + camera.up * $0.1 }
+    }
 
-    /// Where the knob for scaling is: on the tip, or beside the other handles when that is too close to them or out of sight.
-    func corner(_ camera: OrbitCamera, _ size: CGSize) -> SIMD3<Float>? {
-        guard !onlyMoves, let tip, let middle = camera.project(center, in: size) else { return nil }
-        let isInReach = camera.project(tip, in: size).map { place in
-            CGRect(origin: .zero, size: size).insetBy(dx: 24, dy: 24).contains(place) && hypot(place.x - middle.x, place.y - middle.y) > 118
-        } ?? false
-        return isInReach ? tip : center + Self.tipDirection(camera) * 132 * camera.unitsPerPoint(at: center, in: size)
+    /// The knob that scales evenly. It sits on the outline. When the other handles cover all of its corners, it moves away
+    /// from them and stays tied to the outline.
+    func scaleKnob(_ camera: OrbitCamera, _ size: CGSize) -> (place: SIMD3<Float>, tie: SIMD3<Float>?)? {
+        if let heldKnob { return (heldKnob, nil) }
+        guard !onlyMoves, let first = tips.first, let middle = camera.project(center, in: size) else { return nil }
+        let area = CGRect(origin: .zero, size: size).insetBy(dx: 24, dy: 24)
+        let free = tips.first { tip in
+            camera.project(tip, in: size).map { area.contains($0) && hypot($0.x - middle.x, $0.y - middle.y) > 118 } ?? false
+        }
+        if let free { return (free, nil) }
+        return (center + Self.tipDirections(camera)[0] * 132 * camera.unitsPerPoint(at: center, in: size), first)
     }
 
     /// The quarter of a ring in front, between the two directions that point toward the viewer.
@@ -112,7 +121,7 @@ nonisolated struct TransformGizmo: Sendable {
                 for point in arc(axis, unit: unit, camera: camera) { consider(.turn(axis), gap(point), reach: 22) }
             }
         }
-        if let corner = corner(camera, size) { consider(.scale, gap(corner)) }
+        if let knob = scaleKnob(camera, size) { consider(.scale, gap(knob.place)) }
         consider(.slide, gap(center), reach: 24)
         return best?.handle
     }
@@ -129,6 +138,9 @@ nonisolated struct TransformGizmo: Sendable {
         // While one handle is used, the others are only in the way.
         func isShown(_ handle: Handle) -> Bool { active == nil || active == handle }
 
+        let scaling = isShown(.scale) ? scaleKnob(camera, size) : nil
+        // The line comes first, because it runs below the other handles.
+        if let scaling, let tie = scaling.tie { overlay.path([tie, scaling.place], colors.selection, width: 2, halo: halo) }
         for axis in 0..<3 {
             let color = colors.axis(axis)
             if isTurnVisible(axis, camera), isShown(.turn(axis)) { overlay.path(arc(axis, unit: unit, camera: camera), color, width: 3.5, halo: halo) }
@@ -145,9 +157,7 @@ nonisolated struct TransformGizmo: Sendable {
                 from: center + pull * 14 * unit, to: center + pull * (Self.arm + 6) * unit, unit: unit, camera: camera,
                 colors.selection, width: 7, head: 28, halo: halo)
         }
-        if let corner = corner(camera, size), isShown(.scale) {
-            overlay.point(corner, .white, size: 19, border: colors.selection, borderWidth: 3.5, onTop: true)
-        }
+        if let scaling { overlay.point(scaling.place, .white, size: 19, border: colors.selection, borderWidth: 3.5, onTop: true) }
         if isShown(.slide) { overlay.knob(center, .white, size: 15, halo: halo) }
     }
 
