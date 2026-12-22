@@ -57,10 +57,10 @@ private func shownPositions(of layer: ModelLayer, in project: Project, clip: Cli
 
 /// Compares a file with the app at one moment. Corners are paired up by their place at rest. Where parts touch, several
 /// corners share a place, and one of them has to match.
-private func expectSameShape(_ file: any ReadableModel, as project: Project, clip: Clip?, frame: Double, scale: Float = 1, tolerance: Float = 1e-3,
-                             sourceLocation: SourceLocation = #_sourceLocation) throws {
+private func expectSameShape(_ file: any ReadableModel, as project: Project, clip: Clip?, named name: String? = nil, frame: Double, scale: Float = 1,
+                             tolerance: Float = 1e-3, sourceLocation: SourceLocation = #_sourceLocation) throws {
     let rest = try file.corners(clip: nil, seconds: 0)
-    let posed = try file.corners(clip: clip?.name, seconds: frame / Double(clip?.framesPerSecond ?? 1))
+    let posed = try file.corners(clip: name ?? clip?.name, seconds: frame / Double(clip?.framesPerSecond ?? 1))
     let factor = file.unitsPerMetre * scale
     for layer in project.layers where layer.isVisible && !layer.mesh.isEmpty {
         let restCorners = try #require(rest[layer.name], sourceLocation: sourceLocation)
@@ -350,6 +350,54 @@ struct ExportTests {
         }
     }
 
+    /// A crane with bones, the same crane turned and somewhere else, a group of layers without bones, and something hidden.
+    fileprivate static func scene() -> Project {
+        var project = Sample.rigged()
+        (project.objects[0].name, project.objects[0].origin) = ("Crane", SIMD3(0.5, 0, 0.5))
+        var twin = project.objects[0].copied(named: "Twin")
+        for layer in twin.layers.indices { twin.layers[layer].name += " 2" }
+        twin.transform(by: simd_float4x4(translation: SIMD3(6, 1, -2), rotation: simd_quatf(angle: .pi / 2, axis: .up)))
+        let family = Self.family()
+        var group = family.activeObject.copied(named: "Family")
+        for layer in group.layers.indices { group.layers[layer].name += " 3" }
+        group.transform(by: simd_float4x4(translation: SIMD3(-8, 0, 0)))
+        var hidden = twin.copied(named: "Hidden")
+        hidden.isVisible = false
+        project.objects += [twin, group, hidden]
+        project.sheets += family.sheets
+        return project
+    }
+
+    @Test(arguments: Format.allCases)
+    fileprivate func everyObjectOfASceneMovesOnItsOwn(format: Format) throws {
+        let project = Self.scene(), file = try format.read(project), rest = try file.corners(clip: nil, seconds: 0)
+        #expect(file.clips == ["Crane Walk", "Crane Blink", "Twin Walk", "Twin Blink", "Family Wave"])
+        for object in project.objects where object.isVisible {
+            let clip = object.clips[0], name = "\(object.name) \(clip.name)"
+            for frame in stride(from: 0, through: clip.frameCount, by: 4) {
+                try expectSameShape(file, as: project.focusing(on: object.id), clip: clip, named: name, frame: Double(frame))
+            }
+            // Everything else stands still meanwhile.
+            let posed = try file.corners(clip: name, seconds: 0.7), others = project.objects.filter { $0.isVisible && $0.id != object.id }
+            for layer in others.flatMap(\.layers) { #expect(rest[layer.name]?.map(\.position) == posed[layer.name]?.map(\.position)) }
+        }
+        #expect(rest.count == 4 + 4 + 4)
+        // Animations keep their names when nobody else has any.
+        var quiet = project
+        for object in [1, 2] { quiet.objects[object].clips = [] }
+        #expect(try format.read(quiet).clips == ["Walk", "Blink"])
+    }
+
+    @Test(arguments: Format.allCases)
+    fileprivate func anObjectOnItsOwnStandsInTheMiddle(format: Format) throws {
+        var project = Self.scene()
+        for index in [0, 2] { project.objects[index].isVisible = false }
+        let twin = project.objects[1], alone = project.isolating(twin.id), file = try format.read(project)
+        #expect(file.clips == ["Walk", "Blink"])
+        for frame in stride(from: 0, through: 24, by: 6) { try expectSameShape(file, as: alone, clip: alone.clips[0], frame: Double(frame)) }
+        #expect(simd_distance(alone.bounds!.min + twin.origin, project.objects[1].bounds!.min) < 1e-4)
+    }
+
     @Test(arguments: Format.allCases)
     fileprivate func nothingVisibleIsAnError(format: Format) {
         #expect(throws: ExportError.self) { try format.read(.starter()) }
@@ -362,7 +410,13 @@ struct ExportTests {
         var person = RigidPartTests.rigged(Body.grown, .person), dog = RigidPartTests.rigged(Body.dog(), .animal)
         person.clips = Motion.all(for: .person).compactMap { $0.clip(named: $0.rawValue.capitalized, skeleton: person.skeleton, meshes: person.layers.map(\.mesh)) }
         dog.clips = Motion.all(for: .animal).compactMap { $0.clip(named: $0.rawValue.capitalized, skeleton: dog.skeleton, meshes: dog.layers.map(\.mesh)) }
-        let samples = [("Tower", Sample.still()), ("Arm", Sample.rigged()), ("Family", Self.family()), ("Person", person), ("Dog", dog)]
+        var scene = person
+        scene.objects[0].name = "Person"
+        var other = dog.activeObject.copied(named: "Dog")
+        other.transform(by: simd_float4x4(translation: SIMD3(3, 0, 0), rotation: simd_quatf(angle: 0.6, axis: .up)))
+        scene.objects.append(other)
+        scene.sheets += dog.sheets
+        let samples = [("Tower", Sample.still()), ("Arm", Sample.rigged()), ("Family", Self.family()), ("Person", person), ("Dog", dog), ("Scene", scene)]
         for (name, project) in samples {
             try GLBExporter.data(for: project, name: name, options: ExportOptions()).write(to: folder.appending(path: "\(name).glb"))
             try FBXExporter.data(for: project, name: name, options: ExportOptions()).write(to: folder.appending(path: "\(name).fbx"))
@@ -375,7 +429,7 @@ struct ExportTests {
 struct GLBTests {
     @Test func structureFollowsTheSpecification() throws {
         var options = ExportOptions()
-        for project in [Sample.still(), Sample.rigged(), Sample.triangle()] {
+        for project in [Sample.still(), Sample.rigged(), Sample.triangle(), ExportTests.scene()] {
             for isUnlit in [false, true] {
                 options.isUnlit = isUnlit
                 let file = try GLBReader(GLBExporter.data(for: project, name: "Test", options: options))
@@ -383,6 +437,21 @@ struct GLBTests {
                 #expect((file.json["extensionsUsed"] as? [String]) == (isUnlit ? ["KHR_materials_unlit"] : nil))
             }
         }
+    }
+
+    /// Games look for objects and bones by name, so both cranes have the same bones, each below its own object.
+    @Test func objectsKeepTheirSkeletonsApart() throws {
+        let project = ExportTests.scene(), file = try GLBReader(GLBExporter.data(for: project, name: "Test", options: ExportOptions()))
+        let nodes = file.list("nodes"), roots = file.list("scenes")[0]["nodes"] as! [Int], places = file.nodeMatrices(clip: nil, seconds: 0)
+        #expect(roots.map { nodes[$0]["name"] as! String } == ["Crane", "Twin", "Family"])
+        for (root, object) in zip(roots, project.objects) { #expect(distance(places[root].translation, object.origin) < 1e-6) }
+        func below(_ index: Int) -> [Int] { [index] + (nodes[index]["children"] as? [Int] ?? []).flatMap(below) }
+        let skins = file.list("skins")
+        #expect(skins.map { $0["name"] as! String } == ["Crane", "Twin"])
+        let bones = skins.map { ($0["joints"] as! [Int]).map { nodes[$0]["name"] as! String } }
+        #expect(bones[0].prefix(5) == ["Root", "Lower", "Upper", "Hand", "Other"] && bones[1].prefix(5) == bones[0].prefix(5))
+        for (root, skin) in zip(roots, skins) { #expect(Set(below(root)).isSuperset(of: skin["joints"] as! [Int])) }
+        #expect(file.list("images").count == 2)
     }
 
     @Test func modelsWithoutBonesHaveNoSkin() throws {
@@ -706,7 +775,7 @@ private struct GLBReader: ReadableModel {
         }
 
         for mesh in list("meshes") {
-            for primitive in mesh.list("primitives") { validate(primitive, jointCount: (list("skins").first?["joints"] as? [Int])?.count ?? 0) }
+            for primitive in mesh.list("primitives") { validate(primitive, jointCount: list("skins").compactMap { ($0["joints"] as? [Int])?.count }.min() ?? 0) }
         }
         for animation in list("animations") {
             let targets = animation.list("channels").map { "\($0.object("target").int("node")!) \($0.object("target")["path"]!)" }
@@ -769,7 +838,7 @@ private struct GLBReader: ReadableModel {
 
 struct FBXTests {
     @Test func objectsAreCompleteAndConnected() throws {
-        for project in [Sample.still(), Sample.rigged()] {
+        for project in [Sample.still(), Sample.rigged(), ExportTests.scene()] {
             let file = try FBXReader(FBXExporter.data(for: project, name: "Test", options: ExportOptions()))
             let objects = file.objects, ids = objects.map { $0.values[0].integer }
             #expect(Set(ids).count == ids.count && !ids.contains(0))
@@ -820,16 +889,18 @@ struct FBXTests {
         }
     }
 
-    @Test func bindPoseAgreesWithTheRig() throws {
-        let project = Sample.rigged()
+    @Test func bindPosesAgreeWithTheRigs() throws {
+        let project = ExportTests.scene()
         let file = try FBXReader(FBXExporter.data(for: project, name: "Test", options: ExportOptions()))
-        let places = file.modelMatrices(clip: nil, seconds: 0)
-        let pose = try #require(file.objects.first { $0.name == "Pose" })
-        let entries = pose.children.filter { $0.name == "PoseNode" }
-        #expect(pose["NbPoseNodes"]!.values[0].integer == Int64(entries.count))
-        for entry in entries {
-            let matrix = FBXReader.matrix(entry["Matrix"]!.values[0].numbers)
-            #expect(distance(matrix.translation, places[entry["Node"]!.values[0].integer]!.translation) < 1e-3)
+        let places = file.modelMatrices(clip: nil, seconds: 0), poses = file.objects.filter { $0.name == "Pose" }
+        #expect(poses.count == 2)
+        for pose in poses {
+            let entries = pose.children.filter { $0.name == "PoseNode" }
+            #expect(pose["NbPoseNodes"]!.values[0].integer == Int64(entries.count))
+            for entry in entries {
+                let matrix = FBXReader.matrix(entry["Matrix"]!.values[0].numbers)
+                #expect(distance(matrix.translation, places[entry["Node"]!.values[0].integer]!.translation) < 1e-3)
+            }
         }
         let limbs = file.objects.filter { $0.name == "Model" && $0.values[2].text == "LimbNode" }
         for bone in project.skeleton.bones {
@@ -839,7 +910,8 @@ struct FBXTests {
         for cluster in file.objects where cluster.name == "Deformer" && cluster.values[2].text == "Cluster" {
             let link = FBXReader.matrix(cluster["TransformLink"]!.values[0].numbers)
             let mesh = FBXReader.matrix(cluster["Transform"]!.values[0].numbers)
-            #expect(distance((link * mesh).translation, .zero) < 1e-3)
+            // Both cranes hold on to their tiles from where they stand.
+            #expect([project.objects[0].origin, project.objects[1].origin].contains { distance((link * mesh).translation, $0 * 100) < 1e-3 })
         }
     }
 

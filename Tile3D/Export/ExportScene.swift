@@ -5,12 +5,12 @@ import simd
 ///
 /// All positions are already multiplied with the export scale.
 nonisolated struct ExportScene: Sendable {
-    /// A layer. Its vertices are relative to `origin`.
+    /// A layer, or an object that holds layers. Its vertices are relative to `origin`.
     nonisolated struct Part: Sendable {
         var name: String
         /// The part that this one follows. Parents come first.
         var parent: Int?
-        /// In model space.
+        /// The place in the scene.
         var origin: SIMD3<Float>
         /// Nil for a layer that only moves others.
         var mesh: Mesh?
@@ -18,10 +18,20 @@ nonisolated struct ExportScene: Sendable {
         var normals: [SIMD3<Float>] = []
         /// One per face.
         var materials: [Int] = []
-        /// The joints that move each vertex. Empty when the rig does not touch this layer.
+        /// The position in `rigs` of the bones that move this layer. Nil when they do not touch it.
+        var rig: Int?
+        /// The joints that move each vertex.
         var influences: [[Influence]] = []
+    }
 
-        var isSkinned: Bool { !influences.isEmpty }
+    /// The bones of one object.
+    nonisolated struct Rig: Sendable {
+        var name: String
+        /// The part that stands for the object. Nil when the object is alone in the file.
+        var part: Int?
+        /// Positions in `joints`, parents first. The first joint is where the object stands. It stays still and holds
+        /// everything that no bone moves.
+        var joints: Range<Int>
     }
 
     nonisolated struct Influence: Sendable {
@@ -33,7 +43,7 @@ nonisolated struct ExportScene: Sendable {
     nonisolated struct Joint: Sendable {
         var name: String
         var parent: Int?
-        /// In model space.
+        /// The place in the scene.
         var head: SIMD3<Float>
     }
 
@@ -68,14 +78,17 @@ nonisolated struct ExportScene: Sendable {
     }
 
     private(set) var parts: [Part] = []
-    /// Parents first. The first joint stays still and holds everything that no bone moves.
     private(set) var joints: [Joint] = []
+    private(set) var rigs: [Rig] = []
     private(set) var images: [Picture] = []
     private(set) var materials: [Material] = []
     private(set) var animations: [Animation] = []
 
     /// Positions in `images`.
     private var imageIndices: [UUID: Int] = [:]
+    private var clipNames = UniqueNames()
+
+    // These belong to the object that is being added.
     private var jointNames = UniqueNames()
     private var partNames = UniqueNames()
     /// Everything that a track has to move.
@@ -84,8 +97,31 @@ nonisolated struct ExportScene: Sendable {
     private var layerParts: [UUID: Int] = [:]
     /// The joint that stands for each layer that moves on top of its bones.
     private var layerJoints: [UUID: Int] = [:]
+    /// The part and the joint that stand for the object, and where it is.
+    private var node: Int?
+    private var root = 0
+    private var place = SIMD3<Float>.zero
 
-    init(_ source: Project, options: ExportOptions, rotation: ExportCurve.RotationStyle) throws {
+    init(_ project: Project, options: ExportOptions, rotation: ExportCurve.RotationStyle) throws {
+        let shown = project.objects.filter(\.hasVisibleTiles)
+        if shown.count == 1 {
+            // On its own, an object stands in the middle, no matter where it is in the scene.
+            addObject(of: project.isolating(shown[0].id), options: options, rotation: rotation)
+        } else {
+            var names = UniqueNames()
+            // Every engine finds animations by their names, and most characters can walk.
+            let sharesClips = options.includesAnimations && shown.count { !$0.clips.isEmpty } > 1
+            for object in shown {
+                let name = names.next(object.name, fallback: "Object")
+                addObject(of: project.focusing(on: object.id), node: name, clipPrefix: sharesClips ? "\(name) " : "", options: options, rotation: rotation)
+            }
+        }
+        guard parts.contains(where: { $0.mesh != nil }) else { throw ExportError.nothingVisible }
+        nameMaterials()
+    }
+
+    /// Adds the active object of a project. With a name, the object gets a part of its own that holds everything in it.
+    private mutating func addObject(of source: Project, node name: String? = nil, clipPrefix: String = "", options: ExportOptions, rotation: ExportCurve.RotationStyle) {
         var project = source
         if options.includesRig { project.addMissingWeights() }
         let known = Set(project.sheets.map(\.id))
@@ -95,11 +131,17 @@ nonisolated struct ExportScene: Sendable {
             let mesh = layer.mesh.extracting(layer.mesh.faces.indices.filter { known.contains(layer.mesh.faces[$0].sheet) })
             return mesh.isEmpty ? nil : (layer.id, skeleton.isEmpty ? mesh : mesh.takenApart())
         })
-        guard !meshes.isEmpty else { throw ExportError.nothingVisible }
+        guard !meshes.isEmpty else { return }
 
+        (jointNames, partNames, targets) = (UniqueNames(), UniqueNames(), [:])
+        place = project.activeObject.origin * options.scale
+        node = name.map { name in
+            parts.append(Part(name: name, origin: place))
+            return parts.count - 1
+        }
         let clips = options.includesAnimations ? project.clips : []
         let moving = Set(clips.flatMap(\.tracks).filter { !$0.keys.allSatisfy(\.pose.isRest) }.map(\.target))
-        let bones = addJoints(for: skeleton, scale: options.scale)
+        let first = joints.count, bones = addJoints(for: skeleton, scale: options.scale)
         project.layers.forEach { partNames.reserve($0.name) }
         for layer in project.layersParentsFirst {
             let isParent = project.followers(ofLayer: layer.id).contains { meshes[$0] != nil }
@@ -107,13 +149,13 @@ nonisolated struct ExportScene: Sendable {
             guard meshes[layer.id] != nil || isParent && (layer.isVisible || moving.contains(.layer(layer.id))) else { continue }
             add(layer, mesh: meshes[layer.id], in: project, isParent: isParent, moving: moving, skeleton: skeleton, bones: bones, scale: options.scale)
         }
-        nameMaterials()
-        addAnimations(clips, scale: options.scale, rotation: rotation)
+        if joints.count > first { rigs.append(Rig(name: name ?? joints[first].name, part: node, joints: first..<joints.count)) }
+        addAnimations(clips, prefix: clipPrefix, scale: options.scale, rotation: rotation)
     }
 
-    /// Where a joint sits inside its parent.
+    /// Where a joint sits inside its parent. The first joint of a rig is right where its object is.
     func offset(ofJoint index: Int) -> SIMD3<Float> {
-        joints[index].head - (joints[index].parent.map { joints[$0].head } ?? .zero)
+        joints[index].parent.map { joints[index].head - joints[$0].head } ?? .zero
     }
 
     /// Where a part sits inside its parent.
@@ -135,12 +177,13 @@ nonisolated struct ExportScene: Sendable {
         guard !skeleton.isEmpty else { return [:] }
         // Bones pick their names first, so that a bone called Root keeps its name.
         let names = skeleton.bones.map { jointNames.next($0.name, fallback: "Bone") }
-        joints.append(Joint(name: jointNames.next("Root", fallback: "Root"), parent: nil, head: .zero))
+        root = joints.count
+        joints.append(Joint(name: jointNames.next("Root", fallback: "Root"), parent: nil, head: place))
         var result: [Int: Int] = [:]
         for (bone, name) in zip(skeleton.bones, names) {
             result[bone.id] = joints.count
             targets[.bone(bone.id), default: []].append(.joint(joints.count))
-            joints.append(Joint(name: name, parent: bone.parent.flatMap { result[$0] } ?? 0, head: bone.head * scale))
+            joints.append(Joint(name: name, parent: bone.parent.flatMap { result[$0] } ?? root, head: bone.head * scale))
         }
         return result
     }
@@ -149,7 +192,7 @@ nonisolated struct ExportScene: Sendable {
     ///
     /// Files ignore the place of a skinned mesh in the scene, so a layer that moves on top of its bones needs this.
     private mutating func addJoints(for layers: [ModelLayer], used: Set<Int>, skeleton: Skeleton, scale: Float) -> (base: Int, bones: [Int: Int]) {
-        var base = 0
+        var base = root
         // The layers that this one follows, outermost first, and then the layer itself.
         for layer in layers {
             if let known = layerJoints[layer.id] {
@@ -208,16 +251,16 @@ nonisolated struct ExportScene: Sendable {
         let movers = ([layer.id] + ancestors).reversed().filter { moving.contains(.layer($0)) }
 
         // A node of its own that the layer and its followers hang from. Skinned layers only need it for others.
-        var node: Int?
+        var pivot: Int?
         if !isSkinned || isParent && !movers.isEmpty {
             let parent = ancestors.lazy.compactMap { [layerParts] in layerParts[$0] }.first
             // Models without layers that belong together keep the origin of the app.
             let hasPivot = parent != nil || isParent || layer.pivot != nil || moving.contains(.layer(layer.id))
             let name = partNames.next(isSkinned ? "\(layer.name) Pivot" : layer.name, fallback: "Layer", isReserved: !isSkinned)
-            node = parts.count
+            pivot = parts.count
             layerParts[layer.id] = parts.count
             targets[.layer(layer.id), default: []].append(.part(parts.count))
-            parts.append(Part(name: name, parent: parent, origin: hasPivot ? layer.pivotPoint * scale : .zero))
+            parts.append(Part(name: name, parent: parent ?? node, origin: hasPivot ? layer.pivotPoint * scale : place))
         }
         guard let mesh else { return }
         let normals = mesh.faces.indices.map { face in
@@ -228,16 +271,16 @@ nonisolated struct ExportScene: Sendable {
         let materials = addMaterials(for: mesh.faces, sheets: project.sheets)
         if isSkinned {
             let rig = movers.isEmpty
-                ? (base: 0, bones: bones)
+                ? (base: root, bones: bones)
                 : addJoints(for: movers.compactMap { id in project.layerIndex(id).map { project.layers[$0] } }, used: used, skeleton: skeleton, scale: scale)
-            placed.updateVertices(placed.vertices.indices) { $1.position *= scale }
+            placed.updateVertices(placed.vertices.indices) { [place] in $1.position = $1.position * scale - place }
             parts.append(Part(
-                name: partNames.next(layer.name, fallback: "Layer", isReserved: true), origin: .zero, mesh: placed, normals: normals, materials: materials,
-                influences: mesh.vertices.map { Self.influences(of: $0, bones: rig.bones, base: rig.base) }))
-        } else if let node {
-            let origin = parts[node].origin
+                name: partNames.next(layer.name, fallback: "Layer", isReserved: true), parent: node, origin: place, mesh: placed, normals: normals,
+                materials: materials, rig: rigs.count, influences: mesh.vertices.map { Self.influences(of: $0, bones: rig.bones, base: rig.base) }))
+        } else if let pivot {
+            let origin = parts[pivot].origin
             placed.updateVertices(placed.vertices.indices) { $1.position = $1.position * scale - origin }
-            (parts[node].mesh, parts[node].normals, parts[node].materials) = (placed, normals, materials)
+            (parts[pivot].mesh, parts[pivot].normals, parts[pivot].materials) = (placed, normals, materials)
         }
     }
 
@@ -315,11 +358,10 @@ nonisolated struct ExportScene: Sendable {
 
     // MARK: Animations
 
-    private mutating func addAnimations(_ clips: [Clip], scale: Float, rotation: ExportCurve.RotationStyle) {
-        var names = UniqueNames()
+    private mutating func addAnimations(_ clips: [Clip], prefix: String, scale: Float, rotation: ExportCurve.RotationStyle) {
         for clip in clips {
             var animation = Animation(
-                name: names.next(clip.name, fallback: "Clip"), framesPerSecond: Double(max(1, clip.framesPerSecond)),
+                name: "", framesPerSecond: Double(max(1, clip.framesPerSecond)),
                 frameCount: max(1, clip.frameCount), loops: clip.loops, channels: [])
             for track in clip.tracks {
                 for target in targets[track.target] ?? [] {
@@ -327,9 +369,16 @@ nonisolated struct ExportScene: Sendable {
                     animation.channels += curves.map { (target, $0.path, $0.curve) }
                 }
             }
-            if !animation.channels.isEmpty { animations.append(animation) }
+            guard !animation.channels.isEmpty else { continue }
+            animation.name = clipNames.next(prefix + clip.name, fallback: "Clip")
+            animations.append(animation)
         }
     }
+}
+
+nonisolated extension SceneObject {
+    /// Whether there is something of it to see, so that it belongs into a file.
+    var hasVisibleTiles: Bool { isVisible && layers.contains { $0.isVisible && !$0.mesh.isEmpty } }
 }
 
 private nonisolated extension Project {
