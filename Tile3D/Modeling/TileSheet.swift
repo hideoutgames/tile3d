@@ -6,6 +6,7 @@ import simd
 /// and can be dragged.
 struct TileSheet: UIViewRepresentable {
     let sheet: Sheet
+    let fit: SheetFit
     let area: PixelRect
     /// What the selected tiles of the model show. Nil while drawing.
     var texture: TextureArea?
@@ -33,23 +34,22 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
     private let shadowLayer = CAShapeLayer()
     private let lineLayer = CAShapeLayer()
     private let knobLayer = CAShapeLayer()
+    private let fade = CAGradientLayer()
     private let tapGesture = UITapGestureRecognizer()
     private let holdGesture = UILongPressGestureRecognizer()
     private let dragGesture = UIPanGestureRecognizer()
     private var shownSheet: UUID?
-    private var shownSize = CGSize.zero
+    private var shownFit: SheetFit?
     private var imageKey: [AnyHashable] = []
     private var fittedSize = CGSize.zero
     private var shownLines: Lines?
     private var start = CGPoint.zero
     private var grip: Grip?
-    /// Keeps the outline of tiles at the rim in view.
-    static let margin: CGFloat = 8
 
     /// Everything that the lines over the sheet depend on.
     private struct Lines: Equatable {
         var tileSize: Int
-        var size: CGSize
+        var fit: SheetFit
         var zoom: CGFloat
         var area: PixelRect
         var texture: TextureArea?
@@ -68,8 +68,10 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
         addSubview(content)
         content.backgroundColor = UIColor(patternImage: Checkerboard.image)
         imageLayer.magnificationFilter = .nearest
-        imageLayer.minificationFilter = .nearest
-        let still = Dictionary(uniqueKeysWithValues: ["contents", "bounds", "position", "path", "lineWidth", "hidden"].map { ($0, NSNull() as CAAction) })
+        imageLayer.minificationFilter = .linear
+        let still = Dictionary(uniqueKeysWithValues: ["contents", "bounds", "position", "path", "lineWidth", "hidden", "colors", "locations"].map {
+            ($0, NSNull() as CAAction)
+        })
         for layer in [imageLayer, gridLayer, shadowLayer, lineLayer, knobLayer] {
             layer.actions = still
             content.layer.addSublayer(layer)
@@ -83,6 +85,8 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
         gridLayer.strokeColor = UIColor.black.withAlphaComponent(0.28).cgColor
         shadowLayer.strokeColor = UIColor.black.withAlphaComponent(0.5).cgColor
         lineLayer.strokeColor = UIColor.white.cgColor
+        fade.actions = still
+        layer.mask = fade
         bouncesZoom = true
         contentInsetAdjustmentBehavior = .never
         panGestureRecognizer.allowedScrollTypesMask = .all
@@ -113,13 +117,13 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
 
     fileprivate func update() {
         guard let source else { return }
-        let sheet = source.sheet, size = CGSize(width: sheet.width, height: sheet.height)
+        let sheet = source.sheet
         if sheet.contentKey != imageKey {
             imageKey = sheet.contentKey
             imageLayer.contents = sheet.composite.cgImage
         }
-        if shownSheet != sheet.id || shownSize != size {
-            (shownSheet, shownSize, fittedSize) = (sheet.id, size, .zero)
+        if shownSheet != sheet.id || shownFit != source.fit {
+            (shownSheet, shownFit, fittedSize) = (sheet.id, source.fit, .zero)
             setNeedsLayout()
         }
         updateLines()
@@ -127,38 +131,57 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        guard let sheet = source?.sheet, bounds.width > 0, fittedSize != bounds.size else { return }
+        updateFade()
+        guard let sheet = source?.sheet, let fit = shownFit, bounds.width > 0, fittedSize != bounds.size else { return }
         fittedSize = bounds.size
         // Lift the old limits first, or the zoom would not really return to 1.
         minimumZoomScale = 0.01
         maximumZoomScale = 100
         zoomScale = 1
-        content.frame = CGRect(origin: .zero, size: shownSize)
+        content.frame = CGRect(origin: .zero, size: fit.pixels)
         for layer in [imageLayer, gridLayer, shadowLayer, lineLayer, knobLayer] { layer.frame = content.bounds }
-        contentSize = shownSize
-        let fit = min((bounds.width - Self.margin * 2) / shownSize.width, (bounds.height - Self.margin * 2) / shownSize.height)
-        // Large sheets open close enough for tiles to be easy to hit.
-        let comfortable = 30 / CGFloat(sheet.tileSize)
-        minimumZoomScale = fit
-        maximumZoomScale = max(fit * 1.5, 12, comfortable)
-        zoomScale = fit * CGFloat(sheet.tileSize) < 22 ? comfortable : fit
+        // Pixels that do not make up a whole tile stay out.
+        imageLayer.contentsRect = CGRect(
+            x: 0, y: 0, width: fit.pixels.width / CGFloat(sheet.width), height: fit.pixels.height / CGFloat(sheet.height))
+        contentSize = fit.pixels
+        minimumZoomScale = fit.scale
+        maximumZoomScale = max(fit.scale * 1.5, 12, comfortable)
+        zoomScale = fit.scale
         center()
+        contentOffset = CGPoint(x: -contentInset.left, y: -contentInset.top)
         updateLines()
-        reveal(animated: false)
+        reveal()
+        updateFade()
+        if overflows.vertical { flashScrollIndicators() }
     }
 
-    /// Scrolls to what matters: the outline while editing, or else the chosen tile.
-    private func reveal(animated: Bool) {
-        guard let source, overflows else { return }
-        let tile = CGFloat(source.sheet.tileSize)
-        let place = source.texture.map(frame) ?? CGRect(
-            x: CGFloat(source.area.x) * tile, y: CGFloat(source.area.y) * tile, width: CGFloat(source.area.width) * tile, height: CGFloat(source.area.height) * tile)
-        let target = place.insetBy(dx: -tile, dy: -tile).applying(CGAffineTransform(scaleX: zoomScale, y: zoomScale))
-        if !bounds.intersects(target.insetBy(dx: tile * zoomScale, dy: tile * zoomScale)) { scrollRectToVisible(target, animated: animated) }
+    /// The zoom at which a tile is easy to hit.
+    private var comfortable: CGFloat { 32 / CGFloat(max(source?.sheet.tileSize ?? 16, 1)) }
+
+    private var overflows: (horizontal: Bool, vertical: Bool) {
+        (contentSize.width > bounds.width - SheetFit.margin * 2 + 1, contentSize.height > bounds.height - SheetFit.margin * 2 + 1)
     }
 
-    private var overflows: Bool {
-        contentSize.width > bounds.width - Self.margin * 2 + 1 || contentSize.height > bounds.height - Self.margin * 2 + 1
+    /// Scrolls to what matters: the outline while editing, or else the chosen tile. Always ends on whole rows.
+    private func reveal() {
+        guard let source, overflows.vertical else { return }
+        let tile = CGFloat(source.sheet.tileSize), row = tile * zoomScale
+        let middle = source.texture.map { CGFloat($0.center.y) } ?? (CGFloat(source.area.y) + CGFloat(source.area.height) / 2) * tile
+        let shown = bounds.height - SheetFit.margin * 2
+        guard middle * zoomScale > shown - row / 2 else { return }
+        let top = ((middle * zoomScale - shown / 2) / row).rounded() * row
+        contentOffset.y = min(top, contentSize.height - shown) - contentInset.top
+    }
+
+    /// Rows that go on above or below fade out.
+    private func updateFade() {
+        fade.frame = bounds
+        let length = NSNumber(value: min(28 / max(bounds.height, 1), 0.4)), rest = NSNumber(value: 1 - min(28 / max(bounds.height, 1), 0.4))
+        let hasMoreAbove = contentOffset.y > -contentInset.top + 2
+        let hasMoreBelow = contentOffset.y + bounds.height < contentSize.height + contentInset.bottom - 2
+        let solid = UIColor.black.cgColor, faint = UIColor.black.withAlphaComponent(0.1).cgColor
+        fade.colors = [hasMoreAbove ? faint : solid, solid, solid, hasMoreBelow ? faint : solid]
+        fade.locations = [0, length, rest, 1]
     }
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { content }
@@ -168,8 +191,15 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
         updateLines()
     }
 
+    /// Close to the size where everything fits, that is what was meant.
+    func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) {
+        guard let fit = shownFit, scale > fit.scale, scale < fit.scale * 1.2 else { return }
+        setZoomScale(fit.scale, animated: true)
+    }
+
     private func center() {
-        let x = max(Self.margin, (bounds.width - contentSize.width) / 2), y = max(Self.margin, (bounds.height - contentSize.height) / 2)
+        let margin = SheetFit.margin
+        let x = max(margin, (bounds.width - contentSize.width) / 2), y = max(margin, (bounds.height - contentSize.height) / 2)
         contentInset = UIEdgeInsets(top: y, left: x, bottom: y, right: x)
     }
 
@@ -178,21 +208,24 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
     }
 
     private func updateLines() {
-        guard let source else { return }
+        guard let source, let fit = shownFit else { return }
         // This is asked for after every change of the model, and most of those change nothing here.
         let next = Lines(
-            tileSize: source.sheet.tileSize, size: shownSize, zoom: zoomScale, area: source.area, texture: source.texture, outlines: source.outlines)
+            tileSize: source.sheet.tileSize, fit: fit, zoom: zoomScale, area: source.area, texture: source.texture, outlines: source.outlines)
         guard next != shownLines else { return }
         shownLines = next
         let sheet = source.sheet, point = 1 / max(zoomScale, 0.001), tile = CGFloat(sheet.tileSize)
         let grid = UIBezierPath()
-        for column in 0..<sheet.columns where column > 0 {
-            grid.move(to: CGPoint(x: CGFloat(column) * tile, y: 0))
-            grid.addLine(to: CGPoint(x: CGFloat(column) * tile, y: CGFloat(sheet.height)))
-        }
-        for row in 0..<sheet.rows where row > 0 {
-            grid.move(to: CGPoint(x: 0, y: CGFloat(row) * tile))
-            grid.addLine(to: CGPoint(x: CGFloat(sheet.width), y: CGFloat(row) * tile))
+        // Between very small tiles, lines would be all there is to see.
+        if tile * zoomScale > 10 {
+            for column in 0..<sheet.columns where column > 0 {
+                grid.move(to: CGPoint(x: CGFloat(column) * tile, y: 0))
+                grid.addLine(to: CGPoint(x: CGFloat(column) * tile, y: fit.pixels.height))
+            }
+            for row in 0..<sheet.rows where row > 0 {
+                grid.move(to: CGPoint(x: 0, y: CGFloat(row) * tile))
+                grid.addLine(to: CGPoint(x: fit.pixels.width, y: CGFloat(row) * tile))
+            }
         }
         gridLayer.path = grid.cgPath
         gridLayer.lineWidth = 0.5 * point
@@ -242,7 +275,13 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
     }
 
     @objc private func tap() {
-        guard let source, let cell = cell(at: tapGesture.location(in: content)) else { return }
+        let place = tapGesture.location(in: content)
+        guard let source, let cell = cell(at: place) else { return }
+        // Nobody can hit tiles that are this small, so the first tap comes closer.
+        if CGFloat(source.sheet.tileSize) * zoomScale < 13 {
+            let size = CGSize(width: bounds.width / comfortable, height: bounds.height / comfortable)
+            return zoom(to: CGRect(x: place.x - size.width / 2, y: place.y - size.height / 2, width: size.width, height: size.height), animated: true)
+        }
         source.pick(PixelRect(from: cell, to: cell))
         source.endPicking()
     }
@@ -323,8 +362,9 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
     override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
         guard recognizer === dragGesture else { return super.gestureRecognizerShouldBegin(recognizer) }
         let moved = dragGesture.translation(in: content), place = dragGesture.location(in: content)
-        // On a sheet that scrolls, only the outline can be dragged right away.
-        return !overflows || grip(at: CGPoint(x: place.x - moved.x, y: place.y - moved.y)) != nil
+        if grip(at: CGPoint(x: place.x - moved.x, y: place.y - moved.y)) != nil { return true }
+        // Where the sheet can scroll, a drag scrolls. In all other directions it chooses several tiles.
+        return abs(moved.x) > abs(moved.y) ? !overflows.horizontal : !overflows.vertical
     }
 
     func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {

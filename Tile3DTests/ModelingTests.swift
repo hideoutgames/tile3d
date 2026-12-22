@@ -107,7 +107,10 @@ import UIKit
     @Test func aWallStandsWhereTheFloorIsTouched() {
         modeling.tool = .draw(.rectangle)
         drag(SIMD3(0.5, 0, 2.5), SIMD3(3.5, 0, 0.5))
+        modeling.drawingPlane.lastPlace = nil
+        editor.camera.target.z = 0.2
         modeling.choose(.front)
+        #expect(modeling.plane.height == 0)
         tap(SIMD3(1.5, 0, 1.9))
         #expect(mesh.faces { center, normal in simd_distance(center, SIMD3(1.5, 0.5, 2)) < 1e-3 && abs(normal.z) > 0.9 }.count == 1)
         // The next row goes on top of it.
