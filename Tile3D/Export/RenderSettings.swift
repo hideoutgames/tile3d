@@ -81,6 +81,48 @@ nonisolated enum BackgroundKind: String, CaseIterable, Identifiable, Codable, Se
     }
 }
 
+/// The views that 2D games show their sprites in. None of them has any perspective.
+enum SpriteView: CaseIterable, Identifiable {
+    case side, threeQuarter, isometric, top
+
+    var id: Self { self }
+
+    var title: LocalizedStringResource {
+        switch self {
+        case .side: "Side"
+        case .threeQuarter: "Three Quarter"
+        case .isometric: "Isometric"
+        case .top: "Top Down"
+        }
+    }
+
+    private var pitch: Float {
+        switch self {
+        case .side: 0
+        case .threeQuarter: .pi / 4
+        // Slanted lines go two pixels across for every pixel up.
+        case .isometric: .pi / 6
+        case .top: .pi / 2 - 0.001
+        }
+    }
+
+    /// The horizontal angle closest to another one, straight on or across a corner.
+    private func yaw(near yaw: Float) -> Float {
+        let quarter = Float.pi / 2, corner = self == .isometric ? quarter / 2 : 0
+        return ((yaw - corner) / quarter).rounded() * quarter + corner
+    }
+
+    func apply(to camera: inout OrbitCamera) {
+        camera.isOrthographic = true
+        camera.pitch = pitch
+        camera.yaw = yaw(near: camera.yaw)
+    }
+
+    func matches(_ camera: OrbitCamera) -> Bool {
+        camera.isOrthographic && abs(camera.pitch - pitch) < 0.002 && abs(camera.yaw - yaw(near: camera.yaw)) < 0.002
+    }
+}
+
 /// How renders look and how large they are. The same for every project, so that a series of pictures matches.
 nonisolated struct RenderSettings: Codable, Equatable, Sendable {
     var isLit = true
@@ -121,16 +163,6 @@ nonisolated struct RenderSettings: Codable, Equatable, Sendable {
     static let directionCounts = [1, 4, 8, 16]
     static let frameCounts = [1, 2, 4, 6, 8, 12, 16, 24]
     static let spriteSides = [16, 24, 32, 48, 64, 96, 128, 256, 512]
-
-    // MARK: Storage
-
-    private static let key = "export.render"
-
-    static var saved: RenderSettings {
-        UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(RenderSettings.self, from: $0) } ?? RenderSettings()
-    }
-
-    func save() { UserDefaults.standard.set(try? JSONEncoder().encode(self), forKey: Self.key) }
 }
 
 // MARK: Models

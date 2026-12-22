@@ -83,6 +83,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
         sampleCount = Renderer.sampleCount
         colorPixelFormat = Renderer.colorFormat
         depthStencilPixelFormat = Renderer.depthFormat
+        depthStencilStorageMode = .memoryless
         (layer as? CAMetalLayer)?.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         isMultipleTouchEnabled = true
         isAccessibilityElement = true

@@ -39,9 +39,10 @@ struct ExportView: View {
         } swatch: {
             Image(systemName: "square.and.arrow.up").font(.system(size: 18, weight: .medium)).padding(.bottom, 2)
         }
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { export.panelSize = $0 }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { export.panelArea = $0 }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
         .onAppear { export.prepare() }
+        .onDisappear { export.cancel() }
         .alert("Could Not Export", isPresented: Binding { export.errorMessage != nil } set: { if !$0 { export.errorMessage = nil } }) {
         } message: {
             Text(export.errorMessage ?? "")
@@ -157,6 +158,8 @@ private struct RenderOptions: View {
     @Bindable var export: ExportController
     @State private var aspect = Aspect.light
 
+    private var plan: RenderPlan { export.plan }
+
     private enum Aspect: CaseIterable {
         case light, pixels, outline, background
 
@@ -231,7 +234,7 @@ private struct RenderOptions: View {
         case .light: export.render.isLit
         case .pixels: export.render.isPixelated
         case .outline: export.render.hasOutline
-        case .background: export.backgroundKind != .none
+        case .background: plan.backgroundKind != .none
         }
     }
 
@@ -278,13 +281,13 @@ private struct RenderOptions: View {
     }
 
     @ViewBuilder private var background: some View {
-        Picker("Background", selection: $export.backgroundKind.animation(.snappy(duration: 0.2))) {
-            ForEach(export.backgroundKinds) { Text($0.title).tag($0) }
+        Picker("Background", selection: Binding { plan.backgroundKind } set: { export.render.background = $0 }.animation(.snappy(duration: 0.2))) {
+            ForEach(plan.backgroundKinds) { Text($0.title).tag($0) }
         }
         .pickerStyle(.segmented)
         .padding(.top, 10)
         HStack(spacing: 10) {
-            switch export.backgroundKind {
+            switch plan.backgroundKind {
             case .none: EmptyView()
             case .color:
                 ForEach(Self.plainColors, id: \.self) { color in
@@ -313,8 +316,8 @@ private struct RenderOptions: View {
 
     @ViewBuilder private var pictureRows: some View {
         if !export.clips.isEmpty {
-            OptionRow("Pose", isLast: export.clip != nil) { clipPicker("Pose") }
-            if let clip = export.clip {
+            OptionRow("Pose", isLast: plan.clip != nil) { clipPicker("Pose") }
+            if let clip = plan.clip {
                 Slider(value: $export.clipFrame, in: 0...Double(max(clip.frameCount, 1))) { Text("Frame") }
                     .frame(height: 40)
                     .overlay(alignment: .bottom) { Divider() }
@@ -331,13 +334,13 @@ private struct RenderOptions: View {
             OptionRow("Clip") { clipPicker("Clip") }
         }
         OptionRow("Turntable") {
-            if export.clip == nil || export.turnsClip {
+            if plan.clip == nil || export.turnsClip {
                 Picker("Length", selection: $export.render.turnSeconds) {
                     ForEach(RenderSettings.turnLengths, id: \.self) { Text(Duration.seconds($0), format: .units(allowed: [.seconds], width: .narrow)).tag($0) }
                 }
                 .fixedSize()
             }
-            if export.clip != nil { Toggle("Turntable", isOn: $export.turnsClip.animation(.snappy(duration: 0.2))) }
+            if plan.clip != nil { Toggle("Turntable", isOn: $export.turnsClip.animation(.snappy(duration: 0.2))) }
         }
         OptionRow("Format") {
             Picker("Format", selection: $export.render.videoFormat.animation(.snappy(duration: 0.2))) {
@@ -357,6 +360,13 @@ private struct RenderOptions: View {
     }
 
     @ViewBuilder private var spriteRows: some View {
+        OptionRow("View") {
+            Picker("View", selection: $export.spriteView) {
+                if export.spriteView == nil { Text("Custom").tag(SpriteView?.none) }
+                ForEach(SpriteView.allCases) { Text($0.title).tag(Optional($0)) }
+            }
+            .fixedSize()
+        }
         OptionRow("Directions") {
             Picker("Directions", selection: $export.render.directions) {
                 ForEach(RenderSettings.directionCounts, id: \.self) { Text($0, format: .number).tag($0) }
@@ -366,7 +376,7 @@ private struct RenderOptions: View {
         if !export.clips.isEmpty {
             OptionRow("Frames") {
                 clipPicker("Clip")
-                if export.clip != nil {
+                if plan.clip != nil {
                     Picker("Frames", selection: $export.render.spriteFrames) {
                         ForEach(RenderSettings.frameCounts, id: \.self) { Text($0, format: .number).tag($0) }
                     }
@@ -374,14 +384,11 @@ private struct RenderOptions: View {
                 }
             }
         }
-        OptionRow("Sprite") {
-            Picker("Sprite", selection: $export.render.spriteSide) {
+        OptionRow("Size", isLast: true) {
+            Picker("Size", selection: $export.render.spriteSide) {
                 ForEach(RenderSettings.spriteSides, id: \.self) { Text(PixelSize(width: $0, height: $0).title).tag($0) }
             }
             .fixedSize()
-        }
-        OptionRow("Sheet", isLast: true) {
-            Text(export.outputSize.title).monospacedDigit().foregroundStyle(.secondary)
         }
     }
 
@@ -407,11 +414,11 @@ private struct RenderOptions: View {
             }
         } label: {
             HStack(spacing: 5) {
-                // Hard pixels only fit a whole number of times, so the result can be a little smaller than what was chosen.
-                Text(export.outputSize.title).monospacedDigit().foregroundStyle(Color.primary)
+                Text(plan.size.title).monospacedDigit().foregroundStyle(Color.primary)
                 Image(systemName: "chevron.up.chevron.down").font(.footnote.weight(.medium)).foregroundStyle(.tint)
             }
         }
+        .menuOrder(.fixed)
         .buttonStyle(.plain)
         .fixedSize()
         .padding(.trailing, 14)

@@ -377,8 +377,8 @@ struct LookPictures {
     @Test func renders() async throws {
         let size = CGSize(width: 1210, height: 834), area = CGRect(x: 60, y: 110, width: 660, height: 660)
         func save(_ project: Project, _ name: String, kind: ExportKind = .picture, dark: Bool = false, _ change: (inout RenderSettings) -> Void) async throws {
-            let editor = Editor(document: ProjectDocument(project: project)), saved = RenderSettings.saved
-            defer { saved.save() }
+            let editor = Editor(document: ProjectDocument(project: project)), saved = editor.export.render
+            defer { editor.export.render = saved }
             editor.mode = .export
             editor.export.render = RenderSettings()
             change(&editor.export.render)
@@ -419,12 +419,29 @@ struct LookPictures {
             try Look.save(Look.canvas(frame), "grid-\(name)")
         }
         frame.camera = Look.camera(Look.castle())
+        frame.showsVerticalGrid = true
+        try Look.save(Look.canvas(frame), "grid-walls")
+        frame.showsVerticalGrid = false
         frame.camera.isOrthographic = true
         try Look.save(Look.canvas(frame), "grid-orthographic")
         frame.camera.pitch = 0.05
+        try Look.save(Look.canvas(frame), "grid-orthographic-flat")
+        frame.camera = Look.camera(Look.castle(), pitch: 0.2)
         frame.plane.orientation = .front
+        frame.plane.origin = SIMD3(0, 0, 3)
         frame.plane.update(for: frame.camera)
         try Look.save(Look.canvas(frame), "grid-front")
+        frame.plane.orientation = .floor
+        frame.plane.origin = SIMD3(0, 2, 0)
+        frame.plane.update(for: frame.camera)
+        try Look.save(Look.canvas(frame), "grid-raised")
+        frame = Look.frame(.starter(), OrbitCamera())
+        frame.overlay.showsGrid = true
+        for step in 0..<3 {
+            frame.camera.yaw = 0.6 + Float(step) * 0.5
+            frame.camera.target.x = Float(step) * 2
+            try Look.save(Look.canvas(frame), "grid-turn-\(step)")
+        }
     }
 
     @Test func speed() throws {
@@ -437,6 +454,15 @@ struct LookPictures {
             ("turning", { $0.camera.yaw += 0.03 }), ("still", { _ in }),
             ("without light", { $0.isLit = false; $0.camera.yaw += 0.03 }),
             ("close", { $0.isLit = true; $0.camera.yaw += 0.03; $0.camera.distance = 14 }),
+            ("posing", { $0.layerTransforms[$0.project.layers[0].id] = simd_float4x4(translation: SIMD3(0, $0.camera.yaw, 0)); $0.camera.yaw += 0.03 }),
+            ("framed", {
+                $0.camera.yaw += 0.03
+                $0.picture = FramedPicture(area: CGRect(x: 40, y: 80, width: 740, height: 740), style: PictureStyle(background: .color(.white), outline: .init(color: .black, width: 0.006)))
+            }),
+            ("framed pixels", {
+                $0.camera.yaw += 0.03
+                $0.picture = FramedPicture(area: CGRect(x: 40, y: 80, width: 740, height: 740), style: PictureStyle(outline: .init(color: .black, width: 0.006), isPixelated: true), pixelSize: (256, 256))
+            }),
             ("editing", { $0.project.layers[0].mesh.update(face: 5) { $0.setTint(.black, at: 0) } })
         ] as [(String, (inout SceneFrame) -> Void)] {
             var gpu: [Double] = [], cpu: [Double] = []

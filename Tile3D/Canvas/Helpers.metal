@@ -164,26 +164,36 @@ fragment float4 pointFragment(PointVaryings in [[stage_in]]) {
     return out;
 }
 
-// MARK: Work plane grid
+// MARK: Grids
 
 struct GridUniforms {
     float4 origin;
     float4 right;
     float4 up;
+    /// The middle of the area that can be seen. The lines themselves never move.
     float4 center;
+    /// Where the viewer is, or a place on the grid when there is no perspective.
+    float4 viewer;
     float4 lineColor;
+    /// Clear where a grid has no axes.
     float4 rightColor;
     float4 upColor;
     float extent;
+    /// The distance from the viewer at which little is left to see, like in fog.
+    float fog;
+    /// How long the axes are.
+    float axisLength;
     /// Lines per unit for tiles and for the snapping steps in between. Zero hides the steps.
     float tilesPerUnit;
     float stepsPerUnit;
+    /// 1 to leave out everything below the origin.
+    float isWall;
 };
 
 struct GridVaryings {
     float4 position [[position]];
+    float3 place;
     float2 cell;
-    float2 fromCenter;
 };
 
 vertex GridVaryings gridVertex(uint id [[vertex_id]],
@@ -191,13 +201,12 @@ vertex GridVaryings gridVertex(uint id [[vertex_id]],
                                constant Uniforms &uniforms [[buffer(1)]]) {
     constexpr float2 corners[6] = { {-1, -1}, {1, -1}, {-1, 1}, {1, -1}, {1, 1}, {-1, 1} };
     float2 offset = corners[id] * grid.extent;
-    float3 world = grid.center.xyz + grid.right.xyz * offset.x + grid.up.xyz * offset.y;
-    float3 local = world - grid.origin.xyz;
     GridVaryings out;
-    out.position = uniforms.viewProjection * float4(world, 1);
+    out.place = grid.center.xyz + grid.right.xyz * offset.x + grid.up.xyz * offset.y;
+    out.position = uniforms.viewProjection * float4(out.place, 1);
     out.position.z += 0.002 * uniforms.depthUnit;
+    float3 local = out.place - grid.origin.xyz;
     out.cell = float2(dot(local, grid.right.xyz), dot(local, grid.up.xyz));
-    out.fromCenter = corners[id];
     return out;
 }
 
@@ -212,6 +221,7 @@ fragment float4 gridFragment(GridVaryings in [[stage_in]],
                              constant GridUniforms &grid [[buffer(0)]],
                              constant Uniforms &uniforms [[buffer(1)]]) {
     float2 across = dfdx(in.cell), down = dfdy(in.cell);
+    if (grid.isWall > 0 && in.cell.y < 0) discard_fragment();
     float2 change = max(sqrt(across * across + down * down), 1e-6);
     float scale = uniforms.lineScale;
     float tiles = grid.tilesPerUnit;
@@ -224,12 +234,13 @@ fragment float4 gridFragment(GridVaryings in [[stage_in]],
     float4 color = float4(grid.lineColor.rgb, grid.lineColor.a * lines);
 
     // The axes show where the middle is, and leave the rest to the grid.
-    float2 axis = saturate(scale * 0.5 + 0.5 - abs(in.cell) / change) * exp(-in.cell.yx * in.cell.yx / (grid.extent * grid.extent * 0.05));
-    if (axis.y > 0) color = mix(color, grid.rightColor, axis.y);
-    if (axis.x > 0) color = mix(color, grid.upColor, axis.x);
+    float2 length = in.cell.yx / grid.axisLength;
+    float2 axis = saturate(scale * 0.5 + 0.5 - abs(in.cell) / change) * exp(-length * length);
+    if (grid.rightColor.a > 0) color = mix(color, grid.rightColor, axis.y);
+    if (grid.upColor.a > 0) color = mix(color, grid.upColor, axis.x);
 
-    float fade = 1 - smoothstep(0.1, 0.9, length(in.fromCenter));
-    color.a *= fade * fade;
+    float far = distance(in.place, grid.viewer.xyz) / grid.fog;
+    color.a *= exp(-far * far);
     if (color.a <= 0.002) discard_fragment();
     return float4(color.rgb, 1) * color.a;
 }

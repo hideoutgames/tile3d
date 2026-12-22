@@ -239,6 +239,17 @@ struct RenderTests {
         #expect(editor.camera == composed)
     }
 
+    @Test(arguments: SpriteView.allCases) func spriteViewsAreFound(view: SpriteView) async throws {
+        let editor = makeEditor(Look.castle())
+        editor.export.kind = .sprites
+        editor.export.place(area, in: size)
+        #expect(editor.export.spriteView == nil)
+        editor.export.spriteView = view
+        try await Task.sleep(for: .milliseconds(450))
+        #expect(editor.export.spriteView == view)
+        #expect(editor.export.isFitted)
+    }
+
     @Test(arguments: [false, true]) func fittingFillsTheFrame(isOrthographic: Bool) {
         for (low, high) in [(SIMD3<Float>(-4, 0, -1), SIMD3<Float>(4, 1, 1)), (SIMD3(2, 0, 2), SIMD3(3, 9, 3)), (SIMD3(0, 0, 0), SIMD3(0.2, 0.2, 0.2))] {
             var camera = OrbitCamera()

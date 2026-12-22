@@ -226,7 +226,7 @@ extension Renderer {
         area = area.rounded(.toNearestOrAwayFromZero)
         encoder.setScissorRect(MTLScissorRect(x: Int(area.x), y: Int(area.y), width: Int(area.z), height: Int(area.w)))
         encoder.setDepthStencilState(pipelines.depthOff)
-        var cells = [colors.background, simd_mix(colors.background, colors.sky, SIMD4(repeating: 0.6))]
+        var cells = [colors.empty.0, colors.empty.1]
         var pattern = SIMD4<Float>(area.x, area.y, 12 * scale, 0)
         encoder.setRenderPipelineState(pipelines.canvasChecker)
         encoder.setFragmentBytes(&cells, length: MemoryLayout<SIMD4<Float>>.stride * 2, index: 0)

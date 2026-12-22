@@ -58,6 +58,7 @@ nonisolated struct SceneLight: Equatable, Sendable {
 struct SceneFrame {
     var project: Project
     var camera: OrbitCamera
+    /// The plane that tiles are drawn on. Its grid shows in addition to the floor when it is another one.
     var plane: WorkPlane
     var overlay = SceneOverlay()
     /// Shows every color exactly as it was painted when off.
@@ -74,11 +75,18 @@ struct SceneFrame {
     var edgeOpacity: Float = 0
     var tileLength: Float = 1
     var snapStep: Float = 0
+    /// Adds grids that stand on the floor, from the front and from the side.
+    var showsVerticalGrid = false
     /// Draws only a part of the view.
     var window: SceneWindow?
     /// Shows a finished picture in a part of the canvas.
     var picture: FramedPicture?
     var colors: CanvasColors
+}
+
+extension WorkPlane {
+    /// Whether this is the floor that every grid starts from.
+    var isFloor: Bool { orientation != .surface && axis == .floor && abs(origin.y) < 1e-4 }
 }
 
 extension SceneFrame {

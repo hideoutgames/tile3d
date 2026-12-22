@@ -155,8 +155,13 @@ final class Editor {
     }
 
     func sceneFrame(camera: OrbitCamera, colors: CanvasColors, size: CGSize, isPreview: Bool) -> SceneFrame {
-        var frame = SceneFrame(project: project, camera: camera, plane: modeling.plane, isLit: CanvasSettings.shared.isLit, colors: colors)
-        frame.light.castsShadows = CanvasSettings.shared.showsShadows
+        let settings = CanvasSettings.shared
+        var frame = SceneFrame(
+            project: project, camera: camera, plane: mode == .model ? modeling.plane : WorkPlane(), isLit: settings.isLit, colors: colors)
+        frame.light.castsShadows = settings.showsShadows
+        frame.tileLength = activeSheet.map(project.tileLength) ?? 1
+        frame.overlay.showsGrid = settings.showsGrid && !isPreview
+        frame.showsVerticalGrid = settings.showsVerticalGrid
         if !isPreview { canvasController?.decorate(&frame, size: size) }
         return frame
     }
@@ -208,6 +213,8 @@ final class CanvasSettings {
     var showsShadows = CanvasSettings.stored("canvas.shadows", true) { didSet { store("canvas.shadows", showsShadows) } }
     var showsEdges = CanvasSettings.stored("canvas.edges", true) { didSet { store("canvas.edges", showsEdges) } }
     var showsGrid = CanvasSettings.stored("canvas.grid", true) { didSet { store("canvas.grid", showsGrid) } }
+    /// Grids that stand on the floor, in addition to the floor itself.
+    var showsVerticalGrid = CanvasSettings.stored("canvas.verticalGrid", false) { didSet { store("canvas.verticalGrid", showsVerticalGrid) } }
     var showsJoystick = CanvasSettings.stored("canvas.joystick", false) { didSet { store("canvas.joystick", showsJoystick) } }
     /// Snapping distance in sheet pixels. Zero turns snapping off.
     var snapPixels = CanvasSettings.stored("canvas.snap", 1) { didSet { store("canvas.snap", snapPixels) } }

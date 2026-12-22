@@ -91,6 +91,8 @@ nonisolated struct CanvasColors: Sendable {
     var ground: SIMD4<Float>
     /// What shadows on the ground are made of. The alpha sets how deep they are.
     var shadow: SIMD4<Float>
+    /// Stands for places that stay empty in a picture, in turn.
+    var empty: (SIMD4<Float>, SIMD4<Float>)
     var grid: SIMD4<Float>
     var label: SIMD4<Float>
     var red: SIMD4<Float>
@@ -105,7 +107,8 @@ nonisolated struct CanvasColors: Sendable {
         sky = isDark ? SIMD4(0.085, 0.09, 0.105, 1) : SIMD4(0.85, 0.865, 0.89, 1)
         ground = isDark ? SIMD4(0.095, 0.1, 0.11, 1) : SIMD4(0.845, 0.85, 0.865, 1)
         shadow = isDark ? SIMD4(0, 0, 0.01, 1.5) : SIMD4(0.05, 0.07, 0.16, 1)
-        grid = UIColor.label.components(traits).opacity(isDark ? 0.22 : 0.26)
+        empty = isDark ? (SIMD4(0.34, 0.34, 0.35, 1), SIMD4(0.29, 0.29, 0.3, 1)) : (SIMD4(0.96, 0.96, 0.965, 1), SIMD4(0.9, 0.9, 0.915, 1))
+        grid = UIColor.label.components(traits).opacity(isDark ? 0.24 : 0.30)
         label = UIColor.label.components(traits)
         red = UIColor.systemRed.components(traits)
         green = UIColor.systemGreen.components(traits)

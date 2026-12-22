@@ -33,12 +33,16 @@ private nonisolated struct GridUniforms {
     var right: SIMD4<Float>
     var up: SIMD4<Float>
     var center: SIMD4<Float>
+    var viewer: SIMD4<Float>
     var lineColor: SIMD4<Float>
-    var rightColor: SIMD4<Float>
-    var upColor: SIMD4<Float>
+    var rightColor = SIMD4<Float>.zero
+    var upColor = SIMD4<Float>.zero
     var extent: Float
+    var fog: Float
+    var axisLength: Float
     var tilesPerUnit: Float
-    var stepsPerUnit: Float
+    var stepsPerUnit: Float = 0
+    var isWall: Float = 0
 }
 
 private nonisolated struct BackdropUniforms {
@@ -144,7 +148,7 @@ final class Renderer {
             var uniforms = MeshUniforms(transform: frame.layerTransforms[layer.id] ?? .identity, weightJoint: weightJoint)
             uniforms.hasJoints = mesh.hasJoints ? 1 : 0
             // Where two layers have the same surface, the upper one shows.
-            uniforms.depthBias = Float(index) * 0.0003
+            uniforms.depthBias = Float(index) / Float(project.layers.count) * 0.0015
             if let focused = frame.focusedLayer, focused != layer.id { uniforms.opacity = 0.35 }
             if frame.edgeOpacity > 0 { uniforms.edgeColor = frame.colors.label.opacity(frame.edgeOpacity) }
             bounds.add(mesh.bounds(moved: uniforms.transform, joints: joints))
@@ -247,7 +251,7 @@ final class Renderer {
         for part in scene.parts { drawSolid(part, scene, lineScale: lineScale, on: encoder) }
         encoder.setDepthStencilState(pipelines.depthRead)
         if scene.showsGround, !isPicture { drawGround(frame.colors, on: encoder) }
-        if frame.overlay.showsGrid { drawGrid(frame, on: encoder) }
+        if frame.overlay.showsGrid { drawGrids(frame, on: encoder) }
         drawGlass(scene, lineScale: lineScale, on: encoder)
         drawPreview(scene, lineScale: lineScale, on: encoder)
 
@@ -410,7 +414,7 @@ final class Renderer {
         let frame = scene.frame, colors = frame.colors
         var backdrop = BackdropUniforms(
             sky: colors.sky, horizon: colors.background, ground: colors.ground,
-            pool: SIMD4(frame.camera.target.x, 0, frame.camera.target.z, frame.camera.visibleLength))
+            pool: SIMD4(0, 0, 0, frame.camera.visibleLength))
         encoder.setRenderPipelineState(pipelines.backdrop)
         encoder.setFragmentBytes(&backdrop, length: MemoryLayout<BackdropUniforms>.stride, index: 2)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
@@ -435,27 +439,43 @@ final class Renderer {
         encoder.setFragmentTextures([scene.occlusion.openness, scene.occlusion.depth, scene.occlusion.normals, shadows.contact], range: 2..<6)
     }
 
-    private func drawGrid(_ frame: SceneFrame, on encoder: MTLRenderCommandEncoder) {
-        let plane = frame.plane
-        let axes = plane.axes(facing: frame.camera)
-        let normal = plane.normal
-        let center = frame.camera.target - normal * dot(frame.camera.target - plane.origin, normal)
-        func color(_ direction: SIMD3<Float>) -> SIMD4<Float> {
-            let size = simd_abs(direction)
-            guard size.max() > 0.99 else { return frame.colors.accent.opacity(0.5) }
-            return frame.colors.axis(size.x > 0.9 ? 0 : size.y > 0.9 ? 1 : 2).opacity(0.5)
-        }
-        // Axis lines run through the world origin, moved onto the plane.
-        let anchor = plane.orientation == .surface ? plane.origin : normal * dot(plane.origin, normal)
-        var grid = GridUniforms(
-            origin: SIMD4(anchor, 1), right: SIMD4(axes.right, 0), up: SIMD4(axes.up, 0), center: SIMD4(center, 1),
-            lineColor: frame.colors.grid, rightColor: color(axes.right), upColor: color(axes.up),
-            extent: max(frame.camera.distance * 2.2, 8),
-            tilesPerUnit: 1 / max(frame.tileLength, 0.01), stepsPerUnit: frame.snapStep > 0 ? 1 / frame.snapStep : 0)
+    /// The floor is always there and never moves. Walls and the plane that tiles are drawn on come on top.
+    private func drawGrids(_ frame: SceneFrame, on encoder: MTLRenderCommandEncoder) {
+        let camera = frame.camera, colors = frame.colors, plane = frame.plane
+        let isOnFloor = plane.isFloor, steps = frame.snapStep > 0 ? 1 / frame.snapStep : 0
         encoder.setRenderPipelineState(pipelines.grid)
-        encoder.setVertexBytes(&grid, length: MemoryLayout<GridUniforms>.stride, index: 0)
-        encoder.setFragmentBytes(&grid, length: MemoryLayout<GridUniforms>.stride, index: 0)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
+
+        func draw(origin: SIMD3<Float>, right: SIMD3<Float>, up: SIMD3<Float>, color: SIMD4<Float>, _ change: (inout GridUniforms) -> Void = { _ in }) {
+            let normal = cross(right, up), viewer = camera.isOrthographic ? camera.target : camera.position
+            let center = viewer - normal * dot(viewer - origin, normal)
+            // Without perspective nothing is far away, so only the edge of a very wide area fades.
+            let fog = camera.isOrthographic ? camera.visibleLength * 4 : camera.distance * 2
+            var grid = GridUniforms(
+                origin: SIMD4(origin, 1), right: SIMD4(right, 0), up: SIMD4(up, 0), center: SIMD4(center, 1),
+                viewer: SIMD4(camera.isOrthographic ? center : viewer, 1), lineColor: color,
+                extent: fog * 2.4, fog: fog, axisLength: camera.visibleLength, tilesPerUnit: 1 / max(frame.tileLength, 0.01))
+            change(&grid)
+            encoder.setVertexBytes(&grid, length: MemoryLayout<GridUniforms>.stride, index: 0)
+            encoder.setFragmentBytes(&grid, length: MemoryLayout<GridUniforms>.stride, index: 0)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
+        }
+
+        draw(origin: .zero, right: .right, up: -.forward, color: colors.grid) {
+            $0.rightColor = colors.axis(0).opacity(0.5)
+            $0.upColor = colors.axis(2).opacity(0.5)
+            if isOnFloor { $0.stepsPerUnit = steps }
+        }
+        if frame.showsVerticalGrid {
+            for right in [SIMD3<Float>.right, .forward] {
+                draw(origin: .zero, right: right, up: .up, color: colors.grid.opacity(0.5)) { $0.isWall = 1 }
+            }
+        }
+        if !isOnFloor {
+            let axes = plane.axes(facing: camera), normal = plane.normal
+            // Lines of planes that follow the axes meet those of the floor.
+            let origin = plane.orientation == .surface ? plane.origin : normal * dot(plane.origin, normal)
+            draw(origin: origin, right: axes.right, up: axes.up, color: colors.accent.opacity(0.45)) { $0.stepsPerUnit = steps }
+        }
     }
 
     // MARK: Resources
