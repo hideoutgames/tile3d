@@ -39,6 +39,8 @@ final class Editor {
 
     var activeLayerID: UUID?
     var activeSheetID: UUID?
+    /// A library object that is being dragged over the canvas.
+    var placing: PlacingPreview?
 
     private(set) var modeling: ModelingController!
     private(set) var pixels: PixelController!
@@ -198,6 +200,7 @@ final class Editor {
             frame.overlay = SceneOverlay()
             frame.edgeOpacity = 0
         }
+        placing?.add(to: &frame)
         return frame
     }
 

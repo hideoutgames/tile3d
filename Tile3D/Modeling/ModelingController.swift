@@ -134,7 +134,7 @@ final class ModelingController: CanvasController {
 
     func resetPlane() {
         plane.origin = .zero
-        setPlane(.automatic)
+        setPlane(.floor)
     }
 
     // MARK: Selection
@@ -164,6 +164,13 @@ final class ModelingController: CanvasController {
         case .edge: selection.edges = Set(mesh.uniqueEdges)
         case .point: selection.points = Set(mesh.vertices.indices)
         }
+    }
+
+    /// Selects tiles of the active layer, whatever tool was active before.
+    func select(faces: Set<Int>) {
+        tool = .select
+        elementKind = .face
+        selection = ModelSelection(faces: faces)
     }
 
     private func convertSelection(from old: ElementKind) {
@@ -601,7 +608,7 @@ final class ModelingController: CanvasController {
         var next = plane
         if isFirst {
             // Continue on the plane that faces the camera, at the depth of the first block.
-            next.orientation = plane.orientation == .surface ? .automatic : plane.orientation
+            next.orientation = plane.orientation == .surface ? .floor : plane.orientation
             next.update(for: touch.camera)
             next.origin = cell
         }
