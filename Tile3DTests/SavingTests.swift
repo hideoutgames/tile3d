@@ -17,7 +17,7 @@ struct SavingTests {
         folder = URL.temporaryDirectory.appending(path: name, directoryHint: .isDirectory)
         elsewhere = URL.temporaryDirectory.appending(path: "\(name)-elsewhere", directoryHint: .isDirectory)
         for place in [folder, elsewhere] { try files.createDirectory(at: place, withIntermediateDirectories: true) }
-        store = ProjectStore(folder: folder, defaults: try #require(UserDefaults(suiteName: name)))
+        store = ProjectStore(folder: folder, defaults: UserDefaults(suiteName: name)!)
     }
 
     private func openElsewhere(_ name: String) async throws -> ProjectSession {

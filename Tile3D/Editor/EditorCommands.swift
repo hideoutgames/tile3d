@@ -41,7 +41,7 @@ struct EditorCommands: Commands {
             }
             .disabled(editor == nil)
             Section {
-                Button("Show All", systemImage: "arrow.up.left.and.down.right.magnifyingglass") { editor?.focus() }
+                Button("Zoom to Fit", systemImage: "arrow.up.left.and.down.right.magnifyingglass") { editor?.focus() }
                     .keyboardShortcut("f", modifiers: [])
                 Toggle("Hide Tools", isOn: Binding { editor?.hidesTools ?? false } set: { editor?.hidesTools = $0 })
                     .keyboardShortcut("\\")

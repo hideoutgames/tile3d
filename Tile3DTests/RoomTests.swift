@@ -53,14 +53,26 @@ import Testing
         #expect(height(200, room: 800) == 300 && height(700, room: 800) == 800 && height(2000, room: 400) == 400)
     }
 
-    @Test func theCompassGoesBesideLongPanels() {
+    @Test func theCompassGoesBesideLongPanels() throws {
         let area = CGRect(x: 16, y: 94, width: 1178, height: 704), corner = CGRect(x: 1106, y: 710, width: 88, height: 88)
         #expect(CompassPlace.place(in: area, beside: nil) == corner)
         // Short panels leave the corner free, and those that touch it do not.
         #expect(CompassPlace.place(in: area, beside: CGRect(x: 882, y: 94, width: 312, height: 500)) == corner)
         for height in [610.0, 704] {
-            let panel = CGRect(x: 882, y: 94, width: 312, height: height), place = CompassPlace.place(in: area, beside: panel)
+            let panel = CGRect(x: 882, y: 94, width: 312, height: height), place = try #require(CompassPlace.place(in: area, beside: panel))
             #expect(place.maxX == 874 && place.maxY == corner.maxY && !place.intersects(panel))
+        }
+    }
+
+    /// Without room beside the panel it would cover the tools, and push everything past the edge of the window.
+    @Test func theCompassLeavesTheSmallestWindows() {
+        for width in stride(from: CGFloat(375), through: 700, by: 25) {
+            let area = CGRect(x: 16, y: 94, width: width - 32, height: 600), panel = CGRect(x: width - 288, y: 94, width: 272, height: 590)
+            let place = CompassPlace.place(in: area, beside: panel)
+            #expect((place == nil) == (width < 466), "\(width)")
+            #expect(place == nil || place!.minX >= 82, "\(width)")
+            // It is there again as soon as the panel is short enough.
+            #expect(CompassPlace.place(in: area, beside: CGRect(x: width - 288, y: 94, width: 272, height: 300)) != nil)
         }
     }
 

@@ -40,7 +40,7 @@ struct PixelBar: View {
             }
             .glassBar()
         } else if tool == .move {
-            HStack(spacing: 2) { BarButton(title: "Show All", symbol: "arrow.up.left.and.down.right.magnifyingglass") { editor.focus() } }
+            HStack(spacing: 2) { BarButton(title: "Zoom to Fit", symbol: "arrow.up.left.and.down.right.magnifyingglass") { editor.focus() } }
                 .glassBar()
         } else if tool.selects {
             PixelSelectionBar(pixels: pixels, tool: tool)

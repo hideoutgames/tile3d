@@ -10,20 +10,25 @@ struct CanvasNavigator: View {
 
     private var bottomInset: CGFloat { editor.canvasController?.bottomInset ?? 0 }
 
-    /// How far the compass has to go to the side.
-    private var shift: CGFloat {
+    /// How far the compass has to go to the side. Nil when there is no room for it.
+    private var shift: CGFloat? {
         var area = frame
         area.size.height -= bottomInset
-        return area.maxX - CompassPlace.place(in: area, beside: panel).maxX
+        return CompassPlace.place(in: area, beside: panel).map { area.maxX - $0.maxX }
     }
 
     var body: some View {
         ZStack {
-            Compass(editor: editor)
-                .coversCanvas()
-                .padding(.trailing, max(editor.canvasController?.trailingInset ?? 0, shift))
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                .animation(.snappy(duration: 0.25), value: shift)
+            Group {
+                if let shift {
+                    Compass(editor: editor)
+                        .coversCanvas()
+                        .padding(.trailing, max(editor.canvasController?.trailingInset ?? 0, shift))
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.snappy(duration: 0.25), value: shift)
             if CanvasSettings.shared.showsJoystick {
                 Joystick(isActive: Bindable(editor).movesOrbitPoint) { editor.camera.travel($0) }
                     .coversCanvas()
@@ -40,11 +45,15 @@ struct CanvasNavigator: View {
 nonisolated enum CompassPlace {
     static let size: CGFloat = 88
     private static let gap: CGFloat = 8
+    /// What the tools take up at the leading edge.
+    private static let tools: CGFloat = 58
 
-    static func place(in area: CGRect, beside panel: CGRect?) -> CGRect {
+    /// Nil when it would cover the tools, which only happens in the smallest windows. The view turns without it as well.
+    static func place(in area: CGRect, beside panel: CGRect?) -> CGRect? {
         let corner = CGRect(x: area.maxX - size, y: area.maxY - size, width: size, height: size)
         guard let panel, !panel.isEmpty, panel.insetBy(dx: -gap, dy: -gap).intersects(corner) else { return corner }
-        return corner.offsetBy(dx: panel.minX - gap - area.maxX, dy: 0)
+        let place = corner.offsetBy(dx: panel.minX - gap - area.maxX, dy: 0)
+        return place.minX >= area.minX + tools + gap ? place : nil
     }
 }
 
@@ -113,7 +122,7 @@ private struct Compass: View {
                 }
                 .onEnded { _ in turned = .zero })
         .onTapGesture(count: 2) { editor.focus() }
-        .accessibilityAction(named: "Show Everything") { editor.focus() }
+        .accessibilityAction(named: "Zoom to Fit") { editor.focus() }
     }
 
     private func look(along direction: SIMD3<Float>) {

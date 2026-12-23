@@ -199,7 +199,7 @@ struct ReferenceTests {
     @Test func picturesStayWhereTheyWerePut() async throws {
         let folder = URL.temporaryDirectory.appending(path: "ReferenceTests-\(UUID())", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let store = ProjectStore(folder: folder, defaults: try #require(UserDefaults(suiteName: folder.lastPathComponent))), item = try store.create(Look.cube(), name: "Pictures")
+        let store = ProjectStore(folder: folder, defaults: UserDefaults(suiteName: folder.lastPathComponent)!), item = try store.create(Look.cube(), name: "Pictures")
         func open() async -> ProjectSession {
             let file = ProjectFile(item.url)
             #expect(await file.openProject())
@@ -663,8 +663,10 @@ struct ReferenceTests {
 
         private func look() {
             withObservationTracking {
-                _ = references.waiting
-                cards = references.cards.count
+                MainActor.assumeIsolated {
+                    _ = references.waiting
+                    cards = references.cards.count
+                }
             } onChange: { [weak self] in MainActor.assumeIsolated { self?.look() } }
         }
     }
@@ -706,7 +708,7 @@ struct ReferenceTests {
             let references = (0..<count).map { _ in Reference(width: reference.width, height: reference.height, picture: reference.picture) }
             let url = URL.temporaryDirectory.appending(path: "\(UUID()).tile3d", directoryHint: .isDirectory)
             _ = try ProjectPackage.write(SavedProject(project: project, references: references), to: url)
-            try await measure("opening a project with \(count) pictures") {
+            await measure("opening a project with \(count) pictures") {
                 let file = ProjectFile(url)
                 #expect(await file.openProject())
                 let session = ProjectSession(file: file, item: ProjectItem(url: url, modified: .now))
@@ -722,7 +724,7 @@ struct ReferenceTests {
                 frame.camera.yaw += 0.03
                 let commands = try Look.encode(frame, detail: ImageDetail(isFine: false)).commands
                 commands.commit()
-                commands.waitUntilCompleted()
+                await commands.completed()
             }
         }
         await measure("colors for the magnifier") { _ = picture.colors(around: 700, 900, step: 7, count: 9) }
