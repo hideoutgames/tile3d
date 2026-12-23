@@ -14,7 +14,7 @@ struct HistoryTests {
         let name = "HistoryTests-\(UUID().uuidString)"
         folder = URL.temporaryDirectory.appending(path: name, directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        store = ProjectStore(folder: folder, defaults: UserDefaults(suiteName: name)!)
+        store = ProjectStore(folder: folder, defaults: UserDefaults(suiteName: name))
     }
 
     private func open(_ item: ProjectItem) async -> ProjectSession {

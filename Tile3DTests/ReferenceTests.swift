@@ -199,7 +199,7 @@ struct ReferenceTests {
     @Test func picturesStayWhereTheyWerePut() async throws {
         let folder = URL.temporaryDirectory.appending(path: "ReferenceTests-\(UUID())", directoryHint: .isDirectory)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let store = ProjectStore(folder: folder, defaults: UserDefaults(suiteName: folder.lastPathComponent)!), item = try store.create(Look.cube(), name: "Pictures")
+        let store = ProjectStore(folder: folder, defaults: UserDefaults(suiteName: folder.lastPathComponent)), item = try store.create(Look.cube(), name: "Pictures")
         func open() async -> ProjectSession {
             let file = ProjectFile(item.url)
             #expect(await file.openProject())
