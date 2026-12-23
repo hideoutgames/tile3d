@@ -49,7 +49,7 @@ struct HomeTests {
     /// Worlds have to appear where the layout puts them, whatever their depth and size in space.
     @MainActor @Test func worldsAppearAtTheirPlaces() throws {
         let size = CGSize(width: 1200, height: 400), scene = SkyScene()
-        let sky = Sky(worlds: [.init(scene: .cottage, center: CGPoint(x: 300, y: 200), size: 260), .init(scene: .tower, center: CGPoint(x: 900, y: 190), size: 180)])
+        let sky = Sky(worlds: [.init(scene: .island, center: CGPoint(x: 300, y: 200), size: 260), .init(scene: .tower, center: CGPoint(x: 900, y: 190), size: 180)])
         let frame = scene.frame(of: sky, size: size, time: 0, turn: 0, colors: CanvasColors(.current))
         let picture = try #require(Renderer.pictures?.picture(of: frame, width: 1200, height: 400))
         for world in sky.worlds {

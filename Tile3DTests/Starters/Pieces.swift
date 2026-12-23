@@ -8,7 +8,7 @@ enum Tile {
     static let water = Skin(3, 0), waterSide = Skin(3, 1), deepWater = Skin(3, 2)
     static let rockTop = Skin(4, 0), rock = Skin(4, 1), darkRock = Skin(4, 2)
     static let logEnd = Skin(5, 0), bark = Skin(5, 1), mossyBark = Skin(5, 2)
-    static let crateTop = Skin(6, 0), crate = Skin(6, 1), crateBottom = Skin(6, 2)
+    static let crateTop = Skin(6, 0), crate = Skin(6, 1), crateBottom = Skin(6, 2), barrelTop = Skin(7, 0)
     static func path(_ column: Int, _ row: Int) -> Skin { Skin(column, 3 + row) }
     /// Wood with its grain upright, four pixels wide, and lying down, two pixels high.
     static let post = Skin(0, 7), board = Skin(5, 4, 0, 1)
@@ -161,7 +161,11 @@ enum Piece {
         }
         base.add(log(1, radius: 2.4), at: SIMD3(0, 0, -1))
         base.add(log(1, radius: 2.4), at: SIMD3(0, 1.5, 0), quarters: 1)
-        flames.plant(SIMD3(0, 3, 0), Tile.flame)
+        // Four flames that lean against each other catch more light than upright ones.
+        for side in [BlockSide.front, .right, .back, .left] {
+            let (right, _) = Sculptor.axes(side), out = cross(right, SIMD3(0, 1, 0)), low = out * 5 + SIMD3(0, 2, 0), up = simd_normalize(SIMD3(0, 15, 0) - out * 5) * 16
+            flames.face([low - right * 8, low + right * 8, low + right * 8 + up, low - right * 8 + up], Tile.flame)
+        }
         return (base, flames)
     }
 

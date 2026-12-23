@@ -101,6 +101,14 @@ extension Sculptor {
         ring(sides, SIMD2(radius, radius), y: y, at: middle, turn: turn)
     }
 
+    /// Corners around a middle in an upright plane, counterclockwise as seen from the front.
+    static func upright(_ sides: Int, _ radius: Float, at middle: Point) -> [Point] {
+        (0..<sides).map { side in
+            let angle = (Float(side) + 0.5) / Float(sides) * 2 * .pi
+            return middle + Point(cos(angle), sin(angle), 0) * radius
+        }
+    }
+
     /// The outside between two rings, the lower one first.
     mutating func band(_ low: [Point], _ high: [Point], skin: (_ side: Int) -> Skin) {
         for side in low.indices {
@@ -137,6 +145,12 @@ extension Sculptor {
 
     // MARK: Parts
 
+    /// A level piece around a middle.
+    static func flat(_ middle: Point, _ size: SIMD2<Float>) -> [Point] {
+        let x = size.x / 2, z = size.y / 2
+        return [middle + Point(-x, 0, z), middle + Point(x, 0, z), middle + Point(x, 0, -z), middle + Point(-x, 0, -z)]
+    }
+
     /// The part of an outline on one side of a line.
     static func cut(_ outline: [SIMD2<Float>], axis: Int, at limit: Float, keepsAbove: Bool) -> [SIMD2<Float>] {
         Spot.cut(outline.map { Spot(point: .zero, place: $0) }, axis: axis, at: limit, keepsAbove: keepsAbove).map(\.place)
@@ -159,7 +173,8 @@ extension Sculptor {
 
     private mutating func add(_ part: [Spot], _ skin: Skin, base: SIMD2<Float>) {
         let part = Spot.tidied(part)
-        guard part.count > 2, abs(Spot.area(part)) > 0.02 else { return }
+        // Nobody would see the hole that a sliver of a tenth of a pixel leaves.
+        guard part.count > 2, abs(Spot.area(part)) > 0.1 else { return }
         let origin = SIMD2(Float(skin.column), Float(skin.row)) * 16 - base
         var index = 1
         while index < part.count - 1 {
