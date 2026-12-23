@@ -86,3 +86,20 @@ import Testing
         #expect([0.1, 0.28, 0.5, 0.83].map { OutlineZone(share: $0, isFolder: false) } == [.above, .above, .inside, .below])
     }
 }
+
+/// In a small window the tools leave room for the second row that the bar gets with a selection.
+struct ToolRoomTests {
+    @Test func theBarNeverCoversATool() {
+        for height in stride(from: CGFloat(440), through: 1200, by: 20) {
+            for bar in [CGFloat(50), 112] {
+                let lift = ModelingView.toolLift(tools: 424, in: CGSize(width: 375, height: height), barHeight: bar)
+                let top = (height - 424) / 2 - lift, room = height - 112 - SteadyBar.spacing - 424
+                #expect(lift >= 0 && top >= 0 && (room < 0 || top <= room), "\(height), \(bar)")
+                // They stay in the middle where that is possible.
+                #expect(lift == 0 || top == max(room, 0), "\(height), \(bar)")
+            }
+        }
+        // There is room beside the bar in all others.
+        #expect(ModelingView.toolLift(tools: 424, in: CGSize(width: 1000, height: 500), barHeight: 50) == 0)
+    }
+}
