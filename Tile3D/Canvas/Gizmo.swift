@@ -90,7 +90,7 @@ nonisolated struct Gizmo: Sendable {
     }
 
     /// Points on the half of a ring that faces the viewer.
-    private func ring(_ axis: Int, unit: Float, camera: OrbitCamera) -> [SIMD3<Float>] {
+    func ring(_ axis: Int, unit: Float, camera: OrbitCamera) -> [SIMD3<Float>] {
         let a = axes[(axis + 1) % 3], b = axes[(axis + 2) % 3]
         let viewer = camera.directionToViewer(from: center)
         let facing = abs(dot(axes[axis], viewer)) > 0.94

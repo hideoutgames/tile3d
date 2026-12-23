@@ -94,6 +94,7 @@ A `MovingTile` lists the places of its pictures on the sheet. Its first picture 
 
 * A drag prepares what it needs once, when it begins. `MeshBuilder` adds tiles and shapes to a mesh, and `MeshPull` moves tiles out of it. Both give back a whole new mesh for every step, and only touch what changes.
 * A shape stays a `SolidDraft` for as long as it can be adjusted. It keeps the mesh from before, so the shape can be made again with another size.
+* `TransformGizmo` has the handles of a selection. Its mode leaves some of them out, and the others make use of the room. The knobs for scaling go to where the arrows would be, so `knobSide` tells which side of the selection stays.
 * `Transformation` is what a handle does: move, turn, stretch, scale or pull. It starts from how things were, which is why its amount can still be typed after the drag. The typed one replaces the drag and stays one step for undo.
 * Whole objects and whole layers are only shown somewhere else while they are dragged. `Editor.transformObjects` and `Editor.transformLayers` change them once, at the end, together with their bones, motion and the points they turn around. Copies remember how they were moved in `sinceCopy`, so the next copy can go on the same way.
 * `ObjectStamp` is what the object brush paints with. A file from the library joins the project with its first copy, and all others are made from that one.

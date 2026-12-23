@@ -21,7 +21,17 @@ extension ModelingController {
     }
 
     /// The handles of whatever is selected, as they are in a view.
-    func handles(_ camera: OrbitCamera, _ size: CGSize) -> TransformGizmo? { selectsObjects ? objectGizmo(camera, size) : gizmo }
+    func handles(_ camera: OrbitCamera, _ size: CGSize) -> TransformGizmo? {
+        var result = selectsObjects ? objectGizmo(camera, size) : gizmo
+        if result?.hasSize == true { result?.mode = handleMode }
+        return result
+    }
+
+    /// Whether there is anything to choose between. A single point can only be moved.
+    var canChooseHandles: Bool {
+        guard tool == .select else { return false }
+        return selectsObjects ? !movesOrigin && objectBounds.map { ($0.max - $0.min).max() > 1e-3 } ?? false : gizmo?.hasSize ?? false
+    }
 
     /// Where something new can grow: out of the surface for tiles. Outer edges continue their surface or raise a wall.
     private func pullDirections(in mesh: Mesh) -> [SIMD3<Float>] {

@@ -4,9 +4,12 @@ import SwiftUI
 struct ModelBar: View {
     let editor: Editor
     @Bindable var modeling: ModelingController
+    /// Whether the choice of handles has to be in the bar, because there is no room for it in the corner.
+    let showsHandles: Bool
+    /// Tells how far the bar reaches from left to right.
+    let measure: (ClosedRange<CGFloat>) -> Void
     @State private var room = CGSize.zero
-    /// How far the bar reaches to the right.
-    @State private var edge: CGFloat = 0
+    @State private var reach: ClosedRange<CGFloat> = 0...0
 
     var body: some View {
         GlassEffectContainer(spacing: SteadyBar.spacing) {
@@ -14,13 +17,19 @@ struct ModelBar: View {
                 Group(subviews: content) { subviews in
                     ForEach(subviews) { part in
                         part.background {
-                            GeometryReader { Color.clear.preference(key: BarEdge.self, value: $0.frame(in: .named("bar")).maxX) }
+                            GeometryReader {
+                                let frame = $0.frame(in: .named("bar"))
+                                Color.clear.preference(key: BarReach.self, value: frame.minX...frame.maxX)
+                            }
                         }
                         .layoutValue(key: IsSteady.self, value: part.containerValues.isSteady)
                     }
                 }
             }
-            .onPreferenceChange(BarEdge.self) { edge = $0 }
+            .onPreferenceChange(BarReach.self) { next in
+                reach = next ?? 0...0
+                measure(reach)
+            }
         }
         .coordinateSpace(.named("bar"))
         .onGeometryChange(for: CGSize.self) { $0.size } action: { (room, modeling.barHeight) = ($0, $0.height) }
@@ -31,7 +40,7 @@ struct ModelBar: View {
 
     @ViewBuilder private var content: some View {
         switch modeling.tool {
-        case .select: SelectionBar(editor: editor, modeling: modeling, isNarrow: room.width < 760)
+        case .select: SelectionBar(editor: editor, modeling: modeling, isNarrow: room.width < 760, showsHandles: showsHandles && modeling.canChooseHandles)
         case .draw:
             HStack(spacing: 0) { SnapButton(editor: editor); ModelMirrorButton(editor: editor) }.glassBar()
             DirectionPicker(modeling: modeling)
@@ -55,7 +64,7 @@ struct ModelBar: View {
     }
 
     /// The compass sits in the corner and moves up when the bar needs the space.
-    private var compassInset: CGFloat { edge > room.width - 96 ? room.height + 10 : 0 }
+    private var compassInset: CGFloat { reach.upperBound > room.width - 96 ? room.height + 10 : 0 }
 }
 
 private extension ContainerValues {
@@ -242,6 +251,7 @@ private struct SelectionBar: View {
     let editor: Editor
     @Bindable var modeling: ModelingController
     let isNarrow: Bool
+    let showsHandles: Bool
 
     var body: some View {
         HStack(spacing: 0) {
@@ -254,7 +264,11 @@ private struct SelectionBar: View {
             title: "Select", items: ElementKind.allCases.map { ToolItem(value: $0, title: $0 == .object && modeling.editsCollision ? "Shapes" : $0.title, symbol: $0.symbol) },
             selection: $modeling.elementKind, usesSymbols: isNarrow)
             .containerValue(\.isSteady, true)
-        selectMenu.glassBar()
+        HStack(spacing: 0) {
+            selectMenu
+            if showsHandles { HandleMenu(modeling: modeling) }
+        }
+        .glassBar()
 
         if !modeling.selection.isEmpty {
             HStack(spacing: 2) {

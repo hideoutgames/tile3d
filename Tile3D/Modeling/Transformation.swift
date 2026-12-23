@@ -92,7 +92,7 @@ struct Transformation {
             change.angle = Float(value * .pi / 180)
         case .stretch(let axis):
             change.scale[axis] = max(distance, 1 / pixelsPerUnit) / gizmo.extent[axis]
-            if !gizmo.isWhole { center[axis] = gizmo.center[axis] + gizmo.extent[axis] / 2 }
+            if !gizmo.isWhole { center[axis] = gizmo.center[axis] - gizmo.knobSide * gizmo.extent[axis] / 2 }
         case .scale: change.scale = SIMD3(repeating: Float(max(value, 1) / 100))
         }
         // Nothing at all is the same change, whatever it goes around.

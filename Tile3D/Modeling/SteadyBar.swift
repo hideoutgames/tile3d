@@ -54,9 +54,12 @@ nonisolated struct IsSteady: LayoutValueKey {
     static let defaultValue = false
 }
 
-/// How far a row of controls reaches to the right.
-nonisolated struct BarEdge: PreferenceKey {
-    static let defaultValue: CGFloat = 0
+/// How far a row of controls reaches from left to right.
+nonisolated struct BarReach: PreferenceKey {
+    static let defaultValue: ClosedRange<CGFloat>? = nil
 
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = max(value, nextValue()) }
+    static func reduce(value: inout ClosedRange<CGFloat>?, nextValue: () -> ClosedRange<CGFloat>?) {
+        guard let next = nextValue() else { return }
+        value = value.map { min($0.lowerBound, next.lowerBound)...max($0.upperBound, next.upperBound) } ?? next
+    }
 }

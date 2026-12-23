@@ -8,7 +8,8 @@ import Testing
     private static let room = 744 - 2 * Metrics.margin, narrow = 375 - 2 * Metrics.margin
 
     private func size(_ editor: Editor, in width: CGFloat) -> CGSize {
-        UIHostingController(rootView: ModelBar(editor: editor, modeling: editor.modeling)).sizeThatFits(in: CGSize(width: width, height: 1000))
+        // In small windows, the choice of handles is in the bar as well.
+        UIHostingController(rootView: ModelBar(editor: editor, modeling: editor.modeling, showsHandles: width < 600) { _ in }).sizeThatFits(in: CGSize(width: width, height: 1000))
     }
 
     private func fits(_ editor: Editor) -> Bool {

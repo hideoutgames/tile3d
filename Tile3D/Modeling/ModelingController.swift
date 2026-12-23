@@ -46,6 +46,8 @@ final class ModelingController: CanvasController {
     }
     /// Dragging a box also reaches what is hidden behind the model.
     var selectsThrough = false
+    /// Which handles a selection gets.
+    var handleMode = TransformGizmo.Mode.all
     /// How the last copy of some tiles was moved, so that the next one can go on the same way.
     var repeatableMove: simd_float4x4?
     /// What a handle did last. Its numbers can be typed until something else changes.

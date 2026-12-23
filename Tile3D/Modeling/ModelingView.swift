@@ -6,6 +6,8 @@ struct ModelingView: View {
     @Bindable var modeling: ModelingController
     @State private var size = CGSize(width: 1000, height: 800)
     @State private var toolHeight: CGFloat = 0
+    /// From where to where the bar at the bottom reaches.
+    @State private var barReach: ClosedRange<CGFloat> = 0...0
     private let settings = CanvasSettings.shared
 
     init(editor: Editor) {
@@ -38,12 +40,19 @@ struct ModelingView: View {
         return max(min(overlap, (size.height - tools) / 2), 0)
     }
 
+    /// How far the choice of handles moves up in its corner. Nil when it has to be in the bar instead.
+    private var handleLift: CGFloat? { HandlePad.lift(in: size, tools: toolHeight, bar: barReach, barHeight: modeling.barHeight) }
+
     /// For a connected keyboard. The menu bar has the ones that work in several modes.
     private var shortcuts: some View {
         Group {
             Button("Copy") { modeling.copyWhole() }.keyboardShortcut("c").disabled(!modeling.selectsObjects)
             Button("Paste") { modeling.paste() }.keyboardShortcut("v")
             Button("Select All") { modeling.selectAll() }.keyboardShortcut("a")
+            // The same keys as in most game engines.
+            ForEach(Array(zip(TransformGizmo.Mode.allCases, "qwer")), id: \.0) { mode, key in
+                Button("Handles") { modeling.handleMode = mode }.keyboardShortcut(KeyEquivalent(key), modifiers: []).disabled(!modeling.canChooseHandles)
+            }
         }
         .opacity(0)
         .accessibilityHidden(true)
@@ -65,7 +74,16 @@ struct ModelingView: View {
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
 
-            ModelBar(editor: editor, modeling: modeling)
+            if modeling.canChooseHandles, let handleLift {
+                HandlePad(modeling: modeling)
+                    .coversCanvas()
+                    .padding(.bottom, handleLift)
+                    .makesWay(for: editor.references)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                    .transition(.opacity.combined(with: .scale(0.9, anchor: .bottomLeading)))
+            }
+
+            ModelBar(editor: editor, modeling: modeling, showsHandles: handleLift == nil) { barReach = $0 }
                 .makesWay(for: editor.references)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
@@ -77,5 +95,7 @@ struct ModelingView: View {
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .animation(.snappy(duration: 0.25), value: modeling.tool)
         .animation(.snappy(duration: 0.25), value: showsTiles)
+        .animation(.snappy(duration: 0.25), value: modeling.canChooseHandles)
+        .animation(.snappy(duration: 0.25), value: handleLift)
     }
 }

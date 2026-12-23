@@ -8,6 +8,9 @@ import simd
 ///
 /// Whole objects are held at their origin, which they turn and stretch around. A knob on their outline scales them evenly.
 nonisolated struct TransformGizmo: Sendable {
+    /// Which handles there are. All at once are quick to work with, but they are in each other's way on small things.
+    enum Mode: String, CaseIterable, Codable, Sendable { case all, move, rotate, scale }
+
     enum Handle: Equatable, Sendable {
         case move(Int)
         case turn(Int)
@@ -33,6 +36,7 @@ nonisolated struct TransformGizmo: Sendable {
     var heldKnob: SIMD3<Float>?
     /// Leaves out everything that depends on the center, for a center that is not the one to turn around.
     var onlyMoves = false
+    var mode = Mode.all
 
     private static let axes: [SIMD3<Float>] = [.right, .up, .forward]
     private static let arm: Float = 76
@@ -47,17 +51,19 @@ nonisolated struct TransformGizmo: Sendable {
         abs(dot(axis, camera.directionToViewer(from: center))) < 0.96
     }
 
-    /// The large arrow that lies on an axis and takes the place of its own.
-    private func pull(along axis: Int) -> SIMD3<Float>? { pulls.first { abs(dot($0, Self.axes[axis])) > 0.98 } }
+    private func has(_ mode: Mode) -> Bool { self.mode == .all || self.mode == mode }
 
-    private func moves(along axis: Int, _ camera: OrbitCamera) -> Bool { isVisible(Self.axes[axis], camera) && pull(along: axis) == nil }
+    /// The large arrow that lies on an axis and takes the place of its own.
+    private func pull(along axis: Int) -> SIMD3<Float>? { mode == .all ? pulls.first { abs(dot($0, Self.axes[axis])) > 0.98 } : nil }
+
+    private func moves(along axis: Int, _ camera: OrbitCamera) -> Bool { has(.move) && isVisible(Self.axes[axis], camera) && pull(along: axis) == nil }
 
     private func stretches(along axis: Int, _ camera: OrbitCamera) -> Bool {
-        !onlyMoves && (extent[axis] > 1e-3 || pull(along: axis) != nil) && isVisible(Self.axes[axis], camera)
+        has(.scale) && !onlyMoves && (extent[axis] > 1e-3 || pull(along: axis) != nil) && isVisible(Self.axes[axis], camera)
     }
 
-    /// Points that do not have any size look the same after turning.
-    private var turns: Bool { !onlyMoves && extent.max() > 1e-3 }
+    /// Points that do not have any size look the same after turning and scaling, so they can only be moved.
+    var hasSize: Bool { !onlyMoves && extent.max() > 1e-3 }
 
     /// Where to look for points that stick out: at the upper right first.
     static func tipDirections(_ camera: OrbitCamera) -> [SIMD3<Float>] {
@@ -68,7 +74,15 @@ nonisolated struct TransformGizmo: Sendable {
     /// from them and stays tied to the outline.
     func scaleKnob(_ camera: OrbitCamera, _ size: CGSize) -> (place: SIMD3<Float>, tie: SIMD3<Float>?)? {
         if let heldKnob { return (heldKnob, nil) }
-        guard !onlyMoves, let first = tips.first, let middle = camera.project(center, in: size) else { return nil }
+        guard has(.scale), hasSize else { return nil }
+        guard let first = tips.first, let middle = camera.project(center, in: size) else {
+            guard mode == .scale else { return nil }
+            // Parts of a model have it beside the other knobs, where there is the most room.
+            let others = (0..<3).filter { stretches(along: $0, camera) }.map { side(of: $0) - camera.back * dot(side(of: $0), camera.back) }
+            func room(_ way: SIMD3<Float>) -> Float { others.map { simd_distance($0, way) }.min() ?? 1 }
+            let way = Self.tipDirections(camera).max { room($0) < room($1) }!
+            return (center + way * Self.arm * camera.unitsPerPoint(at: center, in: size), center)
+        }
         let area = CGRect(origin: .zero, size: size).insetBy(dx: 24, dy: 24)
         let free = tips.first { tip in
             camera.project(tip, in: size).map { area.contains($0) && hypot($0.x - middle.x, $0.y - middle.y) > 118 } ?? false
@@ -77,8 +91,9 @@ nonisolated struct TransformGizmo: Sendable {
         return (center + Self.tipDirections(camera)[0] * 132 * camera.unitsPerPoint(at: center, in: size), first)
     }
 
-    /// The quarter of a ring in front, between the two directions that point toward the viewer.
+    /// The quarter of a ring in front, between the two directions that point toward the viewer. On their own, there is room for half a ring.
     private func arc(_ axis: Int, unit: Float, camera: OrbitCamera) -> [SIMD3<Float>] {
+        if mode == .rotate { return Gizmo(mode: .rotate, center: center).ring(axis, unit: unit, camera: camera) }
         let viewer = camera.directionToViewer(from: center)
         var a = Self.axes[(axis + 1) % 3], b = Self.axes[(axis + 2) % 3]
         if dot(a, viewer) < 0 { a = -a }
@@ -91,7 +106,7 @@ nonisolated struct TransformGizmo: Sendable {
 
     /// Seen from the edge, an arc is only a line and cannot be used.
     private func isTurnVisible(_ axis: Int, _ camera: OrbitCamera) -> Bool {
-        turns && abs(dot(Self.axes[axis], camera.directionToViewer(from: center))) > 0.12
+        has(.rotate) && hasSize && abs(dot(Self.axes[axis], camera.directionToViewer(from: center))) > 0.12
     }
 
     // MARK: Picking
@@ -109,7 +124,7 @@ nonisolated struct TransformGizmo: Sendable {
             // Distances count as shares of the reach, so that large handles win over small ones next to them.
             if gap < reach, gap / reach < best.map({ $0.gap }) ?? 1 { best = (handle, gap / reach) }
         }
-        for (index, pull) in pulls.enumerated() where isVisible(pull, camera) {
+        for (index, pull) in pulls.enumerated() where mode == .all && isVisible(pull, camera) {
             for step in [Float(0.5), 0.7, 0.9, 1.1, 1.3] { consider(.pull(index), gap(center + pull * Self.arm * step * unit), reach: 34) }
         }
         for axis in 0..<3 {
@@ -122,14 +137,17 @@ nonisolated struct TransformGizmo: Sendable {
             }
         }
         if let knob = scaleKnob(camera, size) { consider(.scale, gap(knob.place)) }
-        consider(.slide, gap(center), reach: 24)
+        if has(.move) { consider(.slide, gap(center), reach: 24) }
         return best?.handle
     }
 
-    private func knob(_ axis: Int, unit: Float) -> SIMD3<Float> { center - side(of: axis) * Self.knobs * unit }
+    private func knob(_ axis: Int, unit: Float) -> SIMD3<Float> { center + side(of: axis) * (mode == .scale ? Self.arm : Self.knobs) * unit }
 
-    /// The direction that the arrow of an axis points to. Knobs sit on the other side.
-    private func side(of axis: Int) -> SIMD3<Float> { pull(along: axis) ?? Self.axes[axis] }
+    /// The direction that the knob of an axis is in. It sits across from the arrow, and takes its place when there are no arrows.
+    private func side(of axis: Int) -> SIMD3<Float> { mode == .scale ? Self.axes[axis] : -(pull(along: axis) ?? Self.axes[axis]) }
+
+    /// On which side of the middle the knobs are. The other side stays where it is.
+    var knobSide: Float { mode == .scale ? 1 : -1 }
 
     // MARK: Drawing
 
@@ -145,20 +163,21 @@ nonisolated struct TransformGizmo: Sendable {
             let color = colors.axis(axis)
             if isTurnVisible(axis, camera), isShown(.turn(axis)) { overlay.path(arc(axis, unit: unit, camera: camera), color, width: 3.5, halo: halo) }
             if stretches(along: axis, camera), isShown(.stretch(axis)) {
-                overlay.path([center - side(of: axis) * 14 * unit, knob(axis, unit: unit)], color, width: 2, halo: halo)
+                overlay.path([center + side(of: axis) * 14 * unit, knob(axis, unit: unit)], color, width: mode == .scale ? 3.5 : 2, halo: halo)
                 overlay.knob(knob(axis, unit: unit), color, size: 14, halo: halo)
             }
             if moves(along: axis, camera), isShown(.move(axis)) {
                 overlay.arrow(from: center + Self.axes[axis] * 14 * unit, to: center + Self.axes[axis] * Self.arm * unit, unit: unit, camera: camera, color, halo: halo)
             }
         }
-        for (index, pull) in pulls.enumerated() where isVisible(pull, camera) && isShown(.pull(index)) {
+        for (index, pull) in pulls.enumerated() where mode == .all && isVisible(pull, camera) && isShown(.pull(index)) {
             overlay.arrow(
                 from: center + pull * 14 * unit, to: center + pull * (Self.arm + 6) * unit, unit: unit, camera: camera,
                 colors.selection, width: 7, head: 28, halo: halo)
         }
         if let scaling { overlay.point(scaling.place, .white, size: 19, border: colors.selection, borderWidth: 3.5, onTop: true) }
-        if isShown(.slide) { overlay.knob(center, .white, size: 15, halo: halo) }
+        // Without a handle in the middle, a small point tells what everything goes around.
+        if !has(.move) { overlay.knob(center, .white, size: 8, halo: halo) } else if isShown(.slide) { overlay.knob(center, .white, size: 15, halo: halo) }
     }
 
     // MARK: Dragging
@@ -186,9 +205,9 @@ nonisolated struct TransformGizmo: Sendable {
             // The side with the knob follows the finger and the other one stays. Objects keep their origin instead.
             let axis = Self.axes[index]
             var change = Gizmo.Change(), fixed = center
-            if !isWhole { fixed[index] += extent[index] / 2 }
+            if !isWhole { fixed[index] -= knobSide * extent[index] / 2 }
             guard let a = start.parameter(alongAxis: axis, through: center), let b = current.parameter(alongAxis: axis, through: center) else { return (change, fixed) }
-            var length = extent[index] - (b - a)
+            var length = extent[index] + knobSide * (b - a)
             if step > 0 { length = max((length / step).rounded() * step, step) }
             change.scale[index] = max(length, 1e-3) / extent[index]
             return (change, fixed)

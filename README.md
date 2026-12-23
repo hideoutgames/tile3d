@@ -8,7 +8,7 @@ Tiles, blocks and shapes take their texture from a tile sheet and snap to its pi
 
 ## Modes
 
-* **Model** places tiles, blocks and shapes such as planes, stairs and spheres. It edits points, edges, tiles, whole layers and whole objects.
+* **Model** places tiles, blocks and shapes such as planes, stairs and spheres. It edits points, edges, faces, whole layers and whole objects.
 * **Pixel** draws tile sheets, with layers and a palette, next to a live view of the model. It also paints right on the model.
 * **Rig** fits a skeleton into people, animals and birds, or adds single bones. Models work without a rig.
 * **Animate** poses bones and layers and sets keys on a timeline. Motions such as walking or jumping are ready to use for rigged models.
@@ -17,6 +17,8 @@ Tiles, blocks and shapes take their texture from a tile sheet and snap to its pi
 In Model and Pixel, a mirror repeats everything on the other side: left and right, front and back, up and down, or any of them together. It shows where it stands, and a handle moves it.
 
 When points move, their tiles either stretch the texture or show more or less of it, like a window that is made larger. The button Texture switches between Stretch and Clip.
+
+Handles move, rotate and scale the selection. All of them can be there at once, or only those for one of the three. On a keyboard, Q, W, E and R switch between them.
 
 Isolate hides everything but the selection, which makes it easy to work on places that something else covers. Show All at the top of the canvas, or Escape on a keyboard, brings everything back. It is only a way of looking, so nothing of it is saved or exported, and Pixel keeps it for painting on the model.
 

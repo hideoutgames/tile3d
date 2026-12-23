@@ -20,6 +20,8 @@ struct ToolMemory: Codable, Equatable {
         var shadeStrength: Float
         var shadeColor: RGBA
         var stamp: ObjectStamp?
+        /// Nil in files from before there was a choice.
+        var handles: TransformGizmo.Mode?
     }
 
     struct Pixels: Codable, Equatable {
@@ -101,7 +103,8 @@ extension ModelingController {
         get {
             ToolMemory.Modeling(
                 latest: latestTools, shape: shape, solids: solidOptions, direction: drawingPlane.direction == .surface ? .automatic : drawingPlane.direction,
-                brush: brush, recentTiles: recentTiles, elementKind: elementKind, selectsThrough: selectsThrough, shadeStrength: shadeStrength, shadeColor: shadeColor, stamp: stamp)
+                brush: brush, recentTiles: recentTiles, elementKind: elementKind, selectsThrough: selectsThrough, shadeStrength: shadeStrength, shadeColor: shadeColor, stamp: stamp,
+                handles: handleMode)
         }
         set {
             // The last shape is the one that the palette offers.
@@ -114,6 +117,7 @@ extension ModelingController {
             (elementKind, selectsThrough) = (newValue.elementKind, newValue.selectsThrough)
             (shadeStrength, shadeColor) = (newValue.shadeStrength, newValue.shadeColor)
             stamp = newValue.stamp ?? ObjectStamp()
+            handleMode = newValue.handles ?? .all
         }
     }
 }

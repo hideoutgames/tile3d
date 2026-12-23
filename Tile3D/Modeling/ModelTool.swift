@@ -200,7 +200,7 @@ enum ElementKind: String, CaseIterable, Identifiable, Codable {
         switch self {
         case .point: "Points"
         case .edge: "Edges"
-        case .face: "Tiles"
+        case .face: "Faces"
         case .object: "Objects"
         }
     }
