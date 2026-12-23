@@ -37,6 +37,7 @@ struct PixelBar: View {
         } else if tool.selects {
             PixelSelectionBar(pixels: pixels, tool: tool)
         } else {
+            if tool == .glow { GlowSlider(pixels: pixels) }
             if tool == .rectangle || tool == .ellipse || tool == .dither || tool == .gradient { variants.glassBar() }
             if canMirror || pixels.focus == nil || pixels.selection != nil { limits.glassBar() }
         }

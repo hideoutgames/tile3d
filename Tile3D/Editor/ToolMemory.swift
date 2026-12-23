@@ -38,6 +38,8 @@ struct ToolMemory: Codable, Equatable {
         var color: RGBA
         var secondColor: RGBA
         var recentColors: [RGBA]
+        /// Nil in files from before anything could shine.
+        var glowStrength: Float?
     }
 
     struct Rigging: Codable, Equatable {
@@ -112,7 +114,7 @@ extension PixelController {
             ToolMemory.Pixels(
                 tool: tool, pencilTool: pencilTool, latest: latestTools, brushSize: brushSize, isRound: isRound, usesPressure: usesPressure, ditherLevel: ditherLevel,
                 isShapeFilled: isShapeFilled, isGradientDithered: isGradientDithered, wandStaysConnected: wandStaysConnected, staysInTile: staysInTile,
-                makesUnique: makesUnique, mirror: sheetMirror, color: color, secondColor: secondColor, recentColors: recentColors)
+                makesUnique: makesUnique, mirror: sheetMirror, color: color, secondColor: secondColor, recentColors: recentColors, glowStrength: glowStrength)
         }
         set {
             tool = newValue.pencilTool
@@ -123,6 +125,7 @@ extension PixelController {
             (wandStaysConnected, staysInTile, makesUnique) = (newValue.wandStaysConnected, newValue.staysInTile, newValue.makesUnique)
             sheetMirror = newValue.mirror
             (color, secondColor, recentColors) = (newValue.color, newValue.secondColor, newValue.recentColors)
+            glowStrength = newValue.glowStrength ?? 1
         }
     }
 }

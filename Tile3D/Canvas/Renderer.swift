@@ -197,7 +197,7 @@ final class Renderer {
         holes.update(project.sheets.compactMap { sheet in textures[sheet.id].map { ListedSheet(id: sheet.id, revision: $0.holes) } })
 
         let bodies = frame.bodies, count = bodies.reduce(0) { $0 + $1.layers.count }
-        var parts: [Part] = [], joints: [simd_float4x4] = [], bounds = Bounds(), rest = Bounds(), number: Float = 0, lamps: [Lamp] = [], shapes: [(mesh: Mesh, matrix: simd_float4x4)] = []
+        var parts: [Part] = [], joints: [simd_float4x4] = [], bounds = Bounds(), rest = Bounds(), number: Float = 0, lamps: [Lamp] = [], shapes: [(layer: ModelLayer, matrix: simd_float4x4)] = []
         parts.reserveCapacity(count)
         for body in bodies {
             let weightJoint = frame.overlay.weightBone.flatMap { body.object == project.activeObjectID ? body.bones.firstIndex(of: $0) : nil }
@@ -213,7 +213,7 @@ final class Renderer {
                 bounds.add(mesh.bounds(moved: uniforms.transform, joints: body.joints))
                 rest.add(mesh.rest)
                 parts.append(Part(mesh: mesh, revision: layer.mesh.revision, uniforms: uniforms, firstJoint: joints.count))
-                if !glow.isDark { shapes.append((layer.mesh, uniforms.transform)) }
+                if !glow.isDark { shapes.append((layer, uniforms.transform)) }
                 for lamp in glow.lamps(of: layer) {
                     let joint = lamp.bone.flatMap { body.bones.firstIndex(of: Int($0)) }.map { body.joints[$0] } ?? .identity
                     lamps.append(lamp.moved(by: uniforms.transform * joint))

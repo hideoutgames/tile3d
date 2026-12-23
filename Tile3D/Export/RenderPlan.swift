@@ -125,7 +125,7 @@ struct RenderPlan {
     /// Puts everyone and the light where a shot needs them. The light stays with the camera.
     func apply(_ shot: Shot, to frame: inout SceneFrame) {
         if let bounds = frame.project.sceneBounds { frame.camera.turn(by: shot.turn, around: (bounds.min + bounds.max) / 2) }
-        frame.isLit = settings.isLit
+        frame.isLit = settings.isLit || frame.night > 0
         frame.light = SceneLight(yaw: frame.camera.yaw + settings.sunYaw, pitch: settings.sunPitch, castsShadows: settings.hasShadow)
         for (object, moment) in shot.frames {
             guard let clip = clips[object] else { continue }
@@ -142,6 +142,9 @@ struct RenderPlan {
     var spriteGrid: (columns: Int, rows: Int) { spriteFrames > 1 ? (spriteFrames, settings.directions) : (settings.directions, 1) }
 
     // MARK: Look
+
+    /// Without light there is no night either.
+    var isNight: Bool { settings.isLit && settings.isNight }
 
     /// Only these make sense for what is being made. MP4 files cannot be see through, and sprites have to be.
     var backgroundKinds: [BackgroundKind] {
@@ -162,7 +165,9 @@ struct RenderPlan {
         }
         return PictureStyle(
             background: background, outline: settings.hasOutline ? .init(color: settings.outlineColor, width: settings.outlineWidth) : nil,
-            isPixelated: settings.isPixelated, fadesShadows: background == .clear)
+            isPixelated: settings.isPixelated, fadesShadows: background == .clear,
+            // Pixel art has no pixels that are only half there.
+            hasHardEdges: background == .clear && settings.isPixelated)
     }
 
     // MARK: Size

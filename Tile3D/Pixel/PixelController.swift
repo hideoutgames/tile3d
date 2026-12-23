@@ -35,6 +35,10 @@ final class PixelController: CanvasController {
     var wandStaysConnected = true
     /// Keeps strokes inside the tile that they start on.
     var staysInTile = false
+    /// How bright the glow tool makes things.
+    var glowStrength: Float = 1
+    /// What was lit last, by sheet. The slider changes this along with the setting.
+    @ObservationIgnored var lastGlow: [(sheet: UUID, mask: PixelMask)] = []
     /// Repeats every stroke on the other side of a line. The model has a mirror of its own, which belongs to the editor.
     var sheetMirror = SheetMirror()
     var showsMirrorPanel = false
@@ -223,9 +227,10 @@ final class PixelController: CanvasController {
     /// Makes everything drawn so far a part of the project.
     @discardableResult
     func commit() -> Bool {
-        guard let result = surfaceStroke?.project ?? live else { return false }
+        guard var result = surfaceStroke?.project ?? live else { return false }
         surfaceStroke = nil
         live = nil
+        for index in result.sheets.indices { result.sheets[index].dropLostGlow() }
         guard editor.project.hasDifferentPictures(from: result) else { return false }
         editor.change { $0 = result }
         return true
@@ -244,7 +249,10 @@ final class PixelController: CanvasController {
 
     func setImage(_ image: PixelImage) {
         guard let place else { return }
-        editor.change { $0.sheets[place.sheet].layers[place.layer].image = image }
+        editor.change { project in
+            project.sheets[place.sheet].layers[place.layer].image = image
+            project.sheets[place.sheet].dropLostGlow()
+        }
     }
 
     /// Changes the active layer in one step.
@@ -264,7 +272,7 @@ private nonisolated extension Project {
     func hasDifferentPictures(from other: Project) -> Bool {
         guard sheets.count == other.sheets.count else { return true }
         return zip(sheets, other.sheets).contains { a, b in
-            a.width != b.width || a.height != b.height || a.layers.count != b.layers.count || zip(a.layers, b.layers).contains {
+            a.width != b.width || a.height != b.height || a.bitmaps.count != b.bitmaps.count || zip(a.bitmaps, b.bitmaps).contains {
                 $0.image.revision != $1.image.revision && !$0.image.difference(from: $1.image).isEmpty
             }
         }

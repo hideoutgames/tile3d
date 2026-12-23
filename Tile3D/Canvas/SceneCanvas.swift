@@ -81,6 +81,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
     private let isOnStage: Bool
     private let renderer = Renderer()
     private var pace = CanvasPace()
+    private var nightfall = Nightfall()
     private var restTimer: Task<Void, Never>?
     /// Called with the time at which an image has reached the screen. Only set while the speed is measured.
     static var onPresented: (@Sendable (CFTimeInterval) -> Void)?
@@ -134,12 +135,15 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
 
     func draw(in view: MTKView) {
         guard bounds.width > 0 else { return }
+        let start = CACurrentMediaTime()
         let frame = withObservationTracking {
-            editor.sceneFrame(camera: camera, colors: CanvasColors(traitCollection), size: bounds.size, isPreview: isPreview)
+            editor.sceneFrame(
+                camera: camera, colors: CanvasColors(traitCollection), size: bounds.size, isPreview: isPreview, night: nightfall.amount(isNight: editor.isNight, at: start))
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in self?.setNeedsDisplay() }
         }
-        let start = CACurrentMediaTime(), isHeld = !touches.active.isEmpty
+        if nightfall.isMoving { Task { [weak self] in self?.setNeedsDisplay() } }
+        let isHeld = !touches.active.isEmpty
         let kind = pace.next(frame.camera, at: start, isHeld: isHeld), detail = pace.detail(for: kind), onPresented = Self.onPresented
         renderer?.draw(frame, detail: detail, in: self) { [weak self] time, duration in
             onPresented?(time)

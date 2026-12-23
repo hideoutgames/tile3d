@@ -255,10 +255,11 @@ private struct RenderOptions: View {
 
     private var light: some View {
         HStack(spacing: 18) {
-            SunDial(yaw: $export.render.sunYaw, pitch: $export.render.sunPitch, isOn: export.render.isLit)
-            VStack(spacing: 14) {
+            SunDial(yaw: $export.render.sunYaw, pitch: $export.render.sunPitch, isOn: export.render.isLit, isNight: plan.isNight)
+            VStack(spacing: 9) {
                 Toggle("Light", isOn: $export.render.isLit)
                 Toggle("Shadow", isOn: $export.render.hasShadow).disabled(!export.render.isLit)
+                Toggle("Night", isOn: $export.render.isNight.animation(.easeInOut(duration: 0.35))).disabled(!export.render.isLit)
             }
         }
         .frame(height: 124)
@@ -303,13 +304,13 @@ private struct RenderOptions: View {
             switch plan.backgroundKind {
             case .none: EmptyView()
             case .color:
-                ForEach(Self.plainColors, id: \.self) { color in
+                ForEach(plan.isNight ? Self.plainNights : Self.plainColors, id: \.self) { color in
                     Chip(colors: [color], isChosen: export.render.plainColor == color) { export.render.plainColor = color }
                 }
                 Spacer(minLength: 0)
                 ColorWell("Color", color: $export.render.plainColor)
             case .gradient:
-                ForEach(Self.gradients, id: \.self) { colors in
+                ForEach(plan.isNight ? Self.nights : Self.gradients, id: \.self) { colors in
                     Chip(colors: colors, isChosen: [export.render.topColor, export.render.bottomColor] == colors) {
                         (export.render.topColor, export.render.bottomColor) = (colors[0], colors[1])
                     }
@@ -324,6 +325,9 @@ private struct RenderOptions: View {
 
     private static let plainColors = [0xFFFFFF, 0xFFF1D6, 0xCFE6FF, 0xD5F0D2, 0x24222E].map(RGBA.init(hex:))
     private static let gradients = [[0xBEDCFF, 0xFAF0E1], [0xFFD9B8, 0xFF9FA8], [0xD9CCFF, 0x9FD8F5], [0x3C3F63, 0x16161F]].map { $0.map(RGBA.init(hex:)) }
+    /// The same for the other time of day.
+    private static let plainNights = [0x181C30, 0x0C1024, 0x271B36, 0x10262E, 0xFFFFFF].map(RGBA.init(hex:))
+    private static let nights = [[0x090E26, 0x2D3C68], [0x120C26, 0x5A3058], [0x07161F, 0x1F5660], [0x16161F, 0x3C3F63]].map { $0.map(RGBA.init(hex:)) }
 
     // MARK: Result
 

@@ -292,6 +292,7 @@ final class ExportController: CanvasController {
         let id = UUID(), files = files(named: name), name = files[0].name, project = project, model = model, plan = plan
         var scene = SceneFrame(project: project, camera: editor.camera, plane: WorkPlane(), colors: CanvasColors(.current))
         scene.window = SceneWindow(area: pictureArea, in: canvasSize)
+        scene.night = plan.isNight ? 1 : 0
         job = id
         playsClip = false
         task = Task {

@@ -226,10 +226,12 @@ final class Editor {
         }
     }
 
-    func sceneFrame(camera: OrbitCamera, colors: CanvasColors, size: CGSize, isPreview: Bool) -> SceneFrame {
-        let settings = CanvasSettings.shared
+    /// Without a time of day, it is the one that people want to see.
+    func sceneFrame(camera: OrbitCamera, colors: CanvasColors, size: CGSize, isPreview: Bool, night: Float? = nil) -> SceneFrame {
+        let settings = CanvasSettings.shared, night = night ?? (isNight ? 1 : 0)
         var frame = SceneFrame(
-            project: mode == .pixel ? pixels.shownProject : project, camera: camera, plane: mode == .model ? modeling.plane : WorkPlane(), isLit: settings.isLit, colors: colors)
+            project: mode == .pixel ? pixels.shownProject : project, camera: camera, plane: mode == .model ? modeling.plane : WorkPlane(),
+            isLit: settings.isLit || night > 0, night: night, colors: colors.at(night: night))
         frame.light.castsShadows = settings.showsShadows
         frame.tileLength = activeSheet.map(project.tileLength) ?? 1
         frame.overlay.showsGrid = settings.showsGrid && !isPreview
@@ -365,6 +367,8 @@ final class CanvasSettings {
     var turningSpeed = CanvasSettings.stored("canvas.turningSpeed", 1.0) { didSet { store("canvas.turningSpeed", turningSpeed) } }
     var isLit = CanvasSettings.stored("canvas.lit", true) { didSet { store("canvas.lit", isLit) } }
     var showsShadows = CanvasSettings.stored("canvas.shadows", true) { didSet { store("canvas.shadows", showsShadows) } }
+    /// Shows the model at night, where everything that shines comes out.
+    var isNight = CanvasSettings.stored("canvas.night", false) { didSet { store("canvas.night", isNight) } }
     var showsEdges = CanvasSettings.stored("canvas.edges", true) { didSet { store("canvas.edges", showsEdges) } }
     var showsGrid = CanvasSettings.stored("canvas.grid", true) { didSet { store("canvas.grid", showsGrid) } }
     /// Grids that stand on the floor, in addition to the floor itself.

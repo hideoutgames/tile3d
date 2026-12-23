@@ -43,10 +43,11 @@ extension Look {
         for x in -5..<6 {
             for z in -5..<6 {
                 let isPool = abs(x) < 4 && abs(z) < 4 && z != 0
-                block(x, isPool ? -1 : 0, z, isPool ? 5 : 4, isPool ? 13 : 0)
+                block(x, 0, z, isPool ? 5 : 4, isPool ? 13 : 0)
+                if !isPool { block(x, 1, z, 4, 0) }
             }
         }
-        for (x, z, height) in [(-5, -5, 3), (5, -5, 4), (-5, 5, 1), (4, -5, 2), (-2, -5, 1), (5, 2, 1)] { for y in 1...height { block(x, y, z, 4, 0) } }
+        for (x, z, height) in [(-5, -5, 3), (5, -5, 4), (-5, 5, 1), (4, -5, 2), (-2, -5, 1), (5, 2, 1)] { for y in 2...height + 1 { block(x, y, z, 4, 0) } }
         return project
     }
 
@@ -111,6 +112,14 @@ struct GlowPictures {
             let lit = Look.lit(try self.scene(scene))
             try canvas(lit, camera(lit, yaw: yaw, pitch: pitch), night: 1, "\(name)-night")
             try canvas(lit, camera(lit, yaw: yaw, pitch: pitch), night: 0, "\(name)-day")
+        }
+    }
+
+    /// Projects to open in the simulator: the cottage with everything dark, and the same with its lights on.
+    @Test func projects() throws {
+        let cottage = try scene(.cottage)
+        for (name, project) in [("Glow Cottage", cottage), ("Glow Cottage Lit", Look.lit(cottage)), ("Glow Room", Look.lit(try scene(.room))), ("Glow Lava", Look.lit(Look.lava()))] {
+            try ProjectPackage.write(project).write(to: #require(Look.folder).appending(path: "\(name).tile3d"), options: .atomic, originalContentsURL: nil)
         }
     }
 

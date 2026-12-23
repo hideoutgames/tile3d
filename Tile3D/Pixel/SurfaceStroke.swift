@@ -21,11 +21,11 @@ nonisolated struct SurfaceStroke {
     private var base: Project
     /// What the model looks like now.
     private(set) var project: Project
-    let ink: Ink
+    var ink: Ink
     var tip: BrushTip
     /// Lines of single pixels lose the corners that make them look thick.
     let isThin: Bool
-    /// The pixel layer to draw on for each sheet. Sheets without one stay as they are.
+    /// The picture to draw on for each sheet: a pixel layer, or its light. Sheets without one stay as they are.
     let pixelLayers: [UUID: UUID]
     /// Gives every face its own tile before it is painted.
     let makesUnique: Bool
@@ -139,9 +139,11 @@ nonisolated struct SurfaceStroke {
     }
 
     private mutating func draw(_ points: [PixelPoint], sheet: Int, isInked: (PixelPoint) -> Bool) {
-        guard let layer = base.sheets[sheet].layerIndex(pixelLayers[base.sheets[sheet].id]) else { return }
+        guard let picture = base.sheets[sheet].bitmaps.first(where: { $0.id == pixelLayers[base.sheets[sheet].id] }) else { return }
         let ink = ink
-        project.sheets[sheet].layers[layer].image.redraw(points, over: base.sheets[sheet].layers[layer].image) { isInked($0) ? ink : nil }
+        project.sheets[sheet].updateBitmaps { layer in
+            if layer.id == picture.id { layer.image.redraw(points, over: picture.image) { isInked($0) ? ink : nil } }
+        }
     }
 
     private mutating func separate(_ face: FaceID) {

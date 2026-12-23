@@ -1,11 +1,11 @@
 import SwiftUI
 
 enum PixelTool: String, CaseIterable, Identifiable, Codable {
-    case move, pencil, dither, lighten, darken, eraser, fill, replace, gradient, line, rectangle, ellipse, select, lasso, wand
+    case move, pencil, dither, lighten, darken, eraser, fill, replace, gradient, glow, line, rectangle, ellipse, select, lasso, wand
 
     /// Tools that share one place in the palette.
     static let groups: [[PixelTool]] = [
-        [.move], [.pencil, .dither], [.lighten, .darken], [.eraser], [.fill, .replace, .gradient], [.line, .rectangle, .ellipse], [.select, .lasso, .wand]
+        [.move], [.pencil, .dither], [.lighten, .darken], [.eraser], [.fill, .replace, .gradient], [.glow], [.line, .rectangle, .ellipse], [.select, .lasso, .wand]
     ]
 
     var id: Self { self }
@@ -21,6 +21,7 @@ enum PixelTool: String, CaseIterable, Identifiable, Codable {
         case .fill: "Fill"
         case .replace: "Replace Color"
         case .gradient: "Gradient"
+        case .glow: "Glow"
         case .line: "Line"
         case .rectangle: "Rectangle"
         case .ellipse: "Ellipse"
@@ -41,6 +42,7 @@ enum PixelTool: String, CaseIterable, Identifiable, Codable {
         case .fill: "drop"
         case .replace: "rectangle.2.swap"
         case .gradient: "circle.bottomrighthalf.pattern.checkered"
+        case .glow: "lightbulb"
         case .line: "line.diagonal"
         case .rectangle: "rectangle"
         case .ellipse: "circle"
@@ -51,9 +53,9 @@ enum PixelTool: String, CaseIterable, Identifiable, Codable {
     }
 
     /// Draws along the path of the finger.
-    var isFreehand: Bool { [.pencil, .dither, .lighten, .darken, .eraser].contains(self) }
+    var isFreehand: Bool { [.pencil, .dither, .lighten, .darken, .eraser, .glow].contains(self) }
     var selects: Bool { [.select, .lasso, .wand].contains(self) }
-    var usesColor: Bool { ![.move, .eraser, .lighten, .darken].contains(self) && !selects }
+    var usesColor: Bool { ![.move, .eraser, .lighten, .darken, .glow].contains(self) && !selects }
     var worksOnModel: Bool { self == .move || isFreehand || self == .fill || self == .replace }
 
     var shape: PixelShape? {

@@ -197,7 +197,7 @@ private extension PixelTool {
         case .select: "m"
         case .lasso: "q"
         case .wand: "w"
-        case .dither, .lighten, .darken, .replace, .gradient: nil
+        case .dither, .lighten, .darken, .replace, .gradient, .glow: nil
         }
     }
 }

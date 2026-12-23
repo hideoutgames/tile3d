@@ -88,8 +88,8 @@ extension PixelController {
 
     /// The selected pixels, lifted off their layer. Pixels that float already keep all their detail.
     private func floating(_ selection: PixelMask, in image: PixelImage) -> Lift {
-        if let known = lifts[image.revision], known.selection == selection { return known }
-        let lift = Lift(selection, from: image)
+        if let known = lifts[image.revision], known.selection == selection, known.matches(sheet?.glow?.image, in: selectable) { return known }
+        let lift = Lift(selection, from: image, glow: sheet?.glow?.image)
         lifts[image.revision] = lift
         return lift
     }
@@ -98,6 +98,7 @@ extension PixelController {
         shownLift = lift
         selection = lift.selection
         show(lift.result(in: selectable))
+        if let place, let glow = lift.glow(in: selectable) { live?.sheets[place.sheet].updateGlow { $0 = glow } }
     }
 
     /// Puts the pixels down for now. They stay selected and can be picked up again.
@@ -137,7 +138,13 @@ extension PixelController {
     /// Pixels that float are taken away without harming what is below them.
     func deleteSelection() {
         if let selection {
-            editImage { $0 = floating(selection, in: $0).base }
+            guard let place, let image = layer?.image, isDrawable else { return }
+            let lift = floating(selection, in: image)
+            editor.change { project in
+                project.sheets[place.sheet].layers[place.layer].image = lift.base
+                if let glow = lift.glow { project.sheets[place.sheet].updateGlow { $0 = glow.base } }
+                project.sheets[place.sheet].dropLostGlow()
+            }
         } else if focus != nil {
             clearTile()
         }
@@ -146,12 +153,17 @@ extension PixelController {
     // MARK: Clipboard
 
     private static let pictureType = "public.png"
+    /// The light of a copied picture, which no other app knows about.
+    private static let glowType = "no.hideout.tile3d.glow"
 
     /// Copies the selection, or the whole tile or sheet the way it looks.
     func copySelection() {
         guard let sheet, let layer else { return }
-        let image = selection.map(layer.image.cut) ?? sheet.composite.cropped(to: focus.map(sheet.area(ofTile:)) ?? sheet.bounds)
-        UIPasteboard.general.setData(image.pngData, forPasteboardType: Self.pictureType)
+        let area = focus.map(sheet.area(ofTile:)) ?? sheet.bounds
+        let image = selection.map(layer.image.cut) ?? sheet.composite.cropped(to: area)
+        var item = [Self.pictureType: image.pngData]
+        if let glow = sheet.glow?.image { item[Self.glowType] = (selection.map { Lift($0, from: layer.image, glow: glow).glow!.image } ?? glow.cropped(to: area)).pngData }
+        UIPasteboard.general.setItems([item])
         editor.notice = Editor.Notice(text: "Copied", symbol: "doc.on.doc")
     }
 
@@ -165,19 +177,23 @@ extension PixelController {
     func paste() {
         guard let data = UIPasteboard.general.data(forPasteboardType: Self.pictureType) ?? UIPasteboard.general.image?.pngData(),
               let image = PixelImage(data: data) else { return }
-        place(image)
+        place(image, glow: UIPasteboard.general.data(forPasteboardType: Self.glowType).flatMap(PixelImage.init(data:)))
     }
 
     /// Lands on the given tile, or else on the one in focus, at the selection or in the middle of the view.
-    func place(_ image: PixelImage, on target: PixelPoint? = nil) {
+    func place(_ image: PixelImage, glow light: PixelImage? = nil, on target: PixelPoint? = nil) {
         guard let sheet, let base = layer?.image, checkLayer(layer) else { return }
         if target != nil, focus == nil { selection = nil }
         let tile = focus ?? target ?? selection.map { sheet.tile(at: PixelPoint(x: $0.bounds.x, y: $0.bounds.y)) } ?? visibleTile
         let corner = focus == nil ? selection.map { PixelPoint(x: $0.bounds.x, y: $0.bounds.y) } : nil
         let area = sheet.area(ofTile: tile), origin = corner ?? PixelPoint(x: area.x, y: area.y)
         tool = .select
+        var glow: (base: PixelImage, image: PixelImage)?
+        if light != nil || sheet.glow != nil {
+            glow = (sheet.glow?.image ?? PixelImage(width: sheet.width, height: sheet.height), light ?? PixelImage(width: image.width, height: image.height))
+        }
         put(Lift(
             base: base, image: image, mask: PixelMask(image.bounds),
-            frame: PixelRect(x: origin.x, y: origin.y, width: image.width, height: image.height)))
+            frame: PixelRect(x: origin.x, y: origin.y, width: image.width, height: image.height), glow: glow))
     }
 }

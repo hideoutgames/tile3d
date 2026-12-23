@@ -5,6 +5,7 @@ enum PixelAction {
     case none
     case freehand(PixelStroke)
     case fill
+    case glow(GlowTouch)
     case shape(PixelShape, start: PixelPoint, end: PixelPoint, drawn: PixelRect)
     case gradient(start: PixelPoint, mask: PixelMask)
     case marquee(start: PixelPoint, hadSelection: Bool)
@@ -42,11 +43,12 @@ extension PixelController {
         return PixelRegion(area: area, mask: selection)
     }
 
-    func begin(at point: PixelPoint, pressure: Float = 1) {
+    func begin(at point: PixelPoint, pressure: Float = 1, isTap: Bool = false) {
         let tool = drawingTool
         // Colors that are being adjusted have to be kept or dropped first.
         guard adjustment == nil, let image = layer?.image, let sheet else { return }
         if tool.selects { return beginSelecting(at: point) }
+        if tool == .glow { return beginGlowing(at: point, isTap: isTap) }
         guard checkLayer(layer) else { return }
         let region = region(from: point)
         if let place = region.place(point.x, point.y) {
@@ -85,6 +87,7 @@ extension PixelController {
             stroke.add(point, to: &live!.sheets[place.sheet].layers[place.layer].image)
             action = .freehand(stroke)
         case .fill: fill(at: point)
+        case .glow(let touch): moveGlowing(touch, to: point, pressure: pressure)
         case .shape: drawShape(to: point, isRegular: isRegular)
         case .gradient(let start, let mask): drawGradient(from: start, to: point, in: mask)
         case .marquee, .lasso, .move, .scale: continueSelecting(to: point, isRegular: isRegular)
@@ -99,6 +102,7 @@ extension PixelController {
         switch action {
         case .none: return
         case .marquee, .lasso, .move, .scale: endSelecting()
+        case .glow(let touch): endGlowing(touch)
         default: if commit(), drawingTool.usesColor { noteUse(of: color) }
         }
     }

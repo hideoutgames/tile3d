@@ -37,44 +37,63 @@ nonisolated struct Lamp: Equatable, Sendable {
         return result
     }
 
-    /// The share of the floor around the lamp that nothing hides from it.
-    func view(of floor: Float, past tree: TriangleTree) -> Float {
-        let height = place.y - floor
-        guard height > 0.01 else { return 1 }
-        // Whatever holds the lamp is no obstacle.
-        let start = width.squareRoot() * 1.5 + 0.05, count = 24
-        let open = (0..<count).count { index in
-            let tilt = 0.35 + 0.95 * (Float(index) + 0.5) / Float(count), turn = Float(index) * 2.399963
-            let way = SIMD3(sin(tilt) * cos(turn), -cos(tilt), sin(tilt) * sin(turn)), length = height / cos(tilt)
-            return length <= start || tree.hit(Ray(origin: place + way * start, direction: way), within: length - start) == nil
+    /// The share of the floor around the lamp that nothing hides from it. Floor below the model does not count, because nobody sees it.
+    /// The tree has everything that does not shine.
+    func view(of floor: Float, within reach: Float, past tree: TriangleTree) -> Float {
+        guard place.y - floor > 0.01 else { return 1 }
+        let count = 40
+        var seen: Float = 0, lit: Float = 0
+        for index in 0..<count {
+            let turn = Float(index) * 2.399963, away = reach * 0.8 * (Float(index) + 0.5) / Float(count)
+            let spot = SIMD3(place.x + cos(turn) * away, floor + 0.01, place.z + sin(turn) * away), way = spot - place, length = simd_length(way)
+            guard tree.hit(Ray(origin: spot, direction: .up), within: 1000) == nil else { continue }
+            seen += 1
+            if tree.hit(Ray(origin: place, direction: way / length), within: length) == nil { lit += 1 }
         }
-        let share = Float(open) / Float(count)
-        return share * share
+        return seen > 0 ? lit * lit / (seen * seen) : 0
     }
 
-    // MARK: Finding
+    // MARK: Gathering
 
     /// More than these from one layer would not look any different.
     private static let most = 16
 
-    /// Joins lamps that are close to each other, in larger and larger cells until few are left.
-    static func gathered(_ lamps: [Lamp], cell: Float = 0.75) -> [Lamp] {
-        struct Cell: Hashable {
-            var place: SIMD3<Int32>
-            var bone: Int32?
+    /// Turns everything that is connected into one light. Large areas such as a lake of lava become several, and lamps that are almost in
+    /// the same place, such as the flames of a fire, only one.
+    static func gathered(_ things: [[Lamp]], reach: Float = 1.5) -> [Lamp] {
+        var result: [Lamp] = []
+        for part in things.flatMap({ divided($0, reach: reach) }) {
+            guard let lamp = joined(part) else { continue }
+            if let near = result.firstIndex(where: { $0.bone == lamp.bone && distance_squared($0.place, lamp.place) < reach * reach / 9 }) {
+                result[near] = joined([result[near], lamp]) ?? lamp
+            } else {
+                result.append(lamp)
+            }
         }
-        guard lamps.count > 1 else { return lamps }
-        var cells: [Cell: [Lamp]] = [:]
-        for lamp in lamps { cells[Cell(place: SIMD3<Int32>((lamp.place / cell).rounded(.down)), bone: lamp.bone), default: []].append(lamp) }
-        guard cells.count <= most || cell > 1000 else { return gathered(cells.values.compactMap(joined), cell: cell * 2) }
-        // Dictionaries have another order every time, and nothing on screen may depend on that.
-        return cells.values.compactMap(joined).sorted { ($0.brightness, $0.place.x, $0.place.z) > ($1.brightness, $1.place.x, $1.place.z) }
+        return result.count > most ? gathered(things, reach: reach * 1.5) : result
+    }
+
+    /// Cuts something large into even pieces.
+    private static func divided(_ lamps: [Lamp], reach: Float) -> [[Lamp]] {
+        guard lamps.count > 1 else { return [lamps] }
+        var low = lamps[0].place, high = low
+        for lamp in lamps { (low, high) = (simd_min(low, lamp.place), simd_max(high, lamp.place)) }
+        let count = ((high - low) / reach).rounded(.up).clamped(lowerBound: .one, upperBound: SIMD3(repeating: 1000)), piece = simd_max((high - low) / count, SIMD3(repeating: 1e-3))
+        var places: [SIMD3<Float>: Int] = [:], pieces: [[Lamp]] = []
+        for lamp in lamps {
+            let place = simd_min(((lamp.place - low) / piece).rounded(.down), count - 1)
+            if let known = places[place] { pieces[known].append(lamp) } else {
+                places[place] = pieces.count
+                pieces.append([lamp])
+            }
+        }
+        return pieces
     }
 }
 
 nonisolated extension Mesh {
-    /// Everything that shines on this mesh. Most meshes have nothing of that kind, so finding that out has to be quick.
-    func lamps(_ lights: [UUID: SheetLight]) -> [Lamp] {
+    /// Everything that shines on this mesh, and the faces that do. Most meshes have nothing of that kind, so finding that out has to be quick.
+    func lamps(_ lights: [UUID: SheetLight]) -> (lamps: [Lamp], faces: Set<Int>) {
         var shining: [(face: Int, light: SheetLight.Part)] = [], known: [TileArea: SheetLight.Part?] = [:], sheet: UUID?, light: SheetLight?
         for (index, face) in faces.enumerated() {
             // Neighbors usually share a sheet.
@@ -84,9 +103,22 @@ nonisolated extension Mesh {
             known[tile] = .some(part)
             if let part { shining.append((index, part)) }
         }
-        guard !shining.isEmpty else { return [] }
+        guard !shining.isEmpty else { return ([], []) }
         let table = VertexTable(self)
-        return Lamp.gathered(shining.compactMap { lamp(on: $0.face, $0.light, table) })
+        // Tiles that share a corner belong to the same thing.
+        var things: [[Lamp]] = [], thingOfVertex: [Int: Int] = [:], thingOfFace = [Int: SheetLight.Part](uniqueKeysWithValues: shining.map { ($0.face, $0.light) })
+        for (start, _) in shining where thingOfFace[start] != nil {
+            var thing: [Lamp] = [], queue = [start]
+            while let index = queue.popLast() {
+                guard let light = thingOfFace.removeValue(forKey: index) else { continue }
+                if let lamp = lamp(on: index, light, table) { thing.append(lamp) }
+                for corner in faces[index].indices where thingOfVertex.updateValue(things.count, forKey: corner) == nil {
+                    queue += table.faces(of: corner).lazy.map(Int.init).filter { thingOfFace[$0] != nil }
+                }
+            }
+            if !thing.isEmpty { things.append(thing) }
+        }
+        return (Lamp.gathered(things), Set(shining.map(\.face)))
     }
 
     private func lamp(on index: Int, _ light: SheetLight.Part, _ table: VertexTable) -> Lamp? {
@@ -101,8 +133,8 @@ nonisolated extension Mesh {
         let size = face.uvBounds.max - face.uvBounds.min, share = min(pixels / max(size.x * size.y, 0.01), 1), pixel = area / pixels
         var tint = SIMD3<Float>.zero
         for corner in 0..<face.count { tint += face.tint(at: corner).linear / Float(face.count) }
-        let middle = PixelPoint(x: Int(light.middle.x), y: Int(light.middle.y))
-        let place = corners(of: middle, on: index).map { $0.reduce(.zero, +) / 4 } ?? center(of: index)
+        let middle = light.middle.rounded(.down), inside = light.middle - middle
+        let place = corners(of: PixelPoint(x: Int(middle.x), y: Int(middle.y)), on: index).map { $0[0] + ($0[1] - $0[0]) * inside.x + ($0[3] - $0[0]) * inside.y } ?? center(of: index)
         let vertex = vertices[face[0]], slot = (0..<4).max { vertex.weights[$0] < vertex.weights[$1] }!
         return Lamp(
             place: place, width: light.count * share * pixel / .pi, power: light.color * tint * share * pixel,

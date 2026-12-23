@@ -17,6 +17,8 @@ struct SheetUniforms {
     float4 lightSquare;
     float4 darkSquare;
     float4 frame;
+    /// From 0 by day to 1 at night.
+    float night;
 };
 
 struct SheetVaryings {
@@ -78,7 +80,8 @@ static float checkerboard(float2 point, float side, float scale) {
 
 fragment float4 sheetFragment(SheetVaryings in [[stage_in]],
                               constant SheetUniforms &view [[buffer(0)]],
-                              texture2d<float> sheet [[texture(0)]]) {
+                              texture2d<float> sheet [[texture(0)]],
+                              texture2d<float> glow [[texture(1)]]) {
     float scale = view.place.z, unit = view.place.w, tileSize = view.size.z;
     float2 screen = in.position.xy - view.place.xy;
     float2 point = screen / scale;
@@ -96,6 +99,12 @@ fragment float4 sheetFragment(SheetVaryings in [[stage_in]],
         bool wraps = repeats || (inFocus && view.look.y > 0);
         float4 ink = sheetColor(sheet, point, scale, int4(view.focus), wraps);
         color = ink.rgb + color * (1.0 - ink.a);
+        if (view.night > 0) {
+            // Even a faint light has to be told apart from none at all.
+            float light = pow(sheetColor(glow, point, scale, int4(view.focus), wraps).a, 0.6);
+            float3 dark = mix(color, float3(dot(color, float3(0.3, 0.59, 0.11))), 0.4) * float3(0.24, 0.29, 0.42);
+            color = mix(color, mix(dark, color, light), view.night);
+        }
 
         float3 line = dot(color, float3(0.3, 0.59, 0.11)) > 0.45 ? float3(0) : float3(1);
         float fine = sheetLines(point, scale, 1.0) * smoothstep(7.0, 16.0, scale / unit) * 0.14;

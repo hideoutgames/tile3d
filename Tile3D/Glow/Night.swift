@@ -1,7 +1,9 @@
+import QuartzCore
+import SwiftUI
 import simd
 
 nonisolated extension CanvasColors {
-    /// The sky and the floor at night. Everything drawn on top has to be light then, whatever the interface looks like.
+    /// The sky and the floor at night. Whatever is drawn on top of them has to be light then.
     func at(night: Float) -> CanvasColors {
         guard night > 0 else { return self }
         var result = self
@@ -13,5 +15,41 @@ nonisolated extension CanvasColors {
         mix(\.grid, SIMD4(0.7, 0.8, 1, 0.2))
         mix(\.label, .white)
         return result
+    }
+}
+
+/// Lets night fall and day break within a moment, so that nobody loses sight of what they are working on.
+struct Nightfall {
+    private static let duration = 0.45
+
+    /// From 0 by day to 1 at night, at an even pace.
+    private var share: Double?
+    private var last = 0.0
+    private(set) var isMoving = false
+
+    /// Goes on toward day or night, and tells how dark it is now. A view that has just appeared begins with what it finds.
+    mutating func amount(isNight: Bool, at time: CFTimeInterval) -> Float {
+        let goal: Double = isNight ? 1 : 0, old = share ?? goal
+        // The first step after a rest is a small one, however long nothing was drawn.
+        let step = min(isMoving ? time - last : 0, 0.1) / Self.duration
+        let next = goal > old ? min(old + step, goal) : max(old - step, goal)
+        (share, last, isMoving) = (next, time, next != goal)
+        return Float(next * next * (3 - 2 * next))
+    }
+}
+
+extension Editor {
+    /// Nobody can judge a lamp at noon, so it gets dark as long as somebody makes one.
+    var needsNight: Bool {
+        switch mode {
+        case .pixel: pixels.shownTool == .glow
+        case .model, .rig, .animate, .export: false
+        }
+    }
+
+    /// Whether the model is shown at night right now. Pictures have a time of day of their own.
+    var isNight: Bool {
+        if mode == .export, export.tab == .render { return export.plan.isNight }
+        return needsNight || CanvasSettings.shared.isNight
     }
 }

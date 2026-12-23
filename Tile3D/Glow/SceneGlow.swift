@@ -14,11 +14,14 @@ nonisolated struct LampUniforms: Equatable {
 
     /// By day the sun is so much brighter that little of a lamp is left to see. `floor` tells how much of the floor a lamp can see.
     init(_ lamp: Lamp, night: Float, floor: Float) {
-        let power = lamp.power * Self.strength / .pi * (0.2 + 0.8 * night), reach = max(power.max() / Self.weakest, 0.01)
+        let sun = 0.2 + 0.8 * night, reach = Self.reach(of: lamp)
         place = SIMD4(lamp.place, max(lamp.width, 1e-4))
-        self.power = SIMD4(power, 1 / reach)
+        power = SIMD4(lamp.power * Self.strength / .pi * sun, 1 / (reach * reach * sun))
         facing = SIMD4(lamp.facing, floor)
     }
+
+    /// How far a lamp shines at night.
+    static func reach(of lamp: Lamp) -> Float { max(lamp.power.max() * strength / .pi / weakest, 0.01).squareRoot() }
 }
 
 /// The light of a sheet on the graphics chip, with the same smaller copies as the sheet itself.
@@ -68,7 +71,7 @@ private struct GlowTexture {
 final class SceneGlow {
     private let pipelines: RenderPipelines
     private var sheets: [UUID: GlowTexture] = [:]
-    private var lamps: [UUID: (mesh: Revision, sheets: [Revision], found: [Lamp])] = [:]
+    private var lamps: [UUID: (mesh: Revision, sheets: [Revision], found: (lamps: [Lamp], faces: Set<Int>))] = [:]
     /// Stands for sheets without any light.
     let dark: MTLTexture
 
@@ -100,14 +103,17 @@ final class SceneGlow {
     /// How much of the floor each lamp can see. Without this, a lamp in a room would light the floor outside.
     ///
     /// Asking takes a while with a large model, so while something moves the last answer has to do.
-    func views(of lamps: [Lamp], over floor: Float, past meshes: [(mesh: Mesh, matrix: simd_float4x4)], isFine: Bool) -> [Float] {
-        let key = ViewKey(lamps: lamps, meshes: meshes.map(\.mesh.revision), matrices: meshes.map(\.matrix), floor: floor)
+    func views(of lamps: [Lamp], over floor: Float, past layers: [(layer: ModelLayer, matrix: simd_float4x4)], isFine: Bool) -> [Float] {
+        let key = ViewKey(lamps: lamps, meshes: layers.map(\.layer.mesh.revision), matrices: layers.map(\.matrix), floor: floor)
         if key == views.key || !isFine && views.found.count == lamps.count { return views.found }
-        let tree = TriangleTree(meshes.map { mesh, matrix in
-            guard matrix != .identity else { return mesh }
-            return Mesh(vertices: mesh.vertices.map { Vertex(position: matrix.transform(point: $0.position)) }, faces: mesh.faces)
+        let tree = TriangleTree(layers.map { layer, matrix in
+            let shining = self.lamps[layer.id]?.found.faces ?? [], mesh = layer.mesh
+            guard matrix != .identity || !shining.isEmpty else { return mesh }
+            return Mesh(
+                vertices: mesh.vertices.map { Vertex(position: matrix.transform(point: $0.position)) },
+                faces: mesh.faces.indices.filter { !shining.contains($0) }.map { mesh.faces[$0] })
         })
-        views = (key, lamps.map { $0.view(of: floor, past: tree) })
+        views = (key, lamps.map { $0.view(of: floor, within: LampUniforms.reach(of: $0), past: tree) })
         return views.found
     }
 
@@ -123,9 +129,9 @@ final class SceneGlow {
     /// Everything that shines on a layer, where it is at rest.
     func lamps(of layer: ModelLayer) -> [Lamp] {
         guard !isDark else { return [] }
-        if let known = lamps[layer.id], known.mesh == layer.mesh.revision, known.sheets == revisions { return known.found }
+        if let known = lamps[layer.id], known.mesh == layer.mesh.revision, known.sheets == revisions { return known.found.lamps }
         let found = layer.mesh.lamps(sheets.mapValues(\.light))
         lamps[layer.id] = (layer.mesh.revision, revisions, found)
-        return found
+        return found.lamps
     }
 }

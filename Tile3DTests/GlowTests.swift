@@ -1,0 +1,424 @@
+import Foundation
+import simd
+import Testing
+import UIKit
+@testable import Tile3D
+
+/// Light that belongs to the pixels of a sheet.
+@MainActor
+struct GlowTests {
+    private let yellow = RGBA(r: 247, g: 195, b: 76, a: 255), pale = RGBA(r: 253, g: 236, b: 152, a: 255), iron = RGBA(r: 80, g: 83, b: 111, a: 255)
+    private let size = CGSize(width: 1000, height: 800)
+
+    /// A lamp of 8 by 8 pixels with a pale middle in an iron frame, on the first of 16 tiles. The second tile is iron with one yellow row.
+    private func lampSheet() -> Sheet {
+        var image = PixelImage(width: 64, height: 64)
+        image.recolor(PixelMask(PixelRect(x: 0, y: 0, width: 32, height: 16))) { [iron] _, _, _ in iron }
+        image.recolor(PixelMask(PixelRect(x: 4, y: 4, width: 8, height: 8))) { [yellow] _, _, _ in yellow }
+        image.recolor(PixelMask(PixelRect(x: 6, y: 6, width: 4, height: 4))) { [pale] _, _, _ in pale }
+        image.recolor(PixelMask(PixelRect(x: 16, y: 8, width: 16, height: 1))) { [yellow] _, _, _ in yellow }
+        return Sheet(name: "Lamp", image: image, tileSize: 16)
+    }
+
+    /// Two blocks side by side, all sides with the lamp.
+    private func makeEditor() -> Editor {
+        var project = Project.starter()
+        project.sheets = [lampSheet()]
+        for x in [Float(-1), 0] { project.layers[0].mesh.addBlock(at: SIMD3(x, 0, 0), size: 1, uv: { _ in Look.tile(0, 0) }, sheet: project.sheets[0].id) }
+        let editor = Editor(document: ProjectDocument(project: project))
+        editor.mode = .pixel
+        editor.pixels.tool = .glow
+        editor.camera = OrbitCamera(target: SIMD3(0, 0.5, 0.5), yaw: 0, pitch: 0, distance: 5)
+        return editor
+    }
+
+    private func touch(_ point: SIMD3<Float>, _ editor: Editor) -> CanvasTouch {
+        CanvasTouch(location: editor.camera.project(point, in: size)!, size: size, camera: editor.camera)
+    }
+
+    private func drag(_ editor: Editor, _ points: [(Int, Int)], isTap: Bool = false) {
+        editor.inOneStep {
+            editor.pixels.begin(at: PixelPoint(x: points[0].0, y: points[0].1), isTap: isTap)
+            for (x, y) in points.dropFirst() { editor.pixels.move(to: PixelPoint(x: x, y: y)) }
+            editor.pixels.end()
+        }
+    }
+
+    private func sheet(_ editor: Editor) -> Sheet { editor.project.sheets[0] }
+    /// How many pixels shine.
+    private func count(_ editor: Editor) -> Int { sheet(editor).glow?.image.pixels.count { $0.a > 0 } ?? 0 }
+    private func glow(_ editor: Editor, _ x: Int, _ y: Int) -> UInt8 { sheet(editor).glow(at: PixelPoint(x: x, y: y)) }
+
+    // MARK: On the flat sheet
+
+    @Test func aTapLightsTheWholeLampAndTheNextOnePutsItOut() {
+        let editor = makeEditor()
+        // The shades of the glass belong together, and the frame does not.
+        drag(editor, [(5, 5)], isTap: true)
+        #expect(count(editor) == 64 && glow(editor, 7, 7) == 255 && glow(editor, 3, 5) == 0)
+        // The other tile has the same color, but it is another thing.
+        #expect(glow(editor, 20, 8) == 0)
+        drag(editor, [(8, 8)])
+        #expect(sheet(editor).glow == nil)
+        editor.undo()
+        #expect(count(editor) == 64)
+        editor.undo()
+        #expect(sheet(editor).glow == nil)
+        editor.redo()
+        #expect(count(editor) == 64)
+    }
+
+    /// Somebody who taps wants to see the light before the finger can make it a double tap.
+    @Test func aTapShowsAtOnceAndTheFirstStepTurnsItIntoAStroke() {
+        let editor = makeEditor(), pixels = editor.pixels!
+        pixels.begin(at: PixelPoint(x: 5, y: 5), isTap: true)
+        #expect(pixels.shownSheet?.glow?.image.pixels.count { $0.a > 0 } == 64)
+        #expect(sheet(editor).glow == nil)
+        pixels.cancel()
+        #expect(pixels.shownSheet?.glow == nil)
+        // The Pencil may still begin a stroke.
+        pixels.begin(at: PixelPoint(x: 5, y: 5))
+        #expect(pixels.shownSheet?.glow == nil)
+        pixels.cancel()
+        drag(editor, [(5, 5), (9, 5)])
+        #expect(count(editor) == 5 && (5...9).allSatisfy { glow(editor, $0, 5) == 255 })
+    }
+
+    @Test func aStrokeThatBeginsOnLightTakesItAway() {
+        let editor = makeEditor(), pixels = editor.pixels!
+        drag(editor, [(5, 5)], isTap: true)
+        drag(editor, [(4, 7), (11, 7)])
+        #expect(count(editor) == 56 && glow(editor, 8, 7) == 0 && glow(editor, 8, 8) == 255)
+        // It lights what it comes across otherwise, whatever shines there already.
+        pixels.glowStrength = 0.5
+        drag(editor, [(0, 9), (15, 9)])
+        #expect((0..<16).allSatisfy { glow(editor, $0, 9) == 128 } && count(editor) == 64)
+        pixels.brushSize = 3
+        drag(editor, [(2, 2), (13, 2)])
+        #expect(glow(editor, 13, 3) == 128 && glow(editor, 14, 1) == 128 && glow(editor, 13, 4) == 0)
+    }
+
+    @Test func emptyPixelsStayDark() {
+        let editor = makeEditor(), before = sheet(editor)
+        drag(editor, [(40, 40)], isTap: true)
+        #expect(sheet(editor).glow == nil && editor.notice != nil && !editor.canUndo)
+        // Out of the empty part into a tile.
+        drag(editor, [(20, 20), (20, 12)])
+        #expect(count(editor) == 4 && glow(editor, 20, 15) == 255 && glow(editor, 20, 16) == 0)
+        #expect(sheet(editor).composite.pixels == before.composite.pixels)
+    }
+
+    @Test func theMirrorAndTheSelectionCount() {
+        let editor = makeEditor(), pixels = editor.pixels!
+        pixels.sheetMirror.isOn = true
+        drag(editor, [(1, 1), (3, 1)])
+        #expect(count(editor) == 6 && glow(editor, 14, 1) == 255)
+        pixels.sheetMirror.isOn = false
+        pixels.selection = PixelMask(PixelRect(x: 4, y: 4, width: 4, height: 8))
+        drag(editor, [(5, 5)], isTap: true)
+        #expect(glow(editor, 7, 11) == 255 && glow(editor, 8, 11) == 0)
+    }
+
+    // MARK: Brightness
+
+    @Test func theSliderChangesWhatWasLitLastInOneStep() {
+        let editor = makeEditor(), pixels = editor.pixels!
+        drag(editor, [(20, 8)], isTap: true)
+        drag(editor, [(5, 5)], isTap: true)
+        editor.inOneStep {
+            pixels.beginDimming()
+            for strength in [Float(0.8), 0.5, 0.2] { pixels.dim(to: strength) }
+            pixels.endDimming()
+        }
+        #expect(glow(editor, 5, 5) == 51 && glow(editor, 20, 8) == 255)
+        editor.undo()
+        #expect(glow(editor, 5, 5) == 255)
+        editor.redo()
+        #expect(glow(editor, 5, 5) == 51)
+        // Whatever comes next gets the same.
+        drag(editor, [(5, 5)], isTap: true)
+        drag(editor, [(20, 8)], isTap: true)
+        drag(editor, [(20, 8)], isTap: true)
+        #expect(glow(editor, 20, 8) == 51)
+    }
+
+    /// Moving the slider while nothing is lit only sets it. Undo must not get a step that does nothing.
+    @Test func theSliderAloneIsNoStep() {
+        let editor = makeEditor(), pixels = editor.pixels!
+        editor.undoManager = UndoManager()
+        editor.undoManager?.groupsByEvent = false
+        pixels.beginDimming()
+        pixels.dim(to: 0.4)
+        pixels.endDimming()
+        #expect(pixels.glowStrength == 0.4 && editor.undoManager?.canUndo == false)
+        editor.inOneStep { pixels.begin(at: PixelPoint(x: 5, y: 5), isTap: true); pixels.end() }
+        // A finger that only rests on it changes nothing either.
+        pixels.beginDimming()
+        pixels.endDimming()
+        #expect(glow(editor, 5, 5) == 102)
+        editor.undo()
+        #expect(sheet(editor).glow == nil && editor.undoManager?.canUndo == false)
+    }
+
+    // MARK: Colors and light together
+
+    @Test func paintingOverKeepsTheLightAndErasingTakesIt() {
+        let editor = makeEditor(), pixels = editor.pixels!
+        drag(editor, [(5, 5)], isTap: true)
+        pixels.tool = .pencil
+        pixels.color = .white
+        drag(editor, [(4, 4), (11, 4)])
+        #expect(count(editor) == 64)
+        pixels.tool = .eraser
+        drag(editor, [(4, 4), (11, 4)])
+        #expect(count(editor) == 56 && glow(editor, 4, 4) == 0)
+        pixels.tool = .pencil
+        drag(editor, [(4, 4), (11, 4)])
+        #expect(count(editor) == 56)
+        // Below another layer, the color is still there.
+        editor.inOneStep {
+            editor.change { project in
+                var copy = project.sheets[0].layers[0]
+                copy.id = UUID()
+                project.sheets[0].layers.append(copy)
+            }
+        }
+        pixels.tool = .eraser
+        drag(editor, [(4, 8), (11, 8)])
+        #expect(count(editor) == 56)
+    }
+
+    @Test func lightTravelsWithSelectedPixels() {
+        let editor = makeEditor(), pixels = editor.pixels!
+        drag(editor, [(5, 5)], isTap: true)
+        pixels.tool = .select
+        drag(editor, [(4, 4), (11, 11)])
+        drag(editor, [(5, 5), (37, 37)])
+        #expect(count(editor) == 64 && glow(editor, 36, 36) == 255 && glow(editor, 43, 43) == 255 && glow(editor, 5, 5) == 0)
+        editor.undo()
+        #expect(count(editor) == 64 && glow(editor, 5, 5) == 255)
+        editor.redo()
+        // Half of it dark, then turned.
+        pixels.tool = .glow
+        pixels.selection = nil
+        for y in 36..<44 { drag(editor, [(36, y), (39, y)]) }
+        #expect(count(editor) == 32)
+        pixels.tool = .select
+        pixels.selection = PixelMask(PixelRect(x: 36, y: 36, width: 8, height: 8))
+        editor.inOneStep { pixels.turnSelection() }
+        #expect(count(editor) == 32 && glow(editor, 36, 43) == 255 && glow(editor, 36, 36) == 0)
+        editor.inOneStep { pixels.deleteSelection() }
+        #expect(sheet(editor).glow == nil)
+    }
+
+    /// Something dark that is put on a lamp hides its light, and gives it back when it goes on.
+    @Test func floatingPixelsCoverTheLightBelow() {
+        let editor = makeEditor(), pixels = editor.pixels!
+        drag(editor, [(5, 5)], isTap: true)
+        pixels.tool = .select
+        drag(editor, [(0, 0), (1, 1)])
+        drag(editor, [(0, 0), (6, 6)])
+        #expect(count(editor) == 60 && glow(editor, 6, 6) == 0)
+        drag(editor, [(6, 6), (40, 40)])
+        #expect(count(editor) == 64 && glow(editor, 6, 6) == 255)
+    }
+
+    @Test func copiesShineToo() {
+        let editor = makeEditor(), pixels = editor.pixels!
+        drag(editor, [(5, 5)], isTap: true)
+        pixels.tool = .select
+        drag(editor, [(4, 4), (11, 11)])
+        pixels.copySelection()
+        pixels.selection = nil
+        pixels.visibleTile = PixelPoint(x: 2, y: 2)
+        editor.inOneStep { pixels.paste() }
+        #expect(count(editor) == 128 && glow(editor, 32, 32) == 255 && glow(editor, 39, 39) == 255)
+        // Pictures from elsewhere do not.
+        pixels.selection = nil
+        editor.inOneStep { pixels.place(PixelImage(width: 4, height: 4, fill: .white), on: PixelPoint(x: 0, y: 0)) }
+        #expect(count(editor) == 128)
+        #expect(sheet(editor).composite[0, 0] == .white)
+    }
+
+    @Test func layersTakeTheirLightAlong() {
+        var sheet = lampSheet()
+        sheet.setGlow(200, of: PixelMask(PixelRect(x: 4, y: 4, width: 8, height: 8)))
+        sheet.layers.append(PixelLayer(name: "", image: PixelImage(width: 64, height: 64)))
+        sheet.layers.removeFirst()
+        sheet.dropLostGlow()
+        #expect(sheet.glow == nil)
+    }
+
+    // MARK: On the model
+
+    @Test func aTapOnTheModelLightsTheTileEverywhere() throws {
+        let editor = makeEditor(), pixels = editor.pixels!
+        pixels.paintsOnModel = true
+        pixels.tool = .glow
+        editor.inOneStep { pixels.tap(touch(SIMD3(0.5, 0.5, 1), editor)) }
+        #expect(count(editor) == 64)
+        // All other sides show the same tile.
+        let offer = try #require(pixels.offer)
+        #expect(offer.bystanders.count == 9)
+        // The brightness still changes before somebody decides.
+        editor.inOneStep {
+            pixels.beginDimming()
+            pixels.dim(to: 0.5)
+            pixels.endDimming()
+        }
+        editor.inOneStep { pixels.acceptOffer() }
+        #expect(count(editor) == 64 && glow(editor, 5, 5) == 0)
+        let lit = try #require(editor.project.layers[0].mesh.faces.first { $0.pixelArea != PixelRect(x: 0, y: 0, width: 16, height: 16) })
+        #expect(glow(editor, lit.pixelArea.x + 5, lit.pixelArea.y + 5) == 128)
+        editor.inOneStep { pixels.dim(to: 1) }
+        #expect(glow(editor, lit.pixelArea.x + 5, lit.pixelArea.y + 5) == 255)
+        editor.inOneStep { pixels.tap(touch(SIMD3(0.5, 0.5, 1), editor)) }
+        #expect(sheet(editor).glow == nil)
+        for _ in 0..<5 { editor.undo() }
+        #expect(sheet(editor).glow == nil && sheet(editor).height == 64)
+    }
+
+    @Test func aStrokeOnTheModelPaintsLight() {
+        let editor = makeEditor(), pixels = editor.pixels!
+        pixels.paintsOnModel = true
+        pixels.tool = .glow
+        editor.inOneStep {
+            pixels.beginStroke(touch(SIMD3(0.1, 0.9, 1), editor))
+            pixels.moveStroke(touch(SIMD3(0.9, 0.9, 1), editor))
+            pixels.endStroke()
+        }
+        #expect(count(editor) >= 12 && glow(editor, 8, 1) == 255)
+        editor.inOneStep {
+            pixels.beginStroke(touch(SIMD3(0.53, 0.9, 1), editor))
+            pixels.moveStroke(touch(SIMD3(0.53, 0.2, 1), editor))
+            pixels.endStroke()
+        }
+        #expect(glow(editor, 8, 1) == 0 && glow(editor, 8, 8) == 0)
+    }
+
+    /// Resting a finger on the model picks a color with other tools. Light has none.
+    @Test func aSlowTapLightsToo() async throws {
+        let editor = makeEditor(), pixels = editor.pixels!
+        pixels.paintsOnModel = true
+        pixels.tool = .glow
+        let place = touch(SIMD3(0.5, 0.5, 1), editor)
+        pixels.beginStroke(place)
+        try await Task.sleep(for: .milliseconds(320))
+        #expect(pixels.loupe == nil)
+        pixels.cancelStroke()
+        editor.inOneStep { _ = pixels.menu(place) }
+        #expect(count(editor) == 64)
+    }
+
+    // MARK: Lamps
+
+    @Test func aLampIsOneLightInItsMiddle() throws {
+        var project = Project.starter()
+        project.sheets = [lampSheet()]
+        project.sheets[0].setGlow(255, of: PixelMask(PixelRect(x: 4, y: 4, width: 8, height: 8)))
+        let sheet = project.sheets[0], light = [sheet.id: try #require(SheetLight(sheet))]
+        var mesh = Mesh()
+        mesh.addBlock(at: SIMD3(2, 3, 4), size: 0.5, uv: { _ in Look.tile(0, 0) }, sheet: sheet.id)
+        let block = mesh.lamps(light).lamps
+        #expect(block.count == 1)
+        #expect(simd_distance(block[0].place, SIMD3(2.25, 3.25, 4.25)) < 0.01 && simd_length(block[0].facing) < 0.01)
+        #expect(block[0].power.x > block[0].power.z)
+        #expect(mesh.lamps(light).faces.count == 6)
+        // A window in a wall shines to the outside, and a tile on its own to both sides.
+        mesh = Mesh()
+        for x in 0..<3 { for y in 0..<3 {
+            let corner = SIMD3(Float(x), Float(y), 0), isWindow = x == 1 && y == 1
+            mesh.setFace([corner, corner + .right, corner + .right + .up, corner + .up], uv: isWindow ? Look.tile(0, 0) : Look.tile(1, 0), sheet: sheet.id)
+        } }
+        let window = mesh.lamps(light).lamps
+        #expect(window.count == 1 && simd_distance(window[0].place, SIMD3(1.5, 1.5, 0)) < 0.05 && window[0].facing.z > 0.99)
+        mesh = Mesh()
+        mesh.setFace([.zero, .right, .right + .up, .up], uv: Look.tile(0, 0), sheet: sheet.id)
+        #expect(mesh.lamps(light).lamps.first?.facing == .zero)
+        // Four times the size gives off four times the light.
+        #expect(abs(block[0].power.x / 6 * 4 - mesh.lamps(light).lamps[0].power.x) < 0.001)
+    }
+
+    @Test func largeFieldsBecomeAFewLights() throws {
+        var project = Look.hills(tiles: 20_000)
+        project.sheets[0].setGlow(255, of: PixelMask(project.sheets[0].bounds))
+        let light = [project.sheets[0].id: try #require(SheetLight(project.sheets[0]))], mesh = project.layers[0].mesh
+        let lamps = mesh.lamps(light).lamps
+        #expect((4...16).contains(lamps.count) && lamps.allSatisfy { $0.facing.y > 0.5 })
+        #expect(mesh.lamps(light).lamps == lamps)
+    }
+
+    /// A lamp in a room must not light the floor outside. One on a post does.
+    @Test func wallsHideTheFloor() {
+        let lamp = Lamp(place: SIMD3(0, 1, 0), width: 0.1, power: .one, facing: .zero)
+        var post = Mesh(), room = Mesh()
+        post.addBlock(at: SIMD3(-0.05, 0, -0.05), size: 0.1, uv: { _ in Look.tile(0, 0) }, sheet: UUID())
+        room.addBlock(at: SIMD3(-2, 0.1, -2), size: 4, uv: { _ in Look.tile(0, 0) }, sheet: UUID())
+        #expect(lamp.view(of: 0, within: 6, past: TriangleTree([post])) > 0.9 && lamp.view(of: 0, within: 6, past: TriangleTree([room])) == 0)
+        #expect(lamp.view(of: 0, within: 6, past: TriangleTree([])) == 1)
+    }
+
+    /// A fire shows several pictures in turn, and lights the room with all of them.
+    @Test func movingTilesShineWithAllTheirPictures() throws {
+        var sheet = lampSheet()
+        sheet.moving = [MovingTile(width: 16, height: 16, frames: [PixelPoint(x: 0, y: 0), PixelPoint(x: 16, y: 0)])]
+        sheet.setGlow(255, of: PixelMask(PixelRect(x: 4, y: 4, width: 8, height: 8)))
+        let first = PixelRect(x: 0, y: 0, width: 16, height: 16), alone = try #require(SheetLight(sheet)?.part(first))
+        #expect(alone.count == 32)
+        sheet.setGlow(255, of: PixelMask(PixelRect(x: 16, y: 8, width: 16, height: 1)))
+        let both = try #require(SheetLight(sheet)?.part(first))
+        #expect(both.count == 40 && both.color.x > alone.color.x)
+    }
+
+    // MARK: Remembering
+
+    @Test func theToolComesBackTheWayItWasLeft() throws {
+        let editor = makeEditor()
+        editor.pixels.glowStrength = 0.3
+        let data = try JSONEncoder().encode(editor.toolMemory)
+        let other = Editor(document: ProjectDocument(project: editor.project))
+        other.toolMemory = try JSONDecoder().decode(ToolMemory.self, from: data)
+        #expect(other.pixels.tool == .glow && other.pixels.glowStrength == 0.3)
+        // Files from before know nothing about it, and still bring back everything else.
+        var old = try #require(JSONSerialization.jsonObject(with: data) as? [String: Any]), pixels = try #require(old["pixels"] as? [String: Any])
+        pixels["glowStrength"] = nil
+        old["pixels"] = pixels
+        let memory = try JSONDecoder().decode(ToolMemory.self, from: JSONSerialization.data(withJSONObject: old))
+        #expect(memory.pixels.glowStrength == nil && memory.pixels.tool == .glow)
+    }
+
+    @Test func bothTimesOfDayHaveABackground() throws {
+        var settings = RenderSettings()
+        let day = settings.topColor
+        settings.isNight = true
+        #expect(settings.isNight && settings.topColor != day)
+        settings.topColor = .black
+        #expect(try JSONDecoder().decode(RenderSettings.self, from: JSONEncoder().encode(settings)) == settings)
+        settings.isNight = false
+        #expect(!settings.isNight && settings.topColor == day)
+        settings.isNight = true
+        #expect(settings.topColor == .black)
+        // Settings from before there were nights.
+        let old = try #require(JSONSerialization.jsonObject(with: JSONEncoder().encode(RenderSettings())) as? [String: Any])
+        #expect(old["backdropByDay"] == nil && old["backdropAtNight"] == nil)
+        #expect(try JSONDecoder().decode(RenderSettings.self, from: JSONSerialization.data(withJSONObject: old)) == RenderSettings())
+    }
+
+    @Test func itGetsDarkWhileSomebodyMakesALamp() {
+        let editor = makeEditor()
+        #expect(editor.isNight && editor.needsNight)
+        #expect(editor.sceneFrame(camera: editor.camera, colors: Look.colors(), size: size, isPreview: true).night == 1)
+        editor.pixels.tool = .pencil
+        #expect(!editor.isNight)
+        var nightfall = Nightfall()
+        #expect(nightfall.amount(isNight: true, at: 10) == 1 && !nightfall.isMoving)
+        var shown: [Float] = []
+        for step in 0..<60 { shown.append(nightfall.amount(isNight: false, at: 11 + Double(step) / 60)) }
+        #expect(shown[0] == 1 && shown[12] < 0.9 && shown[12] > 0.1 && shown[59] == 0 && !nightfall.isMoving)
+        #expect(zip(shown, shown.dropFirst()).allSatisfy { $0 >= $1 })
+    }
+
+    @Test func symbolsExist() {
+        for name in ["lightbulb", "lightbulb.fill", "lightbulb.min", "lightbulb.max", "lightbulb.slash"] { #expect(UIImage(systemName: name) != nil, "\(name)") }
+    }
+}

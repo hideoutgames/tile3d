@@ -233,7 +233,7 @@ extension PixelCanvasView {
             guard sheet.contains(tile: tile) else { return }
             controller.lastTile = tile
         } else {
-            controller.begin(at: point)
+            controller.begin(at: point, isTap: true)
             guard isTileSmall(sheet), sheet.contains(tile: tile) else { return controller.end() }
         }
         touch.tapLocation = place
@@ -270,7 +270,7 @@ extension PixelCanvasView {
 
     /// Resting a finger picks the color below it.
     private func startHoldTimer() {
-        guard controller.tool != .move, !controller.tool.selects, controller.swapSource == nil else { return }
+        guard controller.tool != .move, controller.tool != .glow, !controller.tool.selects, controller.swapSource == nil else { return }
         touch.holdTimer = Task { [weak self] in
             try? await Task.sleep(for: Self.holdDelay)
             guard !Task.isCancelled, let self, touch.action == .waiting else { return }

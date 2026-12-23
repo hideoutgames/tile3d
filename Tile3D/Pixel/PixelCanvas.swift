@@ -38,6 +38,7 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
     private var isMovedByHand = false
     private var flight: Flight?
     private var link: CADisplayLink?
+    private var nightfall = Nightfall()
 
     /// What the view was last arranged for. Anything else needs a new place.
     private struct Fitted: Equatable {
@@ -101,17 +102,18 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
             guard let sheet = controller.shownSheet else { return }
             arrange(sheet)
             if let focus { brightArea = sheet.area(ofTile: focus) } else if dimming == 0 { brightArea = nil }
-            let isClean = editor.hidesTools || cornerScale != nil
+            let isClean = editor.hidesTools || cornerScale != nil, night = nightfall.amount(isNight: editor.needsNight, at: CACurrentMediaTime())
             renderer?.draw(SheetScene(
                 sheet: sheet, offset: offset, scale: scale, focus: brightArea, dimming: dimming, repeating: repeating,
                 barHeight: isClean ? 0 : barInsets.top, showsGrid: CanvasSettings.shared.showsGrid && !isClean,
-                showsFrame: !isClean, shownScale: cornerScale ?? 1, traits: traitCollection), in: self)
+                showsFrame: !isClean, shownScale: cornerScale ?? 1, night: night, traits: traitCollection), in: self)
             overlay.update(for: self, sheet: sheet)
             let area = clearArea, middle = sheet.tile(at: pixel(at: CGPoint(x: area.midX, y: area.midY)))
             controller.visibleTile = PixelPoint(x: min(max(middle.x, 0), sheet.columns - 1), y: min(max(middle.y, 0), sheet.rows - 1))
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in self?.setNeedsDisplay() }
         }
+        if nightfall.isMoving { Task { [weak self] in self?.setNeedsDisplay() } }
     }
 
     // MARK: Moving the view
