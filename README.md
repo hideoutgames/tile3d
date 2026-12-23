@@ -18,6 +18,14 @@ In Model and Pixel, a mirror repeats everything on the other side: left and righ
 
 When points move, their tiles either stretch the texture or show more or less of it, like a window that is made larger. The button Texture switches between Stretch and Clip.
 
+Tiles can move. Water flows, fire flickers and grass sways: the Motion button shows the chosen tile in every ready made motion, and one tap lets all of these tiles in the model do the same. Tiles that lie side by side on a sheet can play in turn, and Pixel mode has a strip for drawing the pictures by hand. Videos, GIFs, sprites and GLB files keep the motion.
+
+## Light
+
+Tap a lamp with the glow tool, and it shines. Tap it again, and it stops. A drag paints light with the brush, and a slider sets how bright it is. This works on tile sheets and right on the model.
+
+It gets dark while the tool is in use, and the view options have a switch for the night as well. Things that shine have a halo then, and light up what is around them. Pictures, videos and sprites can show the night too. Exported models take their light along as emissive materials.
+
 ## Starting
 
 ![The templates Cottage, Tower, Island, Room and Hero](docs/Templates.png)

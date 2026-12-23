@@ -12,11 +12,15 @@ nonisolated enum GLBExporter {
         file.addJoints(of: scene)
         let loose = file.addColliders(of: scene)
         for animation in scene.animations { file.add(animation, of: scene) }
+        for motion in scene.motions { file.add(motion, of: scene) }
 
         let roots = scene.parts.indices.filter { scene.parts[$0].parent == nil }
             + scene.rigs.filter { $0.part == nil }.map { scene.parts.count + $0.joints.lowerBound } + loose
         file.document.scenes = [GLTF.Scene(name: name, nodes: roots)]
-        if options.isUnlit { file.document.extensionsUsed = [GLTF.Material.Extensions.unlitName] }
+        let extensions = (options.isUnlit ? [GLTF.Material.Extensions.unlitName] : [])
+            + (scene.materials.contains { $0.glow != nil } ? [GLTF.Material.Extensions.strengthName] : [])
+            + (scene.motions.isEmpty ? [] : [GLTF.TextureReference.Extensions.transformName, GLTF.Animation.Target.Extensions.pointerName])
+        if !extensions.isEmpty { file.document.extensionsUsed = extensions }
         return try file.encoded()
     }
 }
@@ -56,6 +60,9 @@ private nonisolated struct GLBFile {
 
     // MARK: Model
 
+    /// Engines draw a halo around everything that is brighter than white, so what shines has to be brighter than its color.
+    private static let glowStrength = 2.0
+
     /// An image and its texture share one index.
     mutating func add(_ image: ExportScene.Picture) {
         document.images.append(GLTF.Image(name: image.name, bufferView: addView(image.image.pngData)))
@@ -68,10 +75,14 @@ private nonisolated struct GLBFile {
         case .mask: "MASK"
         case .blend: "BLEND"
         }
+        // The light of a moving tile moves together with its color.
+        func texture(_ image: Int) -> GLTF.TextureReference { .init(index: image, extensions: material.moving == nil ? nil : .init()) }
+        var extensions = options.isUnlit ? GLTF.Material.Extensions(unlit: .init()) : nil
+        if material.glow != nil { extensions = .init(strength: .init(emissiveStrength: Self.glowStrength)) }
         document.materials.append(GLTF.Material(
-            name: material.name, pbrMetallicRoughness: .init(baseColorTexture: .init(index: material.image)),
-            alphaMode: mode, alphaCutoff: material.alpha == .mask ? 0.5 : nil,
-            doubleSided: options.isDoubleSided, extensions: options.isUnlit ? .init() : nil))
+            name: material.name, pbrMetallicRoughness: .init(baseColorTexture: texture(material.image)),
+            alphaMode: mode, alphaCutoff: material.alpha == .mask ? 0.5 : nil, doubleSided: options.isDoubleSided,
+            emissiveTexture: material.glow.map(texture), emissiveFactor: material.glow.map { _ in [1, 1, 1] }, extensions: extensions))
     }
 
     /// A part and its node share one index. The nodes of joints come after them.
@@ -242,6 +253,26 @@ private nonisolated struct GLBFile {
             }
             result.channels.append(.init(sampler: result.samplers.count, target: .init(node: node, path: name)))
             result.samplers.append(.init(input: input, interpolation: curve.isStepped ? "STEP" : "LINEAR", output: output))
+        }
+        document.animations = (document.animations ?? []) + [result]
+    }
+
+    /// Moves the texture from picture to picture in all materials of a tile.
+    mutating func add(_ motion: ExportScene.Motion, of scene: ExportScene) {
+        let tile = motion.tile, image = scene.images[scene.materials[motion.materials[0]].image].image
+        let steps = 0...tile.count, size = SIMD2(Float(image.width), Float(image.height))
+        let input = addFloats(steps.map { Float(Double($0) / tile.rate) }, .scalar, hasBounds: true)
+        let output = addFloats(steps.flatMap { step in
+            let offset = tile.offset(to: tile.frame(atStep: step)) / size
+            return [offset.x, offset.y]
+        }, .vector2)
+        var result = GLTF.Animation(name: motion.name, extras: .init(loop: true, frameRate: tile.rate))
+        result.samplers = [.init(input: input, interpolation: "STEP", output: output)]
+        result.channels = motion.materials.flatMap { material in
+            (["pbrMetallicRoughness/baseColorTexture"] + (scene.materials[material].glow == nil ? [] : ["emissiveTexture"])).map { texture in
+                let place = "/materials/\(material)/\(texture)/extensions/\(GLTF.TextureReference.Extensions.transformName)/offset"
+                return .init(sampler: 0, target: .init(path: "pointer", extensions: .init(pointer: .init(pointer: place))))
+            }
         }
         document.animations = (document.animations ?? []) + [result]
     }

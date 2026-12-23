@@ -45,6 +45,7 @@ struct ModelBar: View {
             if kind == .plane || kind == .wall { DirectionPicker(modeling: modeling) }
             SolidBar(kind: kind, modeling: modeling)
         case .cut: HStack(spacing: 0) { SnapButton(editor: editor); ModelMirrorButton(editor: editor) }.glassBar()
+        case .shade(.glow): GlowSlider(pixels: editor.pixels)
         case .shade(let style):
             ModelMirrorButton(editor: editor).glassBar()
             ShadeBar(style: style, modeling: modeling)

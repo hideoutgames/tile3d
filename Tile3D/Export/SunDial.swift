@@ -5,6 +5,8 @@ struct SunDial: View {
     @Binding var yaw: Float
     @Binding var pitch: Float
     var isOn = true
+    /// The moon takes the place of the sun.
+    var isNight = false
 
     private let size: CGFloat = 104
     private static let lowest: Float = 0.2
@@ -21,15 +23,18 @@ struct SunDial: View {
             Circle().fill(RadialGradient(
                 colors: [Color(.sRGB, red: 0.62, green: 0.82, blue: 1), Color(.sRGB, red: 0.36, green: 0.62, blue: 0.95)],
                 center: .center, startRadius: 0, endRadius: size / 2))
+            Circle().fill(RadialGradient(
+                colors: [Color(.sRGB, red: 0.2, green: 0.26, blue: 0.46), Color(.sRGB, red: 0.07, green: 0.1, blue: 0.23)],
+                center: .center, startRadius: 0, endRadius: size / 2)).opacity(isNight ? 1 : 0)
             Circle().strokeBorder(.white.opacity(0.35), lineWidth: 1)
             Circle().stroke(.white.opacity(0.22), lineWidth: 1).frame(width: reach, height: reach)
             shadow
-            LittleBlock(yaw: yaw, pitch: pitch).frame(width: 24, height: 26)
+            LittleBlock(yaw: yaw, pitch: pitch).frame(width: 24, height: 26).brightness(isNight ? -0.35 : 0)
             Circle()
-                .fill(Color(.sRGB, red: 1, green: 0.84, blue: 0.3))
+                .fill(isNight ? Color(.sRGB, red: 0.86, green: 0.9, blue: 1) : Color(.sRGB, red: 1, green: 0.84, blue: 0.3))
                 .overlay { Circle().strokeBorder(.white, lineWidth: 2) }
                 .frame(width: 22, height: 22)
-                .shadow(color: Color(.sRGB, red: 1, green: 0.8, blue: 0.2).opacity(0.9), radius: 7)
+                .shadow(color: isNight ? Color(.sRGB, red: 0.6, green: 0.72, blue: 1).opacity(0.7) : Color(.sRGB, red: 1, green: 0.8, blue: 0.2).opacity(0.9), radius: 7)
                 .offset(x: sun.x, y: sun.y)
         }
         .frame(width: size, height: size)
@@ -42,7 +47,7 @@ struct SunDial: View {
         )
         .disabled(!isOn)
         .accessibilityElement()
-        .accessibilityLabel("Sun")
+        .accessibilityLabel(isNight ? "Moon" : "Sun")
         .accessibilityValue(Text(Measurement(value: Double(yaw) * 180 / .pi, unit: UnitAngle.degrees).formatted(.measurement(width: .wide, numberFormatStyle: .number.precision(.fractionLength(0))))))
         .accessibilityAdjustableAction { yaw += ($0 == .increment ? 1 : -1) * .pi / 12 }
     }

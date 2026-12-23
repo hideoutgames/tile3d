@@ -17,6 +17,12 @@ extension ModelingController {
     /// The part of the active sheet that the selected tiles show together.
     var textureArea: TextureArea? { editor.activeLayer?.mesh.textureArea(of: texturedFaces) }
 
+    /// The tiles of the sheet that the selected ones show.
+    var texturedTiles: Set<PixelPoint> {
+        guard let mesh = editor.activeLayer?.mesh, let sheet = editor.activeSheet else { return [] }
+        return Set(texturedFaces.flatMap { sheet.tiles(in: mesh.faces[$0].pixelArea) })
+    }
+
     /// What each selected tile shows, without repeating the same place.
     var textureOutlines: [[SIMD2<Float>]] {
         guard let mesh = editor.activeLayer?.mesh else { return [] }

@@ -97,6 +97,7 @@ final class Editor {
         let before = document.project
         var next = before
         body(&next)
+        next.updatePictures(since: before)
         next.followLinks(since: before)
         // In the middle of a drag nobody turns a folder.
         if openChange == nil, next.hasLayerFolders { next.settleFolders() }
@@ -281,10 +282,12 @@ final class Editor {
         }
     }
 
-    func sceneFrame(camera: OrbitCamera, colors: CanvasColors, size: CGSize, isPreview: Bool) -> SceneFrame {
-        let settings = CanvasSettings.shared
+    /// Without a time of day, it is the one that people want to see.
+    func sceneFrame(camera: OrbitCamera, colors: CanvasColors, size: CGSize, isPreview: Bool, night: Float? = nil) -> SceneFrame {
+        let settings = CanvasSettings.shared, night = night ?? (isNight ? 1 : 0)
         var frame = SceneFrame(
-            project: mode == .pixel ? pixels.shownProject : project, camera: camera, plane: mode == .model ? modeling.plane : WorkPlane(), isLit: settings.isLit, colors: colors)
+            project: mode == .pixel ? pixels.shownProject : project, camera: camera, plane: mode == .model ? modeling.plane : WorkPlane(),
+            isLit: settings.isLit || night > 0, night: night, colors: colors.at(night: night))
         frame.light.castsShadows = settings.showsShadows
         frame.tileLength = activeSheet.map(project.tileLength) ?? 1
         frame.overlay.showsGrid = settings.showsGrid && !isPreview
@@ -297,6 +300,8 @@ final class Editor {
         }
         if !isPreview, !hidesTools { addCollisions(to: &frame) }
         placing?.add(to: &frame)
+        // Whatever is being placed has brought its own sheets by now.
+        if movesTiles { frame.showPictures(at: CACurrentMediaTime()) }
         if movesOrbitPoint, !isPreview { addOrbitPoint(to: &frame, size: size) }
         return frame
     }
@@ -421,8 +426,16 @@ final class CanvasSettings {
     var turningSpeed = CanvasSettings.stored("canvas.turningSpeed", 1.0) { didSet { store("canvas.turningSpeed", turningSpeed) } }
     var isLit = CanvasSettings.stored("canvas.lit", true) { didSet { store("canvas.lit", isLit) } }
     var showsShadows = CanvasSettings.stored("canvas.shadows", true) { didSet { store("canvas.shadows", showsShadows) } }
+    /// Shows the model at night, where everything that shines comes out.
+    var isNight = CanvasSettings.stored("canvas.night", false) { didSet { store("canvas.night", isNight) } }
     var showsEdges = CanvasSettings.stored("canvas.edges", true) { didSet { store("canvas.edges", showsEdges) } }
     var showsGrid = CanvasSettings.stored("canvas.grid", true) { didSet { store("canvas.grid", showsGrid) } }
+    /// Water flows and fire flickers. Whoever asks for less motion has to switch it on.
+    var movesTiles: Bool {
+        get { chosenTileMotion ?? !UIAccessibility.isReduceMotionEnabled }
+        set { chosenTileMotion = newValue }
+    }
+    private var chosenTileMotion = UserDefaults.standard.object(forKey: "canvas.movingTiles") as? Bool { didSet { store("canvas.movingTiles", movesTiles) } }
     /// Grids that stand on the floor, in addition to the floor itself.
     /// In Rig and Animate. Without them nothing covers the model, and parts are chosen by a tap on the model itself.
     var showsBones = CanvasSettings.stored("canvas.bones", true) { didSet { store("canvas.bones", showsBones) } }

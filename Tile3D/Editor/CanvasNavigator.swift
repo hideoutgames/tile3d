@@ -29,6 +29,7 @@ struct CanvasNavigator: View {
             }
         }
         .padding(.bottom, bottomInset)
+        .animation(.snappy(duration: 0.25), value: editor.pixels.offer == nil)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
     }
 }

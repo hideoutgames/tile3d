@@ -12,11 +12,20 @@ struct RenderPlan {
     var leader: UUID?
     /// The moment of that clip which a picture shows.
     var clipFrame = 0.0
+    /// Tiles that move, such as water. They always join in.
+    var tiles = ShownTiles()
     /// Turns the model while the clip plays.
     var turnsClip = false
 
     /// The clip that decides about time, or nil when everything is at rest.
     var clip: Clip? { leader.flatMap { clips[$0] } }
+
+    /// Whether anything moves besides the camera.
+    var isMoving: Bool { clip != nil || !tiles.isEmpty }
+    /// Seconds until whoever decides about time starts over. Without a clip, these are the slowest tiles.
+    private var pace: Double { clip?.duration ?? tiles.shown.map(\.duration).max() ?? 1 }
+    /// Whether a video goes around the model for as long as somebody chose.
+    private var isTurntable: Bool { clip == nil && (tiles.isEmpty || turnsClip) }
 
     // MARK: Shots
 
@@ -24,6 +33,8 @@ struct RenderPlan {
     struct Shot {
         /// The frame of its clip that each object shows.
         var frames: [UUID: Double] = [:]
+        /// The picture that every moving tile of a sheet shows.
+        var pictures: [UUID: [Int]] = [:]
         var turn: Float = 0
     }
 
@@ -31,14 +42,16 @@ struct RenderPlan {
     var still: Shot {
         guard let clip else { return Shot() }
         let seconds = clipFrame / clip.rate
-        return Shot(frames: Dictionary(uniqueKeysWithValues: clips.map { ($0.key, $0.key == leader ? clipFrame : $0.value.frame(after: seconds)) }))
+        return Shot(
+            frames: Dictionary(uniqueKeysWithValues: clips.map { ($0.key, $0.key == leader ? clipFrame : $0.value.frame(after: seconds)) }),
+            pictures: tiles.pictures(at: seconds))
     }
 
     /// How many shots there are before the first one comes again.
     var count: Int {
         switch kind {
         case .model, .picture: 1
-        case .video: clip == nil ? Int(Double(settings.turnSeconds) * framesPerSecond) : round * rounds
+        case .video: isTurntable ? Int(Double(settings.turnSeconds) * framesPerSecond) : round * rounds
         case .sprites: spriteFrames * settings.directions
         }
     }
@@ -54,50 +67,54 @@ struct RenderPlan {
             case (.gif, false): 25
             case (.gif, true): 100 / 7
             }
-        case .sprites: clip.map { spriteFrames > 1 ? Double(spriteFrames) / $0.duration : 3 } ?? 3
+        case .sprites: spriteFrames > 1 ? Double(spriteFrames) / pace : 3
         }
     }
 
     /// Shots in one round of the clip.
-    private var round: Int { max(Int(((clip?.duration ?? 1) * framesPerSecond).rounded()), 1) }
+    private var round: Int { max(Int((pace * framesPerSecond).rounded()), 1) }
 
     /// Whole rounds of the clip, so that the end leads back to the start. When others move along, it takes as many until
     /// all of them are back at the start as well.
     private var rounds: Int {
-        guard let clip else { return 1 }
-        if turnsClip { return max(Int((Double(settings.turnSeconds) / clip.duration).rounded()), 1) }
-        /// How much faster or slower somebody has to move to arrive in time.
+        let pace = pace
+        if turnsClip { return max(Int((Double(settings.turnSeconds) / pace).rounded()), 1) }
+        /// How much faster or slower somebody has to move to arrive in time. It shows less on water than on someone who walks.
         func strain(_ rounds: Int) -> Double {
-            let length = Double(rounds) * clip.duration
-            return clips.values.map { abs(Double(Self.rounds(of: $0, in: length)) * $0.duration / length - 1) }.max() ?? 0
+            let length = Double(rounds) * pace
+            func strain(_ duration: Double) -> Double { abs(Double(Self.rounds(of: duration, in: length)) * duration / length - 1) }
+            return max(clips.values.map { strain($0.duration) }.max() ?? 0, (tiles.shown.map { strain($0.duration) }.max() ?? 0) / 2)
         }
         // A GIF repeats by itself. A video should not be over before anyone has seen it.
-        let least = settings.videoFormat == .gif ? 1 : max(Int((3 / clip.duration).rounded(.up)), 1)
-        let choices = least...max(Int(Self.longestLoop / clip.duration), least)
+        let least = settings.videoFormat == .gif ? 1 : max(Int((3 / pace).rounded(.up)), 1)
+        let choices = least...max(Int(Self.longestLoop / pace), least)
         return choices.first { strain($0) < 0.06 } ?? choices.min { strain($0) < strain($1) }!
     }
 
     /// In seconds.
     private static let longestLoop = 10.0
 
-    private static func rounds(of clip: Clip, in length: Double) -> Int { max(Int((length / clip.duration).rounded()), 1) }
+    private static func rounds(of duration: Double, in length: Double) -> Int { max(Int((length / duration).rounded()), 1) }
 
     /// Where everyone is after some of the steps that whole rounds of the leading clip are divided into.
-    private func frames(at step: Int, of count: Int, rounds: Int) -> [UUID: Double] {
-        let length = Double(rounds) * (clip?.duration ?? 1)
-        return clips.mapValues { Double(step * Self.rounds(of: $0, in: length) % count) / Double(count) * Double($0.frameCount) }
+    private func shot(at step: Int, of count: Int, rounds: Int, turn: Float) -> Shot {
+        let length = isTurntable && kind == .video ? Double(settings.turnSeconds) : Double(rounds) * pace
+        return Shot(
+            frames: clips.mapValues { Double(step * Self.rounds(of: $0.duration, in: length) % count) / Double(count) * Double($0.frameCount) },
+            pictures: tiles.pictures { $0.frame(atStep: step * Self.rounds(of: $0.duration, in: length) * $0.count / count) }, turn: turn)
     }
 
     func shot(_ index: Int) -> Shot {
         let index = index % max(count, 1), share = Float(index) / Float(max(count, 1))
         switch kind {
         case .model, .picture: return still
-        case .video:
-            guard clip != nil else { return Shot(turn: share * 2 * .pi) }
-            return Shot(frames: frames(at: index, of: count, rounds: rounds), turn: turnsClip ? share * 2 * .pi : 0)
+        case .video: return shot(at: index, of: count, rounds: rounds, turn: isTurning ? share * 2 * .pi : 0)
         case .sprites:
             let column = index % spriteFrames, row = index / spriteFrames, turn = Float(row) / Float(settings.directions) * 2 * .pi
-            return Shot(frames: spriteFrames > 1 ? frames(at: column, of: spriteFrames, rounds: 1) : still.frames, turn: turn)
+            if spriteFrames > 1 { return shot(at: column, of: spriteFrames, rounds: 1, turn: turn) }
+            var shot = still
+            shot.turn = turn
+            return shot
         }
     }
 
@@ -105,7 +122,7 @@ struct RenderPlan {
     var isTurning: Bool {
         switch kind {
         case .model, .picture: false
-        case .video: clip == nil || turnsClip
+        case .video: !isMoving || turnsClip
         case .sprites: true
         }
     }
@@ -125,8 +142,9 @@ struct RenderPlan {
     /// Puts everyone and the light where a shot needs them. The light stays with the camera.
     func apply(_ shot: Shot, to frame: inout SceneFrame) {
         if let bounds = frame.project.sceneBounds { frame.camera.turn(by: shot.turn, around: (bounds.min + bounds.max) / 2) }
-        frame.isLit = settings.isLit
+        frame.isLit = settings.isLit || frame.night > 0
         frame.light = SceneLight(yaw: frame.camera.yaw + settings.sunYaw, pitch: settings.sunPitch, castsShadows: settings.hasShadow)
+        frame.pictures = shot.pictures
         for (object, moment) in shot.frames {
             guard let clip = clips[object] else { continue }
             let pose = { (target: TrackTarget) in clip.pose(of: target, at: moment) }
@@ -136,12 +154,15 @@ struct RenderPlan {
 
     // MARK: Sprites
 
-    var spriteFrames: Int { clip == nil ? 1 : settings.spriteFrames }
+    var spriteFrames: Int { isMoving ? settings.spriteFrames : 1 }
 
     /// One row of frames for every direction, or a single row of directions.
     var spriteGrid: (columns: Int, rows: Int) { spriteFrames > 1 ? (spriteFrames, settings.directions) : (settings.directions, 1) }
 
     // MARK: Look
+
+    /// Without light there is no night either.
+    var isNight: Bool { settings.isLit && settings.isNight }
 
     /// Only these make sense for what is being made. MP4 files cannot be see through, and sprites have to be.
     var backgroundKinds: [BackgroundKind] {
@@ -162,7 +183,9 @@ struct RenderPlan {
         }
         return PictureStyle(
             background: background, outline: settings.hasOutline ? .init(color: settings.outlineColor, width: settings.outlineWidth) : nil,
-            isPixelated: settings.isPixelated, fadesShadows: background == .clear)
+            isPixelated: settings.isPixelated, fadesShadows: background == .clear,
+            // A GIF would turn the faint light around a lamp into single bright dots.
+            hasHardEdges: background == .clear && kind == .video)
     }
 
     // MARK: Size
