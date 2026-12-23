@@ -27,7 +27,8 @@ struct SidePanels: View {
         let kinds = shown
         let frames = PanelLayout.frames(
             for: kinds.map(height), width: Metrics.panelWidth, in: CGRect(origin: .zero, size: frame.size),
-            below: (modePanel ?? anchor.area)?.offsetBy(dx: -frame.minX, dy: -frame.minY))
+            below: (modePanel ?? anchor.held)?.offsetBy(dx: -frame.minX, dy: -frame.minY))
+        let places = frames.map { $0.offsetBy(dx: frame.minX, dy: frame.minY) }
         ZStack(alignment: .topLeading) {
             Color.clear
             ForEach(Array(zip(kinds, frames)), id: \.0) { kind, place in
@@ -47,13 +48,16 @@ struct SidePanels: View {
         // Whoever changes the mode, or opens or closes a panel, expects them to line up right away.
         .onChange(of: editor.mode) { anchor.settle() }
         .onChange(of: kinds) { anchor.settle() }
-        .onChange(of: frames.map(\.minX).min().map { $0 + frame.minX }, initial: true) { editor.pixels.sidePanelEdge = $1 }
-        .onChange(of: frames.map { $0.offsetBy(dx: frame.minX, dy: frame.minY) }, initial: true) { editor.export.sidePanels = $1 }
-        .onChange(of: frames.map { $0.offsetBy(dx: frame.minX, dy: frame.minY) } + [modePanel].compactMap(\.self), initial: true) { editor.panels = $1 }
+        // Panels may move twice before the next image, and then `onChange` would only hear of the first time.
+        .task(id: places + [modePanel].compactMap(\.self)) {
+            editor.pixels.sidePanelEdge = places.map(\.minX).min()
+            editor.export.sidePanels = places
+            editor.panels = places + [modePanel].compactMap(\.self)
+        }
         .onDisappear { editor.export.sidePanels = [] }
         .animation(.snappy(duration: 0.28), value: kinds)
         .animation(.snappy(duration: 0.28), value: modePanel)
-        .animation(.snappy(duration: 0.28), value: anchor.area)
+        .animation(.snappy(duration: 0.28), value: anchor.held)
         .animation(.snappy(duration: 0.28), value: settings.foldsPanels)
         .animation(.snappy(duration: 0.28), value: editor.keyboardEdge)
         .animation(.snappy(duration: 0.28), value: typing)
@@ -110,14 +114,17 @@ private struct ToolPanel<Content: View>: View {
 /// it is free, but not under a finger: until that has been away for a moment, the next tap has to find what it is meant for.
 @Observable
 final class PanelAnchor {
-    private(set) var area: CGRect?
+    private var isBusy = false
+    private var last: CGRect?
     @ObservationIgnored private var modePanel: CGRect?
-    @ObservationIgnored private var isBusy = false
     @ObservationIgnored private var rest: Task<Void, Never>?
+
+    /// Where the panel of the mode still counts, although it is gone.
+    var held: CGRect? { isBusy ? last : nil }
 
     func modePanelMoves(to area: CGRect?) {
         modePanel = area
-        if area != nil || !isBusy { self.area = area }
+        if area != nil || !isBusy { last = area }
     }
 
     func noteTouch(_ isTouched: Bool) {
@@ -133,7 +140,7 @@ final class PanelAnchor {
     func settle() {
         rest?.cancel()
         isBusy = false
-        area = modePanel
+        last = modePanel
     }
 }
 
@@ -217,7 +224,7 @@ nonisolated struct PanelLayout {
     /// How far a model moves aside, as a share of half the width, when panels reach the middle of the canvas and would cover it.
     static func aside(for panels: [CGRect], in size: CGSize) -> Float {
         let tools: CGFloat = 90
-        let edge = panels.filter { $0.minY < size.height * 0.6 && $0.maxY > size.height * 0.4 }.map(\.minX).min() ?? size.width
+        let edge = panels.filter { $0.minY < size.height * 0.7 && $0.maxY > size.height * 0.3 }.map(\.minX).min() ?? size.width
         guard size.width > 0, edge < size.width / 2 + 200, edge > tools + 240 else { return 0 }
         return Float((tools + edge) / size.width) - 1
     }

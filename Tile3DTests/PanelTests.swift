@@ -63,6 +63,9 @@ struct PanelTests {
         let aside = PanelLayout.aside(for: [first, below, second], in: size), middle = (1 + CGFloat(aside)) / 2 * size.width
         #expect(abs(middle - (90 + second.minX) / 2) < 0.5)
         #expect(PanelLayout.aside(for: [], in: size) == 0 && PanelLayout.aside(for: [second], in: .zero) == 0)
+        // Even a small one hides a part of the model, unless it stays near the edge.
+        let small = CGRect(x: 606, y: 94, width: 272, height: 230), low = CGRect(x: 606, y: 640, width: 272, height: 120)
+        #expect(PanelLayout.aside(for: [first, small], in: size) == aside && PanelLayout.aside(for: [first, low], in: size) == 0)
         // The whole model fits into the narrow part that is left.
         var camera = OrbitCamera()
         camera.frame((SIMD3(-3, 0, -3), SIMD3(3, 4, 3)))
@@ -190,20 +193,42 @@ struct SidePanelTests {
         anchor.modePanelMoves(to: Self.tiles)
         anchor.noteTouch(true)
         anchor.modePanelMoves(to: nil)
-        #expect(anchor.area == Self.tiles)
+        #expect(anchor.held == Self.tiles)
         anchor.noteTouch(false)
         try await Task.sleep(for: .milliseconds(300))
-        #expect(anchor.area == Self.tiles)
+        #expect(anchor.held == Self.tiles)
         try await Task.sleep(for: .milliseconds(900))
-        #expect(anchor.area == nil)
-        // A finger alone moves nothing, and neither does it keep a panel from making room.
+        #expect(anchor.held == nil)
+        // A finger alone moves nothing.
         anchor.noteTouch(true)
-        #expect(anchor.area == nil)
-        anchor.modePanelMoves(to: Self.tiles)
-        #expect(anchor.area == Self.tiles)
-        // Another mode, or another panel, puts everything in order right away.
-        anchor.modePanelMoves(to: nil)
+        #expect(anchor.held == nil)
         anchor.settle()
-        #expect(anchor.area == nil)
+        // Another mode, or another panel, puts everything in order right away.
+        anchor.modePanelMoves(to: Self.tiles)
+        anchor.noteTouch(true)
+        anchor.modePanelMoves(to: nil)
+        #expect(anchor.held == Self.tiles)
+        anchor.settle()
+        #expect(anchor.held == nil)
+        // Without a finger nothing is held in the first place.
+        anchor.modePanelMoves(to: Self.tiles)
+        anchor.modePanelMoves(to: nil)
+        #expect(anchor.held == nil)
+    }
+
+    /// The panel of one mode is still there for a moment when the next mode begins.
+    @Test func theModelStaysInTheMiddleWhileModesChange() async throws {
+        let editor = Editor(document: ProjectDocument(project: try #require(StarterScene.hero.open())))
+        window.rootViewController = UIHostingController(rootView: NavigationStack { EditorView(editor: editor, share: URL.temporaryDirectory) {} })
+        window.frame = CGRect(x: 0, y: 0, width: 1210, height: 834)
+        try await withScenePanel {
+            try await Task.sleep(for: .milliseconds(400))
+            for mode in [EditorMode.animate, .model, .animate] {
+                editor.mode = mode
+                try await Task.sleep(for: .milliseconds(500))
+                #expect(editor.panels.allSatisfy { $0.maxX > 1180 }, "\(mode)")
+                #expect(editor.settledCamera.offset.x == 0, "\(mode)")
+            }
+        }
     }
 }
