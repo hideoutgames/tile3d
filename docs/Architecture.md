@@ -22,7 +22,7 @@ Tile3D is a SwiftUI app for iPad with a Metal canvas.
 
 `RootView` shows the main menu and opens a project on top of it. The menu has two tabs, and both are a `HomePage`, with the same cards, menus, search and selection. What differs is the `ProjectStore` behind it. The one for projects knows those in the folder of the app, and bookmarks to those from elsewhere. An open project is a `ProjectSession`, which ties an `Editor` to a `ProjectFile`. That is a `UIDocument`, which saves by itself. When a file cannot be saved, the session stays alive and asks people what to do, even after they left the project. Versions that another device has saved at the same time become projects of their own. Every project keeps a picture of itself for the menu and the Files app. It is drawn when the project closes, or by the store when it is missing.
 
-`HomeLayout` and `PickerLayout` work out all sizes for a window of any shape, so tests can check them without one. The sky is a gradient with a few pictures of clouds, which the system moves without waking the app, and `SkyScroll` lets them follow the cards. No view is made again while people scroll, and no model is read for the menu. `MenuSpeedTests` measures all of that.
+`HomeLayout` works out all sizes for a window of any shape, so tests can check them without one. The sky is a gradient with a few pictures of clouds, which the system moves without waking the app, and `SkyScroll` lets them follow the cards. No view is made again while people scroll, and no model is read for the menu. `MenuSpeedTests` measures all of that.
 
 ## Library and templates
 
@@ -162,6 +162,16 @@ Engines read a little beyond the edge of a tile, most of all with smooth filteri
 Collisions become a `Collider` for each shape, and `CollisionNaming` says how an engine recognizes them. Unreal Engine only takes convex shapes, so others are divided for it. Engines without any rule get see-through meshes with a note in `extras`.
 
 Pictures come from the same renderer as the canvas. A `RenderPlan` says what is shown at every moment and how it looks. It plays whole rounds of every clip and every moving tile, so that everything is back at the start when a video repeats. The canvas draws it inside the frame, and `RenderWriter` writes a copy of it as a picture, video, GIF or sprite sheet, so both always match.
+
+Pictures and videos can have a `PictureDepth`. Nothing else in the app knows about it.
+
+* `FocusFinder` finds out what people look at. The middle of a model is somewhere inside of it, so rays from all sides tell how far in front of it the surface is. The answer does not depend on the view, or the blur would come and go while the model turns. A place that somebody has tapped is saved in `ToolMemory`.
+* Fog belongs to the shaders of tiles, glass, light and ground, so that every edge fades the right way. Unless it has a color of its own, it takes the one of the background right behind each pixel, and far parts dissolve in it. Without a background they fade away.
+* Blur is worked out in `Depth.metal`, from an image of the model and its depth. Every pixel gets a width: how far a point spreads that is this much out of focus. In front of the sharp place it is below zero, so the same number tells what covers what. Whatever is nearer than a pixel covers it as far as it is wide itself, and whatever is farther away only shows as far as the pixel is wide. Nothing spills over the edge of something sharp that way.
+* Wide blurs look at few places in smaller copies of the image. A pixel of such a copy never mixes sharp and blurred things. There is no chance in any of this, so the images of a video do not flicker.
+* Colors add up as light, and what shines is brighter than white there. That turns lamps into bright discs.
+
+Large pictures are drawn in pieces. With blur, each piece has a margin wider than the widest blur, and all of them share one grid for their smaller copies. So every pixel is the same as if the picture had been drawn in one go.
 
 ## Import
 

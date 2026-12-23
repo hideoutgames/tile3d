@@ -218,7 +218,7 @@ struct RetimingTests {
     }
 
     @Test func noKeyIsFarFromItsPlace() {
-        var random = SystemRandomNumberGenerator()
+        var random = SeededRandom(seed: 60)
         for _ in 0..<60 {
             let length = Int.random(in: 6...40, using: &random)
             func some() -> [Int] { Array(0...length).shuffled(using: &random).prefix(.random(in: 1...length, using: &random)).sorted() }
@@ -1231,6 +1231,20 @@ enum Humanoid {
         for (name, project) in [("Figure", project()), ("Figure Layers", project(isRigged: false)), ("Figure Walk", walking)] {
             let url = URL.documentsDirectory.appending(path: "\(name).tile3d")
             try ProjectPackage.write(project).write(to: url, options: .atomic, originalContentsURL: nil)
+        }
+    }
+}
+
+extension Clip {
+    /// Repeats the first pose on the last frame, so that a loop has no jump.
+    mutating func closeLoop() {
+        let end = frameCount
+        for target in tracks.map(\.target) {
+            let start = pose(of: target, at: 0)
+            updateTrack(target) {
+                $0.setPose(start, at: 0)
+                $0.setPose(start, at: end)
+            }
         }
     }
 }

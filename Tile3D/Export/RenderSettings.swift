@@ -145,11 +145,29 @@ nonisolated struct RenderSettings: Codable, Equatable, Sendable {
     var topColor = RGBA(r: 190, g: 220, b: 255, a: 255)
     var bottomColor = RGBA(r: 250, g: 240, b: 225, a: 255)
 
+    /// Settings from before there was any of it have neither of these.
+    private var blurStrength: Float?
+    private var fogStrength: Float?
+    /// Nil as long as far parts turn into whatever is behind them.
+    var fogColor: RGBA?
+
+    /// How far everything is out of focus that is not at the sharp place, from 0 to 1.
+    var blur: Float {
+        get { blurStrength ?? 0 }
+        set { blurStrength = newValue }
+    }
+    /// How soon far parts fade, from 0 to 1.
+    var fog: Float {
+        get { fogStrength ?? 0 }
+        set { fogStrength = newValue }
+    }
+
     /// The colors of the background for the other time of day. Nobody wants a bright sky behind a dark house.
     private struct Backdrop: Codable, Equatable {
         var plain = RGBA(r: 24, g: 28, b: 48, a: 255)
         var top = RGBA(r: 9, g: 14, b: 38, a: 255)
         var bottom = RGBA(r: 45, g: 60, b: 104, a: 255)
+        var fog: RGBA?
     }
 
     /// Nil by day. Settings from before there were nights have neither.
@@ -161,8 +179,8 @@ nonisolated struct RenderSettings: Codable, Equatable, Sendable {
         get { backdropByDay != nil }
         set {
             guard newValue != isNight else { return }
-            let current = Backdrop(plain: plainColor, top: topColor, bottom: bottomColor), other = newValue ? backdropAtNight ?? Backdrop() : backdropByDay!
-            (plainColor, topColor, bottomColor) = (other.plain, other.top, other.bottom)
+            let current = Backdrop(plain: plainColor, top: topColor, bottom: bottomColor, fog: fogColor), other = newValue ? backdropAtNight ?? Backdrop() : backdropByDay!
+            (plainColor, topColor, bottomColor, fogColor) = (other.plain, other.top, other.bottom, other.fog)
             if newValue { backdropByDay = current } else { (backdropAtNight, backdropByDay) = (current, nil) }
         }
     }

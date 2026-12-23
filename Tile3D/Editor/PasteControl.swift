@@ -55,7 +55,7 @@ extension NSItemProvider {
     var isPicture: Bool { hasItemConformingToTypeIdentifier(UTType.image.identifier) }
 
     /// The data of a picture. The system only lets it be read for a moment, so that begins right away, and whoever needs it can wait.
-    var picture: ReferenceController.Source {
+    var picture: Task<Data?, Never> {
         // Some apps offer a kind of their own first, which nobody else can read.
         let readable = Set(CGImageSourceCopyTypeIdentifiers() as? [String] ?? [])
         let kind = registeredTypeIdentifiers.first(where: readable.contains) ?? UTType.image.identifier
@@ -64,6 +64,6 @@ extension NSItemProvider {
             answer.yield(data)
             answer.finish()
         }
-        return { await answers.first { _ in true } ?? nil }
+        return Task { await answers.first { _ in true } ?? nil }
     }
 }

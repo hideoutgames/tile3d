@@ -69,7 +69,8 @@ import UIKit
 
     /// Points of all kinds: in clouds, on a ball, in a thin slab, on a grid with many in one plane, and turned a little so that nothing is straight.
     @Test(arguments: 0..<300) func shapesAroundPointsAreClosedAndHoldThem(_ round: Int) throws {
-        var random = SystemRandomNumberGenerator()
+        // The same ones every time, so that a failure can be looked at.
+        var random = SeededRandom(seed: UInt64(round))
         func number(_ range: ClosedRange<Float>) -> Float { Float.random(in: range, using: &random) }
         let turn = simd_quatf(angle: Float(round), axis: simd_normalize(SIMD3(1, 2, 3)))
         let points = (0..<[5, 40, 600][round % 3]).map { _ -> SIMD3<Float> in
@@ -99,6 +100,20 @@ import UIKit
     private struct Way: Hashable {
         var from: SIMD3<Float>
         var to: SIMD3<Float>
+    }
+
+    /// Where a surface leans and is almost flat, there is hardly anything between its sides. Games must not fall through it all the same.
+    @Test func almostFlatThingsKeepACollision() {
+        var random = SeededRandom(seed: 7)
+        for round in 0..<3000 {
+            let turn = simd_quatf(angle: Float(round), axis: simd_normalize(SIMD3(1, 2, 3)))
+            let points = (0..<[4, 5, 8][round % 3]).map { _ in
+                turn.act(SIMD3(.random(in: -3...3, using: &random), .random(in: -1...1, using: &random) * [0.03, 0.003, 0.001][round / 3 % 3], .random(in: -3...3, using: &random)))
+            }
+            if let shape = ConvexShape(around: points), shape.sides.count < 4 || shape.volume <= 0 { Issue.record("\(points)") }
+            let mesh = Mesh(hullAround: points, sheet: UUID())
+            if mesh.faces.count < 4 || volume(mesh) <= 0 { Issue.record("\(points)") }
+        }
     }
 
     // MARK: Following a model
