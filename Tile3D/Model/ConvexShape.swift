@@ -84,6 +84,9 @@ nonisolated struct Hull {
     private let start: SIMD3<Double>
     private(set) var sides: [Side] = []
 
+    /// As far as points in one plane can be away from it, because planes that are not straight are never exactly where the steps are.
+    private static let slack = 3.0
+
     /// Nil when all points lie in one plane.
     init?(_ all: [SIMD3<Double>]) {
         guard let first = all.first else { return nil }
@@ -129,7 +132,7 @@ nonisolated struct Hull {
         let a = steps.indices.min { (steps[$0].x, steps[$0].y, steps[$0].z) < (steps[$1].x, steps[$1].y, steps[$1].z) }!, first = steps[a]
         guard let b = farthest({ simd_length_squared($0 - first) }), let c = farthest({ simd_length_squared(cross($0 - first, steps[b] - first)) }) else { return nil }
         let normal = cross(steps[b] - first, steps[c] - first)
-        guard let d = farthest({ abs(dot($0 - first, normal)) }) else { return nil }
+        guard let d = farthest({ abs(dot($0 - first, normal)) }), abs(dot(steps[d] - first, normal)) > Self.slack * simd_length(normal) else { return nil }
         return [a, b, c, d]
     }
 
@@ -158,8 +161,12 @@ nonisolated struct Hull {
 
     /// The sides, with triangles in the same plane put together.
     var polygons: [[SIMD3<Double>]] {
-        // A few steps, because planes that are not straight are never exactly where the steps are.
-        let slack = 3.0, sizes = sides.map { simd_length($0.normal) }
+        let sizes = sides.map { simd_length($0.normal) }
+        // Nobody can say which way a sliver looks, so it goes with any side that it lies in.
+        let isSliver = sides.indices.map { index in
+            let corners = [sides[index].a, sides[index].b, sides[index].c].map { steps[$0] }
+            return sizes[index] < Self.slack * max(simd_distance(corners[0], corners[1]), simd_distance(corners[1], corners[2]), simd_distance(corners[2], corners[0]))
+        }
         var owner: [SIMD2<Int>: Int] = [:]
         for (index, side) in sides.enumerated() { for edge in edges(of: side) { owner[edge] = index } }
         var group = [Int](repeating: -1, count: sides.count), groups: [[Int]] = []
@@ -170,8 +177,8 @@ nonisolated struct Hull {
             group[first] = groups.count
             while next < members.count {
                 for edge in edges(of: sides[members[next]]) {
-                    guard let other = owner[SIMD2(edge.y, edge.x)], group[other] < 0, dot(sides[other].normal, normal) > 0 else { continue }
-                    guard [sides[other].a, sides[other].b, sides[other].c].allSatisfy({ abs(dot(steps[$0], normal) - reach) < slack }) else { continue }
+                    guard let other = owner[SIMD2(edge.y, edge.x)], group[other] < 0, dot(sides[other].normal, normal) > (isSliver[other] ? 0 : sizes[other] * 0.9) else { continue }
+                    guard [sides[other].a, sides[other].b, sides[other].c].allSatisfy({ abs(dot(steps[$0], normal) - reach) <= Self.slack }) else { continue }
                     group[other] = groups.count
                     members.append(other)
                 }
