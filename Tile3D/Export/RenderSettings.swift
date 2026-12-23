@@ -221,3 +221,21 @@ nonisolated struct ModelSettings: Codable, Equatable, Sendable {
         return options
     }
 }
+
+/// The numbers that people can scale a model by.
+nonisolated enum ExportScale {
+    static let range: ClosedRange<Float> = 0.0001...10_000
+    private static let step: Float = 0.25
+
+    /// Reads what somebody has typed, with a point or a comma. Nil for everything that is no size.
+    static func read(_ text: String) -> Float? {
+        guard let value = Float(text.replacing(",", with: ".").trimmingCharacters(in: .whitespaces)), value.isFinite, value > 0 else { return nil }
+        return min(max(value, range.lowerBound), range.upperBound)
+    }
+
+    /// The next quarter up.
+    static func larger(_ scale: Float) -> Float { min(((scale / step + 1e-3).rounded(.down) + 1) * step, range.upperBound) }
+
+    /// The next quarter down, and halves below the first one.
+    static func smaller(_ scale: Float) -> Float { scale > step * 1.001 ? ((scale / step - 1e-3).rounded(.up) - 1) * step : max(scale / 2, range.lowerBound) }
+}

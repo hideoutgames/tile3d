@@ -18,6 +18,8 @@ nonisolated struct SceneObject: Identifiable, Sendable {
     var sinceCopy: Movement?
     /// Set for objects that always look the same as others.
     var link: ObjectLink?
+    /// The folder that the object is in.
+    var folder: UUID?
 
     /// A movement in a form that can be saved.
     struct Movement: Codable, Sendable {
@@ -67,7 +69,7 @@ nonisolated struct SceneObject: Identifiable, Sendable {
 }
 
 nonisolated extension SceneObject: Codable {
-    private enum CodingKeys: String, CodingKey { case id, name, isVisible, origin, layers, skeleton, clips, sinceCopy, link }
+    private enum CodingKeys: String, CodingKey { case id, name, isVisible, origin, layers, skeleton, clips, sinceCopy, link, folder }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -80,6 +82,7 @@ nonisolated extension SceneObject: Codable {
         clips = try container.decodeIfPresent([Clip].self, forKey: .clips) ?? []
         sinceCopy = try container.decodeIfPresent(Movement.self, forKey: .sinceCopy)
         link = try container.decodeIfPresent(ObjectLink.self, forKey: .link)
+        folder = try container.decodeIfPresent(UUID.self, forKey: .folder)
     }
 }
 

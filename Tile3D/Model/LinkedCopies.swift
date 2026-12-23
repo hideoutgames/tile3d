@@ -54,7 +54,7 @@ nonisolated extension SceneObject {
         next.rename(layers: ids)
         if other.skeleton == past.skeleton { next.skeleton = skeleton } else { next.skeleton.transform(by: way) }
         if other.clips == past.clips { next.clips = clips } else { for index in next.clips.indices { next.clips[index].transform(by: way) } }
-        (next.id, next.name, next.isVisible, next.sinceCopy, next.link) = (id, name, isVisible, sinceCopy, link)
+        (next.id, next.name, next.isVisible, next.sinceCopy, next.link, next.folder) = (id, name, isVisible, sinceCopy, link, folder)
         self = next
     }
 
@@ -88,7 +88,7 @@ nonisolated extension SceneObject {
 private nonisolated extension ModelLayer {
     func looksLike(_ other: ModelLayer) -> Bool {
         id == other.id && name == other.name && isVisible == other.isVisible && isLocked == other.isLocked && mesh.revision == other.mesh.revision
-            && pivot == other.pivot && parent == other.parent && ignoresBones == other.ignoresBones && collision == other.collision
+            && pivot == other.pivot && parent == other.parent && ignoresBones == other.ignoresBones && collision == other.collision && folder == other.folder
     }
 }
 

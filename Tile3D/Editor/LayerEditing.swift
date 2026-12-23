@@ -54,7 +54,8 @@ extension Editor {
         let used = Set(project.layers.map(\.name))
         while used.contains(String(localized: "Layer \(number)")) { number += 1 }
         var layer = ModelLayer(name: String(localized: "Layer \(number)"))
-        layer.parent = activeLayer?.parent
+        // With a folder in hand, the new layer goes into it.
+        layer.parent = activeLayer.flatMap { $0.isFolder ? $0.id : $0.parent }
         let index = project.layerIndex(activeLayer?.id).map { $0 + 1 } ?? project.layers.count
         change { $0.layers.insert(layer, at: index) }
         modeling.clearSelection()
@@ -83,7 +84,8 @@ extension Editor {
     /// Moves a layer in the list, into another object, or lets it follow another layer.
     func moveLayer(_ id: UUID, toObject target: UUID? = nil, under parent: UUID?, above sibling: UUID?) {
         guard let source = project.object(ofLayer: id), let old = source.layers.first(where: { $0.id == id }) else { return }
-        let target = target ?? source.id, isNew = parent != nil && parent != old.parent
+        let isInFolder = project.allLayers.first { $0.id == parent }?.isFolder == true
+        let target = target ?? source.id, isNew = parent != nil && parent != old.parent && !isInFolder
         change { project in
             project.moveLayer(id, toObject: target, under: parent, above: sibling)
             // A hand turns where it meets the arm, not in its own middle.
@@ -98,8 +100,6 @@ extension Editor {
         validate()
         rigging.updateWeights(onlyMissing: true)
     }
-
-    func moveObject(_ id: UUID, above other: UUID?) { change { $0.moveObject(id, above: other) } }
 
     func selectContents(ofLayer id: UUID) {
         if mode != .model { mode = .model }
@@ -121,17 +121,17 @@ nonisolated extension Project {
     /// The layer that takes in the tiles of another one: the next one below with the same parent, or else the parent.
     func mergeTarget(ofLayer id: UUID) -> UUID? {
         guard let index = layerIndex(id) else { return nil }
-        // A collision never becomes a part of the picture, or the other way around.
-        let layer = layers[index], siblings = layerTree.map(\.layer).filter { $0.parent == layer.parent && $0.isCollision == layer.isCollision }
+        // A collision never becomes a part of the picture, or the other way around. Folders have no tiles to add to.
+        let layer = layers[index], siblings = layerTree.map(\.layer).filter { $0.parent == layer.parent && $0.isCollision == layer.isCollision && !$0.isFolder }
         guard let place = siblings.firstIndex(where: { $0.id == id }) else { return nil }
         if place + 1 < siblings.count { return siblings[place + 1].id }
-        return layerIndex(layer.parent).flatMap { layers[$0].isCollision == layer.isCollision ? layer.parent : nil }
+        return layerIndex(layer.parent).flatMap { layers[$0].isCollision == layer.isCollision && !layers[$0].isFolder ? layer.parent : nil }
     }
 
     mutating func mergeLayer(_ id: UUID, into target: UUID) {
         guard let from = layerIndex(id), let to = layerIndex(target), from != to else { return }
         layers[to].mesh.append(layers[from].mesh)
-        layers[to].mesh.weld(keepsShapesApart: layers[to].isCollision)
+        layers[to].mesh.weld(keepsPartsApart: layers[to].isCollision)
         for index in layers.indices where layers[index].parent == id { layers[index].parent = target }
         removeLayer(id)
     }

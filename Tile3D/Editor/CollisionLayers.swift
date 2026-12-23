@@ -74,7 +74,7 @@ extension Editor {
         let first = project.layers[index].mesh.faces.count
         modeling.clearSelection()
         changeMesh { $0.append(mesh) }
-        modeling.select(shapes: Set(first..<first + mesh.faces.count))
+        modeling.select(parts: Set(first..<first + mesh.faces.count), of: id)
     }
 
     /// Goes back to the model when collisions are hidden, because nobody can work on something that cannot be seen.

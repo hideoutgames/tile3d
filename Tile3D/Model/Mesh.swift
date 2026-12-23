@@ -368,18 +368,24 @@ nonisolated struct Mesh: Sendable {
     /// Merges vertices at the same place and drops faces that collapse. A quad that loses one side becomes a triangle.
     /// Returns where each old vertex ended up, and where each old face ended up.
     ///
-    /// When shapes stay apart, those that only touch each other do not become one.
+    /// Parts that stay apart do not become one when they only touch each other. With some points given, everything at their places is joined,
+    /// and all others stay the way they are.
     @discardableResult
-    mutating func weld(keepsShapesApart: Bool = false) -> (vertices: [Int], faces: [Int?]) {
+    mutating func weld(keepsPartsApart: Bool = false, only touched: Set<Int>? = nil) -> (vertices: [Int], faces: [Int?]) {
         var target = Array(vertices.indices)
-        let shapes = keepsShapesApart ? shapeNumbers : []
-        var seen: [Int: PointIndex] = keepsShapesApart ? [:] : [0: PointIndex(capacity: vertices.count)]
+        let parts = keepsPartsApart ? partNumbers : []
+        let places = touched.map { touched in
+            var places = PointIndex(capacity: touched.count)
+            for index in touched where vertices.indices.contains(index) { places.insert(index, at: vertices[index].position) }
+            return places
+        }
+        var seen: [Int: PointIndex] = keepsPartsApart ? [:] : [0: PointIndex(capacity: vertices.count)]
         for index in vertices.indices {
-            let shape = keepsShapesApart ? shapes[index] : 0
-            if let first = seen[shape]?.find(vertices[index].position) {
+            let part = keepsPartsApart ? parts[index] : 0
+            if let first = seen[part]?.find(vertices[index].position), places.map({ $0.find(vertices[index].position) != nil }) ?? true {
                 target[index] = first
             } else {
-                seen[shape, default: PointIndex()].insert(index, at: vertices[index].position)
+                seen[part, default: PointIndex()].insert(index, at: vertices[index].position)
             }
         }
         var faceMap = [Int?](repeating: nil, count: faces.count)

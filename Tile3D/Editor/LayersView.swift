@@ -1,8 +1,8 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The scene as an outline that can stay open while people work: objects, and below each one its layers.
-/// It fills the space it is given.
+/// The scene as an outline that can stay open while people work: folders and objects, below each object its layers, and below a layer the
+/// parts that stand on their own. It fills the space it is given.
 ///
 /// The last 44 points of the header belong to the button that closes the panel around it.
 struct LayersView: View {
@@ -16,8 +16,8 @@ struct LayersView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            OutlineHeader(editor: editor, canPaste: list.canPaste)
-            OutlineList(editor: editor, list: list, rows: editor.project.outline(folded: list.folded(in: editor.project), openLinks: list.openLinks), active: editor.markedRow)
+            OutlineHeader(editor: editor, list: list)
+            OutlineList(editor: editor, list: list, rows: rows, active: editor.markedRow)
                 .mask {
                     // Rows fade out where there is more to scroll to.
                     VStack(spacing: 0) {
@@ -29,22 +29,33 @@ struct LayersView: View {
             ReferenceRows(references: editor.references)
         }
         .frame(minWidth: 220, idealWidth: Metrics.panelWidth, minHeight: 140, idealHeight: 400)
-        .onChange(of: editor.project.activeObjectID) { list.open(editor.project.activeObjectID) }
+        .onChange(of: editor.project.activeObjectID) { list.open(editor.project.activeObjectID, in: editor.project) }
+        // Whatever is taken in hand on the canvas goes before a folder in the list.
+        .onChange(of: editor.markedRow) { list.folder = nil }
         .onAppear { list.canPaste = editor.canPasteObjects }
         // The clipboard may also have changed in another app.
         .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in list.canPaste = editor.canPasteObjects }
         .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in list.canPaste = editor.canPasteObjects }
     }
+
+    private var rows: [Project.OutlineRow] {
+        editor.project.outline(folded: list.folded(in: editor.project), openLinks: list.openLinks, openParts: list.openParts) { editor.parts(of: $0).count }
+    }
 }
 
 /// What only the list has to know.
 @Observable
-private final class OutlineState {
-    /// The layer or object whose name is being edited.
+final class OutlineState {
+    /// The layer, object or folder whose name is being edited.
     var renaming: UUID?
+    /// The folder for objects that was tapped last. New objects go into it.
+    var folder: UUID?
     /// Objects whose layers somebody wants to see.
     private var unfoldedObjects: Set<UUID> = []
-    private var foldedLayers: Set<UUID> = []
+    /// Layers and folders that hide what is inside of them.
+    private var folded: Set<UUID> = []
+    /// Layers that show their parts.
+    private(set) var openParts: Set<UUID> = []
     /// Linked copies that each have a row of their own.
     var openLinks: Set<UUID> = []
     /// The object that only shows its layers because it is in hand. The next one takes its place, which keeps big scenes short.
@@ -57,34 +68,45 @@ private final class OutlineState {
 
     /// Everything that hides what is inside of it.
     func folded(in project: Project) -> Set<UUID> {
-        foldedLayers.union(project.objects.map(\.id).filter { !isUnfolded($0) })
+        folded.union(project.objects.map(\.id).filter { !isUnfolded($0) })
     }
 
     private func isUnfolded(_ object: UUID) -> Bool { object == opened || unfoldedObjects.contains(object) }
 
-    func isFolded(_ item: Project.OutlineRow.Item) -> Bool {
-        switch item {
+    /// Layers with others attached to them show those from the start, and their parts only when somebody opens them.
+    func isFolded(_ row: Project.OutlineRow) -> Bool {
+        switch row.item {
         case .object(let id): !isUnfolded(id)
-        case .layer(let id): foldedLayers.contains(id)
+        case .folder(let id): folded.contains(id)
+        case .layer(let id): row.hasChildren ? folded.contains(id) : !openParts.contains(id)
+        case .part: false
         }
     }
 
-    func open(_ object: UUID) { opened = object }
+    /// Shows the layers of an object, wherever it is.
+    func open(_ object: UUID, in project: Project) {
+        opened = object
+        var next = project.objects.first { $0.id == object }?.folder
+        while let id = next, folded.remove(id) != nil || project.folder(id)?.parent != id { next = project.folder(id)?.parent }
+    }
 
     func setFolded(_ isFolded: Bool, _ item: Project.OutlineRow.Item) {
         switch item {
         case .object(let id):
             if id == opened { opened = nil }
             if isFolded { unfoldedObjects.remove(id) } else { unfoldedObjects.insert(id) }
+        case .folder(let id): if isFolded { folded.insert(id) } else { folded.remove(id) }
         case .layer(let id):
-            if isFolded { foldedLayers.insert(id) } else { foldedLayers.remove(id) }
+            if isFolded { folded.insert(id) } else { folded.remove(id) }
+            if isFolded { openParts.remove(id) } else { openParts.insert(id) }
+        case .part: break
         }
     }
 }
 
 private struct OutlineHeader: View {
     let editor: Editor
-    let canPaste: Bool
+    let list: OutlineState
 
     var body: some View {
         HStack(spacing: 0) {
@@ -95,13 +117,18 @@ private struct OutlineHeader: View {
             Spacer()
             Menu {
                 Button("New Layer", systemImage: "square.3.layers.3d") { editor.addLayer() }
-                Button("New Object", systemImage: "cube") { editor.addObject() }
+                Button("New Object", systemImage: "cube") { editor.addObject(inFolder: list.folder) }
+                Section {
+                    // A folder is of no use before it has a name, so that comes first.
+                    Button("Layer Folder", systemImage: "folder") { list.renaming = editor.addLayerFolder() }
+                    Button("Object Folder", systemImage: "folder") { rename(editor.addFolder()) }
+                }
                 Section {
                     Button("Collision", systemImage: "cube.transparent") { editor.addCollision(to: editor.project.activeObjectID) }
                         .disabled(editor.project.activeObject.isEmpty)
                     Button("Empty Collision", systemImage: "square.dashed") { editor.addCollision(nil, to: editor.project.activeObjectID) }
                 }
-                if canPaste { Button("Paste Object", systemImage: "document.on.clipboard") { editor.pasteObjects() } }
+                if list.canPaste { Button("Paste Object", systemImage: "document.on.clipboard") { editor.pasteObjects() } }
             } label: {
                 Image(systemName: "plus")
                     .font(.body.weight(.medium))
@@ -116,11 +143,13 @@ private struct OutlineHeader: View {
         .padding(.trailing, 44)
         .frame(height: 46)
     }
+
+    private func rename(_ folder: UUID) { (list.folder, list.renaming) = (folder, folder) }
 }
 
 // MARK: Rows
 
-private struct OutlineCell: View {
+struct OutlineCell: View {
     let editor: Editor
     let list: OutlineState
     let row: Project.OutlineRow
@@ -134,11 +163,44 @@ private struct OutlineCell: View {
 
     var body: some View {
         switch row.item {
+        case .folder(let id):
+            if let folder = editor.project.folder(id) { folderRow(folder) }
         case .object(let id):
             if let index = editor.project.objectIndex(id) { objectRow(editor.project.objects[index]) }
         case .layer(let id):
             if let layer = editor.project.object(ofLayer: id)?.layers.first(where: { $0.id == id }) { layerRow(layer) }
+        case .part(let id, let number):
+            if let layer = editor.project.object(ofLayer: id)?.layers.first(where: { $0.id == id }) { partRow(layer, number) }
         }
+    }
+
+    private func folderRow(_ folder: SceneFolder) -> some View {
+        let isActive = list.folder == folder.id, isVisible = editor.isFolderVisible(folder.id)
+        return content(isVisible: isVisible, isActive: isActive || editor.isFolderMarked(folder.id)) {
+            FolderPicture(isActive: isActive)
+        } name: {
+            OutlineName(list: list, id: folder.id, name: folder.name, isStrong: true, isVisible: isVisible) { name in editor.updateFolder(folder.id) { $0.name = name } }
+        } options: {
+            if isActive, list.renaming != folder.id { options("Folder Options") { OutlineFolderMenu(editor: editor, list: list, id: folder.id) } }
+        } toggle: {
+            editor.toggleFolder(folder.id)
+        }
+        .accessibilityLabel(folder.name)
+        .accessibilityAddTraits(isActive ? .isSelected : [])
+    }
+
+    /// One of several parts of a layer. It has no name of its own, because nobody can say which one it is after the next change.
+    private func partRow(_ layer: ModelLayer, _ number: Int) -> some View {
+        let isActive = editor.isPartMarked(number, of: layer), name = layer.isCollision ? "Shape \(number + 1)" : "Part \(number + 1)" as LocalizedStringResource
+        return content(isVisible: layer.isVisible, isActive: isActive) {
+            PartPicture(editor: editor, layer: layer, number: number)
+        } name: {
+            Text(name).font(.callout).fontWeight(isActive ? .semibold : .regular).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+        } options: {
+            if isActive { options("Part Options") { OutlinePartMenu(editor: editor, layer: layer, number: number) } }
+        }
+        .accessibilityLabel(Text(name))
+        .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 
     private func objectRow(_ object: SceneObject) -> some View {
@@ -151,7 +213,7 @@ private struct OutlineCell: View {
             }
         } options: {
             if row.copies > 1, let group = object.link?.group { linkButton(group) }
-            if isActive, list.renaming != object.id { options("Object Options") { ObjectMenu(editor: editor, list: list, id: object.id) } }
+            if isActive, list.renaming != object.id { options("Object Options") { OutlineObjectMenu(editor: editor, list: list, id: object.id) } }
         } toggle: {
             editor.updateObject(object.id) { $0.isVisible.toggle() }
         }
@@ -162,7 +224,9 @@ private struct OutlineCell: View {
     private func layerRow(_ layer: ModelLayer) -> some View {
         let isActive = editor.isMarked(layer.id)
         return content(isVisible: layer.isVisible, isActive: isActive) {
-            if let collision = layer.collision {
+            if layer.isFolder {
+                FolderPicture()
+            } else if let collision = layer.collision {
                 Image(systemName: "cube.transparent")
                     .font(.system(size: 17, weight: .medium))
                     .foregroundStyle(Color(uiColor: collision.hue.uiColor))
@@ -177,10 +241,10 @@ private struct OutlineCell: View {
             }
         } options: {
             if layer.isLocked {
-                button("Unlock", "lock.fill", size: .caption, width: 26) { editor.updateLayer(layer.id) { $0.isLocked = false } }
+                button("Unlock", "lock.fill", size: .caption, width: 26) { editor.toggleLock(ofLayer: layer.id) }
                     .foregroundStyle(.secondary)
             }
-            if isActive, list.renaming != layer.id { options("Layer Options") { LayerMenu(editor: editor, list: list, id: layer.id) } }
+            if isActive, list.renaming != layer.id { options("Layer Options") { OutlineLayerMenu(editor: editor, list: list, id: layer.id) } }
         } toggle: {
             editor.toggleLayer(layer.id)
         }
@@ -190,17 +254,21 @@ private struct OutlineCell: View {
 
     private func content(
         isVisible: Bool, isActive: Bool, @ViewBuilder picture: () -> some View, @ViewBuilder name: () -> some View, @ViewBuilder options: () -> some View,
-        toggle: @escaping () -> Void
+        toggle: (() -> Void)? = nil
     ) -> some View {
         HStack(spacing: 0) {
             picture()
                 .opacity(isVisible ? 1 : 0.4)
-                .overlay(alignment: .leading) { if row.hasChildren { foldButton.offset(x: -20) } }
+                .overlay(alignment: .leading) { if row.hasChildren || row.parts > 1 { foldButton.offset(x: -20) } }
                 .padding(.trailing, 9)
             name()
             options()
-            button(isVisible ? "Hide" : "Show", isVisible ? "eye" : "eye.slash", size: .callout, width: 36, action: toggle)
-                .foregroundStyle(isVisible ? .secondary : .tertiary)
+            if let toggle {
+                button(isVisible ? "Hide" : "Show", isVisible ? "eye" : "eye.slash", size: .callout, width: 36, action: toggle)
+                    .foregroundStyle(isVisible ? .secondary : .tertiary)
+            } else {
+                Color.clear.frame(width: 36, height: 1)
+            }
         }
         .padding(.leading, Self.inset(depth: row.depth) + 7)
         .padding(.trailing, 4)
@@ -240,7 +308,7 @@ private struct OutlineCell: View {
     }
 
     private var foldButton: some View {
-        let isFolded = list.isFolded(row.item)
+        let isFolded = list.isFolded(row)
         return Button {
             withAnimation(.snappy(duration: 0.2)) { list.setFolded(!isFolded, row.item) }
         } label: {
@@ -278,7 +346,7 @@ private struct OutlineCell: View {
 }
 
 /// The name, which turns into a text field in place.
-private struct OutlineName: View {
+struct OutlineName: View {
     let list: OutlineState
     let id: UUID
     let name: String
@@ -298,10 +366,12 @@ private struct OutlineName: View {
                     .onSubmit(finish)
                     .onAppear {
                         text = name
-                        selection = TextSelection(range: text.startIndex..<text.endIndex)
                         isFocused = true
                     }
-                    .onChange(of: isFocused) { if !isFocused { finish() } }
+                    .onChange(of: isFocused) {
+                        // The first letter replaces the old name.
+                        if isFocused { selection = TextSelection(range: text.startIndex..<text.endIndex) } else { finish() }
+                    }
             } else {
                 Text(name)
                     .fontWeight(isStrong ? .semibold : .regular)
@@ -322,7 +392,7 @@ private struct OutlineName: View {
 }
 
 /// A small picture of some layers. Waits until nobody is drawing before it is made again.
-private struct OutlinePicture: View {
+struct OutlinePicture: View {
     let layers: [ModelLayer]
     let sheets: [Sheet]
     /// Marks the object in hand.
@@ -343,7 +413,7 @@ private struct OutlinePicture: View {
             .accessibilityHidden(true)
     }
 
-    private static func picture(of layers: [ModelLayer], sheets: [Sheet]) -> Image? {
+    static func picture(of layers: [ModelLayer], sheets: [Sheet]) -> Image? {
         guard layers.contains(where: { !$0.mesh.isEmpty }) else { return nil }
         let shown = layers.map { layer in
             var layer = layer
@@ -354,338 +424,49 @@ private struct OutlinePicture: View {
     }
 }
 
-/// Everything that can be done with an object as a whole.
-private struct ObjectMenu: View {
-    let editor: Editor
-    let list: OutlineState
-    let id: UUID
+private struct FolderPicture: View {
+    /// Marks the folder in hand.
+    var isActive = false
 
     var body: some View {
-        FocusButton(editor: editor, item: .object(id))
-        Button("Rename", systemImage: "pencil") { list.renaming = id }
-        Button("Duplicate", systemImage: "plus.square.on.square") { editor.duplicateObject(id) }
-        LinkMenu(editor: editor, objects: [id])
-        Section {
-            Button("Add Collision", systemImage: "cube.transparent") { editor.addCollision(to: id) }
-                .disabled(editor.project.objects.first { $0.id == id }?.isEmpty != false)
-            Button("Add Empty Collision", systemImage: "square.dashed") { editor.addCollision(nil, to: id) }
-        }
-        Section {
-            Button("Copy", systemImage: "document.on.document") { editor.copyObject(id) }
-            if list.canPaste { Button("Paste", systemImage: "document.on.clipboard") { editor.pasteObjects() } }
-        }
-        Button("Save to Library", systemImage: "shippingbox") { editor.saveToLibrary(id) }
-        if editor.mode == .model, !editor.project.activeObject.isEmpty {
-            Button("Paint with It", systemImage: "tree") { editor.modeling.paint(with: .object(id)) }
-        }
-        Section { Button("Delete", systemImage: "trash", role: .destructive) { editor.deleteObject(id) } }
+        Image(systemName: "folder.fill")
+            .font(.system(size: 15, weight: .medium))
+            .foregroundStyle(.tint)
+            .frame(width: 32, height: 32)
+            .background(.tint.opacity(0.14), in: .rect(cornerRadius: 9))
+            .overlay { if isActive { RoundedRectangle(cornerRadius: 9).strokeBorder(.tint, lineWidth: 1.5) } }
+            .accessibilityHidden(true)
     }
 }
 
-/// Making linked copies, and what can be done with those that are there.
-struct LinkMenu: View {
+/// A small picture of one part. Most changes happen somewhere else in the layer, and then it stays the same.
+private struct PartPicture: View {
     let editor: Editor
-    let objects: Set<UUID>
+    let layer: ModelLayer
+    let number: Int
+    @State private var image: Image?
+    @State private var shown: Int?
 
     var body: some View {
-        Button { editor.modeling.select(objects: editor.duplicateObjects(objects, linked: true)) } label: {
-            Text("Linked Copy")
-            Text("Changes together with the original")
-            Image(systemName: "link.badge.plus")
-        }
-        if objects.contains(where: editor.hasLinkedCopies) {
-            Section {
-                Button("Select Linked Copies", systemImage: "link") {
-                    editor.modeling.select(objects: Set(objects.flatMap(editor.project.linkedCopies)))
-                }
-                Button("Make Independent", systemImage: "personalhotspot.slash") { editor.unlinkObjects(objects) }
+        RoundedRectangle(cornerRadius: 9)
+            .fill(.fill.tertiary)
+            .overlay { image?.resizable().scaledToFit().padding(1.5) }
+            .frame(width: 32, height: 32)
+            .task(id: [layer.mesh.revision, number] as [AnyHashable] + editor.project.sheets.flatMap(\.contentKey)) {
+                if image != nil { try? await Task.sleep(for: .milliseconds(400)) }
+                let parts = editor.parts(of: layer)
+                guard !Task.isCancelled, parts.indices.contains(number) else { return }
+                var part = layer
+                (part.mesh, part.collision) = (layer.mesh.extracting(parts[number]), nil)
+                var hasher = Hasher()
+                for vertex in part.mesh.vertices { hasher.combine(vertex.position) }
+                for face in part.mesh.faces { hasher.combine(face.uv) }
+                hasher.combine(editor.project.sheets.flatMap(\.contentKey))
+                let key = hasher.finalize()
+                guard key != shown else { return }
+                (image, shown) = (OutlinePicture.picture(of: [part], sheets: editor.project.sheets), key)
             }
-        }
-    }
-}
-
-/// Everything that can be done with a layer. Holding a row is for dragging it, so this opens from a button.
-private struct LayerMenu: View {
-    let editor: Editor
-    let list: OutlineState
-    let id: UUID
-
-    var body: some View {
-        let project = editor.project
-        if let index = project.layerIndex(id) {
-            let layer = project.layers[index]
-            FocusButton(editor: editor, item: .layer(id))
-            Button("Rename", systemImage: "pencil") { list.renaming = id }
-            if !layer.mesh.isEmpty {
-                Button("Select Contents", systemImage: "checkmark.square") { editor.selectContents(ofLayer: id) }
-            }
-            Button("Duplicate", systemImage: "plus.square.on.square") { editor.duplicateLayer(id) }
-            if layer.isCollision {
-                CollisionShapeMenu(editor: editor, layer: layer)
-                CollisionColorMenu(editor: editor, layer: layer)
-            }
-            Section {
-                Button(layer.isLocked ? "Unlock" : "Lock", systemImage: layer.isLocked ? "lock.open" : "lock") {
-                    editor.updateLayer(id) { $0.isLocked.toggle() }
-                }
-                if project.hasRig {
-                    Toggle("Follow Bones", systemImage: "figure.stand", isOn: Binding { layer.ignoresBones != true } set: { editor.setIgnoresBones(!$0, ofLayer: id) })
-                }
-                if let parent = project.layerIndex(layer.parent).map({ project.layers[$0] }) {
-                    Button("Detach from \(parent.name)", systemImage: "arrow.up.left") { editor.moveLayer(id, under: parent.parent, above: parent.id) }
-                }
-                if let target = project.mergeTarget(ofLayer: id), let below = project.layerIndex(target) {
-                    Button("Merge into \(project.layers[below].name)", systemImage: "arrow.down.to.line") { editor.mergeLayer(id, into: target) }
-                }
-            }
-            if project.layers.count > 1 {
-                Section { Button("Delete", systemImage: "trash", role: .destructive) { editor.deleteLayer(id) } }
-            }
-        }
-    }
-}
-
-/// Lets the camera circle an object or a layer.
-private struct FocusButton: View {
-    let editor: Editor
-    let item: Project.OutlineRow.Item
-
-    var body: some View {
-        if editor.project.part(item) != nil {
-            Button("Focus", systemImage: "camera") { editor.focus(on: item) }
-        }
-    }
-}
-
-// MARK: List
-
-/// The rows with everything a finger can do to them: tapping, scrolling, and dropping one between or onto others.
-private struct OutlineList: UIViewRepresentable {
-    let editor: Editor
-    let list: OutlineState
-    let rows: [Project.OutlineRow]
-    /// The layer in hand.
-    let active: UUID?
-
-    func makeCoordinator() -> Coordinator { Coordinator(editor: editor, list: list) }
-    func makeUIView(context: Context) -> UICollectionView { context.coordinator.makeView() }
-    func updateUIView(_ view: UICollectionView, context: Context) { context.coordinator.show(rows, active: active, in: view) }
-
-    final class Coordinator: NSObject, UICollectionViewDelegate, UICollectionViewDragDelegate, UICollectionViewDropDelegate {
-        private let editor: Editor
-        private let list: OutlineState
-        private var rows: [Project.OutlineRow] = []
-        private var active: UUID?
-        /// The layer in hand has changed, but its row has not been on screen since.
-        private var isBehind = false
-        private var source: UICollectionViewDiffableDataSource<Int, Project.OutlineRow.Item>!
-        private let mark = UIView()
-        private var lastTap: (id: UUID, time: Date)?
-
-        /// Where something that is dragged would go.
-        private enum Drop: Equatable {
-            /// Into the row with this number.
-            case onto(Int)
-            /// Above the row with this number, or below all rows.
-            case between(Int)
-        }
-        private var drop: Drop?
-
-        init(editor: Editor, list: OutlineState) {
-            (self.editor, self.list) = (editor, list)
-            super.init()
-        }
-
-        func makeView() -> UICollectionView {
-            var layout = UICollectionLayoutListConfiguration(appearance: .plain)
-            layout.showsSeparators = false
-            layout.backgroundColor = .clear
-            let view = UICollectionView(frame: .zero, collectionViewLayout: UICollectionViewCompositionalLayout.list(using: layout))
-            view.backgroundColor = .clear
-            view.contentInset = UIEdgeInsets(top: 0, left: 0, bottom: 8, right: 0)
-            view.showsVerticalScrollIndicator = false
-            view.delegate = self
-            view.dragDelegate = self
-            view.dropDelegate = self
-            view.dragInteractionEnabled = true
-            view.accessibilityIdentifier = "layers"
-
-            let cells = UICollectionView.CellRegistration<UICollectionViewListCell, Project.OutlineRow.Item> { [weak self] cell, _, item in
-                cell.backgroundConfiguration = .clear()
-                cell.configurationUpdateHandler = { [weak self] cell, _ in self?.configure(cell, item) }
-            }
-            source = UICollectionViewDiffableDataSource(collectionView: view) { view, path, item in
-                view.dequeueConfiguredReusableCell(using: cells, for: path, item: item)
-            }
-            mark.layer.cornerRadius = 1.5
-            mark.isHidden = true
-            mark.isUserInteractionEnabled = false
-            view.addSubview(mark)
-            return view
-        }
-
-        private func configure(_ cell: UICollectionViewCell, _ item: Project.OutlineRow.Item) {
-            guard let index = rows.firstIndex(where: { $0.item == item }) else { return }
-            cell.contentConfiguration = UIHostingConfiguration {
-                OutlineCell(editor: editor, list: list, row: rows[index], isTarget: drop == .onto(index))
-            }
-            .margins(.all, 0)
-            .minSize(width: 0, height: 0)
-        }
-
-        func show(_ next: [Project.OutlineRow], active: UUID?, in view: UICollectionView) {
-            if next != rows {
-                let old = Dictionary(uniqueKeysWithValues: rows.map { ($0.item, $0) })
-                let isFirst = rows.isEmpty
-                rows = next
-                var snapshot = NSDiffableDataSourceSnapshot<Int, Project.OutlineRow.Item>()
-                snapshot.appendSections([0])
-                snapshot.appendItems(next.map(\.item))
-                snapshot.reconfigureItems(next.filter { row in old[row.item].map { $0 != row } ?? false }.map(\.item))
-                source.apply(snapshot, animatingDifferences: !isFirst && view.window != nil) { [weak self, weak view] in view.map { self?.scrollViewDidScroll($0) } }
-            }
-            if active != self.active { (self.active, isBehind) = (active, true) }
-            // An object that has just been taken in hand unfolds a moment later, and only then its layers have rows.
-            guard isBehind, rows.contains(where: { $0.item.id == active }) else { return }
-            isBehind = false
-            let isNew = view.bounds.isEmpty
-            DispatchQueue.main.async { [weak self] in self?.reveal(active, in: view, animated: !isNew) }
-        }
-
-        /// Scrolls to a layer, together with the name of its object if there is room for both.
-        private func reveal(_ id: UUID?, in view: UICollectionView, animated: Bool) {
-            guard let index = rows.firstIndex(where: { $0.item.id == id }), !view.bounds.isEmpty else { return }
-            let first = rows.firstIndex { $0.object == rows[index].object }!
-            func area(_ rows: ClosedRange<Int>) -> CGRect {
-                CGRect(x: 0, y: CGFloat(rows.lowerBound) * OutlineCell.height, width: 1, height: CGFloat(rows.count) * OutlineCell.height)
-            }
-            let both = area(first...index)
-            view.scrollRectToVisible((both.height <= view.bounds.height ? both : area(index...index)).insetBy(dx: 0, dy: -8), animated: animated)
-        }
-
-        func scrollViewDidScroll(_ view: UIScrollView) {
-            let isAtTop = view.contentOffset.y <= 2, isAtEnd = view.contentOffset.y + view.bounds.height >= view.contentSize.height - 2
-            if list.isAtTop != isAtTop { list.isAtTop = isAtTop }
-            if list.isAtEnd != isAtEnd { list.isAtEnd = isAtEnd }
-        }
-
-        // MARK: Tapping
-
-        func collectionView(_ view: UICollectionView, didSelectItemAt path: IndexPath) {
-            view.deselectItem(at: path, animated: false)
-            let item = rows[path.item].item
-            if let lastTap, lastTap.id == item.id, lastTap.time.timeIntervalSinceNow > -0.4 {
-                self.lastTap = nil
-                list.renaming = item.id
-                return
-            }
-            lastTap = (item.id, .now)
-            switch item {
-            case .object(let id): if editor.selectsWhole { editor.modeling.select(objects: [id]) } else { editor.activate(id) }
-            case .layer(let id): if editor.selectsWhole { editor.modeling.select(layers: [id]) } else { editor.activateLayer(id) }
-            }
-        }
-
-        // MARK: Dragging
-
-        func collectionView(_ view: UICollectionView, itemsForBeginning session: UIDragSession, at path: IndexPath) -> [UIDragItem] {
-            guard list.renaming == nil else { return [] }
-            let item = UIDragItem(itemProvider: NSItemProvider())
-            item.localObject = rows[path.item].item
-            return [item]
-        }
-
-        func collectionView(_ view: UICollectionView, dragPreviewParametersForItemAt path: IndexPath) -> UIDragPreviewParameters? {
-            let parameters = UIDragPreviewParameters()
-            parameters.backgroundColor = .clear
-            if let cell = view.cellForItem(at: path) { parameters.visiblePath = UIBezierPath(roundedRect: cell.bounds.insetBy(dx: 6, dy: 1), cornerRadius: 14) }
-            return parameters
-        }
-
-        private func dragged(_ session: UIDropSession) -> Project.OutlineRow.Item? { session.localDragSession?.items.first?.localObject as? Project.OutlineRow.Item }
-
-        func collectionView(_ view: UICollectionView, canHandle session: UIDropSession) -> Bool { dragged(session) != nil }
-
-        func collectionView(_ view: UICollectionView, dropSessionDidUpdate session: UIDropSession, withDestinationIndexPath path: IndexPath?) -> UICollectionViewDropProposal {
-            let next = dragged(session).flatMap { item in
-                switch item {
-                case .object(let id): place(at: session.location(in: view), forObject: id)
-                case .layer(let id): place(at: session.location(in: view), forLayer: id)
-                }
-            }
-            show(next, in: view)
-            return UICollectionViewDropProposal(operation: next == nil ? .cancel : .move, intent: .unspecified)
-        }
-
-        private func position(of point: CGPoint) -> (row: Int, share: CGFloat) {
-            let position = max(point.y / OutlineCell.height, 0), row = min(Int(position), rows.count - 1)
-            return (row, position - CGFloat(row))
-        }
-
-        /// The middle of a row takes the layer in. Close to its edges the layer goes above or below it.
-        private func place(at point: CGPoint, forLayer id: UUID) -> Drop? {
-            guard !rows.isEmpty, let object = editor.project.object(ofLayer: id)?.id else { return nil }
-            let family = editor.project.focusing(on: object).followers(ofLayer: id).union([id]), (row, share) = position(of: point)
-            let isObject = rows[row].depth == 0
-            // Nothing goes above the first object, so its whole row takes layers in.
-            if isObject && share < 0.7 && (row == 0 || share > 0.3) || !isObject && share > 0.3 && share < 0.7 {
-                return family.contains(rows[row].item.id) ? nil : .onto(row)
-            }
-            let gap = share < 0.5 ? row : row + 1
-            if gap < rows.count, rows[gap].item.id != id, family.contains(rows[gap].item.id) { return nil }
-            return .between(gap)
-        }
-
-        /// Objects only go between other objects.
-        private func place(at point: CGPoint, forObject id: UUID) -> Drop? {
-            guard !rows.isEmpty else { return nil }
-            let row = position(of: point).row, object = rows[row].object
-            let first = rows.firstIndex { $0.object == object }!, end = rows.lastIndex { $0.object == object }! + 1
-            return .between(point.y / OutlineCell.height < CGFloat(first + end) / 2 ? first : end)
-        }
-
-        private func show(_ next: Drop?, in view: UICollectionView) {
-            guard next != drop else { return }
-            let old = drop
-            drop = next
-            for case .onto(let row) in [old, next].compactMap(\.self) { view.cellForItem(at: IndexPath(item: row, section: 0))?.setNeedsUpdateConfiguration() }
-            guard case .between(let gap) = next else { return mark.isHidden = true }
-            let left = OutlineCell.inset(depth: gap < rows.count ? rows[gap].depth : 0) + 8
-            mark.backgroundColor = view.tintColor
-            mark.frame = CGRect(x: left, y: CGFloat(gap) * OutlineCell.height - 1.5, width: view.bounds.width - left - 14, height: 3)
-            mark.isHidden = false
-            view.bringSubviewToFront(mark)
-        }
-
-        func collectionView(_ view: UICollectionView, dropSessionDidExit session: UIDropSession) { show(nil, in: view) }
-        func collectionView(_ view: UICollectionView, dropSessionDidEnd session: UIDropSession) { show(nil, in: view) }
-
-        func collectionView(_ view: UICollectionView, performDropWith coordinator: UICollectionViewDropCoordinator) {
-            guard let item = dragged(coordinator.session), let drop else { return }
-            show(nil, in: view)
-            switch (item, drop) {
-            case (.object(let id), .between(let gap)):
-                let other = gap < rows.count ? rows[gap].object : nil
-                if other != id { editor.moveObject(id, above: other) }
-            case (.object, .onto): break
-            case (.layer(let id), .onto(let row)):
-                let target = rows[row], tree = editor.project.focusing(on: target.object).layerTree
-                // An object unfolds by itself, because it is the one in hand from now on.
-                if target.depth > 0 { list.setFolded(false, target.item) }
-                let parent: UUID? = target.depth == 0 ? nil : target.item.id
-                editor.moveLayer(id, toObject: target.object, under: parent, above: tree.first { $0.layer.parent == parent && $0.id != id }?.id)
-            case (.layer(let id), .between(let gap)):
-                if gap < rows.count, case .layer(let below) = rows[gap].item {
-                    // Next to the row below, unless that is the layer itself.
-                    guard below != id else { return }
-                    let parent = editor.project.object(ofLayer: below)?.layers.first { $0.id == below }?.parent
-                    editor.moveLayer(id, toObject: rows[gap].object, under: parent, above: below)
-                } else if gap > 0 {
-                    // The end of the object above.
-                    editor.moveLayer(id, toObject: rows[gap - 1].object, under: nil, above: nil)
-                }
-            }
-        }
+            .accessibilityHidden(true)
     }
 }
 
