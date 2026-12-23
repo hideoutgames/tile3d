@@ -6,8 +6,8 @@ import simd
 /// It is saved next to the project, so that work goes on where it stopped. It is no part of the model, and undo knows
 /// nothing about it.
 struct ToolMemory: Codable, Equatable {
+    /// Which tool was in hand is not part of it, because every project opens with the one for selecting.
     struct Modeling: Codable, Equatable {
-        var tool: ModelTool
         /// Newest first. Each one stands for its group in the palette.
         var latest: [ModelTool]
         var shape: ModelTool
@@ -97,13 +97,13 @@ extension ModelingController {
     fileprivate var memory: ToolMemory.Modeling {
         get {
             ToolMemory.Modeling(
-                tool: tool, latest: latestTools, shape: shape, solids: solidOptions, direction: drawingPlane.direction == .surface ? .automatic : drawingPlane.direction,
+                latest: latestTools, shape: shape, solids: solidOptions, direction: drawingPlane.direction == .surface ? .automatic : drawingPlane.direction,
                 brush: brush, recentTiles: recentTiles, elementKind: elementKind, selectsThrough: selectsThrough, shadeStrength: shadeStrength, shadeColor: shadeColor, stamp: stamp)
         }
         set {
             // The last shape is the one that the palette offers.
             tool = newValue.shape
-            tool = newValue.tool
+            tool = .select
             (latestTools, solidOptions) = (newValue.latest, newValue.solids)
             if newValue.direction != .automatic { choose(newValue.direction) }
             if let sheet = editor.activeSheet, newValue.brush.area.maxX <= sheet.columns, newValue.brush.area.maxY <= sheet.rows { brush = newValue.brush }

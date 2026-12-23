@@ -144,7 +144,9 @@ struct ProjectFileTests {
 
         session = await open(item)
         #expect(session.editor.toolMemory == left)
-        #expect(session.editor.modeling.tool == .clear(.connected) && session.editor.modeling.shape == .solid(.stairs))
+        // Selecting is always in hand, and the palette still offers what was used last.
+        #expect(session.editor.modeling.tool == .select && session.editor.modeling.latestTools == [.clear(.connected), .fill(.sameTile)])
+        #expect(session.editor.modeling.shape == .solid(.stairs))
         #expect(session.editor.modeling.options(for: .stairs).detail == 4)
         #expect(session.editor.modeling.plane.orientation == .front)
         #expect(session.editor.pixels.tool == .move && session.editor.pixels.drawingTool == .gradient)
@@ -162,13 +164,13 @@ struct ProjectFileTests {
         #expect(await open(item).file.closeProject())
         #expect(!FileManager.default.fileExists(atPath: tools.path(percentEncoded: false)))
         var session = await open(item)
-        session.editor.modeling.tool = .fill(.area)
+        session.editor.modeling.latestTools = [.fill(.area)]
         await session.file.saveNow()
         #expect(FileManager.default.fileExists(atPath: tools.path(percentEncoded: false)))
         #expect(await session.file.closeProject())
         try FileManager.default.removeItem(at: tools)
         session = await open(item)
-        #expect(session.editor.modeling.tool == .solid(.box))
+        #expect(session.editor.modeling.latestTools.isEmpty)
         #expect(await session.file.closeProject())
     }
 
@@ -177,7 +179,7 @@ struct ProjectFileTests {
         let tools = item.url.appending(path: ProjectPackage.toolsFile)
         try Data(#"{"modeling": {"tool": "something new"}}"#.utf8).write(to: tools)
         var session = await open(item)
-        #expect(session.editor.modeling.tool == .solid(.box))
+        #expect(session.editor.modeling.tool == .select)
         // Tiles and layers may be gone when somebody else changed the project.
         var memory = session.editor.toolMemory
         memory.modeling.brush.area = PixelRect(x: 900, y: 0, width: 1, height: 1)

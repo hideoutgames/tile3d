@@ -10,8 +10,8 @@ final class ModelingController: CanvasController {
     unowned let editor: Editor
     var settings: CanvasSettings { .shared }
 
-    /// Starts with boxes, because the first tap on an empty floor should put something there that asks to be pulled.
-    var tool = ModelTool.solid(.box) {
+    /// Every project opens with this one in hand, so that the first tap never changes anything.
+    var tool = ModelTool.select {
         didSet {
             guard tool != oldValue else { return }
             if tool.isShape { shape = tool }

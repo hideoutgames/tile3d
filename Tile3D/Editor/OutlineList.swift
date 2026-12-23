@@ -116,8 +116,9 @@ struct OutlineList: UIViewRepresentable {
             func area(_ rows: ClosedRange<Int>) -> CGRect {
                 CGRect(x: 0, y: CGFloat(rows.lowerBound) * OutlineCell.height, width: 1, height: CGFloat(rows.count) * OutlineCell.height)
             }
-            let both = area(first...index)
-            view.scrollRectToVisible((both.height <= view.bounds.height ? both : area(index...index)).insetBy(dx: 0, dy: -8), animated: animated)
+            let both = area(first...index), place = both.height <= view.bounds.height ? both : area(index...index)
+            // A little more shows that there are other rows, but there is nothing beyond the first and the last one.
+            view.scrollRectToVisible(place.insetBy(dx: 0, dy: -8).intersection(area(0...rows.count - 1)), animated: animated)
         }
 
         func scrollViewDidScroll(_ view: UIScrollView) {
