@@ -291,6 +291,22 @@ struct MovingLightTests {
         #expect(text.contains("emissiveTexture") && !text.contains("KHR_texture_transform"))
     }
 
+    /// Reading the file again brings back the light. The first picture stays, because no other app could tell how it moved.
+    @Test func lightComesBackFromAFile() async throws {
+        let original = Self.lit(), data = try GLBExporter.data(for: original, name: "Fire", options: ExportOptions())
+        let project = try await Importing.read(data, "Fire.glb"), sheet = project.sheets[0], light = try #require(sheet.glow).image, image = sheet.composite
+        #expect(project.objects.allSatisfy { $0.clips.isEmpty })
+        var shining = 0
+        for face in project.objects.flatMap(\.layers).flatMap(\.mesh.faces) {
+            let area = face.pixelArea
+            for y in area.y..<area.maxY { for x in area.x..<area.maxX where light[x, y].a > 0 {
+                #expect(light[x, y].a > 200 && image[x, y].r > 180)
+                shining += 1
+            } }
+        }
+        #expect(shining > 20)
+    }
+
     @Test func theFireBurnsInAGIFAtNight() async throws {
         let editor = Editor(document: ProjectDocument(project: Self.lit())), export = editor.export!
         editor.mode = .export
