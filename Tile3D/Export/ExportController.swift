@@ -178,9 +178,9 @@ final class ExportController: CanvasController {
         if abs(camera.yaw - fittedCamera.yaw) + abs(camera.pitch - fittedCamera.pitch) > 1e-3 { fitPicture() }
     }
 
-    /// Called when the frame on the canvas gets a new place or shape.
+    /// Called when the frame on the canvas gets a new place or shape. On its way out it may still do so, which means nothing anymore.
     func place(_ area: CGRect, in size: CGSize) {
-        guard area != pictureArea || size != canvasSize else { return }
+        guard editor.mode == .export, tab == .render, area != pictureArea || size != canvasSize else { return }
         let isFirst = modelingCamera == nil, wasFitted = isFitted
         (pictureArea, canvasSize) = (area, size)
         if isFirst {

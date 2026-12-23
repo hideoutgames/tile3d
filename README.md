@@ -14,6 +14,8 @@ Tiles, blocks and shapes take their texture from a tile sheet and snap to its pi
 * **Animate** poses bones and layers and sets keys on a timeline. Motions such as walking or jumping are ready to use for rigged models.
 * **Export** writes a whole scene or single objects as GLB or FBX, with settings for Blender, Godot, Unity, Unreal Engine and Haptic. It also renders pictures, videos, GIFs and sprite sheets.
 
+In Model and Pixel, a mirror repeats everything on the other side: left and right, front and back, up and down, or any of them together. It shows where it stands, and a handle moves it.
+
 ## Starting
 
 ![The templates Cottage, Tower, Island, Room and Hero](docs/Templates.png)

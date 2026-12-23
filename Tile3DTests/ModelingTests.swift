@@ -286,7 +286,7 @@ import UIKit
     }
 
     @Test func everythingCanBeMirrored() {
-        modeling.isMirrored = true
+        editor.mirror.isOn = true
         modeling.tool = .solid(.ramp)
         tap(SIMD3(2.5, 0, 0.5))
         #expect(mesh.bounds!.min.x == -mesh.bounds!.max.x)
@@ -375,12 +375,12 @@ import UIKit
         CanvasSettings.shared.repeatsMovement = true
     }
 
-    @Test func mirroringIsOneStep() {
+    @Test func flippingIsOneStep() {
         buildBox(2, 1, 1)
         modeling.tool = .select
         modeling.selectAll()
         let before = mesh.faces
-        inOneStep { modeling.mirrorSelection(axis: 0) }
+        inOneStep { modeling.flipSelection(axis: 0) }
         #expect(mesh.volume > 1.9)
         editor.undo()
         #expect(mesh.faces == before)

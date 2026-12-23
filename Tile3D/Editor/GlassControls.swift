@@ -23,17 +23,18 @@ struct ToolItem<Value: Hashable>: Identifiable {
 struct ToolPalette<Value: Hashable>: View {
     let groups: [[ToolItem<Value>]]
     @Binding var selection: Value
-    /// The last tool used in each group, by the first tool of the group.
-    @State private var latest: [Value: Value] = [:]
+    /// The tools that were used last, newest first. The first one of each group stands for the group.
+    @Binding var latest: [Value]
     @Namespace private var namespace
 
-    init(groups: [[ToolItem<Value>]], selection: Binding<Value>) {
+    init(groups: [[ToolItem<Value>]], selection: Binding<Value>, latest: Binding<[Value]>) {
         self.groups = groups
-        _selection = selection
+        (_selection, _latest) = (selection, latest)
     }
 
+    /// Without groups there is nothing to remember.
     init(items: [ToolItem<Value>], selection: Binding<Value>) {
-        self.init(groups: items.map { [$0] }, selection: selection)
+        self.init(groups: items.map { [$0] }, selection: selection, latest: .constant([]))
     }
 
     var body: some View {
@@ -52,12 +53,13 @@ struct ToolPalette<Value: Hashable>: View {
             }
         }))
         .onChange(of: selection, initial: true) {
-            if let first = groups.first(where: { $0.contains { $0.value == selection } })?.first { latest[first.value] = selection }
+            guard latest.first != selection, groups.contains(where: { $0.count > 1 && $0.contains { $0.value == selection } }) else { return }
+            latest = [selection] + latest.filter { $0 != selection }
         }
     }
 
     private func shown(in group: [ToolItem<Value>]) -> ToolItem<Value>? {
-        group.first { $0.value == selection } ?? group.first.flatMap { first in group.first { $0.value == latest[first.value] } }
+        group.first { $0.value == selection } ?? latest.lazy.compactMap { tool in group.first { $0.value == tool } }.first
     }
 }
 
@@ -280,6 +282,31 @@ struct BarButton: View {
             .hoverEffect(.highlight)
             .accessibilityLabel(Text(title))
             .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+/// A large switch with a symbol, like the ones in Control Center.
+struct SwitchTile: View {
+    let title: LocalizedStringKey
+    let symbol: String
+    @Binding var isOn: Bool
+
+    var body: some View {
+        Button { withAnimation(.snappy(duration: 0.2)) { isOn.toggle() } } label: {
+            VStack(spacing: 6) {
+                Image(systemName: symbol)
+                    .font(.system(size: 20, weight: .medium))
+                    .symbolVariant(isOn ? .fill : .none)
+                    .foregroundStyle(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                    .frame(maxWidth: .infinity, minHeight: 52)
+                    .background(isOn ? AnyShapeStyle(.tint.opacity(0.18)) : AnyShapeStyle(.quaternary.opacity(0.7)), in: .rect(cornerRadius: 16))
+                Text(title).font(.caption).foregroundStyle(.secondary)
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+        .accessibilityAddTraits(isOn ? [.isToggle, .isSelected] : .isToggle)
     }
 }
 

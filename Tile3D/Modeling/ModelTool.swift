@@ -1,26 +1,26 @@
 import SwiftUI
 
 /// How tiles are laid out while a finger moves.
-enum DrawStyle: String, CaseIterable {
+enum DrawStyle: String, CaseIterable, Codable {
     case free, line, rectangle
 }
 
 /// How far painting and erasing reach from the tile that was touched.
-enum FillScope: String, CaseIterable {
+enum FillScope: String, CaseIterable, Codable {
     case tile, area, connected, sameTile
 }
 
-enum CutScope: String, CaseIterable {
+enum CutScope: String, CaseIterable, Codable {
     /// All around the model.
     case loop
     case tile
 }
 
-enum ShadeStyle: String, CaseIterable {
+enum ShadeStyle: String, CaseIterable, Codable {
     case shadow, light, color
 }
 
-enum ModelTool: Hashable {
+enum ModelTool: Hashable, Codable {
     case select
     case draw(DrawStyle)
     case block
@@ -176,7 +176,7 @@ extension SolidKind {
     var detailTitle: LocalizedStringResource { self == .stairs ? "Steps" : "Sides" }
 }
 
-enum ElementKind: String, CaseIterable, Identifiable {
+enum ElementKind: String, CaseIterable, Identifiable, Codable {
     case point, edge, face, object
 
     var id: Self { self }
@@ -209,4 +209,11 @@ struct ModelSelection: Equatable {
     var layers: Set<UUID> = []
 
     var isEmpty: Bool { faces.isEmpty && edges.isEmpty && points.isEmpty && objects.isEmpty && layers.isEmpty }
+
+    /// The points of everything that is selected.
+    func vertices(in mesh: Mesh) -> Set<Int> {
+        var result = points.union(mesh.vertices(of: faces))
+        for edge in edges { result.formUnion([edge.a, edge.b]) }
+        return result.filter { $0 < mesh.vertices.count }
+    }
 }

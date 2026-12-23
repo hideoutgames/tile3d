@@ -48,14 +48,13 @@ extension ModelingController {
             subject = selection.layers.isEmpty ? .objects(selection.objects) : .layers(selection.layers)
         } else {
             guard let mesh = editor.activeLayer?.mesh else { return nil }
-            if case .pull = handle {
-                subject = .pull(meshPull(mesh))
+            if case .pull(let index) = handle {
+                subject = .pull(MirroredPull(mesh, faces: selection.faces, edges: selection.edges, along: gizmo.pulls[index], tile: tileLength, mirror: mirror))
             } else {
-                let points = selectedVertices(in: mesh)
-                var faces = mesh.faces(using: points)
-                // Tiles that move or turn as a whole keep their shape.
-                if case .stretch = handle {} else { faces.removeAll { mesh.faces[$0].indices.allSatisfy(points.contains) } }
-                subject = .points(in: mesh, points.sorted(), faces: faces)
+                var keepsShape = true
+                if case .stretch = handle { keepsShape = false }
+                // A copy that has not been moved yet lies on top of what it was made from, and gets its twin on the way.
+                subject = .points(PointMove(mesh, selectedVertices(in: mesh), keepsShape: keepsShape, mirror: repeatableMove == .identity ? nil : mirror))
             }
         }
         return Transformation(subject, handle, gizmo, camera, pixelsPerUnit: editor.project.pixelsPerUnit, earlier: repeatableMove)
@@ -73,6 +72,7 @@ extension ModelingController {
         var next = transformation
         if case .pull(let index) = next.handle {
             next.change.translation = next.gizmo.pulls[index] * settled(next.gizmo.distance(ofPull: index, from: start, to: touch.ray))
+            if case .pull(let pull) = next.subject { next.change.translation = pull.held(next.change.translation) }
         } else {
             next.follow(from: start, to: touch.ray, camera: touch.camera, step: snapStep, turn: turnStep)
         }
@@ -87,11 +87,10 @@ extension ModelingController {
     private func show(_ transformation: Transformation) {
         switch transformation.subject {
         case .objects, .layers: objectMove = transformation.matrix
-        case .points(let base, let points, let faces):
+        case .points(let move):
             let change = transformation.change, center = transformation.center
-            var mesh = base
-            mesh.updateVertices(points) { _, vertex in vertex.position = change.apply(to: vertex.position, around: center, axes: [.right, .up, .forward]) }
-            mesh.chooseDiagonals(of: faces)
+            var mesh = move.moved { change.apply(to: $0, around: center, axes: [.right, .up, .forward]) }
+            if transformation.earlier == .identity, let mirror { mesh.append(mesh.extracting(selection.faces).missing(across: mirror, bones: bones)) }
             editor.changeMesh { $0 = mesh }
         case .pull(let pull): apply(pull, by: transformation.change.translation)
         }
@@ -108,7 +107,14 @@ extension ModelingController {
             editor.transformLayers(ids, by: transformation.matrix)
         case .points, .pull:
             guard transformation.isApplied else { return editor.cancelChange() }
-            if case .points = transformation.subject { weldSelection() }
+            if case .points(let move) = transformation.subject {
+                if move.points.count == move.mesh.vertices.count {
+                    // Whoever moves the whole model moves its mirror as well.
+                    let isMove = transformation.change == Gizmo.Change(translation: transformation.change.translation)
+                    editor.mirror.follow(isMove ? transformation.change.translation : nil)
+                }
+                weldSelection()
+            }
             isSelectionUsed = true
             if let earlier = transformation.earlier { repeatableMove = transformation.matrix * earlier }
             editor.endChange()
@@ -151,15 +157,13 @@ extension ModelingController {
 
     // MARK: Pulling
 
-    private func meshPull(_ mesh: Mesh) -> MeshPull {
-        selection.faces.isEmpty
-            ? MeshPull(mesh, edges: selection.edges, tile: tileLength) : MeshPull(mesh, faces: selection.faces, tile: tileLength)
-    }
-
-    private func apply(_ pull: MeshPull, by offset: SIMD3<Float>) {
+    private func apply(_ pull: MirroredPull, by offset: SIMD3<Float>) {
         let result = pull.moved(by: offset)
         editor.changeMesh { $0 = result.mesh }
         selection = ModelSelection(faces: result.faces, edges: result.edges)
+        cache.twins = (
+            ModelingCache.TwinKey(version: selectionVersion, revision: result.mesh.revision, mirror: mirror),
+            ModelSelection(faces: result.otherFaces, edges: result.otherEdges))
     }
 
     /// Pulls the selection out by one tile.

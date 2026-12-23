@@ -32,6 +32,8 @@ The templates that come with the app, and the clouds in the main menu, are built
 
 `Editor` belongs to one window. Every change to the project goes through `change`, or through `beginChange` and `endChange` for drags, which makes it undoable and saves it automatically.
 
+`ToolMemory` is how the tools of a project were left: which ones were used last, and what they are set to. `ProjectFile` saves it as `Tools.json` beside the model, so a project opens the way it was closed. Undo knows nothing about it. A setting that belongs to a tool and should come back has to be added there.
+
 Each mode has a controller and a view. The controller implements `CanvasController` to receive taps, drags and Pencil strokes from `SceneCanvasView`, and adds helper graphics in `decorate`. Fingers tap to act and drag to orbit. A drag that starts on something `canGrab` accepts edits instead, and so does any Pencil drag or a drag after a short press.
 
 ## Canvas
@@ -55,6 +57,8 @@ Older iPads have to fill many pixels with a small graphics chip, so a few rules 
 * `Transformation` is what a handle does: move, turn, stretch, scale or pull. It starts from how things were, which is why its amount can still be typed after the drag. The typed one replaces the drag and stays one step for undo.
 * Whole objects and whole layers are only shown somewhere else while they are dragged. `Editor.transformObjects` and `Editor.transformLayers` change them once, at the end, together with their bones, motion and the points they turn around. Copies remember how they were moved in `sinceCopy`, so the next copy can go on the same way.
 * `DrawingPlane` decides what new things are drawn on. It follows the view only when that rests or is far past the border between two planes.
+* `ModelMirror` is the mirror that people see and move. It finds the middle of every object by itself. `Mirror` is its geometry, with one `Reflection` for each way from a side to another. A tool changes the side that was touched, and the others follow: `Twins` finds the same point, edge or tile there, `PointMove` and `MirroredPull` take it along, and whatever adds tiles adds their reflections too.
+* Both sides have to stay exact counterparts, because the next change finds twins by the places of their corners. Whoever has to choose between equals, such as where to divide a tile, goes by `Mirror.rank`, which is the same on every side.
 * Quads are always split from their first to their third corner. `chooseDiagonals` turns the corners so that a bent tile looks best, which makes the canvas and every export agree.
 * Selections belong to a version of the mesh. That is how undo brings them back.
 
@@ -63,6 +67,8 @@ Older iPads have to fill many pixels with a small graphics chip, so a few rules 
 `PixelImage` remembers where its latest edits were. The merged layers of a sheet, the textures and the undo history all use this, so a stroke only costs as much as the pixels it touches. `ProjectMemory` is what an undo step keeps: the old project, with only the changed parts of its pictures and meshes.
 
 While something is drawn, the result lives in `PixelController`, not in the project. `shownProject` is what the canvas and the model show. The project changes once, when the finger lifts. `tool` is what a finger does, and `drawingTool` is what the Pencil draws with. They differ while the move tool is active, because then fingers never change a pixel.
+
+On the flat sheet, `Symmetry` repeats strokes across the lines of the `SheetMirror`. They go through the middle of every tile until somebody moves them. Painting on the model goes by the `ModelMirror` instead.
 
 `PixelStageView` holds two canvases of the same size, the flat sheet and the model. The one in the corner is only shown smaller, so both can trade places at any time. Both look through the camera of the editor.
 

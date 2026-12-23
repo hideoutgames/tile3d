@@ -2,7 +2,7 @@ import SwiftUI
 import simd
 
 /// What a stroke gives to a bone when tiles keep their shape.
-enum TileScope { case tiles, part }
+enum TileScope: String, Codable { case tiles, part }
 
 /// What a stroke over the model has to know from its beginning on.
 struct WeightStroke {

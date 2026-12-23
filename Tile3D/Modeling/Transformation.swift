@@ -4,9 +4,9 @@ import simd
 /// What a handle does to something, and how far it went. The numbers of the last one can still be typed.
 struct Transformation {
     enum Subject {
-        case points(in: Mesh, [Int], faces: [Int])
+        case points(PointMove)
         /// Something new that grows out of the selection.
-        case pull(MeshPull)
+        case pull(MirroredPull)
         case objects(Set<UUID>)
         case layers(Set<UUID>)
     }
@@ -113,8 +113,8 @@ struct Transformation {
         (change, center) = gizmo.change(handle, from: start, to: current, camera: camera, step: step, turn: turn)
         if change.angle == 0 { change.axis = .up }
         // A single point lands on the grid itself, wherever it was before.
-        guard case .points(let mesh, let points, _) = subject, points.count == 1, step > 0 else { return }
-        let place = mesh.position(points[0]), target = (place + change.translation).snapped(to: step)
+        guard case .points(let move) = subject, move.points.count == 1, step > 0 else { return }
+        let place = move.mesh.position(move.points[0]), target = (place + change.translation).snapped(to: step)
         for axis in 0..<3 where change.translation[axis] != 0 { change.translation[axis] = target[axis] - place[axis] }
     }
 }

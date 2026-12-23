@@ -179,15 +179,17 @@ extension ModelingController {
         editor.changeMesh { $0 = mesh }
     }
 
-    /// Adds a tile, and its reflection when mirroring is on.
+    /// Adds a tile, and the ones that mirror it.
     private func add(_ corner: SIMD2<Float>, shown: SIMD2<Int>, on plane: WorkPlane, _ camera: OrbitCamera, sheet: Sheet, to builder: inout MeshBuilder) {
         let corners = plane.corners(at: corner, size: SIMD2(repeating: tileLength), facing: camera)
         let uv = brush.corners(cell: shown, tileSize: sheet.tileSize, noise: brush.noise(at: (corners[0] + corners[2]) / 2))
+        let low = corners.dropFirst().reduce(corners[0], simd_min), high = corners.dropFirst().reduce(corners[0], simd_max)
+        for (reflection, _) in mirror?.others(of: low, size: high - low) ?? [] {
+            let order = reflection.reverses ? [0, 3, 2, 1] : [0, 1, 2, 3]
+            builder.add(order.map { reflection(corners[$0]) }, uv: order.map { uv[$0] }, sheet: sheet.id)
+        }
         builder.add(corners, uv: uv, sheet: sheet.id)
-        if isMirrored { builder.add(corners.reversed().map(mirrored), uv: uv.reversed(), sheet: sheet.id) }
     }
-
-    func mirrored(_ point: SIMD3<Float>) -> SIMD3<Float> { SIMD3(-point.x, point.y, point.z) }
 
     /// All cells between two cells, so that quick strokes have no gaps.
     static func line(from start: SIMD3<Int>, to end: SIMD3<Int>) -> [SIMD3<Int>] {
@@ -231,27 +233,31 @@ extension ModelingController {
         blocks.last = cells.last ?? blocks.last
         let new = cells.filter { blocks.done.insert($0).inserted }
         guard !new.isEmpty, let sheet = editor.activeSheet else { return stroke = .blocks(blocks) }
-        for cell in new {
-            addBlock(cell, shown: cell &- blocks.first, sheet: sheet, to: &blocks.builder)
-            let other = SIMD3(-cell.x - 1, cell.y, cell.z)
-            if isMirrored, other != cell { addBlock(other, shown: other &- blocks.first, sheet: sheet, to: &blocks.builder) }
-        }
+        for cell in new { addBlock(cell, shown: cell &- blocks.first, sheet: sheet, to: &blocks.builder) }
         stroke = .blocks(blocks)
         let mesh = blocks.builder.mesh
         editor.changeMesh { $0 = mesh }
     }
 
     private func addBlock(_ cell: SIMD3<Int>, shown: SIMD3<Int>, sheet: Sheet, to builder: inout MeshBuilder) {
-        let corner = SIMD3<Float>(cell) * tileLength
-        builder.addBlocks(at: corner, count: .one, size: tileLength, uv: { side, _ in
+        let corner = SIMD3<Float>(cell) * tileLength, size = SIMD3<Float>(repeating: tileLength)
+        func pattern(_ side: BlockSide, _ cell: SIMD2<Int>) -> [SIMD2<Float>] {
             let noise = brush.noise(at: corner + side.direction * tileLength)
             return brush.corners(cell: brush.cell(side.place(of: shown, in: .one), on: side), tileSize: sheet.tileSize, noise: noise)
-        }, sheet: sheet.id)
+        }
+        for (reflection, other) in mirror?.others(of: corner, size: size) ?? [] {
+            builder.addBlocks(at: other, count: .one, size: tileLength, uv: { reflection.pattern($0, $1, in: .one, from: pattern) }, sheet: sheet.id)
+        }
+        builder.addBlocks(at: corner, count: .one, size: tileLength, uv: pattern, sheet: sheet.id)
     }
 
     func shapePreview(_ touch: CanvasTouch) -> Mesh? {
         guard let sheet = editor.activeSheet else { return nil }
-        if let kind = tool.solid { return solid(kind, for: touch)?.mesh(brush: brush, sheet: sheet, tileLength: tileLength) }
+        if let kind = tool.solid {
+            guard let solid = solid(kind, for: touch) else { return nil }
+            let mesh = solid.mesh(brush: brush, sheet: sheet, tileLength: tileLength)
+            return (mirror(for: solid, over: editor.activeLayer?.mesh)?.others(of: solid.origin, size: solid.size * tileLength) ?? []).reduce(into: mesh) { $0.append(mesh.reflected($1.reflection)) }
+        }
         guard let footing = footing(for: touch, staysUpright: false) else { return nil }
         var builder = MeshBuilder()
         addBlock(footing.cell, shown: .zero, sheet: sheet, to: &builder)

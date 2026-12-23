@@ -59,7 +59,8 @@ nonisolated extension Face {
 
 nonisolated extension Mesh {
     /// Quads and triangles that together fill an outline, without any new corners. Prefers pieces without sharp corners.
-    static func pieces(of outline: [FaceCorner], sheet: UUID, position: (Int) -> SIMD3<Float>) -> [Face] {
+    /// Outlines that mirror each other are divided the same way.
+    static func pieces(of outline: [FaceCorner], sheet: UUID, mirror: Mirror? = nil, position: (Int) -> SIMD3<Float>) -> [Face] {
         guard outline.count > 3 else { return outline.count == 3 ? [Face(outline, sheet: sheet)] : [] }
         let points = outline.map { position($0.vertex) }
         let normal = points.indices.reduce(SIMD3<Float>.zero) { $0 + cross(points[$1] - points[0], points[($1 + 1) % points.count] - points[0]) }
@@ -74,8 +75,13 @@ nonisolated extension Mesh {
         }
 
         // Strips across the outline, starting at the corner where they turn out best.
-        var best: (pieces: [[Int]], score: Float) = ([], -1)
-        for start in outline.indices {
+        var best: (pieces: [[Int]], score: Float) = ([], -1), starts = Array(outline.indices)
+        if let mirror {
+            // Strips begin at the side between a corner and the one before it.
+            let ranks = starts.map { mirror.rank((points[$0] + points[($0 + points.count - 1) % points.count]) / 2) }
+            starts.sort { ranks[$0] == ranks[$1] ? $0 < $1 : Mirror.precedes(ranks[$0], ranks[$1]) }
+        }
+        for start in starts {
             let ring = outline.indices.map { (start + $0) % outline.count }
             var pieces: [[Int]] = [], low = 0, high = ring.count - 1
             while high - low >= 2 {
@@ -83,7 +89,10 @@ nonisolated extension Mesh {
                 low += 1
                 high -= 1
             }
-            let score = pieces.map { quality(of: $0, flat) }.min() ?? 0
+            // Seen in a mirror, quads begin at another corner, so neither of their diagonals may count for more there.
+            let score = pieces.map { piece in
+                mirror == nil || piece.count < 4 ? quality(of: piece, flat) : min(quality(of: piece, flat), quality(of: Array(piece[1...] + piece[..<1]), flat))
+            }.min() ?? 0
             if score > best.score * 1.05 + 1e-4 { best = (pieces, score) }
         }
         return best.pieces.map { Face($0.map { outline[$0] }, sheet: sheet) }
@@ -159,8 +168,8 @@ nonisolated extension Mesh {
     }
 
     /// The same for a face that is taken apart.
-    static func pieces(of outline: [FaceCorner], from face: Face, position: (Int) -> SIMD3<Float>) -> [Face] {
-        var pieces = pieces(of: outline, sheet: face.sheet, position: position)
+    static func pieces(of outline: [FaceCorner], from face: Face, mirror: Mirror? = nil, position: (Int) -> SIMD3<Float>) -> [Face] {
+        var pieces = pieces(of: outline, sheet: face.sheet, mirror: mirror, position: position)
         for index in pieces.indices { pieces[index].bone = face.bone }
         return pieces
     }
@@ -221,7 +230,7 @@ nonisolated extension Mesh {
     /// Splits every face that a cut goes through. Faces that only touch its ends get the new corner too, so that the
     /// surface stays closed. Returns the edges along the cut.
     @discardableResult
-    mutating func apply(_ cut: Cut) -> Set<Edge> {
+    mutating func apply(_ cut: Cut, mirror: Mirror? = nil) -> Set<Edge> {
         guard !cut.places.isEmpty else { return [] }
         var middle: [Edge: Int] = [:]
         var line: Set<Edge> = []
@@ -261,7 +270,7 @@ nonisolated extension Mesh {
                     result.append(Face([outline[b], outline[(b + 1) % count], outline[(b + 2) % count], outline[a]], from: face))
                     line.insert(Edge(outline[a].vertex, outline[b].vertex))
                 } else {
-                    result += Self.pieces(of: outline, from: face) { known[$0].position }
+                    result += Self.pieces(of: outline, from: face, mirror: mirror) { known[$0].position }
                 }
             }
             faces = result

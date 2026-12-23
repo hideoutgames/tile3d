@@ -43,7 +43,7 @@ final class PixelStageView: UIView {
     init(editor: Editor) {
         self.editor = editor
         sheet = PixelCanvasView(editor: editor)
-        model = SceneCanvasView(editor: editor)
+        model = SceneCanvasView(editor: editor, isOnStage: true)
         sheetPane = StagePane(sheet)
         modelPane = StagePane(model)
         isOnModel = editor.pixels.paintsOnModel
@@ -142,6 +142,8 @@ final class PixelStageView: UIView {
 
     /// Whoever starts to draw does not have to wait until both sides have arrived. A second tap on the corner does nothing.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        // On its way out, it leaves the touches to the canvas of the next mode.
+        guard editor.mode == .pixel else { return nil }
         if link != nil, event?.type == .touches {
             if corner.contains(point) { return self }
             stop()

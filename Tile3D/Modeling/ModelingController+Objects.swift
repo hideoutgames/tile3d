@@ -277,6 +277,7 @@ extension ModelingController {
         let objects = chosenObjects.compactMap { object in place(object.bounds).map { (object.id, $0) } }.filter { id, place in chosenObjects.contains { $0.id == id && $0.origin != place } }
         let layers = chosenLayers.compactMap { layer in place(layer.mesh.bounds).map { (layer.id, $0) } }.filter { id, place in chosenLayers.contains { $0.id == id && $0.pivot != place } }
         guard !objects.isEmpty || !layers.isEmpty else { return }
+        for object in chosenObjects { if let place = objects.first(where: { $0.0 == object.id })?.1 { editor.mirror.keepPlace(of: object, origin: place) } }
         editor.change { project in
             for (id, place) in objects { project.updateObject(id) { $0.origin = place } }
             for (id, place) in layers { if let index = project.layerIndex(id) { project.layers[index].pivot = place } }
@@ -294,7 +295,11 @@ extension ModelingController {
         guard editor.projectBeforeChange.activeObject.isEmpty || isOnlyDraft, let bounds = object.bounds else { return }
         var place = SIMD3((bounds.min.x + bounds.max.x) / 2, bounds.min.y, (bounds.min.z + bounds.max.z) / 2)
         if project.objects.count == 1, all(bounds.min .<= tileLength), all(bounds.max .>= -tileLength) { place = .zero }
-        if place != object.origin { editor.updateObject(object.id) { $0.origin = place } }
+        // What is built on both sides of a mirror stands in its middle, but never inside of itself.
+        for axis in mirror?.axes ?? [] where axis != 1 { place[axis] = mirror!.place[axis] }
+        guard place != object.origin else { return }
+        editor.mirror.keepPlace(of: object, origin: place)
+        editor.updateObject(object.id) { $0.origin = place }
     }
 
     // MARK: Actions
@@ -332,7 +337,8 @@ extension ModelingController {
         selection = ModelSelection()
     }
 
-    func mirrorWhole(axis: Int) {
+    /// Swaps two sides of whole objects or layers around their origin.
+    func flipWhole(axis: Int) {
         guard let origin = objectOrigin else { return }
         var scale = SIMD3<Float>.one
         scale[axis] = -1
@@ -358,7 +364,7 @@ extension ModelingController {
     /// Makes an object of its own out of the selected tiles, which stands where they were.
     func moveSelectionToNewObject() {
         guard let layer = editor.activeLayer, let index = editor.project.layerIndex(layer.id), !selection.faces.isEmpty else { return }
-        let faces = selection.faces
+        let faces = everywhere.faces
         var mesh = layer.mesh.extracting(faces)
         guard let bounds = mesh.bounds else { return }
         mesh.edit { vertices, faces in

@@ -13,6 +13,10 @@ final class ProjectSession: Identifiable, Equatable {
     init(file: ProjectFile, item: ProjectItem) {
         (self.file, self.item, source) = (file, item, item.id)
         editor = Editor(document: file.document)
+        if let tools = file.document.tools { editor.toolMemory = tools }
+        // From here on, only what somebody changes is worth saving.
+        file.document.tools = editor.toolMemory
+        file.currentTools = { [weak editor] in editor?.toolMemory }
         editor.undoManager = file.undoManager
         // Steps are small, so nothing has to be forgotten.
         file.undoManager.levelsOfUndo = 0

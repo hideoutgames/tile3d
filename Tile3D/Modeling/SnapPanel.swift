@@ -14,12 +14,12 @@ struct SnapButton: View {
             }
             .font(.callout.weight(.medium))
             .foregroundStyle(settings.snapPixels > 0 ? .primary : .secondary)
-            .padding(.horizontal, 14)
-            .frame(height: 50)
+            .padding(.horizontal, 10)
+            .frame(height: 40)
             .contentShape(.capsule)
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .capsule)
+        .hoverEffect(.highlight)
         .accessibilityLabel("Snap")
         .accessibilityValue(value)
         .popover(isPresented: $isShown) { SnapPanel(editor: editor) }
@@ -106,7 +106,6 @@ struct SnapPanel: View {
             .frame(height: 31)
             .disabled(!isOn)
             Toggle("Place on Whole Tiles", isOn: $settings.placesOnCells)
-            Toggle("Mirror", isOn: Bindable(editor.modeling).isMirrored)
         }
         .padding(20)
         .frame(width: 330)

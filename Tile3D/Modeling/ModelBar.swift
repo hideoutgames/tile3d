@@ -33,18 +33,22 @@ struct ModelBar: View {
         switch modeling.tool {
         case .select: SelectionBar(editor: editor, modeling: modeling, isNarrow: room < 760)
         case .draw:
-            SnapButton(editor: editor)
+            HStack(spacing: 0) { SnapButton(editor: editor); ModelMirrorButton(editor: editor) }.glassBar()
             DirectionPicker(modeling: modeling)
             HeightStepper(modeling: modeling)
-        case .block: ShapeButton(editor: editor, modeling: modeling)
+        case .block:
+            ModelMirrorButton(editor: editor).glassBar()
+            ShapeButton(editor: editor, modeling: modeling)
         case .solid(let kind):
-            SnapButton(editor: editor)
+            HStack(spacing: 0) { SnapButton(editor: editor); ModelMirrorButton(editor: editor) }.glassBar()
             ShapeButton(editor: editor, modeling: modeling)
             if kind == .plane || kind == .wall { DirectionPicker(modeling: modeling) }
             SolidBar(kind: kind, modeling: modeling)
-        case .cut: SnapButton(editor: editor)
-        case .shade(let style): ShadeBar(style: style, modeling: modeling)
-        case .fill, .clear: EmptyView()
+        case .cut: HStack(spacing: 0) { SnapButton(editor: editor); ModelMirrorButton(editor: editor) }.glassBar()
+        case .shade(let style):
+            ModelMirrorButton(editor: editor).glassBar()
+            ShadeBar(style: style, modeling: modeling)
+        case .fill, .clear: ModelMirrorButton(editor: editor).glassBar()
         }
     }
 
@@ -208,7 +212,11 @@ private struct SelectionBar: View {
     let isNarrow: Bool
 
     var body: some View {
-        SnapButton(editor: editor)
+        HStack(spacing: 0) {
+            SnapButton(editor: editor)
+            if modeling.elementKind != .object { ModelMirrorButton(editor: editor) }
+        }
+        .glassBar()
         GlassPicker(
             title: "Select", items: ElementKind.allCases.map { ToolItem(value: $0, title: $0.title, symbol: $0.symbol) },
             selection: $modeling.elementKind, usesSymbols: isNarrow)
@@ -279,7 +287,7 @@ private struct SelectionBar: View {
                 Button("Paste", systemImage: "doc.on.clipboard") { modeling.paste() }.disabled(!modeling.canPaste)
             }
             Section {
-                mirrorMenu { modeling.mirrorWhole(axis: $0) }
+                flipMenu { modeling.flipWhole(axis: $0) }
                 if modeling.selection.objects.count > 1 {
                     Button("Join", systemImage: "arrow.triangle.merge") { modeling.joinObjects() }
                 }
@@ -299,19 +307,19 @@ private struct SelectionBar: View {
         .accessibilityLabel("More")
     }
 
-    private func mirrorMenu(_ mirror: @escaping (Int) -> Void) -> some View {
-        Menu("Mirror", systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right") {
-            Button("Left to Right") { mirror(0) }
-            Button("Top to Bottom") { mirror(1) }
-            Button("Front to Back") { mirror(2) }
+    private func flipMenu(_ flip: @escaping (Int) -> Void) -> some View {
+        Menu("Flip", systemImage: "arrow.left.arrow.right") {
+            Button("Left to Right") { flip(0) }
+            Button("Top to Bottom") { flip(1) }
+            Button("Front to Back") { flip(2) }
         }
     }
 
     private var moreMenu: some View {
         Menu {
             if modeling.elementKind == .face {
-                mirrorMenu { modeling.mirrorSelection(axis: $0) }
-                Button("Flip Direction", systemImage: "arrow.up.arrow.down") { modeling.flipSelection() }
+                flipMenu { modeling.flipSelection(axis: $0) }
+                Button("Turn Over", systemImage: "arrow.up.arrow.down") { modeling.turnOverSelection() }
             } else {
                 Button("Merge", systemImage: "arrow.triangle.merge") { modeling.mergeSelection() }
             }

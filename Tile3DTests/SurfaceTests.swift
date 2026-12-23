@@ -158,9 +158,10 @@ struct SurfaceTests {
 
     @Test func reflectionsNeedACounterpart() {
         var project = wall(columns: 2)
-        #expect(surface(project).reflection(ray(CGPoint(x: 50, y: 50))) == nil)
+        let reflection = Reflection(across: [0], at: .zero)
+        #expect(surface(project).reflection(ray(CGPoint(x: 50, y: 50)), reflection) == nil)
         project.layers[0].mesh.updateVertices(project.layers[0].mesh.vertices.indices) { $1.position.x -= 1 }
-        let other = surface(project).reflection(ray(CGPoint(x: 25, y: 50)))
+        let other = surface(project).reflection(ray(CGPoint(x: 25, y: 50)), reflection)
         #expect(other?.at.face == 0 && other?.at.pixel.x == 12)
     }
 
@@ -265,7 +266,8 @@ struct SurfaceTests {
         let project = scene(), surface = surface(project), second = project.objects[1].layers[0].id
         let spot = try #require(surface.spot(place))
         #expect(spot.layer == second && spot.at.pixel == PixelPoint(x: 4, y: 8))
-        #expect(surface.reflection(place)?.at.face != spot.at.face && surface.reflection(place)?.at.pixel == PixelPoint(x: 12, y: 8))
+        let other = surface.reflection(place, Reflection(across: [0], at: SIMD3(6, 0, 0)))
+        #expect(other?.at.face != spot.at.face && other?.at.pixel == PixelPoint(x: 12, y: 8))
         var hidden = project
         hidden.objects[1].isVisible = false
         #expect(self.surface(hidden).spot(place) == nil)

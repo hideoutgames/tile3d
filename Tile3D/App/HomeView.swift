@@ -453,8 +453,10 @@ private struct ProjectCard: View {
                     .resizable()
                     .aspectRatio(contentMode: .fit)
                     .padding(8)
-            } else {
+            } else if store.isEmpty(item) {
                 EmptyFloor().padding(20)
+            } else {
+                Color.clear
             }
         }
         .aspectRatio(1.3, contentMode: .fit)

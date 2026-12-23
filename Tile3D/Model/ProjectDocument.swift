@@ -10,6 +10,8 @@ extension UTType {
 @Observable
 final class ProjectDocument {
     var project: Project
+    /// How the tools were left when the project was saved.
+    @ObservationIgnored var tools: ToolMemory?
 
     init(project: Project) { self.project = project }
 }
@@ -18,15 +20,18 @@ final class ProjectDocument {
 nonisolated struct SavedProject: Sendable {
     var project: Project
     var preview: PixelImage?
+    /// A `ToolMemory`, ready to be written.
+    var tools: Data?
 }
 
-/// The folder that a project is saved as: a JSON file, one PNG per pixel layer and a preview picture.
+/// The folder that a project is saved as: a JSON file, one PNG per pixel layer, a preview picture, and how the tools were left.
 nonisolated enum ProjectPackage {
     static let projectFile = "Project.json"
     private static let imagesFolder = "Images"
     static let previewFile = "Preview.png"
+    static let toolsFile = "Tools.json"
 
-    static func write(_ project: Project, preview: PixelImage? = nil) throws -> FileWrapper {
+    static func write(_ project: Project, preview: PixelImage? = nil, tools: Data? = nil) throws -> FileWrapper {
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.sortedKeys]
         var images: [String: FileWrapper] = [:]
@@ -38,8 +43,11 @@ nonisolated enum ProjectPackage {
             imagesFolder: FileWrapper(directoryWithFileWrappers: images)
         ]
         if let preview { files[previewFile] = FileWrapper(regularFileWithContents: preview.pngData) }
+        if let tools { files[toolsFile] = FileWrapper(regularFileWithContents: tools) }
         return FileWrapper(directoryWithFileWrappers: files)
     }
+
+    static func tools(in wrapper: FileWrapper) -> Data? { wrapper.fileWrappers?[toolsFile]?.regularFileContents }
 
     static func read(_ wrapper: FileWrapper) throws -> Project {
         guard let data = wrapper.fileWrappers?[projectFile]?.regularFileContents else {

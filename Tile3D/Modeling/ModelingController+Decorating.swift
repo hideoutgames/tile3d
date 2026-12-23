@@ -22,7 +22,7 @@ extension ModelingController {
             if elementKind == .point || elementKind == .edge { frame.edgeOpacity = 0.4 }
             if elementKind != .object { addSelection(of: layer.mesh, to: &frame) }
         }
-        if selectsObjects { drawObjects(into: &frame) }
+        if selectsObjects { drawObjects(into: &frame) } else { editor.mirror.draw(into: &frame, size: size, isBusy: isDrawing) }
         drawPreview(into: &frame)
         drawSolidHandles(into: &frame, size: size)
         if case .marquee(let from, let to, _, _) = stroke { drawMarquee(from, to, size: size, into: &frame) }
@@ -32,14 +32,26 @@ extension ModelingController {
     // MARK: Selection
 
     private func addSelection(of mesh: Mesh, to frame: inout SceneFrame) {
-        let isDark = frame.colors.label.x > 0.5
-        if let known = cache.selectionOverlay, known.version == selectionVersion, known.revision == mesh.revision, known.dark == isDark {
-            return frame.overlay.add(known.overlay)
-        }
+        let isDark = frame.colors.label.x > 0.5, key = ModelingCache.TwinKey(version: selectionVersion, revision: mesh.revision, mirror: mirror)
+        if let known = cache.selectionOverlay, known.key == key, known.dark == isDark { return frame.overlay.add(known.overlay) }
         var overlay = SceneOverlay()
+        drawTwins(mesh, frame.colors, into: &overlay)
         drawSelection(mesh, frame.colors, into: &overlay)
-        cache.selectionOverlay = (selectionVersion, mesh.revision, isDark, overlay)
+        cache.selectionOverlay = (key, isDark, overlay)
         frame.overlay.add(overlay)
+    }
+
+    /// What follows the selection on the other sides of the mirror, a little lighter than the selection itself.
+    private func drawTwins(_ mesh: Mesh, _ colors: CanvasColors, into overlay: inout SceneOverlay) {
+        let twins = twins, color = colors.selection.opacity(0.6)
+        for face in twins.faces where face < mesh.faces.count {
+            overlay.fill(mesh.positions(of: face), color.opacity(0.18))
+            overlay.outline(mesh.positions(of: face), color, width: 1.5)
+        }
+        for edge in twins.edges where edge.b < mesh.vertices.count { overlay.line(mesh.position(edge.a), mesh.position(edge.b), color, width: 3, onTop: true) }
+        for point in twins.points where point < mesh.vertices.count {
+            overlay.point(mesh.position(point), .white, size: 13, border: color, borderWidth: 3, onTop: true)
+        }
     }
 
     private func drawSelection(_ mesh: Mesh, _ colors: CanvasColors, into overlay: inout SceneOverlay) {
@@ -164,9 +176,9 @@ extension ModelingController {
             var color = accent
             if case .clear = tool { color = frame.colors.red }
             frame.overlay.outline(mesh.positions(of: face), color, width: 3)
-        case .cut(let layer, let cut):
+        case .cut(let layer, _, let cuts):
             guard let mesh = editor.project.layerIndex(layer).map({ editor.project.layers[$0].mesh }) else { return }
-            let line = cut.path.map { (cut.position(on: $0.0, in: mesh), cut.position(on: $0.1, in: mesh)) }
+            let line = cuts.flatMap { cut in cut.path.map { (cut.position(on: $0.0, in: mesh), cut.position(on: $0.1, in: mesh)) } }
             for (a, b) in line { frame.overlay.line(a, b, frame.colors.halo, width: 6) }
             for (a, b) in line {
                 frame.overlay.line(a, b, frame.colors.selection, width: 3)

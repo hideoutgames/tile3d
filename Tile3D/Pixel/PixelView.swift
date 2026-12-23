@@ -12,7 +12,7 @@ struct PixelView: View {
 
     private func palette(onModel: Bool) -> some View {
         let groups = PixelTool.groups.map { group in onModel ? group.filter(\.worksOnModel) : group }.filter { !$0.isEmpty }
-        return ToolPalette(groups: groups.map { $0.map { ToolItem(value: $0, title: $0.title, symbol: $0.symbol) } }, selection: $pixels.tool)
+        return ToolPalette(groups: groups.map { $0.map { ToolItem(value: $0, title: $0.title, symbol: $0.symbol) } }, selection: $pixels.tool, latest: $pixels.latestTools)
     }
 
     /// Room for the bar with options below the corner.

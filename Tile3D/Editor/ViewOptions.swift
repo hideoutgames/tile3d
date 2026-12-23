@@ -56,28 +56,3 @@ struct ViewOptions: View {
         .hoverEffect(.highlight)
     }
 }
-
-/// A large switch with a symbol, like the ones in Control Center.
-private struct SwitchTile: View {
-    let title: LocalizedStringKey
-    let symbol: String
-    @Binding var isOn: Bool
-
-    var body: some View {
-        Button { withAnimation(.snappy(duration: 0.2)) { isOn.toggle() } } label: {
-            VStack(spacing: 6) {
-                Image(systemName: symbol)
-                    .font(.system(size: 20, weight: .medium))
-                    .symbolVariant(isOn ? .fill : .none)
-                    .foregroundStyle(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                    .frame(maxWidth: .infinity, minHeight: 52)
-                    .background(isOn ? AnyShapeStyle(.tint.opacity(0.18)) : AnyShapeStyle(.quaternary.opacity(0.7)), in: .rect(cornerRadius: 16))
-                Text(title).font(.caption).foregroundStyle(.secondary)
-            }
-            .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .hoverEffect(.highlight)
-        .accessibilityAddTraits(isOn ? [.isToggle, .isSelected] : .isToggle)
-    }
-}

@@ -96,6 +96,95 @@ struct ProjectFileTests {
         #expect(store.picture(of: empty) == nil)
     }
 
+    // MARK: Tools
+
+    private func open(_ item: ProjectItem) async -> ProjectSession {
+        let file = ProjectFile(item.url)
+        #expect(await file.openProject())
+        return ProjectSession(file: file, item: item)
+    }
+
+    @Test func toolsStayTheWayTheyWereLeft() async throws {
+        let item = try store.create(.tileSet(), name: "Tools")
+        var session = await open(item)
+        let first = session.editor.toolMemory
+        addBlock(session.editor)
+        let editor = session.editor, object = editor.project.activeObjectID
+        editor.modeling.tool = .solid(.stairs)
+        editor.modeling.solidOptions[.stairs] = SolidOptions(.stairs)
+        editor.modeling.solidOptions[.stairs]?.detail = 4
+        editor.modeling.tool = .clear(.connected)
+        editor.modeling.latestTools = [.clear(.connected), .fill(.sameTile)]
+        editor.modeling.brush.area = PixelRect(x: 3, y: 2, width: 2, height: 1)
+        editor.modeling.brush.turn()
+        editor.modeling.elementKind = .edge
+        editor.modeling.choose(.front)
+        editor.pixels.tool = .gradient
+        editor.pixels.tool = .move
+        editor.pixels.latestTools = [.gradient, .dither]
+        editor.pixels.brushSize = 5
+        editor.pixels.color = RGBA(r: 1, g: 2, b: 3, a: 255)
+        editor.pixels.sheetMirror.isOn = true
+        editor.pixels.sheetMirror.move(0, to: 32, on: editor.project.sheets[0].id)
+        editor.rigging.tool = .paint
+        editor.rigging.brushStrength = 0.25
+        editor.animation.tool = .move
+        editor.mirror.axes = [1, 2]
+        editor.mirror.isOn = true
+        editor.mirror.put(at: SIMD3(0, 2, 0.5))
+        let left = editor.toolMemory
+        #expect(left != first)
+        await session.file.closeProject()
+
+        session = await open(item)
+        #expect(session.editor.toolMemory == left)
+        #expect(session.editor.modeling.tool == .clear(.connected) && session.editor.modeling.shape == .solid(.stairs))
+        #expect(session.editor.modeling.options(for: .stairs).detail == 4)
+        #expect(session.editor.modeling.plane.orientation == .front)
+        #expect(session.editor.pixels.tool == .move && session.editor.pixels.drawingTool == .gradient)
+        #expect(session.editor.mirror.current == Mirror(axes: [1, 2], place: SIMD3(session.editor.mirror.current!.place.x, 2, 0.5)))
+        #expect(session.editor.project.activeObjectID == object)
+        #expect(!session.editor.canUndo)
+        await session.file.closeProject()
+    }
+
+    /// Looking at a project does not make it a newer one, but another tool is worth saving.
+    @Test func onlyNewToolsAreSaved() async throws {
+        let item = try store.create(.tileSet(), name: "Looking")
+        let tools = item.url.appending(path: ProjectPackage.toolsFile)
+        await open(item).file.closeProject()
+        #expect(!FileManager.default.fileExists(atPath: tools.path(percentEncoded: false)))
+        var session = await open(item)
+        session.editor.modeling.tool = .fill(.area)
+        await session.file.saveNow()
+        #expect(FileManager.default.fileExists(atPath: tools.path(percentEncoded: false)))
+        await session.file.closeProject()
+        try FileManager.default.removeItem(at: tools)
+        session = await open(item)
+        #expect(session.editor.modeling.tool == .solid(.box))
+        await session.file.closeProject()
+    }
+
+    @Test func aProjectOpensWhateverIsWrongWithItsTools() async throws {
+        let item = try store.create(.tileSet(), name: "Newer")
+        let tools = item.url.appending(path: ProjectPackage.toolsFile)
+        try Data(#"{"modeling": {"tool": "something new"}}"#.utf8).write(to: tools)
+        var session = await open(item)
+        #expect(session.editor.modeling.tool == .solid(.box))
+        // Tiles and layers may be gone when somebody else changed the project.
+        var memory = session.editor.toolMemory
+        memory.modeling.brush.area = PixelRect(x: 900, y: 0, width: 1, height: 1)
+        memory.modeling.recentTiles = [RecentTile(sheet: UUID(), area: PixelRect(x: 0, y: 0, width: 1, height: 1))]
+        (memory.sheet, memory.layer) = (UUID(), UUID())
+        await session.file.closeProject()
+        try JSONEncoder().encode(memory).write(to: tools)
+        session = await open(item)
+        #expect(session.editor.modeling.brush.area == PixelRect(x: 0, y: 0, width: 1, height: 1))
+        #expect(session.editor.modeling.recentTiles.isEmpty)
+        #expect(session.editor.activeSheet?.id == session.editor.project.sheets[0].id && session.editor.activeLayer != nil)
+        await session.file.closeProject()
+    }
+
     @Test func undoWorksInAnOpenProject() async throws {
         let item = try store.create(.tileSet(), name: "Undo")
         let session = ProjectSession(file: ProjectFile(item.url), item: item)

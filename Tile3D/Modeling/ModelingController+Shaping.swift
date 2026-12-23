@@ -17,7 +17,7 @@ extension ModelingController {
         if draft != nil { return removeDraft() }
         if selectsObjects { return deleteWhole() }
         guard !selection.isEmpty else { return }
-        let selection = selection
+        let selection = everywhere
         editor.changeMesh { mesh in
             if !selection.faces.isEmpty { mesh.removeFaces(selection.faces) }
             if !selection.points.isEmpty { mesh.removeVertices(selection.points) }
@@ -35,8 +35,13 @@ extension ModelingController {
         var copy = mesh.extracting(selection.faces)
         let first = mesh.faces.count, move = settings.repeatsMovement ? repeatableMove ?? .identity : .identity
         copy.updateVertices(copy.vertices.indices) { _, vertex in vertex.position = move.transform(point: vertex.position) }
+        // A copy that is still in its place gets a twin as soon as it is moved.
+        let others = move == .identity ? nil : mirror.map { copy.missing(across: $0, bones: bones) }
         inOneStep {
-            editor.changeMesh { $0.append(copy) }
+            editor.changeMesh {
+                $0.append(copy)
+                if let others { $0.append(others) }
+            }
             selection = ModelSelection(faces: Set(first..<first + copy.faces.count))
             // A copy that has not gone anywhere would melt into the original.
             if move != .identity { weldSelection() }
@@ -44,64 +49,69 @@ extension ModelingController {
         repeatableMove = move
     }
 
-    func flipSelection() {
-        let faces = selection.faces
+    /// Turns the selected tiles over, so that they face the other way.
+    func turnOverSelection() {
+        let faces = everywhere.faces
         editor.changeMesh { $0.flip(faces) }
         remember()
     }
 
-    /// Mirrors the selected tiles across an axis through their middle.
-    func mirrorSelection(axis: Int) {
-        guard let bounds = selectionBounds, let mesh = editor.activeLayer?.mesh else { return }
-        let middle = (bounds.min + bounds.max) / 2, points = selectedVertices(in: mesh), faces = selection.faces
+    /// Swaps two sides of the selected tiles around their middle. Tiles beside them stay as they are.
+    func flipSelection(axis: Int) {
+        guard let mesh = editor.activeLayer?.mesh else { return }
+        let faces = leading.faces, part = mesh.extracting(faces), old = everywhere.faces
+        guard let bounds = part.bounds else { return }
+        let copy = part.reflected(Reflection(across: [axis], at: (bounds.min + bounds.max) / 2)), others = mirror.map { copy.missing(across: $0, bones: bones) }
         inOneStep {
+            var first = 0
             editor.changeMesh { mesh in
-                mesh.updateVertices(points) { _, vertex in vertex.position[axis] = 2 * middle[axis] - vertex.position[axis] }
-                mesh.flip(faces)
+                mesh.removeFaces(old)
+                first = mesh.faces.count
+                mesh.append(copy)
+                if let others { mesh.append(others) }
             }
+            selection = ModelSelection(faces: Set(first..<first + copy.faces.count))
             weldSelection()
         }
     }
 
-    /// Joins the selected points in their middle.
+    /// Joins the selected points in their middle. With points on the mirror among them, that is where they meet.
     func mergeSelection() {
         guard let bounds = selectionBounds, let mesh = editor.activeLayer?.mesh else { return }
-        let points = selectedVertices(in: mesh)
-        let middle = ((bounds.min + bounds.max) / 2).snapped(to: pixelStep)
+        var middle = ((bounds.min + bounds.max) / 2).snapped(to: pixelStep)
+        for axis in mirror?.axes ?? [] {
+            let sides = selectedVertices(in: mesh).map { mesh.position($0)[axis] - mirror!.place[axis] }
+            if sides.contains(where: { abs($0) < Mirror.reach }) || sides.min()! * sides.max()! < 0 { middle[axis] = mirror!.place[axis] }
+        }
         inOneStep {
-            editor.changeMesh { mesh in
-                let faces = mesh.faces(using: points)
-                mesh.updateVertices(points) { _, vertex in vertex.position = middle }
-                mesh.chooseDiagonals(of: faces)
-            }
+            moveSelection { _ in middle }
             weldSelection()
         }
     }
 
     /// Moves every selected point to the nearest grid step.
     func snapSelection() {
-        guard let mesh = editor.activeLayer?.mesh else { return }
-        let step = snapStep > 0 ? snapStep : 1 / Float(editor.project.pixelsPerUnit), points = selectedVertices(in: mesh)
+        let step = snapStep > 0 ? snapStep : 1 / Float(editor.project.pixelsPerUnit)
         inOneStep {
-            editor.changeMesh { $0.updateVertices(points) { _, vertex in vertex.position = vertex.position.snapped(to: step) } }
+            moveSelection({ $0.snapped(to: step) }, keepsShape: true)
             weldSelection()
         }
     }
 
     /// Moves the selected points into one plane.
     func flattenSelection() {
-        guard let bounds = selectionBounds, let mesh = editor.activeLayer?.mesh else { return }
-        let points = selectedVertices(in: mesh), extent = bounds.max - bounds.min
+        guard let mesh = editor.activeLayer?.mesh else { return }
+        // Other sides of the mirror get a plane of their own.
+        let selection = leading, points = selection.vertices(in: mesh)
+        guard let bounds = mesh.bounds(of: points) else { return }
+        let extent = bounds.max - bounds.min
         var normal = selection.faces.reduce(SIMD3<Float>.zero) { $0 + mesh.normal(of: $1) }.normalizedOrZero
         if normal == .zero { normal = extent.x == extent.min() ? .right : extent.y == extent.min() ? .up : .forward }
         var place = points.reduce(SIMD3<Float>.zero) { $0 + mesh.position($1) } / Float(points.count)
         // Nearly straight becomes straight, at a height that lies on the grid.
         for axis in [SIMD3<Float>.right, .up, .forward] where abs(dot(normal, axis)) > 0.85 { (normal, place) = (axis, place.snapped(to: pixelStep)) }
         inOneStep {
-            editor.changeMesh { mesh in
-                mesh.flatten(points, at: place, normal: normal)
-                mesh.chooseDiagonals(of: mesh.faces(using: points))
-            }
+            moveSelection { $0 - normal * dot($0 - place, normal) }
             weldSelection()
         }
     }
@@ -123,11 +133,15 @@ extension ModelingController {
 
     /// Closes the holes that the selected edges belong to.
     func fillSelection() {
-        let borders = borderEdges.sorted { ($0.a, $0.b) < ($1.a, $1.b) }, tile = tileLength
+        func sorted(_ edges: some Sequence<Edge>) -> [Edge] { edges.sorted { ($0.a, $0.b) < ($1.a, $1.b) } }
+        let borders = sorted(borderEdges), others = sorted(twins.edges), tile = tileLength, mirror = mirror
         var made: Set<Int> = []
         inOneStep {
             editor.changeMesh { mesh in
                 for edge in borders { if let hole = mesh.hole(at: edge) { made.formUnion(mesh.fill(hole, tile: tile)) } }
+                if let mirror { _ = mesh.addTwins(of: made, across: mirror, bones: bones) }
+                // Holes with another shape are closed in their own way.
+                for edge in others { if let hole = mesh.hole(at: edge) { mesh.fill(hole, tile: tile) } }
             }
         }
         if !made.isEmpty { selectNewFaces(made) }
@@ -135,16 +149,22 @@ extension ModelingController {
 
     /// Connects two lines of outer edges with tiles.
     func bridgeSelection() {
-        let edges = selection.edges, tile = tileLength
+        let edges = selection.edges, tile = tileLength, mirror = mirror
         var made: Set<Int> = []
-        inOneStep { editor.changeMesh { made = $0.bridge(edges, tile: tile) } }
+        inOneStep {
+            editor.changeMesh { mesh in
+                made = mesh.bridge(edges, tile: tile)
+                if let mirror { _ = mesh.addTwins(of: made, across: mirror, bones: bones) }
+            }
+        }
         if !made.isEmpty { selectNewFaces(made) }
     }
 
     func bevelSelection() {
-        let edges = selection.edges, pixel = 1 / Float(editor.project.pixelsPerUnit)
+        let edges = everywhere.edges, pixel = 1 / Float(editor.project.pixelsPerUnit)
         let amount = max((tileLength / 4 / pixel).rounded(), 1) * pixel
-        editor.changeMesh { $0.bevel(edges, by: amount) }
+        let mirror = mirror
+        editor.changeMesh { $0.bevel(edges, by: amount, mirror: mirror) }
         selection = ModelSelection()
     }
 
@@ -158,7 +178,7 @@ extension ModelingController {
 
     func moveSelectionToNewLayer() {
         guard let mesh = editor.activeLayer?.mesh, !selection.faces.isEmpty, let index = editor.project.layerIndex(editor.activeLayer?.id) else { return }
-        let faces = selection.faces
+        let faces = everywhere.faces
         var layer = ModelLayer(name: String(localized: "Layer \(editor.project.layers.count + 1)"))
         layer.mesh = mesh.extracting(faces)
         editor.change { project in

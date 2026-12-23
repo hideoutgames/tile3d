@@ -1,0 +1,139 @@
+import SwiftUI
+import simd
+
+/// How the tools of a project were left: the ones that were used last, and what they are set to.
+///
+/// It is saved next to the project, so that work goes on where it stopped. It is no part of the model, and undo knows
+/// nothing about it.
+struct ToolMemory: Codable, Equatable {
+    struct Modeling: Codable, Equatable {
+        var tool: ModelTool
+        /// Newest first. Each one stands for its group in the palette.
+        var latest: [ModelTool]
+        var shape: ModelTool
+        var solids: [SolidKind: SolidOptions]
+        var direction: DrawingPlane.Direction
+        var brush: TileBrush
+        var recentTiles: [RecentTile]
+        var elementKind: ElementKind
+        var selectsThrough: Bool
+        var shadeStrength: Float
+        var shadeColor: RGBA
+    }
+
+    struct Pixels: Codable, Equatable {
+        var tool: PixelTool
+        var pencilTool: PixelTool
+        var latest: [PixelTool]
+        var brushSize: Int
+        var isRound: Bool
+        var usesPressure: Bool
+        var ditherLevel: Int
+        var isShapeFilled: Bool
+        var isGradientDithered: Bool
+        var wandStaysConnected: Bool
+        var staysInTile: Bool
+        var makesUnique: Bool
+        var mirror: SheetMirror
+        var color: RGBA
+        var secondColor: RGBA
+        var recentColors: [RGBA]
+    }
+
+    struct Rigging: Codable, Equatable {
+        var tool: RigTool
+        var brushMode: WeightBrush.Mode
+        var tileScope: TileScope
+        var brushSize: Double
+        var brushStrength: Double
+    }
+
+    struct Mirror: Codable, Equatable {
+        var isOn: Bool
+        var axes: Set<Int>
+        /// Where it was put, by object, seen from the origin of the object.
+        var places: [UUID: SIMD3<Float>]
+    }
+
+    var modeling: Modeling
+    var pixels: Pixels
+    var rigging: Rigging
+    var poseTool: PoseTool
+    var mirror: Mirror
+    /// The sheet that tiles are chosen from, and the layer that is worked on.
+    var sheet: UUID?
+    var layer: UUID?
+}
+
+extension Editor {
+    var toolMemory: ToolMemory {
+        get {
+            ToolMemory(
+                modeling: modeling.memory, pixels: pixels.memory, rigging: rigging.memory, poseTool: animation.tool, mirror: mirror.memory,
+                sheet: activeSheet?.id, layer: activeLayer?.id)
+        }
+        set {
+            // Whatever is gone by now is left out.
+            if project.sheetIndex(newValue.sheet) != nil { activeSheetID = newValue.sheet }
+            if project.layerIndex(newValue.layer) != nil { activeLayerID = newValue.layer }
+            modeling.memory = newValue.modeling
+            pixels.memory = newValue.pixels
+            rigging.memory = newValue.rigging
+            if animation.tools.contains(newValue.poseTool) { animation.tool = newValue.poseTool }
+            mirror.memory = newValue.mirror
+        }
+    }
+}
+
+extension ModelingController {
+    fileprivate var memory: ToolMemory.Modeling {
+        get {
+            ToolMemory.Modeling(
+                tool: tool, latest: latestTools, shape: shape, solids: solidOptions, direction: drawingPlane.direction == .surface ? .automatic : drawingPlane.direction,
+                brush: brush, recentTiles: recentTiles, elementKind: elementKind, selectsThrough: selectsThrough, shadeStrength: shadeStrength, shadeColor: shadeColor)
+        }
+        set {
+            // The last shape is the one that the palette offers.
+            tool = newValue.shape
+            tool = newValue.tool
+            (latestTools, solidOptions) = (newValue.latest, newValue.solids)
+            if newValue.direction != .automatic { choose(newValue.direction) }
+            if let sheet = editor.activeSheet, newValue.brush.area.maxX <= sheet.columns, newValue.brush.area.maxY <= sheet.rows { brush = newValue.brush }
+            recentTiles = newValue.recentTiles.filter { editor.project.sheet($0.sheet) != nil }
+            (elementKind, selectsThrough) = (newValue.elementKind, newValue.selectsThrough)
+            (shadeStrength, shadeColor) = (newValue.shadeStrength, newValue.shadeColor)
+        }
+    }
+}
+
+extension PixelController {
+    fileprivate var memory: ToolMemory.Pixels {
+        get {
+            ToolMemory.Pixels(
+                tool: tool, pencilTool: pencilTool, latest: latestTools, brushSize: brushSize, isRound: isRound, usesPressure: usesPressure, ditherLevel: ditherLevel,
+                isShapeFilled: isShapeFilled, isGradientDithered: isGradientDithered, wandStaysConnected: wandStaysConnected, staysInTile: staysInTile,
+                makesUnique: makesUnique, mirror: sheetMirror, color: color, secondColor: secondColor, recentColors: recentColors)
+        }
+        set {
+            tool = newValue.pencilTool
+            tool = newValue.tool
+            latestTools = newValue.latest
+            (brushSize, isRound, usesPressure) = (min(max(newValue.brushSize, 1), Self.largestBrush), newValue.isRound, newValue.usesPressure)
+            (ditherLevel, isGradientDithered, isShapeFilled) = (newValue.ditherLevel, newValue.isGradientDithered, newValue.isShapeFilled)
+            (wandStaysConnected, staysInTile, makesUnique) = (newValue.wandStaysConnected, newValue.staysInTile, newValue.makesUnique)
+            sheetMirror = newValue.mirror
+            (color, secondColor, recentColors) = (newValue.color, newValue.secondColor, newValue.recentColors)
+        }
+    }
+}
+
+extension RigController {
+    fileprivate var memory: ToolMemory.Rigging {
+        get { ToolMemory.Rigging(tool: tool, brushMode: brushMode, tileScope: tileScope, brushSize: brushSize, brushStrength: brushStrength) }
+        set {
+            // Trying out bones is over when the project is closed.
+            tool = newValue.tool == .test ? .select : newValue.tool
+            (brushMode, tileScope, brushSize, brushStrength) = (newValue.brushMode, newValue.tileScope, newValue.brushSize, newValue.brushStrength)
+        }
+    }
+}

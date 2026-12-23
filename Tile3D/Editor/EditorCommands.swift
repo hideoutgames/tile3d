@@ -27,6 +27,9 @@ struct EditorCommands: Commands {
                 Button("Delete", systemImage: "trash") { editor?.deleteSelection() }
                     .keyboardShortcut(.delete, modifiers: [])
                     .disabled(editor?.mode != .model && editor?.mode != .pixel)
+                Toggle("Mirror", systemImage: Symbols.flipHorizontally, isOn: Binding { editor?.isMirrored ?? false } set: { editor?.isMirrored = $0 })
+                    .keyboardShortcut("m", modifiers: [.command, .shift])
+                    .disabled(editor?.mode != .model && editor?.mode != .pixel)
             }
         }
         CommandGroup(before: .toolbar) {
@@ -57,6 +60,12 @@ struct EditorCommands: Commands {
 }
 
 extension Editor {
+    /// Whether changes are repeated on the other side of the model, or of the flat sheet while that is in front.
+    var isMirrored: Bool {
+        get { mode == .pixel && !pixels.paintsOnModel ? pixels.sheetMirror.isOn : mirror.isOn }
+        set { if mode == .pixel, !pixels.paintsOnModel { pixels.sheetMirror.isOn = newValue } else { mirror.isOn = newValue } }
+    }
+
     /// Deletes whatever is selected in the current mode.
     func deleteSelection() {
         switch mode {

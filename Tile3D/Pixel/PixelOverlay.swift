@@ -17,6 +17,12 @@ final class PixelOverlay {
     private let lasso = CAShapeLayer()
     private let handles = CAShapeLayer()
     private let hover = CAShapeLayer()
+    private let mirrorBack = CAShapeLayer()
+    private let mirrorFront = CAShapeLayer()
+    private let mirrorKnobs = CAShapeLayer()
+    private let mirrorArrows = CAShapeLayer()
+    /// Where the lines of the mirror can be taken.
+    private var mirrorPlaces: [(axis: Int, place: CGPoint)] = []
     private var steps: [(x: Int, y: Int, button: UIButton)] = []
 
     /// Where the handles are on screen, with the corner of the selection that each one moves.
@@ -34,7 +40,7 @@ final class PixelOverlay {
         canvas.accessibilityLabel = String(localized: "Tile Sheet")
         canvas.accessibilityTraits = .allowsDirectInteraction
         view.addSubview(canvas)
-        for layer in [used, swapLayer, selectionBack, selectionFront, lasso, hover, handles] {
+        for layer in [used, swapLayer, mirrorBack, mirrorFront, selectionBack, selectionFront, lasso, hover, handles, mirrorArrows, mirrorKnobs] {
             // Everything follows the fingers directly, so nothing may animate on its own.
             layer.actions = Dictionary(uniqueKeysWithValues: ["path", "hidden", "lineWidth", "fillColor", "strokeColor", "bounds", "position"].map { ($0, NSNull()) })
             layer.fillColor = nil
@@ -53,7 +59,14 @@ final class PixelOverlay {
             layer.lineWidth = width
         }
         selectionFront.lineDashPattern = [6, 6]
-        for layer in [hover, handles] {
+        for (layer, color, width) in [(mirrorBack, UIColor.white, 4.5), (mirrorArrows, .white, 1.5)] as [(CAShapeLayer, UIColor, CGFloat)] {
+            layer.strokeColor = color.cgColor
+            layer.lineWidth = width
+        }
+        mirrorBack.opacity = 0.8
+        mirrorFront.lineWidth = 2
+        mirrorKnobs.fillColor = UIColor.white.cgColor
+        for layer in [hover, handles, mirrorKnobs, mirrorArrows] {
             layer.shadowOpacity = 0.5
             layer.shadowRadius = 1.5
             layer.shadowOffset = .zero
@@ -125,6 +138,7 @@ final class PixelOverlay {
         wasSizing = controller.isSizing
         placeHandles(around: controller.isSelecting && controller.isDrawable && controller.lassoPath.isEmpty ? selection : nil, in: view, accent: accent)
         placeSteps(sheet, in: view)
+        showMirror(controller, in: view, accent: accent)
     }
 
     private func march(_ isActive: Bool) {
@@ -150,6 +164,48 @@ final class PixelOverlay {
         }
         markBack.strokeColor = UIColor.white.cgColor
         markFront.strokeColor = view.tintColor.cgColor
+    }
+
+    // MARK: Mirror
+
+    /// The lines that everything is repeated across, each with a handle at its start.
+    private func showMirror(_ controller: PixelController, in view: PixelCanvasView, accent: CGColor) {
+        let lines = CGMutablePath(), knobs = CGMutablePath(), arrows = CGMutablePath(), area = view.clearArea
+        mirrorPlaces = []
+        for axis in 0..<2 {
+            guard let line = controller.mirrorLine(axis) else { continue }
+            let frame = view.rect(line.area), isUpright = axis == 0, half = CGFloat(line.place) / 2
+            let at = (isUpright ? view.offset.x : view.offset.y) + half * view.scale
+            let edge = isUpright ? frame.minY : frame.minX, end = isUpright ? frame.maxY : frame.maxX, low = (isUpright ? area.minY : area.minX) + 4
+            // The handle stays in sight when the line reaches past the edge. A button for the next tile has to be free too.
+            let hasButton = steps.contains { ($0.x, $0.y) == (isUpright ? (0, -1) : (-1, 0)) && !$0.button.isHidden && $0.button.alpha > 0 }
+            var start = max(edge - (hasButton ? 72 : 16), low)
+            if hasButton, start > edge - 66 { start = edge + 16 }
+            start = min(start, end)
+            func point(_ along: CGFloat, _ across: CGFloat = 0) -> CGPoint { isUpright ? CGPoint(x: at + across, y: along) : CGPoint(x: along, y: at + across) }
+            lines.move(to: point(start))
+            lines.addLine(to: point(end + 10))
+            knobs.addEllipse(in: CGRect(origin: point(start), size: .zero).insetBy(dx: -7.5, dy: -7.5))
+            for side in [CGFloat(-1), 1] {
+                arrows.addLines(between: [point(start - 6, side * 12), point(start, side * 21), point(start + 6, side * 12)])
+                arrows.closeSubpath()
+            }
+            mirrorPlaces.append((axis, point(start)))
+        }
+        for (layer, path) in [(mirrorBack, lines), (mirrorFront, lines), (mirrorKnobs, knobs), (mirrorArrows, arrows)] {
+            layer.isHidden = mirrorPlaces.isEmpty
+            layer.path = path
+        }
+        mirrorFront.strokeColor = accent
+        mirrorArrows.fillColor = accent
+    }
+
+    /// The line whose handle is under a finger. It does not reach into the tile below, where the finger wants to draw.
+    func mirrorHandle(at point: CGPoint) -> Int? {
+        mirrorPlaces.first { axis, place in
+            let across = axis == 0 ? point.x - place.x : point.y - place.y, along = axis == 0 ? point.y - place.y : point.x - place.x
+            return abs(across) < 32 && along > -28 && along < 13
+        }?.axis
     }
 
     // MARK: Used tiles

@@ -395,6 +395,100 @@ struct PixelControllerTests {
         #expect(pixels.focus == nil)
     }
 
+    // MARK: Mirror
+
+    /// Pixels that changed, by row.
+    private func drawn(_ editor: Editor, row: Int) -> [Int] { (0..<64).filter { image(editor)[$0, row] == red } }
+
+    @Test func theLineComesAlongFromTileToTile() {
+        let editor = makeSketch(), pixels = editor.pixels!
+        pixels.sheetMirror.isOn = true
+        drag(editor, [(33, 40), (35, 40)])
+        #expect(drawn(editor, row: 40) == [33, 34, 35, 44, 45, 46])
+        // It shows in the middle of the tile that was drawn on.
+        #expect(pixels.mirrorLine(0)?.place == 2 * 40)
+        #expect(pixels.mirrorLine(0)?.area == PixelRect(x: 32, y: 32, width: 16, height: 16))
+        #expect(pixels.mirrorLine(1) == nil)
+        drag(editor, [(50, 40)])
+        #expect(drawn(editor, row: 40).suffix(2) == [50, 61])
+        #expect(pixels.mirrorLine(0)?.place == 2 * 56)
+    }
+
+    @Test func aLineBetweenTwoTilesMirrorsOneOntoTheOther() {
+        let editor = makeSketch(), pixels = editor.pixels!
+        pixels.sheetMirror.isOn = true
+        pixels.lastTile = PixelPoint(x: 1, y: 1)
+        // Close to the border is close enough.
+        pixels.moveMirror(0, to: 32.7, reach: 1)
+        #expect(pixels.mirrorLine(0)?.place == 64)
+        #expect(pixels.mirrorLine(0)?.area == pixels.sheet?.bounds)
+        #expect(pixels.dragLabel == String(localized: "Between Tiles"))
+        drag(editor, [(20, 40), (22, 40)])
+        #expect(drawn(editor, row: 40) == [20, 21, 22, 41, 42, 43])
+        // It works from the other side too, also when strokes stay inside of their tile.
+        pixels.staysInTile = true
+        drag(editor, [(33, 44), (50, 44)])
+        #expect(drawn(editor, row: 44) == Array(16...30) + Array(33...47))
+        // Even brushes land on the matching pixels.
+        pixels.brushSize = 2
+        drag(editor, [(20, 50)])
+        #expect(drawn(editor, row: 50) == [20, 21, 42, 43])
+    }
+
+    @Test func aLineCanGoThroughPixels() {
+        let editor = makeSketch(), pixels = editor.pixels!
+        pixels.sheetMirror.isOn = true
+        pixels.sheetMirror.axes = [0, 1]
+        pixels.moveMirror(0, to: 26.6, reach: 0.4)
+        pixels.moveMirror(1, to: 45, reach: 0.4)
+        #expect(pixels.mirrorLine(0)?.place == 53 && pixels.mirrorLine(1)?.place == 90)
+        drag(editor, [(24, 40)])
+        #expect(drawn(editor, row: 40) == [24, 28] && drawn(editor, row: 49) == [24, 28])
+        // Nothing can be put outside of the sheet.
+        pixels.moveMirror(0, to: -20, reach: 0.4)
+        #expect(pixels.mirrorLine(0)?.place == 1)
+        pixels.moveMirror(0, to: 900, reach: 0.4)
+        #expect(pixels.mirrorLine(0)?.place == 127)
+    }
+
+    @Test func inTheMiddleOfATileTheLineGoesAlongAgain() {
+        let editor = makeSketch(), pixels = editor.pixels!
+        pixels.sheetMirror.isOn = true
+        pixels.lastTile = PixelPoint(x: 0, y: 2)
+        pixels.moveMirror(0, to: 32, reach: 1)
+        pixels.moveMirror(0, to: 39.6, reach: 1)
+        #expect(pixels.dragLabel == String(localized: "Middle"))
+        #expect(pixels.lastTile == PixelPoint(x: 2, y: 2))
+        #expect(pixels.mirrorLine(0)?.place == 2 * 40)
+        drag(editor, [(1, 40)])
+        #expect(drawn(editor, row: 40) == [1, 14])
+    }
+
+    @Test func aSingleTileOnlyKnowsLinesThatGoThroughIt() {
+        let editor = makeSketch(), pixels = editor.pixels!
+        pixels.sheetMirror.isOn = true
+        pixels.moveMirror(0, to: 36, reach: 0.4)
+        pixels.focus = PixelPoint(x: 1, y: 1)
+        #expect(pixels.mirrorLine(0)?.place == 2 * 24)
+        pixels.focus = PixelPoint(x: 2, y: 1)
+        #expect(pixels.mirrorLine(0)?.place == 2 * 36)
+        #expect(pixels.mirrorLine(0)?.area == PixelRect(x: 32, y: 16, width: 16, height: 16))
+        pixels.moveMirror(0, to: 90, reach: 0.4)
+        #expect(pixels.mirrorLine(0)?.place == 2 * 48 - 1)
+    }
+
+    @Test func touchesGoToTheCanvasOfTheMode() {
+        let editor = makeSketch(), old = SceneCanvasView(editor: editor), stage = PixelStageView(editor: editor)
+        for view in [old, stage] as [UIView] {
+            view.frame = CGRect(origin: .zero, size: size)
+            view.layoutIfNeeded()
+        }
+        let middle = CGPoint(x: 300, y: 300)
+        #expect(old.hitTest(middle, with: nil) == nil && stage.hitTest(middle, with: nil) is PixelCanvasView)
+        editor.mode = .model
+        #expect(old.hitTest(middle, with: nil) == old && stage.hitTest(middle, with: nil) == nil)
+    }
+
     // MARK: Painting on the model
 
     /// Two blocks side by side that mirror each other, all sides with the same tile.
@@ -481,7 +575,7 @@ struct PixelControllerTests {
     @Test func mirroringPaintsTheOtherSideOfTheModel() {
         let editor = makeBlocks(), pixels = editor.pixels!
         pixels.makesUnique = true
-        pixels.mirrorsHorizontally = true
+        editor.mirror.isOn = true
         pixels.tap(touch(SIMD3(0.25, 0.75, 1), editor))
         let mesh = editor.project.layers[0].mesh, changed = mesh.faces.indices.filter { mesh.faces[$0].pixelArea.y >= 128 }
         #expect(changed.count == 2)
@@ -492,6 +586,40 @@ struct PixelControllerTests {
             return tile.pixels.firstIndex(of: red)! % 16
         }
         #expect(dots.reduce(0, +) == 15)
+    }
+
+    @Test func theMirrorOfTheModelCanStandAnywhere() {
+        let editor = makeBlocks(), pixels = editor.pixels!
+        pixels.makesUnique = true
+        editor.mirror.isOn = true
+        // Through the middle of the right block: both halves of one tile, and the block on the left stays as it is.
+        editor.mirror.put(at: SIMD3(0.5, 0, 0))
+        pixels.tap(touch(SIMD3(0.28, 0.72, 1), editor))
+        let mesh = editor.project.layers[0].mesh, changed = mesh.faces.indices.filter { mesh.faces[$0].pixelArea.y >= 128 }
+        #expect(changed.map { mesh.center(of: $0).x } == [0.5])
+        let tile = image(editor).cropped(to: mesh.faces[changed[0]].pixelArea)
+        #expect(tile.pixels.indices.filter { tile.pixels[$0] == red }.map { $0 % 16 } == [4, 11])
+        // Up and down as well, which makes four of them.
+        editor.mirror.axes = [0, 1]
+        editor.mirror.put(at: SIMD3(0.5, 0.5, 0))
+        pixels.tap(touch(SIMD3(0.4, 0.9, 1), editor))
+        let after = image(editor).cropped(to: editor.project.layers[0].mesh.faces[changed[0]].pixelArea)
+        #expect(after.pixels.count { $0 == red } == 2 + 4)
+    }
+
+    @Test func theMirrorIsTakenBeforeThePaint() {
+        let editor = makeBlocks(), pixels = editor.pixels!, before = image(editor)
+        editor.camera = OrbitCamera(target: SIMD3(0, 0.5, 0.5), yaw: 0.4, pitch: 0.4, distance: 9)
+        editor.mirror.isOn = true
+        let place = editor.mirror.handle(0, editor.camera, size), start = touch(place, editor)
+        #expect(pixels.canGrab(start))
+        pixels.beginStroke(start)
+        pixels.moveStroke(touch(place + SIMD3(1, 0, 0), editor))
+        #expect(pixels.dragLabel != nil)
+        pixels.endStroke()
+        #expect(pixels.dragLabel == nil)
+        #expect(editor.mirror.current?.place.x == 1)
+        #expect(image(editor).revision == before.revision)
     }
 
     @Test func restingAFingerPicksAColor() async throws {

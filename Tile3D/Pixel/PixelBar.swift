@@ -74,10 +74,10 @@ struct PixelBar: View {
     private var limits: some View {
         HStack(spacing: 2) {
             if pixels.paintsOnModel {
-                BarButton(title: "Mirror", symbol: Symbols.flipHorizontally, isOn: pixels.mirrorsHorizontally) { pixels.mirrorsHorizontally.toggle() }
+                ModelMirrorButton(editor: editor)
                 BarButton(title: "Only Change This Tile", symbol: "square.on.square.dashed", isOn: pixels.makesUnique) { pixels.makesUnique.toggle() }
             } else {
-                if canMirror { mirrorMenu }
+                if canMirror { SheetMirrorButton(pixels: pixels) }
                 if pixels.focus == nil {
                     BarButton(title: "Stay Inside Tile", symbol: pixels.staysInTile ? "lock.square.fill" : "lock.square", isOn: pixels.staysInTile) {
                         pixels.staysInTile.toggle()
@@ -88,20 +88,6 @@ struct PixelBar: View {
                 }
             }
         }
-    }
-
-    private var mirrorMenu: some View {
-        Menu {
-            Toggle("Left and Right", systemImage: Symbols.flipHorizontally, isOn: $pixels.mirrorsHorizontally)
-            Toggle("Up and Down", systemImage: Symbols.flipVertically, isOn: $pixels.mirrorsVertically)
-        } label: {
-            BarSymbol(
-                symbol: pixels.mirrorsVertically && !pixels.mirrorsHorizontally ? Symbols.flipVertically : Symbols.flipHorizontally,
-                isOn: pixels.symmetry.isActive)
-        }
-        .menuActionDismissBehavior(.disabled)
-        .buttonStyle(.plain)
-        .accessibilityLabel("Mirror")
     }
 }
 

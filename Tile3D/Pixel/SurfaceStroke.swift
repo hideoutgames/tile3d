@@ -44,15 +44,15 @@ nonisolated struct SurfaceStroke {
 
     /// Thin lines need to know how often they cover a pixel, so that a corner can be taken back.
     private var visits: [Place: Int] = [:]
-    /// The last two spots for the finger and for its reflection.
-    private var trails: [[SurfaceSpot]] = [[], []]
+    /// The last two spots for the finger and for each of its reflections.
+    private var trails: [Int: [SurfaceSpot]] = [:]
 
     init(_ project: Project, ink: Ink, tip: BrushTip = BrushTip(), isThin: Bool = true, pixelLayers: [UUID: UUID], makesUnique: Bool = false) {
         (start, base, self.project) = (project, project, project)
         (self.ink, self.tip, self.isThin, self.pixelLayers, self.makesUnique) = (ink, tip, isThin, pixelLayers, makesUnique)
     }
 
-    /// Follows the finger along the surface. The second hand is its reflection.
+    /// Follows the finger along the surface. The first hand is the finger, and all others are its reflections.
     mutating func add(_ path: [SurfaceSpot?], on surface: Surface, hand: Int = 0) {
         if isThin { return addThin(path, hand: hand) }
         var pixels = FacePixels()
@@ -74,16 +74,16 @@ nonisolated struct SurfaceStroke {
     }
 
     private mutating func addThin(_ path: [SurfaceSpot?], hand: Int) {
-        var changed: [Int: [PixelPoint]] = [:]
+        var changed: [Int: [PixelPoint]] = [:], trail = trails[hand] ?? []
+        defer { trails[hand] = trail }
         for spot in path {
             guard let spot else {
-                trails[hand] = []
+                trail = []
                 continue
             }
-            if trails[hand].last == spot { continue }
-            if trails[hand].count == 2, trails[hand].allSatisfy({ $0.face == spot.face }),
-               PixelStroke.isCorner(trails[hand][0].at.pixel, trails[hand][1].at.pixel, spot.at.pixel) {
-                let corner = trails[hand].removeLast().at.pixel
+            if trail.last == spot { continue }
+            if trail.count == 2, trail.allSatisfy({ $0.face == spot.face }), PixelStroke.isCorner(trail[0].at.pixel, trail[1].at.pixel, spot.at.pixel) {
+                let corner = trail.removeLast().at.pixel
                 if let sheet = reach(spot.face) {
                     let place = Place(sheet: sheet, pixel: moved(corner, on: spot.face)), count = visits[place] ?? 0
                     visits[place] = count > 1 ? count - 1 : nil
@@ -91,7 +91,7 @@ nonisolated struct SurfaceStroke {
                     changed[sheet, default: []].append(place.pixel)
                 }
             }
-            trails[hand] = trails[hand].suffix(1) + [spot]
+            trail = trail.suffix(1) + [spot]
             guard let sheet = reach(spot.face) else { continue }
             let place = Place(sheet: sheet, pixel: moved(spot.at.pixel, on: spot.face))
             visits[place, default: 0] += 1

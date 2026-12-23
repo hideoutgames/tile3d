@@ -1,7 +1,7 @@
 import simd
 
 /// The part of a sheet that new faces show, and how it is turned.
-nonisolated struct TileBrush: Sendable, Equatable {
+nonisolated struct TileBrush: Sendable, Equatable, Codable {
     /// In tiles, counted from the top left.
     var area = PixelRect(x: 0, y: 0, width: 1, height: 1)
     /// Quarter turns clockwise.

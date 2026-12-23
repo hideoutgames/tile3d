@@ -91,6 +91,25 @@ struct FocusTests {
         #expect(simd_distance(editor.settledCamera.target, middle(bounds)) < 0.05)
     }
 
+    @Test func aFrameOnItsWayOutChangesNothing() {
+        let scene = scene(), editor = editor(scene.project), export = editor.export!, area = CGRect(x: 100, y: 150, width: 500, height: 500)
+        editor.mode = .export
+        export.kind = .model
+        let before = editor.settledCamera
+        export.kind = .sprites
+        export.place(area, in: size)
+        #expect(editor.settledCamera != before)
+        export.kind = .model
+        // Panels are still moving, so the frame reports once more although it is not there anymore.
+        export.place(area.offsetBy(dx: 40, dy: 0), in: size)
+        #expect(editor.settledCamera == before)
+        export.kind = .sprites
+        export.place(area, in: size)
+        editor.mode = .model
+        export.place(area.offsetBy(dx: 40, dy: 0), in: size)
+        #expect(editor.settledCamera == before)
+    }
+
     @Test func aPictureShowsTheObjectInItsMiddle() throws {
         let scene = scene(), editor = editor(scene.project), export = editor.export!, area = CGRect(x: 100, y: 150, width: 500, height: 500)
         editor.mode = .export

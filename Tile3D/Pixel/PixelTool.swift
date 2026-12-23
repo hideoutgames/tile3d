@@ -1,6 +1,6 @@
 import SwiftUI
 
-enum PixelTool: String, CaseIterable, Identifiable {
+enum PixelTool: String, CaseIterable, Identifiable, Codable {
     case move, pencil, dither, lighten, darken, eraser, fill, replace, gradient, line, rectangle, ellipse, select, lasso, wand
 
     /// Tools that share one place in the palette.

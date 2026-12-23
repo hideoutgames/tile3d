@@ -2,7 +2,7 @@ import Observation
 import SwiftUI
 import simd
 
-enum PoseTool: String, CaseIterable, Identifiable {
+enum PoseTool: String, CaseIterable, Identifiable, Codable {
     case rotate, move, scale
     /// Moves the point that a layer turns around.
     case pivot

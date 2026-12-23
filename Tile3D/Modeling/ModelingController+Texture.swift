@@ -29,9 +29,12 @@ extension ModelingController {
     // MARK: Changing
 
     private func changeTexture(_ body: (inout Mesh, Set<Int>) -> Void) {
-        let faces = selection.faces
+        let faces = leading.faces, mirror = mirror
         guard !faces.isEmpty else { return }
-        editor.changeMesh { body(&$0, faces) }
+        editor.changeMesh { mesh in
+            body(&mesh, faces)
+            if let mirror { mesh.reflectTextures(of: faces, across: mirror) }
+        }
         remember()
     }
 
@@ -72,7 +75,9 @@ extension ModelingController {
     func dragTexture(from old: TextureArea, to new: TextureArea) {
         guard let index = editor.project.layerIndex(editor.activeLayer?.id), let sheet = editor.activeSheet?.id else { return }
         var mesh = editor.projectBeforeChange.layers[index].mesh
-        mesh.moveTexture(of: selection.faces.filter { mesh.faces[$0].sheet == sheet }, from: old, to: new)
+        let faces = leading.faces.filter { mesh.faces[$0].sheet == sheet }
+        mesh.moveTexture(of: faces, from: old, to: new)
+        if let mirror { mesh.reflectTextures(of: faces, across: mirror) }
         editor.changeMesh { $0 = mesh }
         dragLabel = new.size == old.size ? nil : "\(Int(new.size.x.rounded())) × \(Int(new.size.y.rounded())) px"
     }

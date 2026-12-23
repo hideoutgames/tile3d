@@ -2,7 +2,7 @@ import SwiftUI
 import simd
 
 /// A tile that was drawn with before.
-struct RecentTile: Hashable {
+struct RecentTile: Hashable, Codable {
     var sheet: UUID
     var area: PixelRect
 }
@@ -46,9 +46,9 @@ extension ModelingController {
         case .connected: mesh.connected(to: face)
         case .sameTile: mesh.sameTile(as: face)
         }
-        if isMirrored {
-            let builder = MeshBuilder(mesh)
-            for face in result { if let other = builder.face(at: mesh.positions(of: face).map(mirrored)) { result.insert(other) } }
+        if let mirror {
+            let twins = cache.twinTable(of: mesh, mirror)
+            result.formUnion(twins.others(of: result, twins.face))
         }
         return result
     }
@@ -80,8 +80,27 @@ extension ModelingController {
                 project.layers[best.layer].mesh.removeFaces(erased)
             }
         } else {
-            editor.change { paint(new, in: &$0.layers[best.layer].mesh) }
+            let twins = mirror.map { cache.twinTable(of: mesh, $0) }
+            editor.change { paint(new, in: &$0.layers[best.layer].mesh, from: mesh.center(of: best.face), twins) }
         }
+    }
+
+    /// Paints one side the way it was touched, and shows the others the same in the mirror.
+    private func paint(_ faces: Set<Int>, in mesh: inout Mesh, from place: SIMD3<Float>, _ twins: Twins?) {
+        guard let twins else { return paint(faces, in: &mesh) }
+        let before = mesh, mirror = twins.mirror
+        /// How many planes are between a face and the finger.
+        func steps(_ face: Int) -> Int {
+            let center = before.center(of: face)
+            return mirror.axes.count { (center[$0] - mirror.place[$0]) * (place[$0] - mirror.place[$0]) < 0 }
+        }
+        var shown: Set<Int> = [], done: Set<Int> = []
+        for face in faces.sorted(by: { (steps($0), $0) < (steps($1), $1) }) where done.insert(face).inserted {
+            shown.insert(face)
+            for reflection in mirror.reflections { if let twin = twins.face(face, reflection) { done.insert(twin) } }
+        }
+        paint(shown, in: &mesh)
+        mesh.reflectTextures(of: shown, across: mirror, twins)
     }
 
     /// Puts the chosen tile onto faces. Patterns of several tiles go on from one face to the next.
@@ -118,18 +137,22 @@ extension ModelingController {
         let step = settings.snapsToTile ? min(settings.snapPixels, 1) : settings.snapPixels
         let place = hit.mesh.pixelPlace(face: hit.face, corner: best.corner, share: best.share, pixels: step)
         guard place.share > 0.001, place.share < 0.999 else { return }
-        let cut = hit.mesh.cut(
-            face: hit.face, corner: best.corner, at: place.share, isLoop: scope == .loop, edges: cache.edgeTable(of: hit.mesh))
-        preview = .cut(hit.layer, cut)
+        let edges = cache.edgeTable(of: hit.mesh), a = hit.mesh.position(face[best.corner]), b = hit.mesh.position(face[(best.corner + 1) % face.count])
+        let start = Mesh.CutStart(
+            point: simd_mix(a, b, SIMD3(repeating: place.share)), center: hit.mesh.center(of: hit.face), normal: hit.mesh.normal(of: hit.face), isLoop: scope == .loop)
+        let cut = hit.mesh.cut(face: hit.face, corner: best.corner, at: place.share, isLoop: start.isLoop, edges: edges)
+        let others = (mirror?.reflections ?? []).compactMap { hit.mesh.cut(from: start.reflected($0), edges: edges) }
+        preview = .cut(hit.layer, start, [cut] + others)
         guard case .cut = stroke else { return }
         let parts = [place.before, place.after].map { Double($0).formatted(.number.precision(.fractionLength(0...1))) }
         dragLabel = "\(parts[0]) + \(parts[1]) px"
     }
 
     func applyCut() {
-        guard case .cut(let layer, let cut) = preview, let index = editor.project.layerIndex(layer) else { return }
+        guard case .cut(let layer, let start, _) = preview, let index = editor.project.layerIndex(layer) else { return }
         editor.activeLayerID = layer
-        editor.change { $0.layers[index].mesh.apply(cut) }
+        let mirror = mirror
+        editor.change { $0.layers[index].mesh.cut(from: start, across: mirror) }
         preview = nil
     }
 }

@@ -294,7 +294,7 @@ import UIKit
         arm.pivot = SIMD3(0.5, 0, 0.5)
         setLayers([layer("Body", at: .zero), arm])
         modeling.select(layers: [arm.id])
-        inOneStep { modeling.mirrorWhole(axis: 0) }
+        inOneStep { modeling.flipWhole(axis: 0) }
         #expect(try low(arm.id) == SIMD3(-2, 0, 0))
         #expect(project.layers[0].mesh.bounds?.min == .zero)
         let mesh = try find(arm.id).mesh, middle = SIMD3<Float>(-1, 0.5, 0.5)

@@ -151,23 +151,23 @@ nonisolated extension Mesh {
             return face.isTinted && difference(0, 2) > difference(1, 3) + 3
         }
         let normal = cross(points[2] - points[0], points[3] - points[1]).normalizedOrZero
-        func strain(_ triangles: [(Int, Int, Int)]) -> Float {
-            triangles.reduce(0) { sum, corners in
-                let (a, b, c) = (points[corners.0], points[corners.1], points[corners.2])
-                let across = cross(b - a, c - a), area = simd_length(across)
-                // Triangles that turn away from the rest of the face fold over it.
-                guard area > 1e-7, dot(across, normal) > 0 else { return sum + 1e6 }
-                let uv = simd_float2x2(columns: (face.uv(at: corners.1) - face.uv(at: corners.0), face.uv(at: corners.2) - face.uv(at: corners.0)))
-                let pixels = abs(uv.determinant)
-                guard pixels > 1e-6 else { return sum + simd_distance_squared(a, c) }
-                // How far the pixels are from square, weighted by how many there are.
-                let right = (b - a) / simd_length(b - a), up = cross(across / area, right)
-                let shape = simd_float2x2(columns: (SIMD2(simd_length(b - a), 0), SIMD2(dot(c - a, right), dot(c - a, up))))
-                let map = shape * uv.inverse
-                let squares = simd_length_squared(map.columns.0) + simd_length_squared(map.columns.1)
-                return sum + pixels * squares / (2 * abs(map.determinant))
-            }
+        func strain(_ triangles: [[Int]]) -> Float {
+            triangles.reduce(0) { $0 + Self.strain($1.map { points[$0] }, $1.map { face.uv(at: $0) }, facing: normal) }
         }
-        return strain([(1, 2, 3), (1, 3, 0)]) < strain([(0, 1, 2), (0, 2, 3)]) * 0.99
+        return strain([[1, 2, 3], [1, 3, 0]]) < strain([[0, 1, 2], [0, 2, 3]]) * 0.99
+    }
+
+    /// How far the pixels on a triangle are from square, weighted by how many there are.
+    static func strain(_ points: [SIMD3<Float>], _ uvs: [SIMD2<Float>], facing normal: SIMD3<Float>? = nil) -> Float {
+        let (a, b, c) = (points[0], points[1], points[2]), across = cross(b - a, c - a), area = simd_length(across)
+        // Triangles that turn away from the rest of the face fold over it.
+        guard area > 1e-7, normal.map({ dot(across, $0) > 0 }) ?? true else { return 1e6 }
+        let uv = simd_float2x2(columns: (uvs[1] - uvs[0], uvs[2] - uvs[0])), pixels = abs(uv.determinant)
+        guard pixels > 1e-6 else { return simd_distance_squared(a, c) }
+        let right = (b - a) / simd_length(b - a), up = cross(across / area, right)
+        let shape = simd_float2x2(columns: (SIMD2(simd_length(b - a), 0), SIMD2(dot(c - a, right), dot(c - a, up))))
+        let map = shape * uv.inverse
+        let squares = simd_length_squared(map.columns.0) + simd_length_squared(map.columns.1)
+        return pixels * squares / (2 * abs(map.determinant))
     }
 }

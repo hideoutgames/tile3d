@@ -2,7 +2,7 @@ import Observation
 import SwiftUI
 import simd
 
-enum RigTool: String, CaseIterable, Identifiable {
+enum RigTool: String, CaseIterable, Identifiable, Codable {
     case select, add, paint, test
 
     var id: Self { self }

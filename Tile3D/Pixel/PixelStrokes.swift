@@ -34,13 +34,11 @@ extension PixelController {
         return BrushTip(size: size, isRound: isRound)
     }
 
-    var symmetry: Symmetry { Symmetry(isHorizontal: mirrorsHorizontally, isVertical: mirrorsVertically, tileSize: sheet?.tileSize ?? 16) }
-
     /// Where a stroke that starts at a point may draw.
     func region(from point: PixelPoint) -> PixelRegion {
         guard let sheet else { return PixelRegion(area: PixelRect(x: 0, y: 0, width: 0, height: 0)) }
         if let focus { return PixelRegion(area: sheet.area(ofTile: focus), mask: selection, wraps: isRepeating) }
-        let area = staysInTile ? sheet.area(ofTile: sheet.tile(at: point)).intersection(sheet.bounds) : sheet.bounds
+        let area = staysInTile ? symmetry.widened(sheet.area(ofTile: sheet.tile(at: point))).intersection(sheet.bounds) : sheet.bounds
         return PixelRegion(area: area, mask: selection)
     }
 

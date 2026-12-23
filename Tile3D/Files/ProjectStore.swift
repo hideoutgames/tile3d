@@ -179,6 +179,8 @@ final class ProjectStore {
     @Observable
     final class Picture {
         fileprivate(set) var image: UIImage?
+        /// Whether a missing picture means that there is nothing to see.
+        fileprivate(set) var isLoaded = false
         @ObservationIgnored fileprivate var date: Date?
     }
 
@@ -192,10 +194,14 @@ final class ProjectStore {
                 var image = await Self.loadPicture(item.url)
                 if image == nil { image = await Self.drawPicture(item.url) }
                 if let image { picture.image = image }
+                picture.isLoaded = true
             }
         }
         return picture.image
     }
+
+    /// Whether a project is known to be empty, and not only waiting for its picture.
+    func isEmpty(_ item: ProjectItem) -> Bool { pictures[item.id].map { $0.isLoaded && $0.image == nil } ?? false }
 
     /// For projects that were saved without a picture.
     private static func drawPicture(_ url: URL) async -> UIImage? {

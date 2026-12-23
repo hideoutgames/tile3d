@@ -378,7 +378,7 @@ import Testing
         let (_, second) = try await twoBoxes()
         editor.updateObject(second) { $0.origin = .zero }
         modeling.select(objects: [second])
-        modeling.mirrorWhole(axis: 0)
+        modeling.flipWhole(axis: 0)
         #expect(bounds(second).min == SIMD3(-5, 0, 0))
         let mesh = project.activeObject.layers[0].mesh, middle = SIMD3<Float>(-4.5, 1, 0.5)
         #expect(mesh.faces.indices.allSatisfy { dot(mesh.normal(of: $0), mesh.center(of: $0) - middle) > 0 })

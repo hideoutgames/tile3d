@@ -9,7 +9,7 @@ import simd
 /// someone picked stays until they pick another one.
 @Observable
 final class DrawingPlane {
-    enum Direction: Hashable {
+    enum Direction: Hashable, Codable {
         case automatic, floor, front, side
         /// The surface of a tile that was picked.
         case surface

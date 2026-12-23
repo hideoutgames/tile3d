@@ -116,13 +116,13 @@ nonisolated struct Face: Sendable, Equatable {
         return (low, high)
     }
 
+    /// Turns the face over. The first corner stays, so that uneven quads keep the line between their two triangles.
     mutating func reverse() {
-        let last = count - 1
-        let old = self
-        for corner in 0...last {
-            self[corner] = old[last - corner]
-            setUV(old.uv(at: last - corner), at: corner)
-            setTint(old.tint(at: last - corner), at: corner)
+        let old = self, count = count
+        for corner in 1..<count {
+            self[corner] = old[count - corner]
+            setUV(old.uv(at: count - corner), at: corner)
+            setTint(old.tint(at: count - corner), at: corner)
         }
     }
 }
@@ -193,6 +193,15 @@ nonisolated struct Mesh: Sendable {
             high = simd_max(high, vertex.position)
         }
         return (low, high)
+    }
+
+    func bounds(of points: some Sequence<Int>) -> (min: SIMD3<Float>, max: SIMD3<Float>)? {
+        var result: (min: SIMD3<Float>, max: SIMD3<Float>)?
+        for point in points {
+            let place = vertices[point].position
+            result = (simd_min(result?.min ?? place, place), simd_max(result?.max ?? place, place))
+        }
+        return result
     }
 
     /// Every edge once. Sorting numbers is much faster than hashing thousands of edges.
@@ -372,19 +381,31 @@ nonisolated struct Mesh: Sendable {
         var faceMap = [Int?](repeating: nil, count: faces.count)
         var result: [Face] = []
         for (index, face) in faces.enumerated() {
-            var corners: [(vertex: Int, uv: SIMD2<Float>, tint: RGBA)] = []
+            var corners: [FaceCorner] = []
+            /// What the picture could show at a corner that two others came together in.
+            var other: (slot: Int, corner: FaceCorner)?
             for corner in 0..<face.count {
-                let vertex = target[face[corner]]
-                if corners.last?.vertex != vertex { corners.append((vertex, face.uv(at: corner), face.tint(at: corner))) }
+                var next = face.corner(corner)
+                next.vertex = target[next.vertex]
+                if corners.last?.vertex != next.vertex { corners.append(next) } else { other = (corners.count - 1, next) }
             }
-            if corners.count > 1, corners.first?.vertex == corners.last?.vertex { corners.removeLast() }
+            if corners.count > 1, corners.first?.vertex == corners.last?.vertex { other = (0, corners.removeLast()) }
             guard isUsable(corners.map(\.vertex)) else { continue }
-            var welded = Face(corners: SIMD4(repeating: -1), uv: .zero, sheet: face.sheet)
-            for (slot, corner) in corners.enumerated() {
-                welded[slot] = corner.vertex
-                welded.setUV(corner.uv, at: slot)
-                welded.setTint(corner.tint, at: slot)
+            if corners.count == 3, let other {
+                func strain(_ corner: FaceCorner) -> Float {
+                    var corners = corners
+                    corners[other.slot] = corner
+                    return Self.strain(corners.map { vertices[$0.vertex].position }, corners.map(\.uv))
+                }
+                // The one that bends the picture less, or the middle when both are as good.
+                let first = strain(corners[other.slot]), second = strain(other.corner)
+                if abs(first - second) < max(first, second) * 0.001 {
+                    corners[other.slot] = .mix(corners[other.slot], other.corner, 0.5)
+                } else if second < first {
+                    corners[other.slot] = other.corner
+                }
             }
+            var welded = Face(corners, sheet: face.sheet)
             welded.bone = face.bone
             faceMap[index] = result.count
             result.append(welded)

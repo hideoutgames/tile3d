@@ -6,9 +6,13 @@ struct ModelTouch {
     /// A touch that has not decided yet between painting and picking a color.
     var waiting: CanvasTouch?
     var holdTimer: Task<Void, Never>?
-    /// The latest place of the finger, and of its reflection.
+    /// The latest place of the finger, and where it and its reflections met the model.
     var location = CGPoint.zero
-    var spots: [SurfaceSpot?] = [nil, nil]
+    var spots: [Int: SurfaceSpot] = [:]
+    /// Every way from the finger to the other sides of the mirror, for the object that is being painted.
+    var reflections: [Reflection] = []
+    /// The finger moves the mirror instead of painting.
+    var movesMirror = false
     /// The color below a finger that rested without moving.
     var pickedColor: RGBA?
 }
@@ -37,6 +41,7 @@ extension PixelController {
     // MARK: Touches
 
     func tap(_ touch: CanvasTouch) {
+        if editor.mirror.grabbed(touch, isTap: true) != nil { return editor.mirror.showsPanel = true }
         if isPicking {
             pickOnModel(touch)
             return endPicking(keeping: true)
@@ -48,6 +53,7 @@ extension PixelController {
 
     /// A finger on the model paints, and one next to it turns the view. With the move tool it always turns the view.
     func canGrab(_ touch: CanvasTouch) -> Bool {
+        if editor.mirror.grabbed(touch) != nil { return true }
         guard tool != .move || isPicking else { return false }
         surface.update(editor.project)
         return surface.spot(touch.ray) != nil
@@ -75,6 +81,10 @@ extension PixelController {
     }
 
     func beginStroke(_ touch: CanvasTouch) {
+        if let axis = editor.mirror.grabbed(touch) {
+            modelTouch = ModelTouch(movesMirror: true)
+            return editor.mirror.begin(axis, touch)
+        }
         if isPicking { return pickOnModel(touch) }
         modelTouch = ModelTouch(waiting: touch)
         guard !touch.isPencil else { return hasPencil = true }
@@ -88,6 +98,7 @@ extension PixelController {
     }
 
     func moveStroke(_ touch: CanvasTouch) {
+        if modelTouch.movesMirror { return dragLabel = editor.mirror.move(touch) ?? dragLabel }
         if isPicking { return pickOnModel(touch) }
         if let start = modelTouch.waiting { startPainting(start) }
         // A stroke that began next to the model starts as soon as it gets there.
@@ -106,6 +117,7 @@ extension PixelController {
 
     func endStroke() {
         modelTouch.holdTimer?.cancel()
+        if endMovingMirror() { return editor.mirror.end() }
         if isPicking { return endPicking(keeping: true) }
         if let start = modelTouch.waiting { startPainting(start) }
         guard let stroke = surfaceStroke else { return }
@@ -115,8 +127,16 @@ extension PixelController {
         if !makesUnique { offerUniqueTiles(after: stroke) }
     }
 
+    private func endMovingMirror() -> Bool {
+        guard modelTouch.movesMirror else { return false }
+        modelTouch.movesMirror = false
+        dragLabel = nil
+        return true
+    }
+
     func cancelStroke() {
         modelTouch.holdTimer?.cancel()
+        if endMovingMirror() { return editor.mirror.cancel() }
         modelTouch = ModelTouch(pickedColor: loupe?.color)
         dropDrawing()
         endPicking(keeping: false)
@@ -131,12 +151,18 @@ extension PixelController {
 
     // MARK: Painting
 
-    /// One hand, or two when everything is repeated on the other side of the model.
-    private var hands: Range<Int> { 0..<(mirrorsHorizontally ? 2 : 1) }
+    /// One hand for the finger, and one more for every other side of the mirror.
+    private var hands: Range<Int> { 0..<modelTouch.reflections.count + 1 }
+
+    /// Every object has a mirror of its own, so this has to know which one the finger is on.
+    private func reflections(at spot: SurfaceSpot?) -> [Reflection] {
+        guard editor.mirror.isOn, let object = spot.flatMap({ editor.project.object(ofLayer: $0.layer) }) else { return [] }
+        return editor.mirror.mirror(of: object).reflections
+    }
 
     private func find(_ point: CGPoint, _ touch: CanvasTouch, hand: Int) -> SurfaceSpot? {
         let ray = touch.camera.ray(through: point, in: touch.size)
-        return hand == 0 ? surface.spot(ray) : surface.reflection(ray)
+        return hand == 0 ? surface.spot(ray) : surface.reflection(ray, modelTouch.reflections[hand - 1])
     }
 
     private func startPainting(_ touch: CanvasTouch) {
@@ -148,6 +174,9 @@ extension PixelController {
         guard adjustment == nil, let spot = surface.spot(touch.ray) else { return }
         if editor.activeSheet?.id != spot.sheet { editor.activeSheetID = spot.sheet }
         guard checkLayer(layer) else { return }
+        modelTouch.reflections = reflections(at: spot)
+        // The mirror that shows is the one of the object that is being painted.
+        if editor.mirror.isOn, let object = editor.project.object(ofLayer: spot.layer) { editor.activate(object.id) }
         let project = editor.project
         let layers = project.sheets.compactMap { sheet in
             sheet.drawingLayer(sheet.id == spot.sheet ? activeLayerID : nil).flatMap { $0.isVisible && !$0.isLocked ? (sheet.id, $0.id) : nil }
@@ -224,6 +253,7 @@ extension PixelController {
     private func footprint(at point: CGPoint, of touch: CanvasTouch) -> [FaceID: [PixelPoint]] {
         surface.update(editor.project)
         var result: [FaceID: [PixelPoint]] = [:]
+        modelTouch.reflections = reflections(at: surface.spot(touch.camera.ray(through: point, in: touch.size)))
         for hand in hands {
             guard let spot = find(point, touch, hand: hand), let tree = surface.trees[spot.layer] else { continue }
             let tip = drawingTool.isFreehand && !isPicking ? BrushTip(size: brushSize, isRound: isRound) : BrushTip()
@@ -233,6 +263,7 @@ extension PixelController {
     }
 
     func decorate(_ frame: inout SceneFrame, size: CGSize) {
+        editor.mirror.draw(into: &frame, size: size, isBusy: surfaceStroke != nil, strength: 0.35)
         let shown = Dictionary(uniqueKeysWithValues: shownProject.shownLayers.map { ($0.layer.id, $0.layer.mesh) })
         for id in offer?.bystanders ?? [] {
             guard let mesh = shown[id.layer] else { continue }

@@ -16,6 +16,8 @@ final class PixelController: CanvasController {
     }
     /// What the Pencil draws with. It keeps doing that while fingers only move the view.
     private(set) var pencilTool = PixelTool.pencil
+    /// The tools that were used last, newest first. The palette shows the first one of each group.
+    var latestTools: [PixelTool] = []
     @ObservationIgnored private var toolBeforeEraser = PixelTool.pencil
     static let largestBrush = 16
     var brushSize = 1
@@ -33,9 +35,9 @@ final class PixelController: CanvasController {
     var wandStaysConnected = true
     /// Keeps strokes inside the tile that they start on.
     var staysInTile = false
-    /// Repeats every stroke on the other side of the tile, or of the model.
-    var mirrorsHorizontally = false
-    var mirrorsVertically = false
+    /// Repeats every stroke on the other side of a line. The model has a mirror of its own, which belongs to the editor.
+    var sheetMirror = SheetMirror()
+    var showsMirrorPanel = false
 
     // MARK: Colors
 

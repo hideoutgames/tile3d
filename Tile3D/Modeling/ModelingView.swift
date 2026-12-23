@@ -45,7 +45,7 @@ struct ModelingView: View {
         ZStack {
             ToolPalette(
                 groups: ModelTool.groups(shape: modeling.shape).map { $0.map { ToolItem(value: $0, title: $0.title, symbol: $0.symbol) } },
-                selection: tool)
+                selection: tool, latest: $modeling.latestTools)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
 
             if showsTiles {

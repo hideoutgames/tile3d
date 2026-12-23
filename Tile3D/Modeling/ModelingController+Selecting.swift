@@ -61,18 +61,12 @@ extension ModelingController {
         selection = next
     }
 
-    func selectedVertices(in mesh: Mesh) -> Set<Int> {
-        var result = selection.points.union(mesh.vertices(of: selection.faces))
-        for edge in selection.edges { result.formUnion([edge.a, edge.b]) }
-        return result.filter { $0 < mesh.vertices.count }
-    }
+    func selectedVertices(in mesh: Mesh) -> Set<Int> { selection.vertices(in: mesh) }
 
     var selectionBounds: BoundingBox? {
         if elementKind == .object { return objectBounds }
         guard !selection.isEmpty, let mesh = editor.activeLayer?.mesh else { return nil }
-        let points = selectedVertices(in: mesh).map { mesh.position($0) }
-        guard let first = points.first else { return nil }
-        return (points.reduce(first, simd_min), points.reduce(first, simd_max))
+        return mesh.bounds(of: selectedVertices(in: mesh))
     }
 
     /// The selected tiles as a mesh of their own.

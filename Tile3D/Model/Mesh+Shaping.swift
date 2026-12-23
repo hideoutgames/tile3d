@@ -163,17 +163,17 @@ nonisolated extension Mesh {
 
     /// Replaces edges with slanted strips. Returns the new faces.
     @discardableResult
-    mutating func bevel(_ selected: Set<Edge>, by amount: Float) -> Set<Int> {
+    mutating func bevel(_ selected: Set<Edge>, by amount: Float, mirror: Mirror? = nil) -> Set<Int> {
         let table = EdgeTable(self)
         let sharp = selected.filter { table.uses(of: $0).count == 2 }
         guard !sharp.isEmpty, amount > 0 else { return [] }
         let ends = Set(sharp.flatMap { [$0.a, $0.b] })
         let mesh = self
         var points: [SIMD2<Int>: Int] = [:]
-        var strips: [Edge: [(start: FaceCorner, end: FaceCorner, outer: (FaceCorner, FaceCorner), face: Face, from: Int)]] = [:]
+        var strips: [Edge: [(start: FaceCorner, end: FaceCorner, outer: (FaceCorner, FaceCorner), face: Face, from: Int, rank: SIMD3<Float>)]] = [:]
         /// Sides of the small openings that are left where strips meet, by the vertex that was there.
         var openings: [Int: [(from: Int, to: Int)]] = [:]
-        var sources: [Int: (face: Face, corner: Int)] = [:]
+        var sources: [Int: (face: Face, corner: Int, rank: SIMD3<Float>)] = [:]
         var result: [Face] = [], firstNew = 0
 
         edit { vertices, faces in
@@ -192,12 +192,13 @@ nonisolated extension Mesh {
                 moved.vertex = points[key]!
                 return moved
             }
-            for face in mesh.faces {
+            for (index, face) in mesh.faces.enumerated() {
                 let count = face.count
                 guard face.indices.contains(where: ends.contains) else {
                     result.append(face)
                     continue
                 }
+                let rank = mirror?.rank(mesh.center(of: index)) ?? .zero
                 var emitted: [[FaceCorner]] = []
                 for corner in 0..<count {
                     let vertex = face[corner], before = (corner + count - 1) % count, after = (corner + 1) % count
@@ -205,7 +206,7 @@ nonisolated extension Mesh {
                         emitted.append([face.corner(corner)])
                         continue
                     }
-                    sources[vertex] = sources[vertex] ?? (face, corner)
+                    if sources[vertex].map({ Mirror.precedes(rank, $0.rank) }) ?? true { sources[vertex] = (face, corner, rank) }
                     switch (sharp.contains(Edge(face[before], vertex)), sharp.contains(Edge(vertex, face[after]))) {
                     case (false, false):
                         let a = along(face, corner, toward: before), b = along(face, corner, toward: after)
@@ -229,14 +230,14 @@ nonisolated extension Mesh {
                 for corner in 0..<count {
                     let after = (corner + 1) % count, edge = Edge(face[corner], face[after])
                     guard sharp.contains(edge) else { continue }
-                    strips[edge, default: []].append((emitted[corner].last!, emitted[after].first!, (face.corner(corner), face.corner(after)), face, face[corner]))
+                    strips[edge, default: []].append((emitted[corner].last!, emitted[after].first!, (face.corner(corner), face.corner(after)), face, face[corner], rank))
                 }
-                result += Self.pieces(of: emitted.flatMap(\.self), from: face) { vertices[$0].position }
+                result += Self.pieces(of: emitted.flatMap(\.self), from: face, mirror: mirror) { vertices[$0].position }
             }
 
             firstNew = result.count
             for (edge, sides) in strips.sorted(by: { ($0.key.a, $0.key.b) < ($1.key.a, $1.key.b) }) where sides.count == 2 {
-                let (near, far) = (sides[0], sides[1])
+                let (near, far) = Mirror.precedes(sides[1].rank, sides[0].rank) ? (sides[1], sides[0]) : (sides[0], sides[1])
                 // The strip shows the band that was cut off the first face.
                 var outer = near.outer
                 (outer.0.vertex, outer.1.vertex) = (far.end.vertex, far.start.vertex)
@@ -261,18 +262,11 @@ nonisolated extension Mesh {
                     corner.vertex = vertex
                     return corner
                 }
-                result += Self.pieces(of: corners, from: source.face) { vertices[$0].position }
+                result += Self.pieces(of: corners, from: source.face, mirror: mirror) { vertices[$0].position }
             }
             faces = result
         }
         removeUnusedVertices()
         return Set(firstNew..<faces.count)
-    }
-
-    // MARK: Moving points
-
-    /// Moves points onto a plane.
-    mutating func flatten(_ points: some Sequence<Int>, at place: SIMD3<Float>, normal: SIMD3<Float>) {
-        updateVertices(points) { _, vertex in vertex.position -= normal * dot(vertex.position - place, normal) }
     }
 }

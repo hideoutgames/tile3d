@@ -2,7 +2,7 @@ import SwiftUI
 import simd
 
 /// How the next shape of a kind will be made. Follows what was adjusted last.
-struct SolidOptions {
+struct SolidOptions: Codable, Equatable {
     /// Width, height and depth of what a tap places.
     var size: SIMD3<Float>
     /// How high a shape is after its footprint was drawn.
@@ -43,7 +43,8 @@ struct SolidDraft {
     var brush: TileBrush
     var sheet: Sheet
     var tileLength: Float
-    var isMirrored: Bool
+    /// Where it was mirrored when it was placed.
+    var mirror: Mirror?
     /// The footprint was drawn or fitted for this one place. Shapes placed with a tap stand for the next ones too.
     var isDrawn = false
 }
@@ -188,7 +189,7 @@ extension ModelingController {
         stroke = .footprint(footing, builder)
         show(SolidDraft(
             solid: roof ?? solid(kind, at: footing, touch.camera), side: footing.side, base: layer.mesh, brush: brush, sheet: sheet,
-            tileLength: tileLength, isMirrored: isMirrored, isDrawn: roof != nil), over: builder)
+            tileLength: tileLength, mirror: mirror, isDrawn: roof != nil), over: builder)
     }
 
     /// Draws the shape from the first cell to the one under the finger.
@@ -210,13 +211,12 @@ extension ModelingController {
 
     /// Puts a shape into the model it was placed in, instead of what it looked like before.
     private func show(_ draft: SolidDraft, over builder: MeshBuilder) {
-        var builder = builder
-        add(draft.solid, of: draft, to: &builder)
-        if draft.isMirrored {
-            var other = draft.solid
-            other.origin.x = -other.origin.x - other.size.x * draft.tileLength
-            if other.kind == .box { add(other, of: draft, to: &builder) } else { join(draft, mirrored: true, to: &builder) }
+        var builder = builder, draft = draft
+        if draft.mirror != nil { draft.mirror = mirror(for: draft.solid, over: draft.base) ?? draft.mirror }
+        for (reflection, origin) in draft.mirror?.others(of: draft.solid.origin, size: draft.solid.size * draft.tileLength) ?? [] {
+            add(draft, at: origin, reflection, to: &builder)
         }
+        add(draft, at: draft.solid.origin, nil, to: &builder)
         let mesh = builder.mesh
         editor.changeMesh { $0 = mesh }
         self.draft = draft
@@ -229,26 +229,23 @@ extension ModelingController {
         solidOptions[draft.solid.kind] = options
     }
 
-    private func add(_ solid: Solid, of draft: SolidDraft, to builder: inout MeshBuilder) {
-        let length = draft.tileLength, corner = solid.origin / length
+    /// Adds a shape where it was placed, or on another side of the mirror.
+    private func add(_ draft: SolidDraft, at origin: SIMD3<Float>, _ reflection: Reflection?, to builder: inout MeshBuilder) {
+        let solid = draft.solid, length = draft.tileLength, corner = solid.origin / length
+        func isWhole(_ value: SIMD3<Float>) -> Bool { simd_distance(value, value.rounded(.toNearestOrAwayFromZero)) < 1e-3 }
+        guard solid.kind == .box, isWhole(solid.size), isWhole(origin / length) else {
+            let mesh = solid.mesh(brush: draft.brush, sheet: draft.sheet, tileLength: length)
+            return builder.join(reflection.map { mesh.reflected($0) } ?? mesh)
+        }
         // Boxes of whole tiles melt into other blocks.
-        let isWhole = simd_distance(solid.size, solid.size.rounded(.toNearestOrAwayFromZero)) < 1e-3
-            && simd_distance(corner, corner.rounded(.toNearestOrAwayFromZero)) < 1e-3
-        guard solid.kind == .box, isWhole else { return join(draft, mirrored: false, to: &builder) }
-        let brush = draft.brush, tileSize = draft.sheet.tileSize
-        builder.addBlocks(at: solid.origin, count: SIMD3<Int>(solid.size.rounded(.toNearestOrAwayFromZero)), size: length, uv: { side, cell in
+        let brush = draft.brush, tileSize = draft.sheet.tileSize, count = SIMD3<Int>(solid.size.rounded(.toNearestOrAwayFromZero))
+        func pattern(_ side: BlockSide, _ cell: SIMD2<Int>) -> [SIMD2<Float>] {
             let noise = brush.noise(at: SIMD3(Float(cell.x), Float(cell.y), 0) + side.direction * 100 + corner)
             return brush.corners(cell: brush.cell(cell, on: side), tileSize: tileSize, noise: noise)
-        }, sheet: draft.sheet.id)
-    }
-
-    private func join(_ draft: SolidDraft, mirrored isMirrored: Bool, to builder: inout MeshBuilder) {
-        var shape = draft.solid.mesh(brush: draft.brush, sheet: draft.sheet, tileLength: draft.tileLength)
-        if isMirrored {
-            shape.updateVertices(shape.vertices.indices) { _, vertex in vertex.position.x = -vertex.position.x }
-            shape.flip(Set(shape.faces.indices))
         }
-        builder.join(shape)
+        builder.addBlocks(at: origin, count: count, size: length, uv: { side, cell in
+            reflection?.pattern(side, cell, in: count, from: pattern) ?? pattern(side, cell)
+        }, sheet: draft.sheet.id)
     }
 
     // MARK: Adjusting

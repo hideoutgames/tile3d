@@ -23,10 +23,13 @@ struct EditorView: View {
 
     var body: some View {
         ZStack {
-            if editor.mode == .pixel {
-                PixelStage(editor: editor).ignoresSafeArea()
-            } else {
-                SceneCanvas(editor: editor).placesDroppedObjects(editor).ignoresSafeArea()
+            ZStack {
+                if editor.mode == .pixel {
+                    // It is there at once, below the model that fades out, because views that fade in take no touches yet.
+                    PixelStage(editor: editor).ignoresSafeArea().transition(.asymmetric(insertion: .identity, removal: .opacity))
+                } else {
+                    SceneCanvas(editor: editor).placesDroppedObjects(editor).ignoresSafeArea().zIndex(1)
+                }
             }
             if editor.mode == .export, editor.export.tab == .render { PictureFrame(export: editor.export) }
             if !editor.hidesTools {

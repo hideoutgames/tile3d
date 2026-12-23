@@ -3,7 +3,11 @@ import UniformTypeIdentifiers
 
 /// The fingers on the flat canvas and what they are doing.
 struct PixelTouch {
-    enum Action { case idle, waiting, draw, pick, navigate }
+    enum Action: Equatable {
+        case idle, waiting, draw, pick, navigate
+        /// Moves the line of the mirror that belongs to an axis.
+        case mirror(Int)
+    }
 
     var action = Action.idle
     var active: [UITouch] = []
@@ -16,6 +20,8 @@ struct PixelTouch {
     var holdTimer: Task<Void, Never>?
     /// The corner to scale from, and how far the finger is away from it.
     var handleOffset: CGPoint?
+    /// The mirror before it was moved.
+    var mirror: SheetMirror?
     var modifiers: UIKeyModifierFlags = []
     /// A dot that is only kept when no second tap follows.
     var pendingTap: Task<Void, Never>?
@@ -55,7 +61,10 @@ extension PixelCanvasView {
             if finishDoubleTap() { return }
             touch.action = .waiting
             guard canEdit else { return }
-            if controller.isPicking {
+            if let axis = overlay.mirrorHandle(at: touch.start) {
+                touch.action = .mirror(axis)
+                touch.mirror = controller.sheetMirror
+            } else if controller.isPicking {
                 touch.action = .pick
                 pick(at: touch.start)
             } else if first.type == .pencil, !isElsewhere(touch.start) {
@@ -63,7 +72,7 @@ extension PixelCanvasView {
             } else if first.type != .pencil {
                 startHoldTimer()
             }
-        } else if touch.action == .pick {
+        } else if touch.action == .pick || touch.mirror != nil {
             return
         } else if touch.action != .draw || first.type != .pencil && (event?.timestamp ?? 0) - touch.startTime < Self.gatherTime {
             // A second finger that arrives later makes shapes regular instead.
@@ -100,6 +109,11 @@ extension PixelCanvasView {
             for new in event?.coalescedTouches(for: first) ?? [first] { draw(to: new.preciseLocation(in: self), pressure: pressure(of: new)) }
         case .pick:
             pick(at: first.location(in: self))
+        case .mirror(let axis):
+            let place = first.preciseLocation(in: self)
+            guard touch.hasMoved || hypot(place.x - touch.start.x, place.y - touch.start.y) > 4 else { return }
+            touch.hasMoved = true
+            controller.moveMirror(axis, to: axis == 0 ? (place.x - offset.x) / scale : (place.y - offset.y) / scale, reach: 8 / scale)
         case .navigate:
             navigate()
         }
@@ -142,6 +156,9 @@ extension PixelCanvasView {
         case .waiting: if canEdit { tap(at: touch.start) }
         case .draw: controller.end()
         case .pick: controller.endPicking(keeping: true)
+        case .mirror:
+            controller.dragLabel = nil
+            if isTap { controller.showsMirrorPanel = true }
         case .navigate where isTap && cornerScale == nil && touch.mostFingers == 2: editor.undo()
         case .navigate where isTap && cornerScale == nil && touch.mostFingers >= 3: editor.redo()
         case .navigate: leaveFocusIfSmall()
@@ -156,6 +173,10 @@ extension PixelCanvasView {
         touch.holdTimer?.cancel()
         if cancelling, touch.action == .draw { controller.cancel() }
         if cancelling, touch.action == .pick { controller.endPicking(keeping: false) }
+        if cancelling, let mirror = touch.mirror {
+            controller.sheetMirror = mirror
+            controller.dragLabel = nil
+        }
         let (pending, place) = (touch.pendingTap, touch.tapLocation)
         touch = PixelTouch()
         (touch.pendingTap, touch.tapLocation) = (pending, place)

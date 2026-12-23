@@ -18,7 +18,8 @@ nonisolated struct MeshPull {
     /// Everything that stays where it is, and the numbers its faces had before.
     private let still: MeshBuilder
 
-    init(_ mesh: Mesh, faces: Set<Int>, tile: Float) {
+    /// `sides` tells for each face that only follows a mirror which way leads to it.
+    init(_ mesh: Mesh, faces: Set<Int>, tile: Float, sides: [Int: Reflection] = [:]) {
         let faces = faces.filter(mesh.faces.indices.contains), edges = EdgeTable(mesh)
         var rim: [Rim] = []
         for index in faces.sorted() {
@@ -26,7 +27,7 @@ nonisolated struct MeshPull {
             for corner in 0..<face.count {
                 let from = face[corner], to = face[(corner + 1) % face.count]
                 let isShared = edges.uses(of: Edge(from, to)).contains { $0.face != index && faces.contains($0.face) }
-                if !isShared { rim.append(Rim(from: from, to: to, owner: index)) }
+                if !isShared { rim.append(Rim(from: from, to: to, owner: index, side: sides[index])) }
             }
         }
         (self.mesh, self.edges, self.tile, self.faces, self.rim) = (mesh, edges, tile, faces, rim)
@@ -34,13 +35,13 @@ nonisolated struct MeshPull {
         still = MeshBuilder(mesh)
     }
 
-    init(_ mesh: Mesh, edges selected: Set<Edge>, tile: Float) {
+    init(_ mesh: Mesh, edges selected: Set<Edge>, tile: Float, sides: [Edge: Reflection] = [:]) {
         let edges = EdgeTable(mesh)
         let sorted = selected.sorted { ($0.a, $0.b) < ($1.a, $1.b) }
         rim = sorted.compactMap { edge in
             guard let use = edges.uses(of: edge).first else { return nil }
             let face = mesh.faces[use.face]
-            return Rim(from: face[use.corner], to: face[(use.corner + 1) % face.count], owner: use.face)
+            return Rim(from: face[use.corner], to: face[(use.corner + 1) % face.count], owner: use.face, side: sides[edge])
         }
         (self.mesh, self.edges, self.tile) = (mesh, edges, tile)
         faces = []
@@ -93,6 +94,8 @@ private nonisolated struct Rim {
     var from: Int
     var to: Int
     var owner: Int
+    /// The way here from the side of the mirror that is being pulled.
+    var side: Reflection?
 }
 
 /// One step of a pull.
@@ -157,7 +160,7 @@ private nonisolated struct Pull {
             let face = mesh.faces[wall.face]
             if left >= wall.length - Mesh.weldDistance {
                 removed.insert(wall.face)
-                current = Rim(from: face[(wall.corner + 2) % 4], to: face[(wall.corner + 3) % 4], owner: edge.owner)
+                current = Rim(from: face[(wall.corner + 2) % 4], to: face[(wall.corner + 3) % 4], owner: edge.owner, side: edge.side)
                 left -= wall.length
             } else {
                 let share = left / wall.length
@@ -209,12 +212,14 @@ private nonisolated struct Pull {
             let face = mesh.faces[source.face]
             return (face, (face.uv(at: source.farFrom), face.uv(at: source.farTo)), (face.uv(at: source.from), face.uv(at: source.to)))
         }
-        // Lay the tile onto a wall of full height so that it reads upright.
+        // Lay the tile onto a wall of full height so that it reads upright. On another side of a mirror, it lies there the way
+        // it looks from the side that is being pulled.
         let owner = mesh.faces[edge.owner], area = owner.uvBounds
         let a = mesh.position(edge.from), b = mesh.position(edge.to), up = direction * tile
         var wall = Mesh(
-            vertices: [a, b, b + up, a + up].map { Vertex(position: $0) },
+            vertices: [a, b, b + up, a + up].map { Vertex(position: edge.side?($0) ?? $0) },
             faces: [Face(corners: continues ? SIMD4(1, 0, 3, 2) : SIMD4(0, 1, 2, 3), uv: .zero, sheet: owner.sheet)])
+        if edge.side?.reverses == true { wall.flip([0]) }
         wall.fitTexture(of: 0, to: area)
         let uv = (0..<4).map { vertex in wall.faces[0].uv(at: wall.faces[0].indices.firstIndex(of: vertex)!) }
         return (owner, (uv[0], uv[1]), (uv[3], uv[2]))

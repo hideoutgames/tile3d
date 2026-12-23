@@ -2,7 +2,7 @@ import Foundation
 import simd
 
 /// Ready made shapes that are drawn as a footprint and then pulled up.
-nonisolated enum SolidKind: String, CaseIterable, Sendable {
+nonisolated enum SolidKind: String, CaseIterable, Sendable, Codable {
     case plane, wall, cross
     case box, ramp, corner, stairs, roof, pyramid
     case cylinder, tube, cone, dome, sphere, capsule, gem, torus

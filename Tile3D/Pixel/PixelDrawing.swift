@@ -86,24 +86,38 @@ nonisolated struct Ink {
     }
 }
 
-/// Repeats drawing on the other side of the tile.
+/// Repeats drawing on the other side of a line, or of two lines that cross.
 nonisolated struct Symmetry: Hashable, Sendable {
     var isHorizontal = false
     var isVertical = false
     var tileSize = 16
+    /// Where the lines are, in half pixels from the top left. Without a place they go through the middle of every tile.
+    var column: Int?
+    var row: Int?
 
     var isActive: Bool { isHorizontal || isVertical }
 
-    /// The point itself and its reflections across the middle of its tile.
+    /// The point itself and its reflections.
     func copies(of point: PixelPoint, brushSize: Int = 1) -> [PixelPoint] {
         guard isActive else { return [point] }
         // Even brushes reach one pixel further right than left.
         let extra = brushSize % 2 == 0 ? 1 : 0
-        func reflected(_ value: Int) -> Int { value - 2 * value.wrapped(tileSize) + tileSize - 1 - extra }
+        func reflected(_ value: Int, _ line: Int?) -> Int { (line ?? 2 * (value - value.wrapped(tileSize)) + tileSize) - 1 - extra - value }
         var result = [point]
-        if isHorizontal { result.append(PixelPoint(x: reflected(point.x), y: point.y)) }
-        if isVertical { result += result.map { PixelPoint(x: $0.x, y: reflected($0.y)) } }
+        if isHorizontal { result.append(PixelPoint(x: reflected(point.x, column), y: point.y)) }
+        if isVertical { result += result.map { PixelPoint(x: $0.x, y: reflected($0.y, row)) } }
         return result
+    }
+
+    /// A part of the sheet together with what mirrors it, if a line touches it.
+    func widened(_ area: PixelRect) -> PixelRect {
+        func widened(_ start: Int, _ end: Int, _ line: Int?) -> (Int, Int) {
+            guard let line, line >= 2 * start, line <= 2 * end else { return (start, end) }
+            return (min(start, line - end), max(end, line - start))
+        }
+        let (left, right) = isHorizontal ? widened(area.x, area.maxX, column) : (area.x, area.maxX)
+        let (top, bottom) = isVertical ? widened(area.y, area.maxY, row) : (area.y, area.maxY)
+        return PixelRect(x: left, y: top, width: right - left, height: bottom - top)
     }
 }
 

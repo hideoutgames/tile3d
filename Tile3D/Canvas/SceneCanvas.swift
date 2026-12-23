@@ -77,6 +77,8 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
         didSet { if previewScale != oldValue { setNeedsDisplay() } }
     }
     private var isPreview: Bool { previewScale != nil }
+    /// Whether it belongs to Pixel mode, which has a canvas of its own.
+    private let isOnStage: Bool
     private let renderer = Renderer()
     private var pace = CanvasPace()
     private var restTimer: Task<Void, Never>?
@@ -88,8 +90,8 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
     private var pendingMenu: UIMenu?
     private lazy var editMenu = UIEditMenuInteraction(delegate: self)
 
-    init(editor: Editor) {
-        self.editor = editor
+    init(editor: Editor, isOnStage: Bool = false) {
+        (self.editor, self.isOnStage) = (editor, isOnStage)
         super.init(frame: .zero, device: renderer?.device)
         delegate = self
         isPaused = true
@@ -155,6 +157,11 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
     }
 
     // MARK: Touches
+
+    /// While one canvas fades into the other, the touches already belong to the new one.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        (editor.mode == .pixel) == isOnStage ? super.hitTest(point, with: event) : nil
+    }
 
     /// `turn` is what two fingers do while one finger draws: they turn and zoom at once.
     private enum Action { case idle, waiting, orbit, zoom, turn, pan, stroke }

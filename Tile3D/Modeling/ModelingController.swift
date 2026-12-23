@@ -22,9 +22,10 @@ final class ModelingController: CanvasController {
     }
     /// The shape that was used last, which is what the palette goes back to.
     private(set) var shape = ModelTool.solid(.box)
+    /// The tools that were used last, newest first. The palette shows the first one of each group.
+    var latestTools: [ModelTool] = []
     var showsShapes = false
     var brush = TileBrush()
-    var isMirrored = false
 
     // Selecting and shaping
     var elementKind = ElementKind.point {
@@ -100,6 +101,8 @@ final class ModelingController: CanvasController {
         case marquee(from: CGPoint, to: CGPoint, kept: ModelSelection, map: ScreenMap?)
         case transform(Transformation, from: Ray)
         case origin(OriginStroke)
+        /// The mirror itself is being moved.
+        case mirror
     }
 
     var stroke = Stroke.none
@@ -111,7 +114,8 @@ final class ModelingController: CanvasController {
     enum Preview {
         case tiles(Mesh)
         case face(UUID, Int)
-        case cut(UUID, Mesh.Cut)
+        /// Where a cut would begin, and what it looks like on every side of the mirror.
+        case cut(UUID, Mesh.CutStart, [Mesh.Cut])
     }
 
     init(editor: Editor) { self.editor = editor }
@@ -160,18 +164,24 @@ final class ModelingController: CanvasController {
 
     func tap(_ touch: CanvasTouch) {
         preview = nil
+        if mirror != nil, editor.mirror.grabbed(touch, isTap: true) != nil { return editor.mirror.showsPanel = true }
         if tool == .select { return selectsObjects ? tapObject(touch) : select(touch) }
         beginStroke(touch)
         endStroke()
     }
 
     func canGrab(_ touch: CanvasTouch) -> Bool {
+        if mirror != nil, editor.mirror.grabbed(touch) != nil { return true }
         if tool == .select { return handles(touch.camera, touch.size)?.handle(at: touch.location, camera: touch.camera, size: touch.size) != nil }
         return solidHandle(at: touch) != nil
     }
 
     func beginStroke(_ touch: CanvasTouch) {
         preview = nil
+        if mirror != nil, let axis = editor.mirror.grabbed(touch) {
+            stroke = .mirror
+            return editor.mirror.begin(axis, touch)
+        }
         // Whatever changes a surface goes on with the object that it belongs to.
         if !tool.places, tool != .select, let hit = sceneHit(touch) {
             enter(hit)
@@ -207,6 +217,7 @@ final class ModelingController: CanvasController {
         case .marquee(let from, _, let kept, let map): moveMarquee(from: from, kept: kept, map: map, touch)
         case .transform(let transformation, let start): moveTransforming(transformation, from: start, touch)
         case .origin(let moving): moveOrigin(moving, touch)
+        case .mirror: dragLabel = editor.mirror.move(touch) ?? dragLabel
         }
     }
 
@@ -217,6 +228,7 @@ final class ModelingController: CanvasController {
         case .cut: applyCut()
         case .transform(let transformation, _): finishTransforming(transformation)
         case .origin: finishOrigin()
+        case .mirror: editor.mirror.end()
         case .tiles(let tiles):
             drawingPlane.settle(on: tiles.plane)
             settleOrigin()
@@ -249,6 +261,7 @@ final class ModelingController: CanvasController {
             drawingPlane.settle(on: plane)
             editor.cancelChange()
         case .origin: movedOrigin = nil
+        case .mirror: editor.mirror.cancel()
         // Going back to the old model also brings back the selection.
         default: editor.cancelChange()
         }
@@ -349,8 +362,25 @@ struct ModelingCache {
         return edges
     }
 
+    struct TwinKey: Equatable {
+        var version: Int
+        var revision: Revision
+        var mirror: Mirror?
+    }
+
     var borderEdges: [Edge] = []
     var objectShape: ObjectShape?
-    var selectionOverlay: (version: Int, revision: Revision, dark: Bool, overlay: SceneOverlay)?
+    var selectionOverlay: (key: TwinKey, dark: Bool, overlay: SceneOverlay)?
+    /// What mirrors the selection.
+    var twins: (key: TwinKey, selection: ModelSelection)?
+    var symmetry: (revision: Revision, mirror: Mirror, isSymmetric: Bool)?
+    private var twinTable: (revision: Revision, table: Twins)?
+
+    mutating func twinTable(of mesh: Mesh, _ mirror: Mirror) -> Twins {
+        if let twinTable, twinTable.revision == mesh.revision, twinTable.table.mirror == mirror { return twinTable.table }
+        let table = Twins(mesh, mirror)
+        twinTable = (mesh.revision, table)
+        return table
+    }
     var gizmo: (version: Int, revision: Revision, isCopy: Bool, gizmo: TransformGizmo?)?
 }

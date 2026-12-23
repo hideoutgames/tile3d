@@ -57,6 +57,8 @@ final class Editor {
     private(set) var noteShift: CGFloat = 0
     @ObservationIgnored private let opened = ContinuousClock.now
 
+    /// The mirror for modeling and for painting on the model.
+    private(set) var mirror: ModelMirror!
     private(set) var modeling: ModelingController!
     private(set) var pixels: PixelController!
     private(set) var rigging: RigController!
@@ -68,6 +70,7 @@ final class Editor {
         self.document = document
         activeLayerID = document.project.layers.last?.id
         activeSheetID = document.project.mostUsedSheet
+        mirror = ModelMirror(editor: self)
         modeling = ModelingController(editor: self)
         pixels = PixelController(editor: self)
         rigging = RigController(editor: self)

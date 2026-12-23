@@ -32,7 +32,7 @@ extension ModelingController {
         stroke = .shade(shading)
         guard let hit = hit(touch), hit.layer == shading.layer, let index = editor.project.layerIndex(shading.layer) else { return }
         let radius = max(44 * touch.camera.unitsPerPoint(at: hit.point, in: touch.size), tileLength * 0.6), mesh = shading.base
-        let points = isMirrored ? [(hit.point, hit.normal), (mirrored(hit.point), mirrored(hit.normal))] : [(hit.point, hit.normal)]
+        let points = [(hit.point, hit.normal)] + (mirror?.reflections ?? []).map { ($0(hit.point), $0.direction(hit.normal)) }
         var isChanged = false
         for (point, normal) in points {
             for (number, face) in mesh.faces.enumerated() {
