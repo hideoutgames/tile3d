@@ -20,8 +20,6 @@ Tiles can move. Water flows, fire flickers and grass sways: the Motion button sh
 
 ## Light
 
-![The same worlds at night, with lamps, windows and a fire that shine](docs/Night.png)
-
 Tap a lamp with the glow tool, and it shines. Tap it again, and it stops. A drag paints light with the brush, and a slider sets how bright it is. This works on tile sheets and right on the model.
 
 It gets dark while the tool is in use, and the view options have a switch for the night as well. Things that shine have a halo then, and light up what is around them. Pictures, videos and sprites can show the night too. Exported models take their light along as emissive materials.

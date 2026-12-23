@@ -218,29 +218,6 @@ struct GlowPictures {
         try lines.joined(separator: "\n").write(to: #require(Look.folder).appending(path: "glow-speed.txt"), atomically: true, encoding: .utf8)
     }
 
-    /// The picture of the night in the README, with the sky that the app has in dark mode.
-    @Test func night() throws {
-        let size = CGSize(width: 1000, height: 430), scene = SkyScene()
-        scene.isDark = true
-        let sky = Sky(worlds: [
-            .init(scene: .cottage, center: CGPoint(x: 505, y: 232), size: 318), .init(scene: .island, center: CGPoint(x: 178, y: 226), size: 268),
-            .init(scene: .tower, center: CGPoint(x: 822, y: 214), size: 292)
-        ], clouds: [
-            .init(start: CGPoint(x: 330, y: 66), size: 130, speed: 0, depth: 2.4), .init(start: CGPoint(x: 950, y: 92), size: 150, speed: 0, depth: 2.2),
-            .init(start: CGPoint(x: 676, y: 372), size: 170, speed: 0, depth: 1.8), .init(start: CGPoint(x: 330, y: 392), size: 130, speed: 0, depth: 2.6)
-        ])
-        var frame = scene.frame(of: sky, size: size, time: 0, turn: 0, colors: Look.colors())
-        frame.project = Look.lit(frame.project)
-        frame.night = 1
-        let picture = try #require(Renderer.pictures?.picture(of: frame, width: 1600, height: 688)), height = picture.height
-        var night = picture
-        night.recolor(PixelMask(picture.bounds)) { _, y, old in
-            let color = simd_mix(SIMD3<Float>(0.03, 0.045, 0.13), SIMD3(0.17, 0.21, 0.38), SIMD3(repeating: Float(y) / Float(height))) * 255
-            return old.over(RGBA(r: UInt8(color.x), g: UInt8(color.y), b: UInt8(color.z), a: 255))
-        }
-        try Look.save(night, "Night")
-    }
-
     /// Everything that helps with the work has to be easy to see at night: the grid, collisions, handles and the outline of what is selected.
     @Test func helpers() throws {
         let settings = CanvasSettings.shared, size = CGSize(width: 1210, height: 834)
