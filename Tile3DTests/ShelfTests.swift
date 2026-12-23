@@ -7,10 +7,9 @@ import UIKit
 struct ShelfTests {
     private let folder = URL.temporaryDirectory.appending(path: "ShelfTests-\(UUID().uuidString)", directoryHint: .isDirectory)
 
-    /// The library belongs to the people who use it. The app only brings templates, and the clouds of its main menu.
+    /// The library belongs to the people who use it, and the app brings no models of its own.
     @Test func theLibraryStartsEmpty() {
-        let names = (Bundle.main.urls(forResourcesWithExtension: StarterFile.pathExtension, subdirectory: nil) ?? []).map { $0.deletingPathExtension().lastPathComponent }
-        #expect(Set(names) == Set(StarterScene.allCases.map(\.rawValue) + ["cloud"]))
+        for kind in [StarterFile.pathExtension, "tile3d", "glb", "obj"] { #expect(Bundle.main.urls(forResourcesWithExtension: kind, subdirectory: nil) ?? [] == []) }
         #expect(ProjectStore(folder: folder).items.isEmpty)
         // Small libraries take little room.
         #expect(LibraryView.height(for: 0) < LibraryView.height(for: 1) && LibraryView.height(for: 1) == LibraryView.height(for: 3))

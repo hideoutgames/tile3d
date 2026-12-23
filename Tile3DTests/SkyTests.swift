@@ -77,6 +77,6 @@ struct SkyTests {
             layer.sublayers?.forEach(check)
         }
         check(host.view.layer)
-        #expect(shadows == 1)
+        #expect(shadows == 1, "\(host.traitCollection.userInterfaceStyle.rawValue)")
     }
 }

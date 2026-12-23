@@ -230,6 +230,8 @@ struct SidePanelTests {
     /// The panel of one mode is still there for a moment when the next mode begins.
     @Test func theModelStaysInTheMiddleWhileModesChange() async throws {
         let editor = Editor(document: ProjectDocument(project: try #require(StarterScene.hero.open())))
+        // Only tools that use tiles have a panel for them.
+        editor.modeling.tool = .tile
         window.rootViewController = UIHostingController(rootView: NavigationStack { EditorView(editor: editor, share: URL.temporaryDirectory) {} })
         window.frame = CGRect(x: 0, y: 0, width: 1210, height: 834)
         try await withScenePanel {
