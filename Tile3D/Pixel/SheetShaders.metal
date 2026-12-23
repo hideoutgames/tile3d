@@ -17,6 +17,8 @@ struct SheetUniforms {
     float4 lightSquare;
     float4 darkSquare;
     float4 frame;
+    /// How far away the picture is that shows instead of the tile in focus, and then the one that shines through it.
+    float4 picture;
 };
 
 struct SheetVaryings {
@@ -94,7 +96,14 @@ fragment float4 sheetFragment(SheetVaryings in [[stage_in]],
         color = mix(view.darkSquare.rgb, view.lightSquare.rgb, squares);
         // The focused tile reads across its own border too, so that a seam looks the same from both sides.
         bool wraps = repeats || (inFocus && view.look.y > 0);
-        float4 ink = sheetColor(sheet, point, scale, int4(view.focus), wraps);
+        float2 shift = inFocus || repeats ? view.picture.xy : 0;
+        float4 ink = sheetColor(sheet, point + shift, scale, int4(view.focus + float4(shift, 0, 0)), wraps);
+        if (inFocus && any(view.picture.zw != 0)) {
+            // Behind clear pixels, the picture before is faint. On top of others, only what is different shows, and even less of it.
+            float4 ghost = sheetColor(sheet, point + view.picture.zw, scale, int4(view.focus + float4(view.picture.zw, 0, 0)), wraps);
+            color = mix(color, ghost.rgb + color * (1.0 - ghost.a), 0.35);
+            ink.rgb = mix(ink.rgb, ghost.rgb * ink.a, 0.18 * ghost.a);
+        }
         color = ink.rgb + color * (1.0 - ink.a);
 
         float3 line = dot(color, float3(0.3, 0.59, 0.11)) > 0.45 ? float3(0) : float3(1);

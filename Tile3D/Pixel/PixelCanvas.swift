@@ -38,6 +38,7 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
     private var isMovedByHand = false
     private var flight: Flight?
     private var link: CADisplayLink?
+    private let tileTimer = TileTimer()
 
     /// What the view was last arranged for. Anything else needs a new place.
     private struct Fitted: Equatable {
@@ -100,12 +101,15 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
         withObservationTracking {
             guard let sheet = controller.shownSheet else { return }
             arrange(sheet)
-            if let focus { brightArea = sheet.area(ofTile: focus) } else if dimming == 0 { brightArea = nil }
-            let isClean = editor.hidesTools || cornerScale != nil
+            if let focus { brightArea = sheet.workArea(ofTile: focus) } else if dimming == 0 { brightArea = nil }
+            let isClean = editor.hidesTools || cornerScale != nil, time = CACurrentMediaTime()
             renderer?.draw(SheetScene(
                 sheet: sheet, offset: offset, scale: scale, focus: brightArea, dimming: dimming, repeating: repeating,
                 barHeight: isClean ? 0 : barInsets.top, showsGrid: CanvasSettings.shared.showsGrid && !isClean,
-                showsFrame: !isClean, shownScale: cornerScale ?? 1, traits: traitCollection), in: self)
+                showsFrame: !isClean, shownScale: cornerScale ?? 1, picture: focus == nil ? ShownPicture() : controller.shownPicture(at: time),
+                traits: traitCollection), in: self)
+            let next = controller.playsPictures ? controller.focusedPicture?.tile.nextChange(after: time) : nil
+            tileTimer.wake(at: next) { [weak self] in self?.setNeedsDisplay() }
             overlay.update(for: self, sheet: sheet)
             let area = clearArea, middle = sheet.tile(at: pixel(at: CGPoint(x: area.midX, y: area.midY)))
             controller.visibleTile = PixelPoint(x: min(max(middle.x, 0), sheet.columns - 1), y: min(max(middle.y, 0), sheet.rows - 1))
@@ -130,7 +134,8 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
         // Panels in a second column push the sheet aside, as long as enough of it stays in sight.
         if let edge = controller.sidePanelEdge, edge > 460 { right = max(right, bounds.width - edge + 24) }
         // The size of the brush keeps its place even while it is not shown, so that the sheet stays where it is.
-        return bounds.inset(by: barInsets).inset(by: UIEdgeInsets(top: isNarrow ? 128 : 66, left: 132, bottom: 86, right: right))
+        let strip = controller.focusedPicture == nil ? 0 : PictureStrip.height + PictureStrip.gap
+        return bounds.inset(by: barInsets).inset(by: UIEdgeInsets(top: isNarrow ? 128 : 66, left: 132, bottom: 86 + strip, right: right))
     }
 
     /// Shows a new sheet at once and flies to a new tile.
@@ -182,7 +187,7 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
         if let cornerScale { return cornerPlace(for: wanted.marked, in: sheet, area: area, tileSize: 18 / cornerScale) }
         var target = CGRect(x: 0, y: 0, width: sheet.width, height: sheet.height)
         if let focus = wanted.focus {
-            target = sheet.area(ofTile: focus).cgRect
+            target = sheet.workArea(ofTile: focus).cgRect
             // Some of the surroundings stay visible: the neighbors to tap on, or the repeats to compare with.
             target = target.insetBy(dx: -target.width * (wanted.isRepeating ? 0.42 : 0.14), dy: -target.height * (wanted.isRepeating ? 0.42 : 0.14))
         }

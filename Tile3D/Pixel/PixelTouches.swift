@@ -218,7 +218,7 @@ extension PixelCanvasView {
     private func isElsewhere(_ point: CGPoint) -> Bool {
         guard let sheet = controller.sheet, let focus, !controller.isRepeating, !canGrabSelection(at: point) else { return false }
         let pixel = pixel(at: point)
-        return !sheet.area(ofTile: focus).contains(pixel.x, pixel.y)
+        return !sheet.workArea(ofTile: focus).contains(pixel.x, pixel.y)
     }
 
     // MARK: Taps

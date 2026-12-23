@@ -65,6 +65,7 @@ final class PixelController: CanvasController {
     var focus: PixelPoint? {
         didSet {
             if let focus, focus != lastTile { lastTile = focus }
+            if focus == nil { playsPictures = false }
             if focus != oldValue { views.forgetTile() }
         }
     }
@@ -90,6 +91,15 @@ final class PixelController: CanvasController {
     @ObservationIgnored var shownLift: Lift?
     /// The tile in the middle of the view, where pasted pictures land.
     @ObservationIgnored var visibleTile = PixelPoint(x: 0, y: 0)
+
+    // MARK: Moving tiles
+
+    /// Shows the pictures of the tile in focus one after another, until somebody draws.
+    var playsPictures = false
+    /// The picture before the one that is being drawn shines through.
+    var showsGhosts = UserDefaults.standard.object(forKey: "pixel.ghosts") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showsGhosts, forKey: "pixel.ghosts") }
+    }
 
     // MARK: Work in progress
 
@@ -155,6 +165,7 @@ final class PixelController: CanvasController {
     }
 
     func finish() {
+        playsPictures = false
         if adjustment != nil { finishAdjusting(keeping: true) }
         cancel()
         selection = nil

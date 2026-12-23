@@ -24,6 +24,6 @@ nonisolated struct SheetFit: Equatable {
     }
 
     init(_ sheet: Sheet, width: CGFloat, maxHeight: CGFloat) {
-        self.init(columns: sheet.columns, rows: sheet.rows, tileSize: sheet.tileSize, width: width, maxHeight: maxHeight)
+        self.init(columns: sheet.columns, rows: sheet.rowsToChoose, tileSize: sheet.tileSize, width: width, maxHeight: maxHeight)
     }
 }

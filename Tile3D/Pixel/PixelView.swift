@@ -70,11 +70,13 @@ private struct TileBar: View {
                 symbol: pixels.focus == nil ? "plus.magnifyingglass" : "square.grid.3x3") { pixels.toggleFocus() }
             if pixels.focus != nil {
                 BarButton(title: "Repeat Tile", symbol: "repeat", isOn: pixels.isRepeating) { pixels.isRepeating.toggle() }
-                TileMenu(pixels: pixels)
             }
+            if let area = pixels.motionArea { TileMotionButton(editor: pixels.editor, area: area, edge: .top) }
+            if pixels.focus != nil { TileMenu(pixels: pixels) }
         }
         .glassBar()
         .animation(.snappy(duration: 0.25), value: pixels.focus == nil)
+        .animation(.snappy(duration: 0.25), value: pixels.motionArea == nil)
     }
 }
 

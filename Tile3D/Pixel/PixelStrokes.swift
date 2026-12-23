@@ -37,12 +37,14 @@ extension PixelController {
     /// Where a stroke that starts at a point may draw.
     func region(from point: PixelPoint) -> PixelRegion {
         guard let sheet else { return PixelRegion(area: PixelRect(x: 0, y: 0, width: 0, height: 0)) }
-        if let focus { return PixelRegion(area: sheet.area(ofTile: focus), mask: selection, wraps: isRepeating) }
+        if let focus { return PixelRegion(area: sheet.workArea(ofTile: focus), mask: selection, wraps: isRepeating) }
         let area = staysInTile ? symmetry.widened(sheet.area(ofTile: sheet.tile(at: point))).intersection(sheet.bounds) : sheet.bounds
         return PixelRegion(area: area, mask: selection)
     }
 
     func begin(at point: PixelPoint, pressure: Float = 1) {
+        // Nobody can hit a pixel that moves, so the first touch only stops it.
+        if playsPictures { return playsPictures = false }
         let tool = drawingTool
         // Colors that are being adjusted have to be kept or dropped first.
         guard adjustment == nil, let image = layer?.image, let sheet else { return }
@@ -185,6 +187,6 @@ extension PixelController {
     var editedArea: PixelMask? {
         guard let sheet else { return nil }
         if let selection { return selection.intersection(sheet.bounds) }
-        return PixelMask(paintsOnModel ? sheet.bounds : focus.map(sheet.area(ofTile:)) ?? sheet.bounds)
+        return PixelMask(paintsOnModel ? sheet.bounds : focus.map(sheet.workArea(ofTile:)) ?? sheet.bounds)
     }
 }

@@ -356,3 +356,565 @@ struct MovingSheetTests {
         #expect(tile.motion == nil && tile.way == nil && tile.rate == 24 && tile.frames.count == 2)
     }
 }
+
+/// Moving tiles on the canvas.
+@MainActor
+struct MovingCanvasTests {
+    /// Looks straight down at one tile that has two pictures.
+    private func frame(_ first: PixelImage, _ second: PixelImage) -> SceneFrame {
+        var sheet = Sheet(name: "", width: 64, height: 16, tileSize: 16)
+        sheet.layers[0].image.stamp(first, x: 0, y: 0)
+        sheet.layers[0].image.stamp(second, x: 32, y: 0)
+        var project = Project(layers: [ModelLayer(name: "")], sheets: [sheet], palette: [])
+        project.layers[0].mesh.setFace([SIMD3(-1, 1, 1), SIMD3(1, 1, 1), SIMD3(1, 1, -1), SIMD3(-1, 1, -1)], uv: Waterside.uv(PixelRect(x: 0, y: 0, width: 16, height: 16)), sheet: sheet.id)
+        project.play([PixelRect(x: 0, y: 0, width: 16, height: 16), PixelRect(x: 32, y: 0, width: 16, height: 16)], onSheet: 0)
+        var frame = Look.frame(project, OrbitCamera(target: SIMD3(0, 1, 0), yaw: 0, pitch: .pi / 2 - 0.001, distance: 6))
+        frame.isLit = false
+        return frame
+    }
+
+    private func color(_ frame: SceneFrame, _ x: Float = 0, _ z: Float = 0) throws -> RGBA {
+        let picture = try #require(Renderer.pictures?.picture(of: frame, width: 300, height: 300))
+        let place = try #require(frame.camera.project(SIMD3(x, 1, z), in: CGSize(width: 300, height: 300)))
+        return picture[Int(place.x), Int(place.y)]
+    }
+
+    private let red = RGBA(r: 220, g: 30, b: 30, a: 255), blue = RGBA(r: 30, g: 60, b: 220, a: 255)
+    private func plain(_ color: RGBA) -> PixelImage { PixelImage(width: 16, height: 16, fill: color) }
+
+    @Test func theModelShowsEveryPicture() throws {
+        var frame = frame(plain(red), plain(blue))
+        let sheet = frame.project.sheets[0].id
+        #expect(try color(frame) == red)
+        frame.pictures[sheet] = [1]
+        #expect(try color(frame) == blue && color(frame, 0.95, 0.95) == blue)
+        frame.pictures[sheet] = [0]
+        #expect(try color(frame) == red)
+        // Pictures that are not there any more show the first one.
+        frame.pictures[sheet] = [7]
+        #expect(try color(frame) == red)
+        frame.project.sheets[0].moving = []
+        frame.pictures[sheet] = [1]
+        #expect(try color(frame) == red)
+        // The same tile begins to move, although neither the model nor the picture changes.
+        frame.project.play([PixelRect(x: 0, y: 0, width: 16, height: 16), PixelRect(x: 48, y: 0, width: 16, height: 16), PixelRect(x: 32, y: 0, width: 16, height: 16)], onSheet: 0)
+        frame.pictures[sheet] = [2]
+        #expect(try color(frame) == blue)
+    }
+
+    /// One picture is solid, one has a hole and one lets light through. Every one of them is drawn the right way.
+    @Test func holesAndGlassMoveToo() throws {
+        var hole = plain(red), glass = plain(red)
+        hole.clear(PixelRect(x: 4, y: 4, width: 8, height: 8))
+        glass.clear(PixelRect(x: 4, y: 4, width: 8, height: 8))
+        for y in 4..<12 { for x in 4..<12 { glass[x, y] = RGBA(r: 30, g: 60, b: 220, a: 128) } }
+        for (first, second, alpha) in [(plain(red), hole, UInt8(0)), (plain(red), glass, 128)] {
+            var frame = frame(first, second)
+            let sheet = frame.project.sheets[0].id
+            #expect(try color(frame) == red)
+            frame.pictures[sheet] = [1]
+            #expect(try abs(Int(color(frame).a) - Int(alpha)) < 3)
+            #expect(try color(frame, 0.9, 0.9) == red)
+            frame.pictures[sheet] = [0]
+            #expect(try color(frame) == red)
+        }
+    }
+
+    /// A shadow gets a hole at the same time as the tile that casts it.
+    @Test func shadowsFollowThePictures() throws {
+        var frame = frame(plain(red), PixelImage(width: 16, height: 16))
+        frame.isLit = true
+        frame.camera.distance = 12
+        let sheet = frame.project.sheets[0].id, sun = frame.light.direction, below = -SIMD3(sun.x, 0, sun.z) / sun.y
+        func shadow() throws -> UInt8 {
+            let picture = try #require(Renderer.pictures?.picture(of: frame, width: 300, height: 300))
+            let place = try #require(frame.camera.project(below * 1 + SIMD3(0.75 * (below.x < 0 ? -1 : 1), 0, 0), in: CGSize(width: 300, height: 300)))
+            return picture[Int(place.x), Int(place.y)].a
+        }
+        #expect(try shadow() > 60)
+        frame.pictures[sheet] = [1]
+        #expect(try shadow() < 10)
+        frame.pictures[sheet] = [0]
+        #expect(try shadow() > 60)
+    }
+
+    /// The canvas sleeps until the next picture of a tile that it shows, and not one image longer or shorter.
+    @Test func theClockKnowsTheNextPicture() {
+        let tile = MovingTile(width: 16, height: 16, frames: (0..<4).map { PixelPoint(x: $0 * 16, y: 0) }, rate: 7)
+        var time = 1234.5, changes = 0
+        while time < 1236.5 {
+            let next = tile.nextChange(after: time)
+            #expect(next > time && next - time < 1 / 7 + 1e-9)
+            #expect(tile.frame(at: next + 1e-6) == (tile.frame(at: time) + 1) % 4 && tile.frame(at: (time + next) / 2) == tile.frame(at: time + 1e-7))
+            (time, changes) = (next + 1e-7, changes + 1)
+        }
+        #expect(changes == 14 || changes == 15)
+    }
+
+    @Test func onlyTilesInSightAreWaitedFor() throws {
+        var project = Waterside.project()
+        project.animate(Waterside.water, onSheet: 0, with: .flow)
+        project.animate(Waterside.fire, onSheet: 0, with: .flicker)
+        // Nothing in the scene shows this one.
+        project.animate(PixelRect(x: 80, y: 208, width: 16, height: 16), onSheet: 0, with: .flicker)
+        let renderer = try #require(Renderer.pictures)
+        _ = renderer.picture(of: Look.frame(project, Look.camera(project)), width: 64, height: 64)
+        #expect(Set(renderer.movingTiles.map(\.area)) == [Waterside.water, Waterside.fire])
+        #expect(ShownTiles(project).shown.map(\.area) == [Waterside.water, Waterside.fire])
+        project.layers[0].isVisible = false
+        _ = renderer.picture(of: Look.frame(project, OrbitCamera()), width: 64, height: 64)
+        #expect(renderer.movingTiles.isEmpty && ShownTiles(project).isEmpty)
+    }
+
+    /// Whatever moves is drawn as sharp as everything else, and nothing starts over because of it.
+    @Test func onlyThePictureOfATileChanges() throws {
+        var project = Waterside.project()
+        project.animate(Waterside.water, onSheet: 0, with: .flow)
+        var frame = Look.frame(project, Look.camera(project, pitch: 0.8))
+        let first = try Look.canvas(frame, width: 400, height: 300)
+        frame.pictures[project.sheets[0].id] = [3]
+        let next = try Look.canvas(frame, width: 400, height: 300)
+        frame.pictures[project.sheets[0].id] = [0]
+        #expect(try Look.canvas(frame, width: 400, height: 300).pixels == first.pixels)
+        let share = Double(zip(first.pixels, next.pixels).count { $0 != $1 }) / Double(first.pixels.count)
+        #expect(share > 0.005 && share < 0.2)
+    }
+
+    @Test func tilesRestWhileSomebodyPaintsOnThem() {
+        let editor = Editor(document: ProjectDocument(project: Waterside.project())), settings = CanvasSettings.shared, before = settings.movesTiles
+        defer { settings.movesTiles = before }
+        settings.movesTiles = true
+        editor.change { $0.animate(Waterside.water, onSheet: 0, with: .flow) }
+        func pictures() -> [UUID: [Int]] { editor.sceneFrame(camera: editor.camera, colors: Look.colors(), size: CGSize(width: 800, height: 600), isPreview: false).pictures }
+        for mode in [EditorMode.model, .pixel, .rig, .animate, .export] {
+            editor.mode = mode
+            #expect(editor.movesTiles && pictures().count == 1, "\(mode)")
+        }
+        editor.mode = .pixel
+        editor.pixels.paintsOnModel = true
+        #expect(editor.movesTiles)
+        editor.pixels.tool = .pencil
+        #expect(!editor.movesTiles && pictures().isEmpty)
+        editor.mode = .model
+        settings.movesTiles = false
+        #expect(!editor.movesTiles && pictures().isEmpty)
+    }
+}
+
+/// Moving tiles in files, videos and sprites.
+@MainActor
+struct MovingExportTests {
+    private func json(_ data: Data) throws -> (document: [String: Any], binary: Data) {
+        func number(at offset: Int) -> Int { data.withUnsafeBytes { Int($0.loadUnaligned(fromByteOffset: offset, as: UInt32.self)) } }
+        let length = number(at: 12), document = try JSONSerialization.jsonObject(with: data[20..<20 + length])
+        return (try #require(document as? [String: Any]), Data(data[(28 + length)...]))
+    }
+
+    private func floats(_ accessor: Int, _ file: (document: [String: Any], binary: Data)) throws -> [Float] {
+        let accessors = try #require(file.document["accessors"] as? [[String: Any]]), views = try #require(file.document["bufferViews"] as? [[String: Any]])
+        let view = views[try #require(accessors[accessor]["bufferView"] as? Int)]
+        let start = view["byteOffset"] as? Int ?? 0, length = try #require(view["byteLength"] as? Int)
+        return file.binary.withUnsafeBytes { bytes in (0..<length / 4).map { bytes.loadUnaligned(fromByteOffset: start + $0 * 4, as: Float.self) } }
+    }
+
+    @Test func everyMovingTileGetsAnAnimation() throws {
+        var project = Waterside.project()
+        project.animate(Waterside.water, onSheet: 0, with: .flow, rate: 4)
+        project.animate(Waterside.fire, onSheet: 0, with: .flicker)
+        let sheet = project.sheets[0], tile = sheet.moving[0]
+        let file = try json(GLBExporter.data(for: project, name: "Pond", options: ExportOptions()))
+        #expect(file.document["extensionsUsed"] as? [String] == ["KHR_texture_transform", "KHR_animation_pointer"])
+        let materials = try #require(file.document["materials"] as? [[String: Any]])
+        #expect(materials.map { $0["name"] as? String } == ["Tiles Motion", "Tiles", "Tiles Motion 2"] || materials.count == 3)
+        let animations = try #require(file.document["animations"] as? [[String: Any]])
+        #expect(animations.compactMap { $0["name"] as? String } == ["Tiles", "Tiles 2"])
+        for animation in animations {
+            #expect((animation["extras"] as? [String: Any])?["loop"] as? Bool == true)
+            let channel = try #require((animation["channels"] as? [[String: Any]])?.first), sampler = try #require((animation["samplers"] as? [[String: Any]])?.first)
+            let target = try #require(channel["target"] as? [String: Any])
+            #expect(target["node"] == nil && target["path"] as? String == "pointer" && sampler["interpolation"] as? String == "STEP")
+            let pointer = try #require(((target["extensions"] as? [String: Any])?["KHR_animation_pointer"] as? [String: Any])?["pointer"] as? String)
+            // The place that the animation points to is there, and starts with the first picture.
+            var place: Any = file.document
+            for part in pointer.split(separator: "/") {
+                if let index = Int(part) { place = try #require(place as? [Any])[index] } else { place = try #require((place as? [String: Any])?[String(part)]) }
+            }
+            #expect(place as? [Double] == [0, 0])
+        }
+        // The water shows picture after picture, each for a quarter of a second, and ends where it began.
+        let water = try #require(animations.first { animation in
+            let sampler = (animation["samplers"] as! [[String: Any]])[0]
+            return (try? floats(sampler["input"] as! Int, file))?.last == 2
+        })
+        let sampler = try #require((water["samplers"] as? [[String: Any]])?.first)
+        #expect(try floats(#require(sampler["input"] as? Int), file) == (0...8).map { Float($0) / 4 })
+        let offsets = try floats(#require(sampler["output"] as? Int), file)
+        for step in 0...8 {
+            let place = tile.frames[step % 8]
+            #expect(abs(offsets[step * 2] * Float(sheet.width) - Float(place.x - 48)) < 1e-3 && abs(offsets[step * 2 + 1] * Float(sheet.height) - Float(place.y)) < 1e-3)
+        }
+    }
+
+    @Test func plainModelsStayPlain() throws {
+        let project = Waterside.project()
+        let before = try GLBExporter.data(for: project, name: "Pond", options: ExportOptions()), text = String(decoding: before, as: UTF8.self)
+        #expect(!text.contains("KHR_") && !text.contains("animations"))
+        // Something that moves on the sheet, but not on the model, changes nothing but the picture.
+        var other = project
+        other.play([PixelRect(x: 0, y: 192, width: 16, height: 16), PixelRect(x: 16, y: 192, width: 16, height: 16)], onSheet: 0)
+        other.layers[0].mesh.removeFaces(Set(other.layers[0].mesh.faces.indices.filter { other.layers[0].mesh.faces[$0].uvBounds.min == SIMD2(0, 192) }))
+        #expect(try !String(decoding: GLBExporter.data(for: other, name: "Pond", options: ExportOptions()), as: UTF8.self).contains("KHR_"))
+        // Without animations, all pictures are there, and the first one shows.
+        var moving = project, options = ExportOptions()
+        moving.animate(Waterside.water, onSheet: 0, with: .flow)
+        options.includesAnimations = false
+        #expect(try !String(decoding: GLBExporter.data(for: moving, name: "Pond", options: options), as: UTF8.self).contains("KHR_"))
+    }
+
+    /// A fire whose first picture is solid and whose second one has holes needs a material that can show both.
+    @Test func materialsSuitAllPictures() throws {
+        var sheet = Sheet(name: "Light", width: 48, height: 16, tileSize: 16)
+        for (index, color) in [RGBA.white, .clear, RGBA(r: 255, g: 255, b: 255, a: 100)].enumerated() { sheet.layers[0].image.stamp(PixelImage(width: 16, height: 16, fill: color), x: index * 16, y: 0) }
+        for (second, mode) in [(1, "MASK"), (2, "BLEND")] {
+            var project = Project(layers: [ModelLayer(name: "Lamp")], sheets: [sheet], palette: [])
+            project.layers[0].mesh.setFace([.zero, .right, .right + .up, .up], uv: Waterside.uv(PixelRect(x: 0, y: 0, width: 16, height: 16)), sheet: sheet.id)
+            project.play([0, second].map { PixelRect(x: $0 * 16, y: 0, width: 16, height: 16) }, onSheet: 0)
+            let file = try json(GLBExporter.data(for: project, name: "Lamp", options: ExportOptions()))
+            #expect((file.document["materials"] as? [[String: Any]])?.compactMap { $0["alphaMode"] as? String } == [mode])
+        }
+    }
+
+    // MARK: Pictures
+
+    private func plan(_ kind: ExportKind, _ change: (inout Project) -> Void = { _ in }) -> RenderPlan {
+        var project = Waterside.project()
+        project.animate(Waterside.water, onSheet: 0, with: .flow)
+        project.animate(Waterside.fire, onSheet: 0, with: .flicker)
+        project.animate(Waterside.grass, onSheet: 0, with: .sway)
+        change(&project)
+        var plan = RenderPlan(kind: kind, settings: RenderSettings(), leader: project.activeObjectID, tiles: ShownTiles(project))
+        for clip in project.clips { plan.clips[project.activeObjectID] = clip }
+        return plan
+    }
+
+    /// Checks that everything is back at its start at the end, having gone on at an even pace.
+    private func expectLoop(_ plan: RenderPlan, stepsPerRow count: Int, tolerance: Double, sourceLocation: SourceLocation = #_sourceLocation) {
+        for (sheet, pictures) in plan.shot(0).pictures {
+            #expect(pictures.allSatisfy { $0 == 0 }, sourceLocation: sourceLocation)
+            for (index, tile) in plan.tiles.shown.enumerated() {
+                let shown = (0..<count).map { plan.shot($0).pictures[sheet]![index] }
+                let changes = zip(shown, shown.dropFirst() + [shown[0]]).count { $0 != $1 }
+                let steps = zip(shown, shown.dropFirst() + [shown[0]]).map { ($1 - $0 + tile.count) % tile.count }
+                #expect(steps.reduce(0, +) % tile.count == 0 && steps.max()! <= max(Int((tile.rate / plan.framesPerSecond).rounded(.up)) + 1, 1), sourceLocation: sourceLocation)
+                let length = Double(count) / plan.framesPerSecond, rate = Double(steps.reduce(0, +)) / length
+                #expect(changes > 0 && abs(rate / tile.rate - 1) < tolerance, "\(tile.motion!.rawValue) runs at \(rate) instead of \(tile.rate)", sourceLocation: sourceLocation)
+            }
+        }
+    }
+
+    @Test func videosRepeatWithoutASeam() {
+        var plan = plan(.video)
+        #expect(plan.isMoving && !plan.isTurning && plan.shot(5).turn == 0)
+        #expect(Double(plan.count) / 30 >= 3 && Double(plan.count) / 30 <= 10)
+        expectLoop(plan, stepsPerRow: plan.count, tolerance: 0.13)
+        plan.settings.videoFormat = .gif
+        #expect(Double(plan.count) / 25 < 6)
+        expectLoop(plan, stepsPerRow: plan.count, tolerance: 0.2)
+        // Around the model, it takes as long as somebody chose.
+        plan.settings.videoFormat = .mp4
+        plan.turnsClip = true
+        plan.settings.turnSeconds = 6
+        #expect(plan.count == 180 && plan.isTurning && abs(plan.shot(90).turn - .pi) < 1e-4)
+        expectLoop(plan, stepsPerRow: plan.count, tolerance: 0.13)
+    }
+
+    @Test func tilesKeepUpWithAClip() {
+        let plan = plan(.video) { project in
+            var clip = Clip(name: "Turn", frameCount: 30, framesPerSecond: 12)
+            clip.setPose(Pose(translation: SIMD3(0, 1, 0)), of: .layer(project.layers[0].id), at: 10)
+            project.clips = [clip]
+        }
+        let seconds = Double(plan.count) / plan.framesPerSecond
+        #expect(plan.clip != nil && abs((seconds / 2.5).rounded() * 2.5 - seconds) < 0.05)
+        #expect(plan.shot(plan.count).frames == plan.shot(0).frames)
+        expectLoop(plan, stepsPerRow: plan.count, tolerance: 0.13)
+    }
+
+    @Test func spritesShowTheMotion() {
+        let plan = plan(.sprites)
+        #expect(plan.spriteFrames == 8 && plan.spriteGrid == (8, 8) && plan.count == 64)
+        let row = (0..<8).map { plan.shot($0).pictures.values.first! }
+        #expect(Set(row.map(\.description)).count == 8 && row[0].allSatisfy { $0 == 0 })
+        // Every direction shows the same moments.
+        #expect((0..<8).allSatisfy { plan.shot(24 + $0).pictures.values.first! == row[$0] && abs(plan.shot(24 + $0).turn - 3 / 8 * 2 * .pi) < 1e-5 })
+        // A still picture shows everything the way it was painted.
+        #expect(self.plan(.picture).shot(0).pictures.isEmpty)
+        #expect(!RenderPlan(kind: .sprites, settings: RenderSettings()).isMoving && RenderPlan(kind: .sprites, settings: RenderSettings()).spriteFrames == 1)
+    }
+
+    /// Water in a video looks the way it does on the canvas.
+    @Test func picturesOfAPlanMove() throws {
+        var project = Waterside.project()
+        project.animate(Waterside.water, onSheet: 0, with: .flow)
+        let plan = RenderPlan(kind: .video, settings: RenderSettings(), leader: project.activeObjectID, tiles: ShownTiles(project))
+        func picture(_ index: Int) throws -> [RGBA] {
+            var frame = Look.frame(project, Look.camera(project, pitch: 0.8))
+            plan.apply(plan.shot(index), to: &frame)
+            return try #require(Renderer.pictures?.picture(of: frame, width: 160, height: 120)).pixels
+        }
+        #expect(try picture(0) == picture(plan.count) && picture(0) != picture(plan.count / 2 + 2))
+    }
+}
+
+/// The gallery and the strip of pictures.
+@MainActor
+struct MovingEditorTests {
+    /// Controllers do not keep their editor alive.
+    private static var editors: [Editor] = []
+
+    private func editor() -> Editor {
+        let editor = Editor(document: ProjectDocument(project: Waterside.project()))
+        Self.editors.append(editor)
+        return editor
+    }
+
+    private func moving(_ editor: Editor) -> [MovingTile] { editor.project.sheets[0].moving }
+
+    @Test func tryingSeveralMotionsIsOneStep() throws {
+        let editor = editor(), before = editor.project.sheets[0].composite.pixels
+        editor.inOneStep {
+            let trial = TileMotionTrial(editor, area: Waterside.water)!
+            for motion in TileMotion.allCases {
+                trial.choose(.ready(motion))
+                #expect(moving(editor).count == 1 && moving(editor)[0].motion == motion && trial.choice == .ready(motion))
+            }
+            trial.choose(.ready(.flow))
+            trial.flow = .down
+            trial.speed = 0.5
+            trial.finish()
+        }
+        #expect(moving(editor)[0].way == .down && moving(editor)[0].rate == 4 && editor.project.sheets[0].height == 512 + 16)
+        editor.undo()
+        #expect(moving(editor).isEmpty && editor.project.sheets[0].composite.pixels == before)
+        editor.redo()
+        #expect(moving(editor)[0].way == .down)
+    }
+
+    @Test func whoeverEndsWhereTheyBeganHasChangedNothing() {
+        let editor = editor(), count = editor.changeCount
+        editor.inOneStep {
+            let trial = TileMotionTrial(editor, area: Waterside.water)!
+            trial.choose(.ready(.flow))
+            trial.choose(.none)
+            trial.finish()
+        }
+        #expect(editor.changeCount == count && moving(editor).isEmpty)
+        // Looking is no change either.
+        let trial = TileMotionTrial(editor, area: Waterside.water)!
+        trial.finish()
+        #expect(editor.changeCount == count)
+    }
+
+    @Test func theGalleryKnowsWhatATileDoes() throws {
+        let editor = editor()
+        editor.change { $0.animate(Waterside.water, onSheet: 0, with: .flow, way: .up, rate: 16) }
+        var trial = try #require(TileMotionTrial(editor, area: Waterside.water))
+        #expect(trial.choice == .ready(.flow) && trial.flow == .up && trial.speed == 2 && trial.own == nil && trial.row.isEmpty)
+        // Any of its pictures stands for the tile.
+        trial = try #require(TileMotionTrial(editor, area: moving(editor)[0].area(of: 4)))
+        #expect(trial.area == Waterside.water && trial.choice == .ready(.flow))
+        // Every motion begins at its own speed, and comes back with the one that was chosen for it.
+        trial.choose(.ready(.ripple))
+        #expect(trial.speed == 1)
+        trial.speed = 1.5
+        trial.choose(.ready(.flow))
+        #expect(trial.speed == 2 && trial.flow == .up)
+        trial.choose(.ready(.ripple))
+        #expect(trial.speed == 1.5)
+        trial.finish()
+    }
+
+    @Test func tilesInARowTakeTurns() throws {
+        let editor = editor(), row = PixelRect(x: 0, y: 384, width: 48, height: 16)
+        editor.modeling.brush.area = PixelRect(x: 0, y: 24, width: 3, height: 1)
+        let trial = try #require(TileMotionTrial(editor, area: row))
+        #expect(trial.row.count == 3 && trial.choice == .none)
+        trial.choose(.turns)
+        #expect(trial.choice == .turns && moving(editor)[0].frames == [0, 16, 32].map { PixelPoint(x: $0, y: 384) } && moving(editor)[0].added.isEmpty)
+        trial.swings = true
+        trial.finish()
+        // The first one stands for all of them now.
+        #expect(editor.modeling.brush.area == PixelRect(x: 0, y: 24, width: 1, height: 1) && moving(editor)[0].swings && editor.project.sheets[0].height == 512)
+        let again = try #require(TileMotionTrial(editor, area: PixelRect(x: 0, y: 384, width: 16, height: 16)))
+        #expect(again.choice == .own && again.own != nil)
+        again.choose(.none)
+        again.finish()
+        #expect(moving(editor).isEmpty && editor.project.sheets[0].composite.pixels == Sheet.tileSet.composite.pixels)
+    }
+
+    @Test func onlyRowsAreOfferedAsPictures() {
+        let sheet = Sheet.tileSet
+        func count(_ column: Int, _ row: Int, _ width: Int, _ height: Int) -> Int { sheet.row(in: PixelRect(x: column * 16, y: row * 16, width: width * 16, height: height * 16)).count }
+        #expect(count(3, 0, 1, 1) == 0 && count(0, 3, 3, 3) == 0 && count(0, 24, 3, 1) == 3 && count(0, 16, 4, 2) == 4)
+        // Top, side and bottom of a block are no pictures of one thing, but a long strip is.
+        #expect(count(0, 0, 1, 3) == 0 && count(3, 3, 1, 5) == 5)
+    }
+
+    @Test func drawnPicturesComeBackInTheGallery() throws {
+        let editor = editor()
+        var trial = try #require(TileMotionTrial(editor, area: Waterside.water))
+        trial.draw()
+        #expect(editor.mode == .pixel && moving(editor)[0].frames.count == 2 && moving(editor)[0].motion == nil)
+        // The new picture is the one to draw on.
+        #expect(editor.pixels.focusedPicture?.frame == 1)
+        let own = moving(editor)
+        trial = try #require(TileMotionTrial(editor, area: Waterside.water))
+        #expect(trial.choice == .own)
+        trial.choose(.ready(.ripple))
+        trial.choose(.own)
+        #expect(moving(editor) == own)
+        trial.finish()
+    }
+
+    @Test func tilesInTheBrushStandForTheirPictures() {
+        var project = Waterside.project()
+        project.animate(Waterside.water, onSheet: 0, with: .flow)
+        let sheet = project.sheets[0]
+        #expect(sheet.rows == 33 && sheet.rowsToChoose == 32)
+        #expect(sheet.tile(chosenBy: PixelRect(x: 4, y: 32, width: 1, height: 1)) == PixelRect(x: 3, y: 0, width: 1, height: 1))
+        #expect(sheet.tile(chosenBy: PixelRect(x: 4, y: 0, width: 1, height: 1)) == PixelRect(x: 4, y: 0, width: 1, height: 1))
+        // Whoever draws something else down there can choose it.
+        project.sheets[0].layers[0].image[127, 520] = .black
+        #expect(project.sheets[0].rowsToChoose == 33)
+    }
+
+    // MARK: Drawing
+
+    /// The fire in focus, with a pencil in the hand.
+    private func drawing() -> Editor {
+        let editor = editor()
+        editor.mode = .pixel
+        editor.inOneStep { editor.change { $0.animate(Waterside.fire, onSheet: 0, with: .flicker) } }
+        editor.pixels.focus(on: PixelPoint(x: 7, y: 21))
+        (editor.pixels.tool, editor.pixels.color) = (.pencil, RGBA(r: 1, g: 2, b: 3, a: 255))
+        return editor
+    }
+
+    private func dot(_ editor: Editor, at point: PixelPoint) {
+        editor.inOneStep {
+            editor.pixels.begin(at: point)
+            editor.pixels.end()
+        }
+    }
+
+    @Test func aStrokeOnTheTileReachesAllPictures() {
+        let editor = drawing(), color = editor.pixels.color
+        dot(editor, at: PixelPoint(x: Waterside.fire.x + 8, y: Waterside.fire.maxY - 1))
+        let sheet = editor.project.sheets[0]
+        #expect(sheet.moving[0].motion == .flicker && sheet.moving[0].frames.allSatisfy { sheet.composite[$0.x + 8, $0.y + 15] == color })
+        editor.undo()
+        #expect(editor.project.sheets[0].composite.pixels.allSatisfy { $0 != color } && moving(editor)[0].motion == .flicker)
+    }
+
+    @Test func aStrokeOnAPictureStaysThere() {
+        let editor = drawing(), color = editor.pixels.color
+        editor.pixels.show(picture: 3)
+        let place = moving(editor)[0].frames[3]
+        #expect(editor.pixels.focusedPicture?.frame == 3)
+        dot(editor, at: PixelPoint(x: place.x + 8, y: place.y + 8))
+        #expect(moving(editor)[0].motion == nil && editor.project.sheets[0].composite.pixels.count { $0 == color } == 1)
+    }
+
+    @Test func theStripChangesPicturesInSteps() {
+        let editor = drawing(), pixels = editor.pixels!
+        editor.inOneStep { pixels.duplicatePicture(0) }
+        #expect(moving(editor)[0].frames.count == 9 && pixels.focusedPicture?.frame == 1 && moving(editor)[0].motion == nil)
+        editor.inOneStep { pixels.movePicture(1, to: 5) }
+        #expect(pixels.focusedPicture?.frame == 5)
+        editor.inOneStep { pixels.deletePicture(5) }
+        #expect(moving(editor)[0].frames.count == 8 && pixels.focusedPicture?.frame == 5)
+        editor.inOneStep { pixels.deletePicture(0) }
+        #expect(pixels.focusedPicture?.frame == 4 && moving(editor)[0].area == Waterside.fire)
+        for _ in 0..<4 { editor.undo() }
+        #expect(moving(editor)[0].motion == .flicker && moving(editor)[0].frames.count == 8)
+        // Taking them away one after the other ends with a tile that stands still.
+        for _ in 0..<7 { editor.inOneStep { pixels.deletePicture(1) } }
+        #expect(moving(editor).isEmpty && pixels.focusedPicture == nil && pixels.focus == PixelPoint(x: 7, y: 21) && editor.project.sheets[0].height == 512)
+    }
+
+    @Test func theFirstTouchStopsThePictures() {
+        let editor = drawing(), pixels = editor.pixels!, before = editor.project.sheets[0].composite.pixels
+        pixels.playsPictures = true
+        #expect((0..<20).contains { pixels.shownPicture(at: Double($0) / 10).shift != PixelPoint(x: 0, y: 0) })
+        #expect(pixels.shownPicture(at: 0).ghost == PixelPoint(x: 0, y: 0))
+        dot(editor, at: PixelPoint(x: Waterside.fire.x + 8, y: Waterside.fire.y + 8))
+        #expect(!pixels.playsPictures && editor.project.sheets[0].composite.pixels == before)
+        // While somebody draws, the picture before shines through. Before the first one comes the last one.
+        let tile = moving(editor)[0], ghosts = pixels.showsGhosts
+        defer { pixels.showsGhosts = ghosts }
+        pixels.showsGhosts = true
+        #expect(pixels.shownPicture(at: 3).ghost == PixelPoint(x: tile.frames[7].x - tile.frames[0].x, y: tile.frames[7].y - tile.frames[0].y))
+        pixels.showsGhosts = false
+        #expect(pixels.shownPicture(at: 3).ghost == PixelPoint(x: 0, y: 0))
+        pixels.playsPictures = true
+        pixels.leaveFocus()
+        #expect(!pixels.playsPictures)
+    }
+
+    @Test func largerPicturesAreInFocusAsAWhole() {
+        let editor = editor(), pixels = editor.pixels!, banner = PixelRect(x: 16, y: 320, width: 16, height: 32)
+        editor.mode = .pixel
+        editor.change { $0.animate(banner, onSheet: 0, with: .sway) }
+        pixels.focus(on: PixelPoint(x: 1, y: 21))
+        #expect(pixels.region(from: PixelPoint(x: 20, y: 330)).area == banner && pixels.motionArea == banner)
+        pixels.step(x: 0, y: 1)
+        #expect(pixels.focus == PixelPoint(x: 1, y: 22))
+        pixels.step(x: 0, y: -1)
+        #expect(pixels.focus == PixelPoint(x: 1, y: 21) && pixels.region(from: PixelPoint(x: 20, y: 330)).area == banner)
+        // The mirror goes through the middle of the picture.
+        pixels.sheetMirror.isOn = true
+        pixels.sheetMirror.axes = [1]
+        #expect(pixels.symmetry.copies(of: PixelPoint(x: 20, y: 320)) == [PixelPoint(x: 20, y: 320), PixelPoint(x: 20, y: 351)])
+        #expect(pixels.mirrorLine(1)?.place == 320 + 352)
+    }
+
+    @Test func selectedTilesCanMove() {
+        let editor = editor(), pixels = editor.pixels!
+        editor.mode = .pixel
+        #expect(pixels.motionArea == nil)
+        pixels.lastTile = PixelPoint(x: 3, y: 0)
+        #expect(pixels.motionArea == Waterside.water)
+        // A finger does not have to be exact.
+        pixels.selection = PixelMask(PixelRect(x: 2, y: 383, width: 44, height: 18))
+        #expect(pixels.motionArea == PixelRect(x: 0, y: 384, width: 48, height: 16))
+        pixels.selection = PixelMask(PixelRect(x: 7, y: 383, width: 44, height: 18))
+        #expect(pixels.motionArea == Waterside.water)
+    }
+
+    // MARK: Painting on the model
+
+    /// Pictures that somebody drew all get what is painted on the model.
+    @Test func paintingOnTheModelReachesEveryPicture() throws {
+        var project = Waterside.project()
+        project.addPictures(to: Waterside.water, onSheet: 0)
+        let face = try #require(project.layers[0].mesh.faces.firstIndex { $0.uvBounds.min == SIMD2(48, 0) && $0.uvBounds.max == SIMD2(64, 16) })
+        let id = FaceID(layer: project.layers[0].id, face: face), sheet = project.sheets[0], color = RGBA(r: 1, g: 2, b: 3, a: 255)
+        var stroke = SurfaceStroke(project, ink: Ink(effect: .color(color)), pixelLayers: [sheet.id: sheet.layers[0].id])
+        stroke.paint(FacePixels(faces: [id], points: [id: [PixelPoint(x: 50, y: 4)]]))
+        let second = sheet.moving[0].frames[1]
+        #expect(stroke.project.sheets[0].composite[50, 4] == color && stroke.project.sheets[0].composite[second.x + 2, second.y + 4] == color)
+        // A tile of its own brings pictures of its own, and nothing else changes.
+        let unique = stroke.withUniqueTiles()
+        #expect(unique.sheets[0].moving.count == 2 && unique.sheets[0].composite[50, 4] != color)
+        let copy = unique.sheets[0].moving[1], picture = unique.sheets[0].composite
+        #expect(copy.frames.allSatisfy { picture[$0.x + 2, $0.y + 4] == color } && unique.layers[0].mesh.faces[face].uvBounds.min == SIMD2(Float(copy.area.x), Float(copy.area.y)))
+        // Ready made pictures follow later, when the stroke has ended.
+        project.animate(Waterside.water, onSheet: 0, with: .flow)
+        var other = SurfaceStroke(project, ink: Ink(effect: .color(color)), pixelLayers: [sheet.id: sheet.layers[0].id])
+        other.paint(FacePixels(faces: [id], points: [id: [PixelPoint(x: 50, y: 4)]]))
+        #expect(other.project.sheets[0].composite.pixels.count { $0 == color } == 1)
+        var next = other.project
+        next.updatePictures(since: project)
+        #expect(next.sheets[0].composite.pixels.count { $0 == color } == 8)
+    }
+}

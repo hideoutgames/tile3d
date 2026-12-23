@@ -20,14 +20,18 @@ extension PixelController {
         selection = nil
     }
 
-    func canStep(x: Int, y: Int) -> Bool {
-        guard let sheet, let focus else { return false }
-        return sheet.contains(tile: PixelPoint(x: focus.x + x, y: focus.y + y))
+    /// The tile next to everything that is in focus.
+    private func neighbor(x: Int, y: Int) -> PixelPoint? {
+        guard let sheet, let focus else { return nil }
+        let tiles = sheet.tiles(touching: sheet.workArea(ofTile: focus))
+        let next = PixelPoint(x: x == 0 ? focus.x : x < 0 ? tiles.x - 1 : tiles.maxX, y: y == 0 ? focus.y : y < 0 ? tiles.y - 1 : tiles.maxY)
+        return sheet.contains(tile: next) ? next : nil
     }
 
+    func canStep(x: Int, y: Int) -> Bool { neighbor(x: x, y: y) != nil }
+
     func step(x: Int, y: Int) {
-        guard let focus, canStep(x: x, y: y) else { return }
-        self.focus(on: PixelPoint(x: focus.x + x, y: focus.y + y))
+        if let next = neighbor(x: x, y: y) { focus(on: next) }
     }
 
     // MARK: Whole tile

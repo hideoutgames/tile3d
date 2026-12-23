@@ -17,6 +17,8 @@ struct SheetScene {
     var showsFrame = true
     /// How much smaller than it is the view looks on screen.
     var shownScale: CGFloat = 1
+    /// What a moving tile in focus shows.
+    var picture = ShownPicture()
     var traits: UITraitCollection
 }
 
@@ -30,6 +32,7 @@ private nonisolated struct SheetUniforms {
     var lightSquare: SIMD4<Float>
     var darkSquare: SIMD4<Float>
     var frame: SIMD4<Float>
+    var picture: SIMD4<Float>
 }
 
 /// Draws a sheet with its grid. A stroke only sends the pixels that it changed to the graphics chip.
@@ -79,7 +82,8 @@ final class SheetRenderer {
             focus: focus, look: SIMD4(Float(scene.dimming), Float(scene.repeating), Float(scene.barHeight) * unit, scene.showsGrid ? 1 : 0),
             squares: SIMD4(Float(side), Float(share), 0, 0),
             background: CanvasColors(scene.traits).background, lightSquare: gray(shades.light), darkSquare: gray(shades.dark),
-            frame: gray(isDark ? 1 : 0))
+            frame: gray(isDark ? 1 : 0),
+            picture: SIMD4(Float(scene.picture.shift.x), Float(scene.picture.shift.y), Float(scene.picture.ghost.x), Float(scene.picture.ghost.y)))
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<SheetUniforms>.stride, index: 0)
         encoder.setFragmentTexture(texture, index: 0)
