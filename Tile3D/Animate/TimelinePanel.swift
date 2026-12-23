@@ -123,7 +123,9 @@ private struct ObjectMenu: View {
         let project = animation.editor.project
         Menu {
             Picker("Object", selection: Binding { project.activeObjectID } set: { animation.editor.activate($0) }) {
-                ForEach(animation.objects) { Text($0.name).tag($0.id) }
+                ForEach(animation.objectGroups, id: \.first?.id) { group in
+                    Section { ForEach(group) { Text($0.name).tag($0.id) } }
+                }
             }
             .pickerStyle(.inline)
             .labelsHidden()

@@ -254,6 +254,8 @@ struct SceneMotionTests {
         let editor = Editor(document: ProjectDocument(project: project)), animation = editor.animation!
         editor.mode = .animate
         #expect(animation.objects.map(\.name) == ["Crate", "Cat"] && animation.clips.count == 1)
+        // What moves already comes first.
+        #expect(animation.objectGroups.map { $0.map(\.name) } == [["Cat"], ["Crate"]])
         editor.activate(animation.objects[0].id)
         #expect(animation.clips.isEmpty && editor.project.activeObject.name == "Crate" && !editor.canUndo)
         // The one in hand is part of the list, even without any tiles.

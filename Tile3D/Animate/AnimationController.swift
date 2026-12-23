@@ -108,6 +108,8 @@ final class AnimationController: CanvasController {
 
     /// Everything that can be animated. The object in hand is always there, even when it is still empty.
     var objects: [SceneObject] { editor.project.objects.filter { !$0.isEmpty || $0.id == editor.project.activeObjectID } }
+    /// The same, but those that move already come first. In a scene with many things, these are the ones that people look for.
+    var objectGroups: [[SceneObject]] { [objects.filter { !$0.clips.isEmpty }, objects.filter(\.clips.isEmpty)].filter { !$0.isEmpty } }
 
     var clipID: UUID? {
         get { clipIDs[editor.project.activeObjectID] }
