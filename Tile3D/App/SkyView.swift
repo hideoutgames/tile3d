@@ -172,12 +172,21 @@ final class SkyScene {
 
         @MainActor init?(_ scene: Project?) {
             guard let scene, case let merged = scene.merged(), let bounds = merged.withoutHaze.bounds else { return nil }
-            project = merged
             for object in scene.objects { for layer in object.layers { clips[layer.id] = object.clips.first } }
+            project = Self.joined(merged, moving: Set(scene.objects.flatMap { $0.clips.first?.tracks.map(\.target) ?? [] }))
             let middle = (bounds.min + bounds.max) / 2
             camera = SkyScene.view
             let view = CGRect(x: 0, y: 0, width: 1000, height: 1000), border = view.width * (1 - Self.share) / 2
-            camera.fit(project.withoutHaze.outerPoints([{ _ in .rest }]), around: middle, into: view.insetBy(dx: border, dy: border), of: view.size)
+            camera.fit(merged.withoutHaze.outerPoints([{ _ in .rest }]), around: middle, into: view.insetBy(dx: border, dy: border), of: view.size)
+        }
+
+        /// Puts everything that never moves into one layer, which is less work in every image.
+        private static func joined(_ scene: Project, moving targets: Set<TrackTarget>) -> Project {
+            func moves(_ layer: ModelLayer) -> Bool { ([layer.id] + scene.ancestors(ofLayer: layer.id)).contains { targets.contains(.layer($0)) } }
+            var still = ModelLayer(name: ""), result = scene
+            for layer in scene.layers where layer.isVisible && !moves(layer) { still.mesh.append(layer.mesh) }
+            result.layers = [still] + scene.layers.filter(moves)
+            return result
         }
 
         /// Where the layers that move are after some seconds.
