@@ -81,6 +81,8 @@ extension Editor {
             // Whatever is gone by now is left out.
             if project.sheetIndex(newValue.sheet) != nil { activeSheetID = newValue.sheet }
             if project.layerIndex(newValue.layer) != nil { activeLayerID = newValue.layer }
+            // Collisions may have been hidden meanwhile, in another project.
+            if !CanvasSettings.shared.showsCollisions { leaveCollision() }
             modeling.memory = newValue.modeling
             pixels.memory = newValue.pixels
             rigging.memory = newValue.rigging
