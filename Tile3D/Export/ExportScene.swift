@@ -54,6 +54,8 @@ nonisolated struct ExportScene: Sendable {
         /// The position of the sheet in `images`.
         var image: Int
         var alpha: Alpha
+        /// The position in `images` of the light that it gives off. Nil when nothing of it shines.
+        var glow: Int?
     }
 
     nonisolated struct Picture: Sendable {
@@ -117,6 +119,8 @@ nonisolated struct ExportScene: Sendable {
             }
         }
         guard parts.contains(where: { $0.mesh != nil }) else { throw ExportError.nothingVisible }
+        // Without light from outside everything shows its full color anyway.
+        if !options.isUnlit { addGlow(of: project.sheets) }
         nameMaterials()
     }
 
@@ -344,6 +348,17 @@ nonisolated struct ExportScene: Sendable {
             }
         }
         return result
+    }
+
+    /// A picture of the light goes along with every sheet that shines on some tile in the file.
+    private mutating func addGlow(of sheets: [Sheet]) {
+        let faces = parts.flatMap { $0.mesh?.faces ?? [] }
+        for sheet in sheets {
+            guard let image = imageIndices[sheet.id], let light = SheetLight(sheet), let emission = sheet.emission,
+                  faces.contains(where: { $0.sheet == sheet.id && light.isClose(to: $0) && light.part($0.pixelArea) != nil }) else { continue }
+            images.append(Picture(name: "\(sheet.name) Glow", image: emission))
+            for index in materials.indices where materials[index].image == image { materials[index].glow = images.count - 1 }
+        }
     }
 
     /// Runs last, when it is known which sheets need two materials.

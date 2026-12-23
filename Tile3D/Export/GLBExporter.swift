@@ -16,6 +16,7 @@ nonisolated enum GLBExporter {
             + scene.rigs.filter { $0.part == nil }.map { scene.parts.count + $0.joints.lowerBound }
         file.document.scenes = [GLTF.Scene(name: name, nodes: roots)]
         if options.isUnlit { file.document.extensionsUsed = [GLTF.Material.Extensions.unlitName] }
+        if scene.materials.contains(where: { $0.glow != nil }) { file.document.extensionsUsed = [GLTF.Material.Extensions.strengthName] }
         return try file.encoded()
     }
 }
@@ -55,6 +56,9 @@ private nonisolated struct GLBFile {
 
     // MARK: Model
 
+    /// Engines draw a halo around everything that is brighter than white, so what shines has to be brighter than its color.
+    private static let glowStrength = 2.0
+
     /// An image and its texture share one index.
     mutating func add(_ image: ExportScene.Picture) {
         document.images.append(GLTF.Image(name: image.name, bufferView: addView(image.image.pngData)))
@@ -67,10 +71,12 @@ private nonisolated struct GLBFile {
         case .mask: "MASK"
         case .blend: "BLEND"
         }
+        var extensions = options.isUnlit ? GLTF.Material.Extensions(unlit: .init()) : nil
+        if material.glow != nil { extensions = .init(strength: .init(emissiveStrength: Self.glowStrength)) }
         document.materials.append(GLTF.Material(
             name: material.name, pbrMetallicRoughness: .init(baseColorTexture: .init(index: material.image)),
-            alphaMode: mode, alphaCutoff: material.alpha == .mask ? 0.5 : nil,
-            doubleSided: options.isDoubleSided, extensions: options.isUnlit ? .init() : nil))
+            alphaMode: mode, alphaCutoff: material.alpha == .mask ? 0.5 : nil, doubleSided: options.isDoubleSided,
+            emissiveTexture: material.glow.map { .init(index: $0) }, emissiveFactor: material.glow.map { _ in [1, 1, 1] }, extensions: extensions))
     }
 
     /// A part and its node share one index. The nodes of joints come after them.

@@ -53,6 +53,8 @@ nonisolated struct GLTF: Encodable, Sendable {
         var alphaMode: String
         var alphaCutoff: Double?
         var doubleSided: Bool
+        var emissiveTexture: TextureReference?
+        var emissiveFactor: [Double]?
         var extensions: Extensions?
 
         nonisolated struct Surface: Encodable, Sendable {
@@ -62,12 +64,15 @@ nonisolated struct GLTF: Encodable, Sendable {
         }
 
         nonisolated struct Extensions: Encodable, Sendable {
-            static let unlitName = "KHR_materials_unlit"
+            static let unlitName = "KHR_materials_unlit", strengthName = "KHR_materials_emissive_strength"
 
-            var unlit = Unlit()
+            /// The specification does not allow both on the same material.
+            var unlit: Unlit?
+            var strength: Strength?
 
             nonisolated struct Unlit: Encodable, Sendable {}
-            private enum CodingKeys: String, CodingKey { case unlit = "KHR_materials_unlit" }
+            nonisolated struct Strength: Encodable, Sendable { var emissiveStrength: Double }
+            private enum CodingKeys: String, CodingKey { case unlit = "KHR_materials_unlit", strength = "KHR_materials_emissive_strength" }
         }
     }
 
