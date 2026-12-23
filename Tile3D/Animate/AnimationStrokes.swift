@@ -68,14 +68,28 @@ extension AnimationController {
             return PoseSpace(parent: bone.parent.flatMap { matrices(pose)[$0] } ?? .identity, pivot: bone.head)
         case .layer(let id):
             guard let index = project.layerIndex(id) else { return nil }
-            let parent = project.layers[index].parent.flatMap { project.layerMatrices { pose(.layer($0)) }[$0] }
-            return PoseSpace(parent: parent ?? .identity, pivot: project.layers[index].pivotPoint)
+            let layer = project.layers[index], parent = layer.parent.flatMap { project.layerMatrices { pose(.layer($0)) }[$0] }
+            let carrier = carrier(of: layer).flatMap { matrices(pose)[$0.bone] } ?? .identity
+            return PoseSpace(parent: parent ?? .identity, pivot: carrier.transform(point: layer.pivotPoint), carrier: carrier)
         }
+    }
+
+    /// The bone that moves most of a layer, and whether it moves all of it. Nil for layers that do not follow bones.
+    func carrier(of layer: ModelLayer) -> (bone: Int, isAlone: Bool)? {
+        guard editor.project.hasRig, layer.ignoresBones != true else { return nil }
+        if let known = knownCarriers[layer.id], known.revision == layer.mesh.revision { return known.carrier }
+        var shares: [Int32: Float] = [:]
+        for vertex in RigidParts.mesh(of: layer).vertices {
+            for slot in 0..<4 where vertex.weights[slot] > 0 { shares[vertex.bones[slot], default: 0] += vertex.weights[slot] }
+        }
+        let carrier = shares.max { ($0.value, $1.key) < ($1.value, $0.key) }.map { (bone: Int($0.key), isAlone: shares.count == 1) }
+        knownCarriers[layer.id] = (layer.mesh.revision, carrier)
+        return carrier
     }
 
     var gizmo: Gizmo? {
         guard !isPlaying, let selection, let space = space(of: selection) else { return nil }
-        let pose = currentPose(selection), mode = tool.gizmoMode
+        let pose = space.held(currentPose(selection)), mode = tool.gizmoMode
         var gizmo = Gizmo(mode: mode, center: space.center(pose))
         if mode == .rotate, case .bone(let id) = selection, let bone = editor.project.skeleton.bone(id) {
             // One ring runs around the bone, so that twisting and swinging it are different rings.
@@ -226,11 +240,11 @@ extension AnimationController {
             } else {
                 var held: [Anchor] = []
                 if case .bone(let id) = selection { held = anchors(below: id, .body(bone: id)) }
-                stroke = .gizmo(handle, gizmo, target: selection, space: space, pose: pose(selection), PoseStart(ray: touch.ray, poses: poses, anchors: held))
+                stroke = .gizmo(handle, gizmo, target: selection, space: space, pose: space.held(pose(selection)), PoseStart(ray: touch.ray, poses: poses, anchors: held))
             }
         case .layer(let id, let place):
             guard let space = space(of: .layer(id)) else { return }
-            stroke = .layer(id, place: place, space: space, pose: pose(.layer(id)), start: touch.ray)
+            stroke = .layer(id, place: place, space: space, pose: space.held(pose(.layer(id))), start: touch.ray)
         }
         looseBeforeStroke = loose
         // Without automatic keys a new pose stays out of the project until it gets one.
@@ -269,12 +283,12 @@ extension AnimationController {
             case .rotate: space.turned(pose, by: simd_quatf(angle: change.angle, axis: change.axis))
             case .scale: space.scaled(pose, by: change.scale)
             }
-            if case .bone(let id) = target { write(holding(start, [id: next])) } else { write([target: next]) }
+            if case .bone(let id) = target { write(holding(start, [id: next])) } else { write([target: space.stored(next)]) }
             dragLabel = label(for: change, mode: gizmo.mode)
         case .pivot(let handle, let gizmo, let start, let layer, let space, let pose):
             let change = change(handle, gizmo, from: start, touch)
             let offset = space.parent.inverse.transform(direction: change.translation)
-            movePivot(of: layer, by: pose.rotation.inverse.act(offset) / pose.scale, pose)
+            movePivot(of: layer, by: space.carrier.inverse.transform(direction: pose.rotation.inverse.act(offset) / pose.scale), pose)
             dragLabel = label(for: change, mode: .move)
         case .handle(let handle, let start):
             guard let offset = offset(from: start.ray, to: touch, at: handle.place) else { return }
@@ -282,7 +296,7 @@ extension AnimationController {
         case .layer(let id, let place, let space, let pose, let start):
             guard let offset = offset(from: start, to: touch, at: place) else { return }
             let center = space.center(pose)
-            write([.layer(id): space.turned(pose, by: simd_quatf(turning: place - center, to: place + offset - center))])
+            write([.layer(id): space.stored(space.turned(pose, by: simd_quatf(turning: place - center, to: place + offset - center)))])
         }
     }
 

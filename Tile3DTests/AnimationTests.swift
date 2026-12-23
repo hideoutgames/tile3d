@@ -872,6 +872,53 @@ struct AnimationControllerTests {
         #expect(handles.count == 6 * 3 + 3)
     }
 
+    /// A sword goes where the hand goes, and so do the tools that move it.
+    @Test func layersAreHeldWhereTheirBonesTookThem() throws {
+        let editor = Editor(document: ProjectDocument(project: try #require(StarterScene.hero.open()))), animation = editor.animation!
+        editor.mode = .animate
+        editor.camera.frame(try #require(editor.project.sceneBounds))
+        let sword = try #require(editor.project.layers.first { $0.name == "Sword" }), size = CGSize(width: 1210, height: 834)
+        #expect(animation.carrier(of: sword)?.isAlone == true)
+        /// The middle of all corners, wherever they are now.
+        func middle() -> SIMD3<Float> {
+            let pose = animation.currentPose, bones = Dictionary(uniqueKeysWithValues: animation.matrices(pose).map { (Int32($0.key), $0.value) })
+            let place = editor.project.layerMatrices { pose(.layer($0)) }[sword.id] ?? .identity
+            let corners = RigidParts.mesh(of: sword).posed(bones, layer: place).vertices.map(\.position)
+            return corners.reduce(.zero, +) / Float(corners.count)
+        }
+        let rest = sword.mesh.vertices.map(\.position).reduce(.zero, +) / Float(sword.mesh.vertices.count)
+        #expect(simd_distance(middle(), rest) > 0.2)
+
+        // It turns around its own middle, which stays where it is.
+        animation.select(.layer(sword.id))
+        animation.tool = .rotate
+        let before = middle(), center = try #require(animation.gizmo).center, start = try #require(editor.camera.project(before, in: size))
+        #expect(simd_distance(center, before) < 0.25)
+        animation.beginStroke(CanvasTouch(location: start, size: size, camera: editor.camera))
+        animation.moveStroke(CanvasTouch(location: CGPoint(x: start.x + 70, y: start.y + 40), size: size, camera: editor.camera))
+        animation.endStroke()
+        #expect(!animation.currentPose(.layer(sword.id)).isRest)
+        #expect(simd_distance(try #require(animation.gizmo).center, center) < 1e-3)
+        #expect(abs(simd_distance(middle(), center) - simd_distance(before, center)) < 1e-3)
+
+        // Moving its middle moves all of it just as far.
+        animation.tool = .move
+        let from = middle(), handle = try #require(editor.camera.project(center, in: size))
+        animation.beginStroke(CanvasTouch(location: handle, size: size, camera: editor.camera))
+        animation.moveStroke(CanvasTouch(location: CGPoint(x: handle.x - 60, y: handle.y), size: size, camera: editor.camera))
+        animation.endStroke()
+        let way = try #require(animation.gizmo).center - center
+        #expect(simd_length(way) > 0.05 && simd_distance(middle() - from, way) < 1e-3)
+
+        // Another pivot changes nothing that can be seen.
+        animation.tool = .pivot
+        let still = middle(), pivot = try #require(animation.gizmo).center, spot = try #require(editor.camera.project(pivot, in: size))
+        animation.beginStroke(CanvasTouch(location: spot, size: size, camera: editor.camera))
+        animation.moveStroke(CanvasTouch(location: CGPoint(x: spot.x + 50, y: spot.y + 20), size: size, camera: editor.camera))
+        animation.endStroke()
+        #expect(simd_distance(try #require(animation.gizmo).center, pivot) > 0.05 && simd_distance(middle(), still) < 2e-3)
+    }
+
     @Test func whatIsInFrontIsTakenFirst() throws {
         let project = RigidPartTests.rigged(Body.grown, .person), editor = Editor(document: ProjectDocument(project: project)), animation = editor.animation!
         editor.mode = .animate

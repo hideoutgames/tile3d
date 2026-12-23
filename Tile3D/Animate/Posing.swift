@@ -6,6 +6,13 @@ nonisolated struct PoseSpace: Sendable {
     var parent = simd_float4x4.identity
     /// The point a part turns around while the model is at rest.
     var pivot: SIMD3<Float>
+    /// Where bones have taken a layer that follows them. The pivot has gone along, but poses are stored as if it had not.
+    var carrier = simd_float4x4.identity
+
+    /// A stored pose, measured from where the pivot is now.
+    func held(_ pose: Pose) -> Pose { pose.turning(around: pivot, insteadOf: carrier.inverse.transform(point: pivot)) }
+    /// The other way around.
+    func stored(_ pose: Pose) -> Pose { pose.turning(around: carrier.inverse.transform(point: pivot), insteadOf: pivot) }
 
     func center(_ pose: Pose) -> SIMD3<Float> { parent.transform(point: pivot + pose.translation) }
 
@@ -274,12 +281,17 @@ nonisolated extension Mesh {
     }
 }
 
-nonisolated extension ModelLayer {
-    /// Moves the point the layer turns around without changing how a pose looks.
-    func pose(_ pose: Pose, afterMovingPivotTo pivot: SIMD3<Float>) -> Pose {
-        var result = pose
-        let offset = pivot - pivotPoint
-        result.translation += pose.rotation.act(pose.scale * offset) - offset
+nonisolated extension Pose {
+    /// The same movement with another pivot.
+    func turning(around pivot: SIMD3<Float>, insteadOf old: SIMD3<Float>) -> Pose {
+        guard pivot != old else { return self }
+        var result = self
+        result.translation += rotation.act(scale * (pivot - old)) - (pivot - old)
         return result
     }
+}
+
+nonisolated extension ModelLayer {
+    /// Moves the point the layer turns around without changing how a pose looks.
+    func pose(_ pose: Pose, afterMovingPivotTo pivot: SIMD3<Float>) -> Pose { pose.turning(around: pivot, insteadOf: pivotPoint) }
 }

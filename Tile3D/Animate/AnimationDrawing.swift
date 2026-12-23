@@ -90,9 +90,16 @@ extension AnimationController {
             guard let box = bounds(of: id), let matrix = matrices[id] else { return }
             draw(box, matrix, into: &frame)
         case .layer(let id):
-            guard let index = project.layerIndex(id), project.layers[index].isVisible,
-                  let bounds = project.layers[index].mesh.bounds, let box = ModelShape.Box([bounds.min, bounds.max]) else { return }
-            draw(box, frame.layerTransforms[id] ?? .identity, into: &frame)
+            guard let index = project.layerIndex(id), project.layers[index].isVisible, let bounds = project.layers[index].mesh.bounds else { return }
+            let layer = project.layers[index], move = frame.layerTransforms[id] ?? .identity, carrier = carrier(of: layer)
+            if let carrier, !carrier.isAlone {
+                // Several bones bend it, so the frame goes around what can be seen.
+                let bones = Dictionary(uniqueKeysWithValues: matrices.map { (Int32($0.key), $0.value) })
+                let posed = RigidParts.mesh(of: layer).posed(bones, layer: .identity)
+                if let box = ModelShape.Box(posed.vertices.map(\.position)) { draw(box, move, into: &frame) }
+            } else if let box = ModelShape.Box([bounds.min, bounds.max]) {
+                draw(box, move * (carrier.flatMap { matrices[$0.bone] } ?? .identity), into: &frame)
+            }
         case nil: break
         }
     }
@@ -151,24 +158,26 @@ extension AnimationController {
         let project = editor.project
         switch target {
         case .bone(let id): return project.skeleton.path(toRootFrom: id).contains { clip.track(.bone($0)) != nil }
-        case .layer(let id): return project.ancestors(ofLayer: id).contains { clip.track(.layer($0)) != nil }
+        case .layer(let id):
+            if let layer = project.layerIndex(id).map({ project.layers[$0] }), let carrier = carrier(of: layer), isCarried(.bone(carrier.bone), in: clip) { return true }
+            return project.ancestors(ofLayer: id).contains { clip.track(.layer($0)) != nil }
         }
     }
 
     private func place(of target: TrackTarget, in clip: Clip, at time: Double) -> SIMD3<Float>? {
         let project = editor.project
-        switch target {
-        case .bone(let id):
-            guard let bone = project.skeleton.bone(id) else { return nil }
-            // Only the bones that lead to this one matter.
-            var place = bone.tail
-            for id in project.skeleton.path(toRootFrom: id) {
-                place = PoseSpace(pivot: project.skeleton.bone(id)!.head).matrix(clip.pose(of: .bone(id), at: time)).transform(point: place)
+        /// Only the bones that lead to this one matter.
+        func carried(_ place: SIMD3<Float>, by bone: Int) -> SIMD3<Float> {
+            project.skeleton.path(toRootFrom: bone).reduce(place) { place, id in
+                PoseSpace(pivot: project.skeleton.bone(id)!.head).matrix(clip.pose(of: .bone(id), at: time)).transform(point: place)
             }
-            return place
+        }
+        switch target {
+        case .bone(let id): return project.skeleton.bone(id).map { carried($0.tail, by: id) }
         case .layer(let id):
             guard let index = project.layerIndex(id), let bounds = project.layers[index].mesh.bounds else { return nil }
             var place = (bounds.min + bounds.max) / 2
+            if let carrier = carrier(of: project.layers[index]) { place = carried(place, by: carrier.bone) }
             for id in [id] + project.ancestors(ofLayer: id) {
                 let layer = project.layers[project.layerIndex(id)!]
                 place = layer.matrix(for: clip.pose(of: .layer(id), at: time)).transform(point: place)

@@ -88,6 +88,8 @@ final class AnimationController: CanvasController {
     @ObservationIgnored var speedBefore = 1.0
     @ObservationIgnored let clock = PlaybackClock()
     @ObservationIgnored var cachedBounds: [Int: (key: [Revision], box: ModelShape.Box?)] = [:]
+    /// The bones that layers follow, for as long as their tiles stay the same.
+    @ObservationIgnored var knownCarriers: [UUID: (revision: Revision, carrier: (bone: Int, isAlone: Bool)?)] = [:]
     @ObservationIgnored let ghosts = GhostMeshes()
     /// The object that everything here is about.
     @ObservationIgnored private var object: UUID
