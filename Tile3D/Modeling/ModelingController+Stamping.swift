@@ -70,7 +70,7 @@ extension ModelingController {
 
     /// Where a copy would stand. Copies that are all the same stay on the grid.
     private func stampPlace(_ touch: CanvasTouch) -> SIMD3<Float>? {
-        guard var place = editor.project.ground(touch.ray, ignoring: stampFamily) else { return nil }
+        guard var place = editor.visibleProject.ground(touch.ray, ignoring: stampFamily) else { return nil }
         let step = stamp.isExact ? snapStep : 0, pixel = 1 / Float(editor.project.pixelsPerUnit)
         for axis in [0, 2] { place[axis] = step > 0 ? (place[axis] / step).rounded() * step : (place[axis] / pixel).rounded() * pixel }
         return place

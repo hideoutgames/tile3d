@@ -18,6 +18,10 @@ In Model and Pixel, a mirror repeats everything on the other side: left and righ
 
 When points move, their tiles either stretch the texture or show more or less of it, like a window that is made larger. The button Texture switches between Stretch and Clip.
 
+Isolate hides everything but the selection, which makes it easy to work on places that something else covers. Show All at the top of the canvas, or Escape on a keyboard, brings everything back. It is only a way of looking, so nothing of it is saved or exported, and Pixel keeps it for painting on the model.
+
+Merge Overlapping makes one part out of several that touch. It joins points that lie on top of each other and removes tiles that are there twice or hidden between two parts. How far apart the points may be can be changed right after it.
+
 Tiles can move. Water flows, fire flickers and grass sways: the Motion button shows the chosen tile in every ready made motion, and one tap lets all of these tiles in the model do the same. Tiles that lie side by side on a sheet can play in turn, and Pixel mode has a strip for drawing the pictures by hand. Videos, GIFs, sprites and GLB files keep the motion.
 
 ## Light

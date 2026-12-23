@@ -39,12 +39,12 @@ extension ModelingController {
 
     // MARK: Painting and erasing
 
-    private func faces(_ scope: FillScope, from face: Int, in mesh: Mesh) -> Set<Int> {
+    private func faces(_ scope: FillScope, from face: Int, in mesh: Mesh, _ seen: SeenMesh) -> Set<Int> {
         var result: Set<Int> = switch scope {
         case .tile: [face]
-        case .area: mesh.flatArea(around: face)
-        case .connected: mesh.connected(to: face)
-        case .sameTile: mesh.sameTile(as: face)
+        case .area: seen.flatArea(around: face)
+        case .connected: seen.connected(to: face)
+        case .sameTile: seen.sameTile(as: face)
         }
         if let mirror {
             let twins = cache.twinTable(of: mesh, mirror)
@@ -57,9 +57,10 @@ extension ModelingController {
     /// does not dig deeper while the finger rests.
     func applyToFaces(_ touch: CanvasTouch) {
         let before = editor.projectBeforeChange
-        var best: (layer: Int, face: Int, distance: Float)?
+        var best: (layer: Int, seen: SeenMesh, face: Int, distance: Float)?
         for (index, layer) in before.layers.enumerated() where canReach(layer) {
-            if let hit = layer.mesh.hit(touch.ray), hit.distance < best?.distance ?? .infinity { best = (index, hit.face, hit.distance) }
+            let seen = editor.isolation.seen(layer)
+            if let hit = seen.hit(touch.ray), hit.distance < best?.distance ?? .infinity { best = (index, seen, hit.face, hit.distance) }
         }
         guard let best else { return }
         let layer = before.layers[best.layer].id, mesh = before.layers[best.layer].mesh
@@ -69,7 +70,7 @@ extension ModelingController {
         case .fill(let chosen), .clear(let chosen): scope = chosen
         default: return
         }
-        let new = faces(scope, from: best.face, in: mesh).subtracting(done[layer] ?? [])
+        let new = faces(scope, from: best.face, in: mesh, best.seen).subtracting(done[layer] ?? [])
         done[layer, default: []].formUnion(new)
         stroke = .faces(done)
         editor.activeLayerID = layer
@@ -137,7 +138,7 @@ extension ModelingController {
         let step = settings.snapsToTile ? min(settings.snapPixels, 1) : settings.snapPixels
         let place = hit.mesh.pixelPlace(face: hit.face, corner: best.corner, share: best.share, pixels: step)
         guard place.share > 0.001, place.share < 0.999 else { return }
-        let edges = cache.edgeTable(of: hit.mesh), a = hit.mesh.position(face[best.corner]), b = hit.mesh.position(face[(best.corner + 1) % face.count])
+        let edges = cuttableEdges(of: hit.mesh, layer: hit.layer), a = hit.mesh.position(face[best.corner]), b = hit.mesh.position(face[(best.corner + 1) % face.count])
         let start = Mesh.CutStart(
             point: simd_mix(a, b, SIMD3(repeating: place.share)), center: hit.mesh.center(of: hit.face), normal: hit.mesh.normal(of: hit.face), isLoop: scope == .loop)
         let cut = hit.mesh.cut(face: hit.face, corner: best.corner, at: place.share, isLoop: start.isLoop, edges: edges)
@@ -152,7 +153,23 @@ extension ModelingController {
         guard case .cut(let layer, let start, _) = preview, let index = editor.project.layerIndex(layer) else { return }
         editor.activeLayerID = layer
         let mirror = mirror
-        editor.change { $0.layers[index].mesh.cut(from: start, across: mirror) }
+        editor.change { $0.layers[index].mesh.cut(from: start, across: mirror) { cuttableEdges(of: $0, layer: layer) } }
         preview = nil
+    }
+
+    /// The edges that a cut can go through. It ends where the next tile is hidden.
+    private func cuttableEdges(of mesh: Mesh, layer: UUID) -> EdgeTable {
+        let hidden = hiddenTiles(of: mesh, layer: layer)
+        return hidden.isEmpty ? cache.edgeTable(of: mesh) : EdgeTable(mesh, without: hidden)
+    }
+
+    /// Hidden tiles that tools have to leave alone. Whatever mirrors a tile that can be seen belongs to it, and changes along with it.
+    func hiddenTiles(of mesh: Mesh, layer: UUID) -> Set<Int> {
+        let isHidden = editor.isolation.hiddenTiles(of: layer, mesh)
+        guard !isHidden.isEmpty else { return [] }
+        let hidden = Set(isHidden.indices.filter { isHidden[$0] })
+        guard let mirror else { return hidden }
+        let twins = cache.twinTable(of: mesh, mirror)
+        return hidden.subtracting(twins.others(of: Set(isHidden.indices.filter { !isHidden[$0] }), twins.face))
     }
 }

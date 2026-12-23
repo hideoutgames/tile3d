@@ -20,15 +20,12 @@ struct ModelingView: View {
     }
 
     private var showsTiles: Bool { modeling.showsTiles }
-    private var isNarrow: Bool { size.width < 1000 }
     /// How tall the sheet may get. It leaves enough room for the scene panel below it, which would cover the model otherwise.
     private var sheetHeight: CGFloat {
         let half = size.height * 0.5
         guard settings.showsLayers else { return max(half, 160) }
         return max(min(half, size.height - 424), 160)
     }
-    /// Whether some panel covers the upper right.
-    private var hasPanel: Bool { showsTiles || settings.showsLayers || settings.showsLibrary }
 
     /// For a connected keyboard. The menu bar has the ones that work in several modes.
     private var shortcuts: some View {
@@ -59,7 +56,8 @@ struct ModelingView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
 
             AmountBar(modeling: modeling)
-                .padding(.trailing, isNarrow && hasPanel ? Metrics.panelWidth + 12 : 0)
+                .padding(.top, editor.topInset)
+                .offset(x: editor.noteShift)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .background { shortcuts }

@@ -49,6 +49,10 @@ struct EditorView: View {
                         .padding(.horizontal, Metrics.margin)
                         .padding(.top, isNarrow ? 66 : 8)
                         .padding(.bottom, panelsBottom)
+                    ShowAllButton(editor: editor)
+                        .padding(.top, isNarrow ? 66 : 8)
+                        .offset(x: editor.noteShift)
+                        .frame(maxHeight: .infinity, alignment: .top)
                     if editor.mode == .model { CanvasTips(editor: editor).padding(.bottom, 84).frame(maxHeight: .infinity, alignment: .bottom) }
                 }
                 .transition(.opacity)
@@ -64,7 +68,7 @@ struct EditorView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background { KeyboardGuard { editor.keyboardEdge = $0 } }
         .background { NightLook(isDark: editor.isInTheDark) }
-        .overlay(alignment: .top) { CanvasLabel(editor: editor).padding(.top, isNarrow ? 70 : 12).offset(x: editor.noteShift) }
+        .overlay(alignment: .top) { CanvasLabel(editor: editor).padding(.top, (isNarrow ? 70 : 12) + editor.topInset).offset(x: editor.noteShift) }
         .toolbar { toolbar }
         .toolbarRole(.editor)
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
@@ -208,7 +212,7 @@ private struct CanvasLabel: View {
             if let dragLabel {
                 label { Text(dragLabel).monospacedDigit() }
             } else if let notice = editor.notice {
-                label { Label { Text(notice.text) } icon: { Image(systemName: notice.symbol) } }
+                label { Label { Text(notice.text) } icon: { Image(systemName: notice.symbol) } }.padding(.top, editor.noteInset)
             }
         }
         .animation(.easeOut(duration: 0.18), value: isShown)

@@ -20,7 +20,7 @@ extension ReferenceController {
     /// Whether a finger that rests here picks a color, because a picture is there and nothing in front of it.
     func canPick(_ touch: CanvasTouch) -> Bool {
         guard editor.mode == .pixel, !touch.isPencil, loupe(touch) != nil else { return false }
-        editor.pixels.surface.update(editor.project)
+        editor.pixels.updateSurface()
         return editor.pixels.surface.spot(touch.ray) == nil
     }
 

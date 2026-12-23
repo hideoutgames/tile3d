@@ -32,7 +32,8 @@ extension ModelingController {
     // MARK: Selection
 
     private func addSelection(of mesh: Mesh, to frame: inout SceneFrame) {
-        let isDark = frame.colors.label.x > 0.5, key = ModelingCache.TwinKey(version: selectionVersion, revision: mesh.revision, mirror: mirror)
+        let isDark = frame.colors.label.x > 0.5, revision = seenLayer?.mesh.revision ?? mesh.revision
+        let key = ModelingCache.TwinKey(version: selectionVersion, revision: revision, mirror: mirror)
         if let known = cache.selectionOverlay, known.key == key, known.dark == isDark { return frame.overlay.add(known.overlay) }
         var overlay = SceneOverlay()
         drawTwins(mesh, frame.colors, into: &overlay)
@@ -43,7 +44,7 @@ extension ModelingController {
 
     /// What follows the selection on the other sides of the mirror, a little lighter than the selection itself.
     private func drawTwins(_ mesh: Mesh, _ colors: CanvasColors, into overlay: inout SceneOverlay) {
-        let twins = twins, color = colors.selection.opacity(0.6)
+        let twins = seen(twins), color = colors.selection.opacity(0.6)
         for face in twins.faces where face < mesh.faces.count {
             overlay.fill(mesh.positions(of: face), color.opacity(0.18))
             overlay.outline(mesh.positions(of: face), color, width: 1.5)
@@ -76,8 +77,8 @@ extension ModelingController {
         for edge in selection.edges where edge.b < mesh.vertices.count {
             overlay.line(mesh.position(edge.a), mesh.position(edge.b), color, width: 4, onTop: true)
         }
-        guard elementKind == .point else { return }
-        for index in mesh.vertices.indices {
+        guard elementKind == .point, let seen = seenLayer else { return }
+        for index in mesh.vertices.indices where seen.contains(point: index) {
             let isSelected = selection.points.contains(index)
             overlay.point(
                 mesh.position(index), isSelected ? color : .white, size: isSelected ? 14 : 10,
@@ -111,7 +112,7 @@ extension ModelingController {
             frame.overlay.line(isTurning ? origin : start, middle, colors.selection.opacity(0.5), width: 1.5, onTop: true)
         }
         guard movesOrigin else { return }
-        for object in editor.project.objects where object.isVisible {
+        for object in editor.visibleProject.objects where object.isVisible {
             guard let box = object.bounds else { continue }
             frame.overlay.point((box.min + box.max) / 2, .white, size: 9, border: colors.selection, borderWidth: 2, onTop: true)
         }

@@ -138,22 +138,28 @@ nonisolated struct Surface: Sendable {
     }
 
     private(set) var trees: [UUID: FaceTree] = [:]
-    private var revisions: [UUID: Revision] = [:]
+    /// What each of them was made from: the mesh, and what is hidden of it.
+    private var known: [UUID: Version] = [:]
+    private struct Version: Equatable {
+        var mesh: Revision
+        var isHidden: [Bool]
+    }
     /// In the order in which they are drawn.
     private var parts: [Part] = []
 
-    /// Only builds again what has changed.
-    mutating func update(_ project: Project) {
+    /// Only builds again what has changed. `hidden` tells which tiles of a layer cannot be seen.
+    mutating func update(_ project: Project, hidden: (ModelLayer) -> [Bool] = { _ in [] }) {
         let shown = project.shownLayers
         parts = shown.map { Part(layer: $0.layer.id, object: $0.object.id) }
-        for (_, layer) in shown where revisions[layer.id] != layer.mesh.revision {
-            trees[layer.id] = FaceTree(layer.mesh)
-            revisions[layer.id] = layer.mesh.revision
+        for (_, layer) in shown {
+            let version = Version(mesh: layer.mesh.revision, isHidden: hidden(layer))
+            guard known[layer.id] != version else { continue }
+            (trees[layer.id], known[layer.id]) = (FaceTree(layer.mesh, hiding: version.isHidden), version)
         }
         if trees.count > shown.count {
-            let known = Set(parts.map(\.layer))
-            trees = trees.filter { known.contains($0.key) }
-            revisions = revisions.filter { known.contains($0.key) }
+            let layers = Set(parts.map(\.layer))
+            trees = trees.filter { layers.contains($0.key) }
+            known = known.filter { layers.contains($0.key) }
         }
     }
 

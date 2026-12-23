@@ -98,6 +98,9 @@ A `MovingTile` lists the places of its pictures on the sheet. Its first picture 
 * Parts are tiles that share no point with any others (`Mesh.pieces`). They have no identity of their own, and taking one selects its tiles, see `takesParts`. After a change, only the points that were touched are joined with what they meet, and parts that were moved as a whole stay apart.
 * Moved points stretch the texture, or clip it when people prefer that. `Mesh.clipTextures` folds the changed tile onto the plane of the old one and reads the texture there, but never beyond the tiles of the sheet that it showed before.
 * Selections belong to a version of the mesh. That is how undo brings them back.
+* `Isolation` hides everything but a part of the scene for Model and Pixel, and knows what is hidden instead of what is shown, so new things always show up. `visibleProject` is the project without the rest, for drawing and for finding places. Tools change whole meshes all the same, so they look for tiles in a `SeenMesh`, which leads back to the numbers in the whole one. A new tool has to look there as well.
+* Hidden tiles have no identity either. `HiddenTiles.following` finds them again after every single change: by the places of their corners, by the numbers of their corners when only points have moved, or as pieces after a cut. A tool that knows better says so with `Isolation.tell` before it shows a mesh.
+* `Mesh.joiningOverlaps` lets points meet where the one of them was that is closest to the pixel grid. Tiles that look into opposite directions only vanish when the model goes on around both of them, so leaves and walls between two rooms stay. `OverlapMerge` keeps what was there before, and is done again with another distance like a `Transformation`.
 
 ## Pixels
 

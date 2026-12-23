@@ -19,8 +19,10 @@ nonisolated final class FaceTree: Sendable {
     private let fanStarts: [Int32]
     private let fanFaces: [Int32]
 
-    init(_ mesh: Mesh) {
+    /// Hidden faces are not a part of it, but the others keep their numbers.
+    init(_ mesh: Mesh, hiding isHidden: [Bool] = []) {
         self.mesh = mesh
+        let shown = mesh.faces.indices.filter { isHidden.isEmpty || !isHidden[$0] }
         let boxes = mesh.faces.map { face in
             var low = mesh.position(face[0]), high = low
             for corner in 1..<face.count {
@@ -29,7 +31,7 @@ nonisolated final class FaceTree: Sendable {
             }
             return (low: low, high: high)
         }
-        var nodes: [Node] = [], order = mesh.faces.indices.map(Int32.init)
+        var nodes: [Node] = [], order = shown.map(Int32.init)
 
         func build(_ range: Range<Int>) {
             var low = SIMD3<Float>(repeating: .infinity), high = -low, middleLow = low, middleHigh = high
@@ -52,17 +54,18 @@ nonisolated final class FaceTree: Sendable {
             nodes[place].first = Int32(nodes.count)
             build(split..<range.upperBound)
         }
-        if !mesh.faces.isEmpty { build(mesh.faces.indices) }
+        if !shown.isEmpty { build(shown.indices) }
         self.nodes = nodes
         self.order = order
 
         var starts = [Int32](repeating: 0, count: mesh.vertices.count + 1)
-        for face in mesh.faces {
-            for corner in 0..<face.count { starts[face[corner] + 1] += 1 }
+        for index in shown {
+            for corner in 0..<mesh.faces[index].count { starts[mesh.faces[index][corner] + 1] += 1 }
         }
         for index in 1..<starts.count { starts[index] += starts[index - 1] }
         var next = starts, faces = [Int32](repeating: 0, count: Int(starts.last ?? 0))
-        for (index, face) in mesh.faces.enumerated() {
+        for index in shown {
+            let face = mesh.faces[index]
             for corner in 0..<face.count {
                 faces[Int(next[face[corner]])] = Int32(index)
                 next[face[corner]] += 1

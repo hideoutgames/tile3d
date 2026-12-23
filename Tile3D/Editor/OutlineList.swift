@@ -138,6 +138,7 @@ struct OutlineList: UIViewRepresentable {
                 return
             }
             lastTap = (item, .now)
+            editor.isolation.show(item)
             switch item {
             case .folder(let id):
                 let inside = Set(editor.project.objects(inFolder: id))
