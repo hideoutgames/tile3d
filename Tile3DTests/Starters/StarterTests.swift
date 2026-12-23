@@ -36,7 +36,6 @@ struct StarterTests {
 
     @Test(arguments: SamplePiece.allCases) func sampleIsClean(_ sample: SamplePiece) throws {
         try check(sample.project, sample.rawValue)
-        if sample == .cloud { try save(sample.project, sample.rawValue) }
     }
 
     private func save(_ project: Project, _ name: String) throws {
@@ -110,7 +109,6 @@ struct StarterTests {
             let saved = try #require(scene.open(), "\(scene.rawValue) is missing")
             expectSame(saved, build(scene), scene.rawValue)
         }
-        expectSame(try #require(StarterFile.open("cloud"), "The cloud is missing"), SamplePiece.cloud.project, "cloud")
     }
 
     private func expectSame(_ saved: Project, _ built: Project, _ name: String) {
@@ -120,47 +118,6 @@ struct StarterTests {
     }
 
     // MARK: Pictures
-
-    /// The clouds behind the main menu, for the asset catalog. They are only ever seen from one side, so pictures are enough.
-    @Test(.enabled(if: StarterTests.pictures != nil)) func drawClouds() throws {
-        let white = Sheet(name: "", image: PixelImage(width: 128, height: 256, fill: .white), tileSize: 16)
-        for (name, turn) in [("Wide", Float(0)), ("Round", 3.4)] {
-            // The cloud turns and the sun stays, so all of them are bright.
-            var cloud = SamplePiece.cloud.project
-            cloud.objects[0].transform(by: simd_float4x4(translation: .zero, rotation: simd_quatf(angle: turn, axis: .up), scale: .one))
-            let bounds = try #require(cloud.bounds)
-            for isDark in [false, true] {
-                // White on top and tinted by the sky below.
-                let top = isDark ? SIMD3<Float>(116, 128, 186) : SIMD3(255, 255, 255), bottom = isDark ? SIMD3<Float>(72, 82, 138) : SIMD3(190, 214, 240)
-                var mesh = cloud.layers[0].mesh
-                let shape = mesh
-                for index in mesh.faces.indices {
-                    mesh.update(face: index) { face in
-                        face.sheet = white.id
-                        for corner in 0..<face.count {
-                            let height = (shape.position(face[corner]).y - bounds.min.y) / (bounds.max.y - bounds.min.y)
-                            let color = simd_mix(bottom, top, SIMD3(repeating: min(height * 1.6, 1)))
-                            face.setTint(RGBA(r: UInt8(color.x), g: UInt8(color.y), b: UInt8(color.z), a: 255), at: corner)
-                        }
-                    }
-                }
-                var camera = OrbitCamera()
-                (camera.yaw, camera.pitch) = (0.55, 0.34)
-                let size = CGSize(width: 520, height: 520)
-                camera.fit(cloud.outerPoints([{ _ in .rest }]), around: (bounds.min + bounds.max) / 2, into: CGRect(origin: .zero, size: size).insetBy(dx: 8, dy: 8), of: size)
-                var empty = cloud
-                (empty.layers, empty.sheets) = ([], [white])
-                var frame = SceneFrame(project: empty, camera: camera, plane: WorkPlane(), colors: CanvasColors(UITraitCollection(userInterfaceStyle: .light)))
-                // Without the shadows that solid things get.
-                (frame.overlay.preview, frame.overlay.previewOpacity, frame.light.shadesGround) = (mesh, 1, false)
-                let picture = try #require(Renderer.pictures?.picture(of: frame, width: 520, height: 520))
-                let rows = (0..<520).filter { y in (0..<520).contains { picture[$0, y].a > 0 } }, first = try #require(rows.first), height = try #require(rows.last) - first + 1
-                var part = PixelImage(width: 520, height: height)
-                part.edit { pixels in for y in 0..<height { for x in 0..<520 { pixels[y * 520 + x] = picture[x, y + first] } } }
-                try part.pngData.write(to: Self.pictures!.appending(path: "Cloud \(name)\(isDark ? " Dark" : "").png"))
-            }
-        }
-    }
 
     /// What moves in a clip, at eight moments.
     private func draw(_ clip: Clip, of object: SceneObject, in project: Project, _ name: String) throws {

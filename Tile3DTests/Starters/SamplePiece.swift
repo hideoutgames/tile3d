@@ -2,9 +2,9 @@ import Foundation
 import simd
 @testable import Tile3D
 
-/// Single pieces as projects of their own. The main menu has pictures of the cloud, and tests place the others.
+/// Single pieces as projects of their own, which tests can place.
 enum SamplePiece: String, CaseIterable {
-    case cloud, crate, barrel, wall, tree, lamp, cat
+    case crate, barrel, wall, tree, lamp, cat
 
     var project: Project {
         let name = rawValue.capitalized
@@ -16,7 +16,6 @@ enum SamplePiece: String, CaseIterable {
 
     private func parts(_ name: String) -> [Thing.Part] {
         switch self {
-        case .cloud: [.init(name, Piece.cloud())]
         case .crate: [.init(name, Piece.crate())]
         case .barrel: [.init(name, Piece.barrel())]
         case .wall: [.init(name, Piece.wall())]

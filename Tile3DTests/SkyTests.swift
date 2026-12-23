@@ -6,54 +6,38 @@ import UIKit
 /// The sky behind the main menu is only a decoration, so it must never get in the way of a finger.
 @MainActor
 struct SkyTests {
-    private let clouds = HomeLayout(size: CGSize(width: 1180, height: 820), bar: 74).clouds(isEmpty: false)
-
-    private func sky(_ scroll: SkyScroll? = nil, isDark: Bool = false, isMoving: Bool, in window: UIWindow? = nil) -> SkyLayersView {
-        let sky = SkyLayersView(scroll ?? SkyScroll())
+    private func sky(_ scroll: SkyScroll? = nil, isMoving: Bool, in window: UIWindow? = nil) -> StarsView {
+        let sky = StarsView(scroll ?? SkyScroll())
         sky.frame = CGRect(x: 0, y: 0, width: 1180, height: 820)
         window?.addSubview(sky)
-        sky.show(clouds, isDark: isDark, isMoving: isMoving)
+        sky.isMoving = isMoving
         sky.layoutIfNeeded()
         return sky
     }
 
-    private func pictures(_ sky: SkyLayersView) -> [CALayer] { (sky.layer.sublayers ?? []).filter { $0.contents != nil } }
-
-    @Test(arguments: SkyCloud.Picture.allCases) func everyCloudHasALookForTheNight(_ cloud: SkyCloud.Picture) throws {
-        let looks = try [UIUserInterfaceStyle.light, .dark].map { style in
-            let image = try #require(UIImage(named: cloud.rawValue, in: .main, compatibleWith: UITraitCollection(userInterfaceStyle: style)))
-            let data = try #require(image.pngData())
-            return try #require(PixelImage(data: data))
-        }
-        #expect(looks[0].width == looks[1].width && looks[0].pixels != looks[1].pixels)
-        for look in looks { #expect(look.width > look.height && look[0, 0].a == 0 && look[look.width / 2, look.height / 2].a == 255) }
-    }
+    private func stars(_ sky: StarsView) -> [CALayer] { sky.layer.sublayers?.first?.sublayers ?? [] }
 
     @Test func nothingMovesWhileNobodyLooks() throws {
-        let window = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first), sky = sky(isDark: true, isMoving: true, in: window)
+        let window = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows).first), sky = sky(isMoving: true, in: window)
         defer { sky.removeFromSuperview() }
-        #expect(pictures(sky).count == clouds.count && pictures(sky).allSatisfy { $0.animation(forKey: "drift") != nil })
-        let places = pictures(sky).map(\.position)
-        sky.show(clouds, isDark: true, isMoving: false)
-        #expect(pictures(sky).allSatisfy { $0.animationKeys() == nil })
-        // They stay where they are.
-        for (layer, place) in zip(pictures(sky), places) { #expect(abs(layer.position.x - place.x) < 2) }
+        #expect(stars(sky).count > 50 && stars(sky).allSatisfy { $0.animation(forKey: "twinkle") != nil })
+        sky.isMoving = false
+        #expect(stars(sky).allSatisfy { $0.animationKeys() == nil })
     }
 
     /// Nobody must notice that the other tab has a sky of its own.
     @Test func bothTabsShowTheSameSky() {
         let first = sky(isMoving: true), second = sky(isMoving: true)
-        #expect(pictures(first).count == clouds.count)
-        for (a, b) in zip(pictures(first), pictures(second)) { #expect(abs(a.position.x - b.position.x) < 1 && a.position.y == b.position.y) }
+        for (a, b) in zip(stars(first), stars(second)) { #expect(a.position == b.position && a.bounds == b.bounds && a.opacity == b.opacity) }
     }
 
-    @Test func cloudsFollowTheCardsALittle() {
-        let scroll = SkyScroll(), sky = sky(scroll, isMoving: false), before = pictures(sky).map(\.frame.minY)
+    @Test func starsFollowTheCardsALittle() throws {
+        let scroll = SkyScroll(), sky = sky(scroll, isMoving: false), layer = try #require(sky.layer.sublayers?.first)
         scroll.offset = 100
-        for (index, layer) in pictures(sky).enumerated() {
-            let moved = before[index] - layer.frame.minY
-            #expect(moved > 10 && moved < 60 && abs(moved - 100 * clouds[index].pull) < 0.01)
-        }
+        #expect(abs(layer.affineTransform().ty + 12) < 0.01)
+        // Even at the end of a long list, the sky is full of them.
+        scroll.offset = 9000
+        #expect(abs(layer.affineTransform().ty) < 100)
     }
 
     /// While something moves behind the cards, the system puts them together again for every image. A mask, round corners that cut something off

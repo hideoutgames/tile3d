@@ -44,7 +44,7 @@ struct HomeTests {
     @Test(arguments: windows) func tabsLookAlike(_ window: (size: CGSize, bar: Double, foot: Double)) {
         let projects = HomeLayout(.projects, size: window.size, bar: window.bar, foot: window.foot), library = HomeLayout(.library, size: window.size, bar: window.bar, foot: window.foot)
         #expect(projects.welcomeTop == library.welcomeTop && projects.headerHeight == library.headerHeight)
-        for isEmpty in [true, false] { #expect(projects.clouds(isEmpty: isEmpty) == library.clouds(isEmpty: isEmpty) && projects.horizon(isEmpty: isEmpty) == library.horizon(isEmpty: isEmpty)) }
+        for isEmpty in [true, false] { #expect(projects.horizon(isEmpty: isEmpty) == library.horizon(isEmpty: isEmpty)) }
     }
 
     /// More objects than projects fit next to each other, and never so many that their names get lost.

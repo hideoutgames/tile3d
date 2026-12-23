@@ -203,19 +203,4 @@ extension Piece {
         for (x, order) in [(start, false), (-start, true)] { part.face(order ? ring(x).reversed() : ring(x), Tile.logEnd.at(inset, inset)) }
         return part
     }
-
-    /// Flat below, like the clouds of a calm summer day.
-    static func cloud() -> Sculptor {
-        var part = Sculptor(), dice = Dice(41)
-        for (radius, x, z) in [(SIMD2<Float>(26, 28), Float(2), Float(0)), (SIMD2(20, 18), -26, 4), (SIMD2(21, 19), 28, -2), (SIMD2(12, 10), 46, 2)] {
-            let middle = SIMD3(x, 0, z), turn = Float(dice.roll(0...99)) / 100
-            let rings = [(Float(0.88), Float(0)), (1, 0.34), (0.86, 0.68), (0.5, 0.93)].map { step in
-                Sculptor.ring(max(Int(radius.x / 2.2), 6), radius.x * step.0, y: radius.y * step.1, at: middle, turn: turn)
-            }
-            for (low, high) in zip(rings, rings.dropFirst()) { part.grownBand(low, high, Tile.snowTop) }
-            part.tip(rings[3], middle + SIMD3(0, radius.y, 0), Tile.snowTop)
-            part.face(rings[0].reversed(), Tile.snowTop)
-        }
-        return part
-    }
 }

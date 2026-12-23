@@ -66,9 +66,7 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background {
                 // Behind the layout and not a part of it, or its height would change the size that it is made for.
-                SkyView(
-                    clouds: layout.clouds(isEmpty: isEmpty), horizon: layout.horizon(isEmpty: isEmpty), glow: min(layout.size.width * 0.75, 620), scroll: scroll)
-                    .ignoresSafeArea()
+                SkyView(horizon: layout.horizon(isEmpty: isEmpty), glow: min(layout.size.width * 0.75, 620), scroll: scroll).ignoresSafeArea()
             }
             .animation(isOnScreen ? .smooth(duration: 0.4) : nil, value: isEmpty)
             .onGeometryChange(for: HomeLayout.self) { [tab] in HomeLayout(tab, $0) } action: { next in
