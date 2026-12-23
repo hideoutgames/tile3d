@@ -73,6 +73,8 @@ struct RootView: View {
             Task { if await session.saveCopy() { leave(session) } else { unsaved = session } }
         } others: { session in
             Button("Discard Changes", role: .destructive) { session.discard() }
+            // Without a button like this, the system adds one that does nothing, and the changes would be gone.
+            Button("Back to Project", role: .cancel) { (self.session, last) = (session, session.item.id) }
         }
     }
 }
@@ -87,17 +89,15 @@ private struct EditorScreen: View {
     @Bindable var session: ProjectSession
     let close: () -> Void
 
+    private var warning: (() -> Void)? {
+        guard session.problem != nil else { return nil }
+        return { session.remind() }
+    }
+
     var body: some View {
         NavigationStack {
-            EditorView(editor: session.editor, share: session.item.url, close: close)
+            EditorView(editor: session.editor, share: session.item.url, warn: warning, close: close)
                 .navigationTitle($session.name)
-                .toolbar {
-                    if session.problem != nil {
-                        ToolbarItem(placement: .topBarLeading) {
-                            Button("Not Saved", systemImage: "exclamationmark.triangle.fill") { session.remind() }.tint(.orange)
-                        }
-                    }
-                }
         }
         .modifier(SaveAlert(session: session.problem == nil ? nil : session, isShown: $session.showsProblem) { session in
             Task { await session.save() }

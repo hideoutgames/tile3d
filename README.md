@@ -43,11 +43,15 @@ With Draw with Finger turned on, one finger draws, and two fingers turn and zoom
 
 ## Files
 
-Projects are `.tile3d` packages that save automatically. They are kept in the Tile3D folder in the Files app, together with templates and library objects. Projects from other places, such as iCloud Drive, stay where they are.
+Projects are `.tile3d` packages that save automatically, together with every step that led to them. Undo still works after a project was closed. They are kept in the Tile3D folder in the Files app, together with templates and library objects. Projects from other places, such as iCloud Drive, stay where they are.
 
 ## Building
 
 Open `Tile3D.xcodeproj` in Xcode 27 or later and run it on an iPad or simulator with iPadOS 27. [docs/Architecture.md](docs/Architecture.md) explains how the code is organized.
+
+## License
+
+The code is here to be read. All rights are reserved, see [LICENSE](LICENSE). Whatever you make with the app is yours.
 
 ## Credits
 

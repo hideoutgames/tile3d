@@ -72,14 +72,31 @@ struct SavingTests {
         #expect(await session.close())
     }
 
+    @Test func aCopyWithoutRoomForItIsNoCopy() async throws {
+        let session = try await openElsewhere("Full")
+        session.editor.change { $0.objects[0].name = "Changed" }
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path(percentEncoded: false))
+        #expect(await !session.saveCopy())
+        #expect(session.problem == .outOfReach && session.showsProblem && session.file.hasUnsavedChanges)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path(percentEncoded: false))
+        #expect(await session.save())
+        #expect(session.problem == nil)
+        #expect(await session.close())
+        #expect(try name(session.item.url) == "Changed")
+    }
+
     @Test func workGoesOnInACopy() async throws {
         let session = try await openElsewhere("Gone")
         for index in 0..<5 { session.editor.inOneStep { session.editor.change { $0.objects[0].name = "\(index)" } } }
         try setWritable(false)
         defer { try? setWritable(true) }
         #expect(await !session.save())
+        try setWritable(true)
+        let old = session.item.url
         #expect(await session.saveCopy())
         #expect(session.problem == nil && !session.item.isElsewhere)
+        // The old file is not touched, even if somebody could.
+        #expect(try name(old) != "4")
         #expect(session.item.url.deletingLastPathComponent().lastPathComponent == folder.lastPathComponent)
         session.editor.inOneStep { session.editor.change { $0.objects[0].name = "Later" } }
         #expect(await session.close())

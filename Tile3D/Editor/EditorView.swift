@@ -5,6 +5,8 @@ struct EditorView: View {
     let editor: Editor
     /// The file, for sharing.
     let share: URL
+    /// Tells why the project is not saved. Nil when it is.
+    let warn: (() -> Void)?
     let close: () -> Void
     @State private var width: CGFloat = 1200
     @State private var modePanel: CGRect?
@@ -14,8 +16,8 @@ struct EditorView: View {
     @State private var showsOptions = false
     @Environment(\.preferredPencilDoubleTapAction) private var pencilTap
 
-    init(editor: Editor, share: URL, close: @escaping () -> Void) {
-        (self.editor, self.share, self.close) = (editor, share, close)
+    init(editor: Editor, share: URL, warn: (() -> Void)? = nil, close: @escaping () -> Void) {
+        (self.editor, self.share, self.warn, self.close) = (editor, share, warn, close)
     }
 
     /// Without room for everything in one row, the modes get a row of their own.
@@ -146,6 +148,11 @@ struct EditorView: View {
         } else {
             ToolbarItem(placement: .topBarLeading) {
                 Button("Projects", systemImage: "chevron.backward", action: close)
+            }
+            if let warn {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Not Saved", systemImage: "exclamationmark.triangle.fill", action: warn).tint(.orange)
+                }
             }
             tools
         }

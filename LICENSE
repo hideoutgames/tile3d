@@ -1,0 +1,20 @@
+Copyright (c) 2026 HideoutGames. All rights reserved.
+
+This source code is public so that anyone can read it. No permission is given
+to use, copy, change, merge, publish, distribute, sublicense or sell any part
+of it, except with written permission from the copyright holder, or as far as
+the terms of the hosting service or the law allow it.
+
+Everything that is made with the Tile3D app belongs to the people who made it.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED. IN NO EVENT SHALL THE COPYRIGHT HOLDER BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY ARISING FROM THE SOFTWARE OR ITS USE.
+
+Third party content keeps its own terms:
+
+* The sheets Stone, Sand, Marble and Rock in Tile3D/Resources are Pixel
+  Platformer Blocks by Kenney, released under CC0 1.0. See "Blocks License.txt"
+  in the same folder.
+* The color palettes in Tile3D/Pixel/PopularPalettes.swift belong to the
+  authors who are named in README.md.

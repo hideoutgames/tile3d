@@ -28,8 +28,8 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
     private let access: ScopedAccess
     private let lastError = Mutex<(any Error)?>(nil)
 
-    @MainActor init(_ url: URL) {
-        document = ProjectDocument(project: Project(layers: [], sheets: [], palette: []))
+    @MainActor init(_ url: URL, document: ProjectDocument = ProjectDocument(project: Project(layers: [], sheets: [], palette: []))) {
+        self.document = document
         access = ScopedAccess(url)
         super.init(fileURL: url)
     }
@@ -78,11 +78,29 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
         return await withCheckedContinuation { answer in autosave { answer.resume(returning: $0) } }
     }
 
-    /// Saves to another place and goes on there.
-    @MainActor func moveOn(to url: URL) async -> Bool {
+    /// Writes everything to another place, and leaves this file the way it is on disk. The result goes on with the same document.
+    ///
+    /// The system would only move the file, but people asked for a copy.
+    @MainActor func copy(to url: URL) async throws -> ProjectFile {
         isLeaving = true
         defer { isLeaving = false }
-        return await withCheckedContinuation { answer in save(to: url, for: .forCreating) { answer.resume(returning: $0) } }
+        guard let saved = try contents(forType: "") as? SavedProject else { throw CocoaError(.fileWriteUnknown) }
+        try await Self.write(saved, to: url)
+        let file = ProjectFile(url, document: document)
+        guard await withCheckedContinuation({ answer in file.open { answer.resume(returning: $0) } }) else { throw CocoaError(.fileReadUnknown) }
+        file.loaded.withLock { $0 = nil }
+        file.savedReferences = saved.references
+        return file
+    }
+
+    /// A folder that is only half there would look like a project.
+    @concurrent private static func write(_ saved: SavedProject, to url: URL) async throws {
+        let files = FileManager.default
+        let place = try files.url(for: .itemReplacementDirectory, in: .userDomainMask, appropriateFor: url, create: true)
+        defer { try? files.removeItem(at: place) }
+        let draft = place.appending(path: url.lastPathComponent, directoryHint: .isDirectory)
+        _ = try ProjectPackage.write(saved, to: draft)
+        try files.moveItem(at: draft, to: url)
     }
 
     // MARK: Other devices

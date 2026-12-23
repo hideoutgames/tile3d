@@ -12,11 +12,11 @@ Tile3D is a SwiftUI app for iPad with a Metal canvas.
 * `Skeleton` keeps bones in model space, parents first. Bone ids never change. Vertices store up to four bone ids with weights that add up to 1.
 * `Clip` has one `Track` per bone or layer. A `Pose` is relative to the model at rest, along the axes of the scene.
 * A layer can follow another one of its object. `Project.layerMatrices` is the only place that works out where layers end up.
-* `ProjectPackage` reads and writes the `.tile3d` folder.
+* `ProjectPackage` reads and writes the `.tile3d` folder. Large files that have not changed are linked from the old folder instead of written again. `Sheet.bitmaps` are all pictures that belong to a sheet, so whatever moves or copies tiles should use `updateBitmaps`.
 
 ## Main menu
 
-`RootView` shows the main menu and opens a project on top of it. `ProjectStore` knows all projects: those in the folder of the app, and bookmarks to those from elsewhere. An open one is a `ProjectSession`, which ties an `Editor` to a `ProjectFile`. That is a `UIDocument`, which saves by itself. Every project keeps a picture of itself for the menu and the Files app. It is drawn when the project closes, or by the store when it is missing.
+`RootView` shows the main menu and opens a project on top of it. `ProjectStore` knows all projects: those in the folder of the app, and bookmarks to those from elsewhere. An open one is a `ProjectSession`, which ties an `Editor` to a `ProjectFile`. That is a `UIDocument`, which saves by itself. When a file cannot be saved, the session stays alive and asks people what to do, even after they left the project. Versions that another device has saved at the same time become projects of their own. Every project keeps a picture of itself for the menu and the Files app. It is drawn when the project closes, or by the store when it is missing.
 
 `HomeLayout` and `PickerLayout` work out all sizes for a window of any shape, so tests can check them without one. `SkyScene` places worlds and clouds in space so that they appear at a point and in a size on the screen. The renderer of the canvas draws them, and the clips of their objects play. Nothing is drawn while a project covers the menu.
 
@@ -31,6 +31,8 @@ The templates that come with the app, and the clouds in the main menu, are built
 ## Editor
 
 `Editor` belongs to one window. Every change to the project goes through `change`, or through `beginChange` and `endChange` for drags, which makes it undoable and saves it automatically.
+
+Everything that changes in the same moment is one step. `ProjectHistory` holds all steps, each as a `ProjectMemory`, and is saved with the project. Its pages have up to 64 steps. A full page never changes, and it is only unpacked when somebody goes back that far. A step only says what is different from the one after it, so all of them depend on the exact state of the project that they were saved with, and are ignored with any other.
 
 `ToolMemory` is how the tools of a project were left: which ones were used last, and what they are set to. `ProjectFile` saves it as `Tools.json` beside the model, so a project opens the way it was closed. Undo knows nothing about it. A setting that belongs to a tool and should come back has to be added there.
 

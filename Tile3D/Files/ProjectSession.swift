@@ -4,7 +4,7 @@ import UIKit
 /// One open project: its file and its editor.
 @Observable
 final class ProjectSession: Identifiable, Equatable {
-    let file: ProjectFile
+    private(set) var file: ProjectFile
     let editor: Editor
     /// The card in the main menu that the editor grows out of.
     @ObservationIgnored let source: ProjectItem.ID
@@ -28,6 +28,11 @@ final class ProjectSession: Identifiable, Equatable {
         if let tools = file.document.tools { editor.toolMemory = tools }
         // From here on, only what somebody changes is worth saving.
         file.document.tools = editor.toolMemory
+        connect()
+    }
+
+    /// Lets the file and the editor hear of each other.
+    private func connect() {
         file.currentTools = { [weak editor] in editor?.toolMemory }
         file.currentHistory = { [weak editor, document = file.document] in editor?.currentHistory ?? document.history }
         editor.changed = { [weak file] in file?.updateChangeCount(.done) }
@@ -81,12 +86,19 @@ final class ProjectSession: Identifiable, Equatable {
 
     /// Goes on with a copy in the folder of the app, for when the old place is out of reach.
     func saveCopy() async -> Bool {
-        let copy = store.newPlace(for: item.name)
-        guard await file.moveOn(to: copy) else {
+        let place = store.newPlace(for: item.name), old = file
+        do {
+            file = try await old.copy(to: place)
+        } catch {
+            problem = SaveProblem(error)
             remind()
             return false
         }
-        item = ProjectItem(url: copy, modified: .now)
+        problem = nil
+        connect()
+        old.saveEnded = nil
+        await old.closeWithoutSaving()
+        item = ProjectItem(url: place, modified: .now)
         await store.reload()
         return true
     }
