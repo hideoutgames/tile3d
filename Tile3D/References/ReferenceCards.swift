@@ -106,6 +106,7 @@ struct ReferenceControls: View {
                     .transition(.opacity)
             }
         }
+        .animation(.snappy(duration: 0.28), value: references.layout)
         .animation(.snappy(duration: 0.2), value: references.selection)
         .animation(.easeOut(duration: 0.15), value: isMoving)
         .modifier(ReferencePickers(references: references))
@@ -214,6 +215,8 @@ extension View {
     func makesWay(for references: ReferenceController) -> some View {
         let isGone = references.adjusted != nil
         return opacity(isGone ? 0 : 1).allowsHitTesting(!isGone).animation(.snappy(duration: 0.2), value: isGone)
+            // Otherwise the controls would stay above the empty place of a panel.
+            .transformPreference(CanvasCover.self) { if isGone { $0 = CanvasCover.defaultValue } }
     }
 }
 
