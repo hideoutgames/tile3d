@@ -42,6 +42,7 @@ final class LibraryImport {
     @ObservationIgnored private var arrived: [URL] = []
     /// What keeps the files readable until the end.
     @ObservationIgnored private var access: [AnyObject] = []
+    @ObservationIgnored private var search: Task<(found: [ModelSource], failures: [Failure]), Never>?
     @ObservationIgnored private var waiting: [ModelSource] = []
     @ObservationIgnored private var working: [(source: ModelSource, task: Task<(project: PackedProject, note: String?), any Error>)] = []
     @ObservationIgnored private var finished: [PackedProject] = []
@@ -86,8 +87,9 @@ final class LibraryImport {
     func stop() {
         guard isRunning else { return }
         run += 1
+        search?.cancel()
         for (_, task) in working { task.cancel() }
-        (arrived, waiting, working) = ([], [], [])
+        (arrived, search, waiting, working) = ([], nil, [], [])
         end()
     }
 
@@ -98,9 +100,13 @@ final class LibraryImport {
             if !arrived.isEmpty {
                 let files = arrived
                 arrived = []
-                let found = await sources(in: files)
+                let search = Task { await sources(in: files) }
+                self.search = search
+                let (found, problems) = await search.value
                 guard run == self.run else { return }
-                if found.isEmpty { failures += files.map(Self.nothing) }
+                // It would hold on to all files that were unpacked.
+                self.search = nil
+                failures += problems
                 total += found.count
                 waiting += found
             }
@@ -133,11 +139,26 @@ final class LibraryImport {
         end()
     }
 
-    /// Everything that is in some files and folders, in the order of the names.
-    private func sources(in urls: [URL]) async -> [ModelSource] {
-        let others = urls.filter { $0.pathExtension != "tile3d" }
-        let found = others.isEmpty ? [] : await find(others)
-        return await (found + Self.objects(in: urls)).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    /// Everything that is in some files, folders and ZIP files, in the order of the names, and what could not be opened.
+    private func sources(in urls: [URL]) async -> (found: [ModelSource], failures: [Failure]) {
+        var files: [URL] = [], rooms: [TemporaryFolder] = [], failures: [Failure] = []
+        for url in urls {
+            guard ZipArchive.isArchive(url) else {
+                files.append(url)
+                continue
+            }
+            do {
+                let (folder, room) = try await ZipArchive.unpack(url)
+                files.append(folder)
+                rooms.append(room)
+            } catch { failures.append(Failure(file: url.lastPathComponent, reason: error.localizedDescription)) }
+        }
+        let others = files.filter { $0.pathExtension != "tile3d" }
+        var found = others.isEmpty ? [] : await find(others)
+        found += await Self.objects(in: files)
+        for index in found.indices { found[index].access += rooms }
+        if found.isEmpty, failures.isEmpty { failures = urls.map { Failure(file: $0.lastPathComponent, reason: String(localized: "There is no 3D model in it.")) } }
+        return (found.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }, failures)
     }
 
     /// Objects of this app that somebody has shared, on their own or in folders. They are ready already.
@@ -186,10 +207,8 @@ final class LibraryImport {
 
     /// Reads files without putting them into the library. Gives up right away when there are too many.
     func models(in files: [URL], limit: Int) async -> [ImportedModel]? {
-        var models: [ImportedModel] = [], failures: [Failure] = []
-        let sources = await sources(in: files)
+        var models: [ImportedModel] = [], (sources, failures) = await sources(in: files)
         guard sources.count <= limit else { return nil }
-        if sources.isEmpty { failures = files.map(Self.nothing) }
         for source in sources {
             do { models.append(try await Self.model(from: source, read: read)) } catch {
                 failures.append(Failure(file: source.file.lastPathComponent, reason: error.localizedDescription))
@@ -198,8 +217,6 @@ final class LibraryImport {
         report(failures)
         return models
     }
-
-    private static func nothing(in file: URL) -> Failure { Failure(file: file.lastPathComponent, reason: String(localized: "There is no 3D model in it.")) }
 
     // MARK: Reports
 

@@ -30,6 +30,8 @@ Tile3D is a SwiftUI app for iPad with a Metal canvas.
 
 `LibraryImport` brings 3D files into the library. It belongs to no window, so it goes on while people open a project or go to another tab. A few files are read at the same time, but the objects arrive in the order of their names. Their dates put each one right behind the one before, so no card moves again once it is there. `ModelImport` is what reads the files. Whatever does not work ends up in a `Report`, which waits until the window is in front and nothing else is on top of it.
 
+`TemporaryFolder` holds files that only exist for an import, such as dropped ones and those from ZIP files. It goes away with the last one who holds on to it, and what was left behind by an app that got closed goes away at the next start.
+
 `ModelDrop` takes files that are dragged over from other apps, together with their textures. Drags without a model are left to others.
 
 `TileGrid` finds out how large the tiles in a picture are, and how far apart.
@@ -178,6 +180,8 @@ Large pictures are drawn in pieces. With blur, each piece has a margin wider tha
 `ModelImport` finds the models among files that were chosen together, and makes a project of each. Every format has a reader, which translates its file into an `ImportScene` and does nothing else. `ImportBuilder` does the rest, the same way for all of them, so whatever is improved there helps every format.
 
 `ImportScale` decides how large a model becomes. The size in the file counts, unless its unit or its pixels make no sense. Everything that is chosen at once shares one scale, because the parts of a kit have to fit together. `ModelImport` looks at a few of the models for that before it reads all of them.
+
+`ZipArchive` unpacks ZIP files into a folder with the same name, and everything goes on as if somebody had chosen that folder. Nothing in an archive is trusted: names that lead out of the folder are left out, and so are links. Sizes and checksums have to be right, and there is a limit for how much may come out. `PackedPictures` offers the pictures of an archive as sheets, and guesses which of them are whole sheets.
 
 `RealFiles` in the tests runs whole kits from the web through the import, and draws every model. Set TILE3D_MODELS to a folder that holds them, and TILE3D_PICTURES to a folder for the results. No such file belongs into this repository.
 

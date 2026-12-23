@@ -131,6 +131,23 @@ struct ObjectTests {
         #expect(project.objects[1].layers[0].mesh.faces[0].uvBounds.max == SIMD2(32, 32))
     }
 
+    /// An object with several sheets keeps the others when one of them is exchanged, and so does everything else in the scene.
+    @Test func sheetsAreExchangedOneByOne() throws {
+        var project = pair()
+        let wood = project.sheets[0], metal = Sheet(name: "Metal", width: 64, height: 64, tileSize: 16), snow = Sheet(name: "Snow", width: 64, height: 64, tileSize: 16)
+        project.sheets += [metal, snow]
+        project.objects[0].layers[0].mesh.edit { _, faces in faces[0].sheet = metal.id }
+        let editor = Editor(document: ProjectDocument(project: project)), steps = editor.changeCount
+        let first = editor.project.layerIDs(ofObjects: [editor.project.objects[0].id]), second = editor.project.layerIDs(ofObjects: [editor.project.objects[1].id])
+        #expect(editor.project.sheets(ofLayers: first) == [wood.id, metal.id] && editor.project.sheets(ofLayers: second) == [wood.id])
+        editor.exchangeSheet(wood.id, for: snow.id, inLayers: first)
+        #expect(editor.project.sheets(ofLayers: first) == [snow.id, metal.id] && editor.project.sheets(ofLayers: second) == [wood.id])
+        #expect(editor.activeSheet?.id == snow.id && editor.changeCount == steps + 1)
+        // Choosing what is there already is no change.
+        editor.exchangeSheet(metal.id, for: metal.id, inLayers: first)
+        #expect(editor.changeCount == steps + 1)
+    }
+
     @Test func otherObjectsCanBeTouched() throws {
         let editor = Editor(document: ProjectDocument(project: pair()))
         let hit = try #require(editor.otherObject(hitBy: Ray(origin: SIMD3(3.5, 10, 0.5), direction: SIMD3(0, -1, 0))))

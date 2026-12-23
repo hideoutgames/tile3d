@@ -69,7 +69,8 @@ nonisolated struct Project: Sendable {
         return all.dropFirst().reduce(first) { (simd_min($0.min, $1.min), simd_max($0.max, $1.max)) }
     }
 
-    /// Points faces at another sheet while keeping the same tile numbers, even when the tile sizes differ. The layers may belong to any object.
+    /// Points faces at another sheet while keeping the same tile numbers, even when the tile sizes differ. Counting starts over where the
+    /// other sheet ends. The layers may belong to any object.
     mutating func swapSheet(_ old: UUID?, for new: UUID, inLayers layerIDs: Set<UUID>) {
         guard let target = sheet(new) else { return }
         let sizes = Dictionary(uniqueKeysWithValues: sheets.map { ($0.id, Float($0.tileSize)) })
@@ -81,6 +82,8 @@ nonisolated struct Project: Sendable {
                         guard current != new, old == nil || current == old, let size = sizes[current] else { continue }
                         faces[face].sheet = new
                         faces[face].uv *= Float(target.tileSize) / size
+                        let shift = target.shift(for: faces[face].uvBounds)
+                        if shift != .zero { faces[face].uv += SIMD8(lowHalf: SIMD4(lowHalf: shift, highHalf: shift), highHalf: SIMD4(lowHalf: shift, highHalf: shift)) }
                     }
                 }
             }
@@ -89,6 +92,21 @@ nonisolated struct Project: Sendable {
 
     /// Only the sheets that some object uses.
     var usedSheets: Set<UUID> { Set(allLayers.flatMap { $0.mesh.faces.map(\.sheet) }) }
+
+    /// The sheets that can be seen on some layers. Collisions have no picture.
+    func sheets(ofLayers ids: Set<UUID>) -> Set<UUID> {
+        var result: Set<UUID> = [], last: UUID?
+        for layer in allLayers where ids.contains(layer.id) && !layer.isCollision {
+            // Most faces show the same sheet as the one before.
+            for face in layer.mesh.faces where face.sheet != last {
+                last = face.sheet
+                result.insert(face.sheet)
+            }
+        }
+        return result
+    }
+
+    func layerIDs(ofObjects ids: Set<UUID>) -> Set<UUID> { Set(objects.filter { ids.contains($0.id) }.flatMap { $0.layers.map(\.id) }) }
 
     /// The sheet that most of the model shows, or the first one.
     var mostUsedSheet: UUID? {
@@ -212,6 +230,13 @@ nonisolated struct Sheet: Codable, Identifiable, Sendable {
 
     var columns: Int { max(1, width / tileSize) }
     var rows: Int { max(1, height / tileSize) }
+
+    /// How far tiles have to move to be on the sheet, always by whole ones. Those that belong together stay together.
+    func shift(for area: (min: SIMD2<Float>, max: SIMD2<Float>)) -> SIMD2<Float> {
+        let first = ((area.min + 0.01) / Float(tileSize)).rounded(.down), end = ((area.max - 0.01) / Float(tileSize)).rounded(.up)
+        let count = SIMD2(Float(columns), Float(rows)), wrapped = first - (first / count).rounded(.down) * count
+        return (simd_max(simd_min(wrapped, count - (end - first)), .zero) - first) * Float(tileSize)
+    }
     var bounds: PixelRect { PixelRect(x: 0, y: 0, width: width, height: height) }
 
     func layerIndex(_ id: UUID?) -> Int? { layers.firstIndex { $0.id == id } }

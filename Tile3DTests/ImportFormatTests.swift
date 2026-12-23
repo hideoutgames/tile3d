@@ -1,6 +1,7 @@
 import Foundation
 import simd
 import Testing
+import UniformTypeIdentifiers
 @testable import Tile3D
 
 /// Files as other apps write them.
@@ -413,7 +414,9 @@ struct ImportFormatTests {
 
     @Test func everythingThatCanBeReadCanBeChosen() {
         for name in ["a.glb", "a.GLTF", "a.fbx", "a.obj", "a.stl", "a.ply", "a.vox", "a.usdz", "a.usda"] { #expect(ModelImport.isModel(URL(filePath: name)), "\(name)") }
-        #expect(!ModelImport.isModel(URL(filePath: "a.png")) && ModelImport.contentTypes.count == 12)
+        #expect(!ModelImport.isModel(URL(filePath: "a.png")) && !ModelImport.canImport(URL(filePath: "a.png")) && ModelImport.contentTypes.count == 13)
+        // A ZIP file is no model itself, but brings some.
+        #expect(!ModelImport.isModel(URL(filePath: "a.zip")) && ModelImport.canImport(URL(filePath: "a.ZIP")) && ModelImport.contentTypes.contains(.zip))
     }
 }
 

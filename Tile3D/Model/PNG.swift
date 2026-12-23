@@ -65,9 +65,10 @@ nonisolated enum PNG {
         (0..<8).reduce(UInt32(value)) { crc, _ in crc & 1 == 1 ? 0xEDB8_8320 ^ (crc >> 1) : crc >> 1 }
     }
 
-    private static func crc32(_ bytes: [UInt8]) -> UInt32 {
+    /// The checksum that ZIP files use as well. It can go on where an earlier piece of the same data has ended.
+    static func crc32(_ bytes: some Sequence<UInt8>, after start: UInt32 = 0) -> UInt32 {
         let table = crcTable
-        return ~bytes.reduce(~UInt32(0)) { table[Int(($0 ^ UInt32($1)) & 0xFF)] ^ ($0 >> 8) }
+        return ~bytes.reduce(~start) { table[Int(($0 ^ UInt32($1)) & 0xFF)] ^ ($0 >> 8) }
     }
 
     // MARK: Notes

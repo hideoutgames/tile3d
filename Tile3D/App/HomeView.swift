@@ -30,7 +30,7 @@ struct HomeView: View {
             Tab("Library", systemImage: "shippingbox", value: HomeTab.library) { libraryTab }
         }
         .sheet(item: $choice, onDismiss: openCreated) { TemplatePicker(picture: $0.picture, choose: create) }
-        .onOpenURL { if $0.isPicture || ModelImport.isModel($0) { receive($0) } }
+        .onOpenURL { if $0.isPicture || ModelImport.canImport($0) { receive($0) } }
         .alert(failure ?? "", isPresented: Binding { failure != nil } set: { if !$0 { failure = nil } }) {}
         .showsLibraryReports()
         .onChange(of: tab) { HomeTab.last = tab }
@@ -125,7 +125,7 @@ struct HomeView: View {
     private func receive(_ url: URL) {
         if url.isPicture {
             start(with: url)
-        } else if ModelImport.isModel(url) {
+        } else if ModelImport.canImport(url) {
             tab = .library
             // Copies that other apps have sent, for example with AirDrop, would stay in their folder forever.
             let folder = TemporaryFolder()

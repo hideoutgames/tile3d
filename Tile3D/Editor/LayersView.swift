@@ -115,6 +115,7 @@ final class OutlineState {
 private struct OutlineHeader: View {
     let editor: Editor
     let list: OutlineState
+    @State private var isImporting = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -126,6 +127,7 @@ private struct OutlineHeader: View {
             Menu {
                 Button("New Layer", systemImage: "square.3.layers.3d") { editor.addLayer() }
                 Button("New Object", systemImage: "cube") { editor.addObject(inFolder: list.folder) }
+                Button("Import", systemImage: "square.and.arrow.down") { isImporting = true }
                 Section {
                     // A folder is of no use before it has a name, so that comes first.
                     Button("Layer Folder", systemImage: "folder") { list.renaming = editor.addLayerFolder() }
@@ -150,6 +152,9 @@ private struct OutlineHeader: View {
         }
         .padding(.trailing, 44)
         .frame(height: 46)
+        .fileImporter(isPresented: $isImporting, allowedContentTypes: ModelDrop.choices, allowsMultipleSelection: true) { result in
+            do { editor.place(try result.get()) } catch { LibraryImport.shared.add(.failure(error)) }
+        }
     }
 
     private func rename(_ folder: UUID) { (list.folder, list.renaming) = (folder, folder) }

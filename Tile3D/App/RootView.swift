@@ -28,7 +28,7 @@ struct RootView: View {
             .onOpenURL { url in
                 close()
                 // The main menu turns pictures into new projects, and takes 3D files into the library.
-                if !url.isPicture, !ModelImport.isModel(url) { open(Shelf.item(at: url)) }
+                if !url.isPicture, !ModelImport.canImport(url) { open(Shelf.item(at: url)) }
             }
             .alert("The project can’t be opened.", isPresented: $failed) {}
             .task {

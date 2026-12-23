@@ -55,6 +55,36 @@ struct SheetMenu: View {
     }
 }
 
+/// Chooses another sheet for objects or layers. When they show several sheets, each of them can be exchanged on its own.
+struct SheetChoice: View {
+    let editor: Editor
+    let layers: Set<UUID>
+
+    var body: some View {
+        let project = editor.project
+        // Nothing can be chosen when there is only one.
+        if project.sheets.count > 1 {
+            let ids = project.sheets(ofLayers: layers), used = project.sheets.filter { ids.contains($0.id) }
+            if used.count == 1 {
+                picker(for: used[0]) { Label("Sheet", systemImage: Self.symbol) }
+            } else if !used.isEmpty {
+                Menu("Sheet", systemImage: Self.symbol) { ForEach(used) { sheet in picker(for: sheet) { Text(sheet.name) } } }
+            }
+        }
+    }
+
+    private static let symbol = "square.grid.3x3"
+
+    private func picker(for sheet: Sheet, @ViewBuilder label: () -> some View) -> some View {
+        Picker(selection: Binding { sheet.id } set: { editor.exchangeSheet(sheet.id, for: $0, inLayers: layers) }) {
+            ForEach(editor.project.sheets) { Text($0.name).tag($0.id) }
+        } label: {
+            label()
+        }
+        .pickerStyle(.menu)
+    }
+}
+
 extension Editor {
     /// Goes to another sheet. A tile that was in focus on the last one means nothing there.
     func showSheet(_ id: UUID?) {
@@ -67,6 +97,13 @@ extension Editor {
         guard let sheet = activeSheet else { return }
         let layers = forWholeModel ? Set(project.layers.map(\.id)) : Set([activeLayer?.id].compactMap(\.self))
         change { $0.swapSheet(nil, for: sheet.id, inLayers: layers) }
+    }
+
+    /// Shows one sheet instead of another. The layers may belong to any object.
+    func exchangeSheet(_ old: UUID, for new: UUID, inLayers layers: Set<UUID>) {
+        guard new != old else { return }
+        change { $0.swapSheet(old, for: new, inLayers: layers) }
+        showSheet(new)
     }
 
     func add(_ sheet: Sheet) {

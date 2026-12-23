@@ -40,9 +40,11 @@ nonisolated struct ImportFiles: Sendable {
         if let known = best(companions, isSame) ?? best(neighbors, isSame) { return known }
         // Artists save their textures in one format and share them in another.
         let stem = (name as NSString).deletingPathExtension
-        guard Self.pictureTypes.contains((name as NSString).pathExtension) else { return nil }
+        guard Self.isPicture(name) else { return nil }
         return best(pictures) { $0.deletingPathExtension().lastPathComponent.lowercased() == stem }
     }
+
+    static func isPicture(_ name: String) -> Bool { pictureTypes.contains((name as NSString).pathExtension.lowercased()) }
 
     private static let pictureTypes: Set<String> = [
         "png", "jpg", "jpeg", "tga", "bmp", "gif", "webp", "tif", "tiff", "heic", "psd", "dds", "ktx", "ktx2", "exr", "hdr"

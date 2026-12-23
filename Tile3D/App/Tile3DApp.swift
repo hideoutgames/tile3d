@@ -5,6 +5,8 @@ import TipKit
 struct Tile3DApp: App {
     init() {
         try? Tips.configure([.displayFrequency(.immediate)])
+        // Kits can be large, so nothing of an import that never came to its end stays on the iPad.
+        Task.detached(priority: .background) { _ = TemporaryFolder.home }
     }
 
     var body: some Scene {

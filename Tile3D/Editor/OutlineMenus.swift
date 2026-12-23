@@ -6,14 +6,17 @@ struct OutlineObjectMenu: View {
     let list: OutlineState
     let id: UUID
 
+    /// The object, together with all others when it is one of those that are selected.
+    private var chosen: Set<UUID> { editor.modeling.selection.objects.contains(id) ? editor.modeling.selection.objects : [id] }
+
     var body: some View {
         FocusButton(editor: editor, item: .object(id))
         Button("Rename", systemImage: "pencil") { list.renaming = id }
         Button("Duplicate", systemImage: "plus.square.on.square") { editor.duplicateObject(id) }
         LinkMenu(editor: editor, objects: [id])
+        SheetChoice(editor: editor, layers: editor.project.layerIDs(ofObjects: chosen))
         Button("Group in Folder", systemImage: "folder.badge.plus") {
-            let chosen = editor.modeling.selection.objects
-            let folder = editor.addFolder(with: chosen.contains(id) ? chosen : [id])
+            let folder = editor.addFolder(with: chosen)
             (list.folder, list.renaming) = (folder, folder)
         }
         MergeOverlappingButton { editor.mergeOverlapping(in: .object(id)) }
@@ -63,6 +66,9 @@ struct OutlineLayerMenu: View {
     let list: OutlineState
     let id: UUID
 
+    /// The layer, together with all others when it is one of those that are selected.
+    private var chosen: Set<UUID> { editor.modeling.selection.layers.contains(id) ? editor.modeling.selection.layers : [id] }
+
     var body: some View {
         let project = editor.project
         if let index = project.layerIndex(id) {
@@ -97,10 +103,8 @@ struct OutlineLayerMenu: View {
                 Button("Select Contents", systemImage: "checkmark.square") { editor.selectContents(ofLayer: id) }
             }
             Button("Duplicate", systemImage: "plus.square.on.square") { editor.duplicateLayer(id) }
-            Button("Group in Folder", systemImage: "folder.badge.plus") {
-                let chosen = editor.modeling.selection.layers
-                list.renaming = editor.addLayerFolder(with: chosen.contains(id) ? chosen : [id])
-            }
+            SheetChoice(editor: editor, layers: chosen)
+            Button("Group in Folder", systemImage: "folder.badge.plus") { list.renaming = editor.addLayerFolder(with: chosen) }
             if layer.isCollision {
                 CollisionShapeMenu(editor: editor, layer: layer)
                 CollisionColorMenu(editor: editor, layer: layer)
@@ -148,6 +152,7 @@ struct OutlineFolderMenu: View {
         FocusButton(editor: editor, item: .folder(id))
         Button("Rename", systemImage: "pencil") { list.renaming = id }
         Button("Duplicate", systemImage: "plus.square.on.square") { if let copy = editor.duplicateFolder(id) { list.folder = copy } }
+        SheetChoice(editor: editor, layers: editor.project.layerIDs(ofObjects: Set(inside)))
         Section {
             Button("Ungroup", systemImage: "folder.badge.minus") { editor.dissolveFolder(id) }
             Button("Join into One Object", systemImage: "arrow.triangle.merge") { editor.joinFolder(id) }.disabled(inside.count < 2)

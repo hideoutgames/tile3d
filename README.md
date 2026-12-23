@@ -22,6 +22,8 @@ Isolate hides everything but the selection, which makes it easy to work on place
 
 Merge Overlapping makes one part out of several that touch. It joins points that lie on top of each other and removes tiles that are there twice or hidden between two parts. How far apart the points may be can be changed right after it.
 
+A project can have any number of tile sheets, with tiles of any size. The menu at the name of the sheet adds an empty one, or one from Photos, Files or the clipboard. It finds the tile size and the gaps between the tiles by itself. In a ZIP file, all pictures can be chosen from. The menu of an object or a layer in the scene list exchanges the sheets that it shows for others.
+
 Tiles can move. Water flows, fire flickers and grass sways: the Motion button shows the chosen tile in every ready made motion, and one tap lets all of these tiles in the model do the same. Tiles that lie side by side on a sheet can play in turn, and Pixel mode has a strip for drawing the pictures by hand. Videos, GIFs, sprites and GLB files keep the motion.
 
 ## Light
@@ -52,11 +54,13 @@ A collision is a layer of an object that games bump into and that no picture eve
 
 The library keeps objects for use in all of your projects. It has a tab in the main menu, and a panel in Model mode.
 
-* Save objects from your projects, or import 3D files from other apps. Several files and whole folders can be imported at once. They can also be dropped onto the library, dropped right into a scene, or opened with Tile3D from Files and other apps.
+* Save objects from your projects, or import 3D files from other apps. Several files, whole folders and ZIP files can be imported at once. They can also be dropped onto the library, or opened with Tile3D from Files and other apps.
 * In the panel, tap an object to place it, pull it out to where it belongs, or paint with it.
 * In the main menu, tap an object to look at it from all sides and to change it. Its menu starts a project with a copy of it.
 
-Models from other apps become objects like any other: GLB, glTF, FBX, OBJ, USDZ, STL, PLY and VOX files, alone or as a folder with everything that belongs to them. They stand upright in a sensible size, the parts of a kit fit together when its folder is imported as a whole, and they bring their textures, colors, lights, bones, motions and collisions along. Triangles that were a quad once are one again, textures that repeat are cut into tiles, and groups become folders, so all of it can be edited and painted as if it had been made here. A scene that was exported from here comes back with all of its objects. Only USDZ files leave their bones and motions behind.
+Models can go right into a scene as well, with Import in the menu of the scene list, or by dropping them there. Whole kits go into the library.
+
+Models from other apps become objects like any other: GLB, glTF, FBX, OBJ, USDZ, STL, PLY and VOX files, alone, or as a folder or ZIP file with everything that belongs to them. They stand upright in a sensible size, the parts of a kit fit together when they are imported all at once, and they bring their textures, colors, lights, bones, motions and collisions along. Triangles that were a quad once are one again, textures that repeat are cut into tiles, and groups become folders, so all of it can be edited and painted as if it had been made here. A scene that was exported from here comes back with all of its objects. Only USDZ files leave their bones and motions behind.
 
 ## Pictures to build from
 

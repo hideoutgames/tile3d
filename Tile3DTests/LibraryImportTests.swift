@@ -153,6 +153,23 @@ struct LibraryImportTests {
         #expect(!FileManager.default.fileExists(atPath: place.path(percentEncoded: false)))
     }
 
+    /// What another app hands over in a drag is a file of the system's own, which is gone right after.
+    @MainActor @Test(.timeLimit(.minutes(1))) func droppedArchivesAreImported() async throws {
+        let (file, place) = try ZipMaker.write([.init(name: "chair/scene.glb", data: ImportSample.glbCrate().glb)], named: "Chairs")
+        let provider = try #require(NSItemProvider(contentsOf: file)), editor = Editor(document: ProjectDocument(project: .tileSet())), steps = editor.changeCount
+        #expect(provider.registeredContentTypes.first == .zip && provider.registeredContentTypes.contains { type in ModelDrop.types.contains(where: type.conforms) })
+        let folder = TemporaryFolder()
+        let dropped = try await withCheckedThrowingContinuation { (answer: CheckedContinuation<URL, any Error>) in
+            _ = provider.loadFileRepresentation(for: .zip) { @Sendable file, _, error in answer.resume(with: Result { try folder.take(file ?? { throw error ?? ImportError.unreadable }()) }) }
+        }
+        editor.place([dropped], in: folder, along: Ray(origin: SIMD3(3.5, 9, 2.5), direction: SIMD3(0, -1, 0)))
+        while editor.changeCount == steps { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(editor.project.objects.map(\.name) == ["chair"])
+        let bounds = try #require(editor.project.objects[0].bounds)
+        #expect(bounds.min.x > 2.5 && bounds.max.x < 4.5 && bounds.min.z > 1.5 && bounds.max.z < 3.5)
+        withExtendedLifetime(place) {}
+    }
+
     /// Cards that come in while the folder is being read do not get lost.
     @Test func readingTheFolderMeanwhileDoesNoHarm() async throws {
         let importer = importer()
@@ -186,7 +203,7 @@ struct LibraryImportTests {
     @Test func everyFormatOpensFromOtherApps() throws {
         let documents = try #require(Bundle.main.object(forInfoDictionaryKey: "CFBundleDocumentTypes") as? [[String: Any]])
         let declared = documents.flatMap { $0["LSItemContentTypes"] as? [String] ?? [] }.compactMap { UTType($0) }
-        #expect(ModelDrop.types.count > 5 && ModelDrop.types.contains(.folder) && !ModelDrop.types.contains(.image))
+        #expect(ModelDrop.types.count > 5 && ModelDrop.types.contains(.folder) && ModelDrop.types.contains(.zip) && !ModelDrop.types.contains(.image))
         for type in ModelDrop.types where type != .folder {
             #expect(!type.isDynamic && declared.contains { type.conforms(to: $0) }, "\(type)")
         }

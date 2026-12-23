@@ -83,9 +83,9 @@ extension Editor {
         place(model, name: name, by: offset(of: piece, along: ray))
     }
 
-    /// Places 3D files right in the scene, in one step. The first one goes to where the ray leads, and the others next to it. Whole kits
-    /// go into the library, where people can take what they need.
-    func place(_ files: [URL], in folder: TemporaryFolder, along ray: Ray) {
+    /// Places 3D files right in the scene, in one step. The first one goes to where the ray leads, or to where people look, and the others
+    /// next to it. Whole kits go into the library, where people can take what they need.
+    func place(_ files: [URL], in folder: TemporaryFolder? = nil, along ray: Ray? = nil) {
         Task {
             let patience = Task {
                 try await Task.sleep(for: .milliseconds(400))
@@ -103,14 +103,20 @@ extension Editor {
             while canvasFingers > 0 { try? await Task.sleep(for: .milliseconds(100)) }
             beginChange()
             var view = camera, placed: Set<UUID> = []
+            let isFirst = project.isSceneEmpty
             for (index, model) in models.enumerated() {
                 guard let piece = PlacedObject(model.project, pixelsPerUnit: project.pixelsPerUnit) else { continue }
-                let offset = index == 0 ? offset(of: piece, along: ray) : project.freeOffset(for: piece, near: view, cell: cell)
+                let offset = if let ray, index == 0 { offset(of: piece, along: ray) } else { project.freeOffset(for: piece, near: view, cell: cell) }
                 if index == 0 { view.target = (piece.low + piece.high) / 2 + offset }
                 placed.formUnion(place(model.project, name: model.name, by: offset))
             }
             endChange()
             modeling.select(objects: placed)
+            // Whoever starts with a model from elsewhere wants to see it up close, and its texture instead of the sheet of an empty project.
+            if isFirst, !placed.isEmpty {
+                focus()
+                showSheet(project.mostUsedSheet)
+            }
             tellAbout(models.lazy.compactMap(\.note).first)
         }
     }

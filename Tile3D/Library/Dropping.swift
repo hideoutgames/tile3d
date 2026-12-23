@@ -3,7 +3,14 @@ import UniformTypeIdentifiers
 
 /// A folder that goes away with the last one who holds on to it.
 nonisolated final class TemporaryFolder: Sendable {
-    let url = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+    /// All of them are in here. Whatever was left when the app was closed in the middle of something is gone as soon as somebody asks.
+    static let home = {
+        let home = URL.temporaryDirectory.appending(path: "Folders", directoryHint: .isDirectory)
+        try? FileManager.default.removeItem(at: home)
+        return home
+    }()
+
+    let url = TemporaryFolder.home.appending(path: UUID().uuidString, directoryHint: .isDirectory)
 
     init() { try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
 
@@ -27,7 +34,7 @@ nonisolated final class TemporaryFolder: Sendable {
 struct ModelDrop: DropDelegate {
     /// What a model can be in. Something that only belongs to one, such as a texture, is no reason to take a drag.
     static let types = ModelImport.contentTypes.filter { type in
-        type == .folder || type.preferredFilenameExtension.map { ModelImport.isModel(URL(filePath: "/model.\($0)")) } ?? false
+        type == .folder || type.preferredFilenameExtension.map { ModelImport.canImport(URL(filePath: "/model.\($0)")) } ?? false
     } + [.tile3DProject]
     /// What can be chosen for an import, together with everything that may belong to it.
     static let choices = Array(Set(ModelImport.contentTypes + [.tile3DProject, .image] + ["mtl", "bin"].compactMap { UTType(filenameExtension: $0) }))

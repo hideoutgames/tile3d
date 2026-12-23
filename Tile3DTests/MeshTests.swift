@@ -200,6 +200,28 @@ struct ProjectTests {
         #expect(face.uvBounds.max == SIMD2(64, 64))
     }
 
+    /// Where tiles end up on a sheet with three by two tiles. Numbers are tiles, not pixels.
+    @Test(arguments: [
+        // What is there stays where it is.
+        (SIMD4<Float>(2, 1, 3, 2), SIMD2<Float>(2, 1)), (SIMD4(0, 0, 3, 2), SIMD2(0, 0)), (SIMD4(1.25, 0.5, 1.75, 1), SIMD2(1.25, 0.5)),
+        // Counting starts over behind the last one.
+        (SIMD4(3, 2, 4, 3), SIMD2(0, 0)), (SIMD4(7, 5, 8, 6), SIMD2(1, 1)), (SIMD4(4.5, 0, 5, 0.5), SIMD2(1.5, 0)),
+        // Two tiles in a row do not get torn apart, and too many of them start at the first one.
+        (SIMD4(5, 0, 7, 1), SIMD2(1, 0)), (SIMD4(4, 3, 9, 7), SIMD2(0, 0))
+    ])
+    func tilesStayOnSmallerSheets(tiles: SIMD4<Float>, place: SIMD2<Float>) {
+        var project = Project.starter()
+        let small = Sheet(name: "Small", width: 24, height: 16, tileSize: 8), old = project.sheets[0], size = Float(old.tileSize)
+        project.sheets.append(small)
+        let low = tiles.lowHalf * size, high = tiles.highHalf * size
+        project.layers[0].mesh.setFace(
+            [.zero, .right, .right + .up, .up], uv: [SIMD2(low.x, high.y), high, SIMD2(high.x, low.y), low], sheet: old.id)
+        project.swapSheet(old.id, for: small.id, inLayers: [project.layers[0].id])
+        let area = project.layers[0].mesh.faces[0].uvBounds
+        #expect(area.min == place * 8)
+        #expect(area.max - area.min == (tiles.highHalf - tiles.lowHalf) * 8)
+    }
+
     @Test func weightsStayNormalized() {
         var vertex = Vertex(position: .zero)
         vertex.setWeight(0.5, of: 1)

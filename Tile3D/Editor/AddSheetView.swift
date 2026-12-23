@@ -12,8 +12,12 @@ struct AddSheetView: View {
     @State private var rows = 8
     @State private var image: PixelImage?
     @State private var photo: PhotosPickerItem?
+    /// What was in a ZIP file, and what is taken from it.
+    @State private var packed: PackedPictures?
+    @State private var chosen: PackedPictures.Picture?
     @State private var isImportingFile = false
     @State private var failed = false
+    @State private var reason = ""
 
     init(editor: Editor) {
         self.editor = editor
@@ -36,17 +40,23 @@ struct AddSheetView: View {
                         .frame(height: 48)
                         .opacity(PasteControl.hasPicture ? 1 : 0.35)
                         .allowsHitTesting(PasteControl.hasPicture)
-                    if image != nil { Button { image = nil } label: { SourceLabel(title: "Blank", symbol: "square.dashed") } }
+                    if image != nil { Button { (image, chosen) = (nil, nil) } label: { SourceLabel(title: "Blank", symbol: "square.dashed") } }
                 }
                 .buttonStyle(.plain)
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
                 Section {
-                    HStack(alignment: .top, spacing: 10) {
-                        ForEach(BuiltInSheet.allCases) { sheet in
-                            ReadySheet(sheet: sheet) {
-                                editor.add(sheet)
-                                dismiss()
+                    Group {
+                        if let packed {
+                            PackedPictureRow(pictures: packed.all, chosen: chosen, choose: choose)
+                        } else {
+                            HStack(alignment: .top, spacing: 10) {
+                                ForEach(BuiltInSheet.allCases) { sheet in
+                                    ReadySheet(sheet: sheet) {
+                                        editor.add(sheet)
+                                        dismiss()
+                                    }
+                                }
                             }
                         }
                     }
@@ -73,32 +83,51 @@ struct AddSheetView: View {
                 ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button(role: .confirm, action: add) }
             }
-            .fileImporter(isPresented: $isImportingFile, allowedContentTypes: [.image]) { result in
+            .fileImporter(isPresented: $isImportingFile, allowedContentTypes: [.image, .zip]) { result in
                 guard let url = try? result.get() else { return }
-                let isScoped = url.startAccessingSecurityScopedResource()
-                defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
+                if ZipArchive.isArchive(url) { return unpack(url) }
+                let access = ScopedAccess(url)
+                defer { withExtendedLifetime(access) {} }
                 use(try? Data(contentsOf: url), name: url.deletingPathExtension().lastPathComponent)
             }
             .onChange(of: photo) { _, item in
                 guard let item else { return }
                 Task { use(try? await item.loadTransferable(type: Data.self), name: nil) }
             }
-            .alert("The image can’t be opened.", isPresented: $failed) {}
+            .alert("The image can’t be opened.", isPresented: $failed) {} message: { if !reason.isEmpty { Text(reason) } }
         }
         .presentationDetents([.large])
     }
 
     private func paste(_ providers: [NSItemProvider]) {
-        guard let picture = providers.first(where: \.isPicture)?.picture else { return failed = true }
+        guard let picture = providers.first(where: \.isPicture)?.picture else { return fail() }
         Task { use(await picture.value, name: nil) }
     }
 
-    private func use(_ data: Data?, name: String?) {
-        guard let image = data.flatMap(PixelImage.init(data:)), max(image.width, image.height) <= Project.largestSheet else { return failed = true }
-        self.image = image
+    /// Shows what is in a ZIP file, and takes the first picture of it.
+    private func unpack(_ file: URL) {
+        Task {
+            do {
+                let pictures = try await PackedPictures(in: file)
+                guard let first = pictures.all.first else { return fail(String(localized: "There is no picture in the ZIP file.")) }
+                packed = pictures
+                choose(first)
+            } catch { fail(error.localizedDescription) }
+        }
+    }
+
+    private func choose(_ picture: PackedPictures.Picture) {
+        use(try? Data(contentsOf: picture.file), name: packed?.title(of: picture), from: picture)
+    }
+
+    private func use(_ data: Data?, name: String?, from picture: PackedPictures.Picture? = nil) {
+        guard let image = data.flatMap(PixelImage.init(data:)), max(image.width, image.height) <= Project.largestSheet else { return fail() }
+        (self.image, chosen) = (image, picture)
         grid = SheetGrid.guess(for: image)
         if let name { self.name = name }
     }
+
+    private func fail(_ reason: String = "") { (failed, self.reason) = (true, reason) }
 
     private func add() {
         let name = name.isEmpty ? String(localized: "Tiles") : name
