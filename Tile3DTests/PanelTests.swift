@@ -92,12 +92,18 @@ struct PanelTests {
     /// In a small window the panels move down instead, and stay there for as long as something is above them.
     @Test func smallWindowsHaveNoRoomBesidePanels() {
         for (width, columns, hasRoom) in [(375, 1, false), (500, 1, false), (600, 1, true), (600, 2, false), (820, 2, true)] {
-            for inset in [CGFloat(0), 52, 110] {
-                let panels = (1...columns).map { CGRect(x: CGFloat(width - 288 * $0 + 4 * ($0 - 1)), y: 152 + inset, width: 272, height: 300) }
-                #expect(PanelLayout.hasRoom(beside: panels, inset: inset) == hasRoom, "\(width), \(columns), \(inset)")
+            for moved in [CGFloat(0), 52, 110] {
+                // The second panel is below one that is folded.
+                for y in [CGFloat(152), 216] {
+                    let panels = (1...columns).map { CGRect(x: CGFloat(width - 288 * $0 + 4 * ($0 - 1)), y: y + moved, width: 272, height: 300) }
+                    #expect(PanelLayout.hasRoom(beside: panels, moved: moved) == hasRoom, "\(width), \(columns), \(moved), \(y)")
+                }
             }
         }
-        #expect(PanelLayout.hasRoom(beside: [], inset: 0) && PanelLayout.hasRoom(beside: [CGRect(x: 0, y: 500, width: 375, height: 200)], inset: 110))
+        #expect(PanelLayout.hasRoom(beside: [], moved: 0) && PanelLayout.hasRoom(beside: [CGRect(x: 0, y: 500, width: 375, height: 200)], moved: 110))
+        // Beside a folded panel there is room, but not above the one that follows.
+        let folded = CGRect(x: 528, y: 152, width: 52, height: 52), below = CGRect(x: 312, y: 216, width: 272, height: 300)
+        #expect(PanelLayout.noteShift(for: [folded, below], in: CGSize(width: 600, height: 812)) == -108)
     }
 
     @Test func onlyAKeyboardAtTheBottomCounts() {

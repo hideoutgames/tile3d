@@ -43,7 +43,9 @@ extension Editor {
 
     func isPartMarked(_ number: Int, of layer: ModelLayer) -> Bool {
         guard mode == .model, modeling.takesParts, layer.id == activeLayer?.id, case let parts = parts(of: layer), parts.indices.contains(number) else { return false }
-        return parts[number].first.map(modeling.selection.faces.contains) ?? false
+        // They are only taken as a whole, but hidden tiles stay out of it.
+        let isHidden = isolation.hiddenTiles(of: layer.id, layer.mesh)
+        return parts[number].first { isHidden.isEmpty || !isHidden[$0] }.map(modeling.selection.faces.contains) ?? false
     }
 
     /// Goes on with a part that was chosen in the list. Only Model can take it as a whole.
