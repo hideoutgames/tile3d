@@ -41,6 +41,8 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
     private var flight: Flight?
     private var link: CADisplayLink?
     private let tileTimer = TileTimer()
+    /// Whether nothing but the picture of a moving tile is different from the last image.
+    private var isTick = false
 
     /// What the view was last arranged for. Anything else needs a new place.
     private struct Fitted: Equatable {
@@ -100,28 +102,40 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { setNeedsDisplay() }
 
+    override func setNeedsDisplay() {
+        isTick = false
+        super.setNeedsDisplay()
+    }
+
     func draw(in view: MTKView) {
         guard bounds.width > 0 else { return }
-        withObservationTracking {
-            guard let sheet = controller.shownSheet else { return }
-            turnPage(to: focus.map { $0.way(to: sheet.home(ofTile: $0)) }.map { PixelPoint(x: $0.x * sheet.tileSize, y: $0.y * sheet.tileSize) } ?? .zero)
-            arrange(sheet)
-            if let focus { brightArea = sheet.workArea(ofTile: focus) } else if dimming == 0 { brightArea = nil }
-            let isClean = editor.hidesTools || cornerScale != nil, time = CACurrentMediaTime()
-            renderer?.draw(SheetScene(
-                sheet: sheet, offset: offset, scale: scale, focus: brightArea, dimming: dimming, repeating: repeating,
-                barHeight: isClean ? 0 : barInsets.top, showsGrid: CanvasSettings.shared.showsGrid && !isClean,
-                showsFrame: !isClean, shownScale: cornerScale ?? 1, picture: focus == nil ? ShownPicture() : controller.shownPicture(at: time),
-                traits: traitCollection), in: self)
-            let next = controller.playsPictures ? controller.focusedPicture?.tile.nextChange(after: time) : nil
-            tileTimer.wake(at: next) { [weak self] in self?.setNeedsDisplay() }
-            overlay.update(for: self, sheet: sheet)
-            let area = clearArea, middle = sheet.tile(at: pixel(at: CGPoint(x: area.midX, y: area.midY)))
-            controller.visibleTile = PixelPoint(x: min(max(middle.x, 0), sheet.columns - 1), y: min(max(middle.y, 0), sheet.rows - 1))
-        } onChange: { [weak self] in
+        // Everything is watched already as long as nothing has changed. Watching it again for every picture of a tile would pile up.
+        if isTick { return drawSheet() }
+        isTick = true
+        withObservationTracking(drawSheet) { [weak self] in
             Task { @MainActor [weak self] in self?.setNeedsDisplay() }
         }
     }
+
+    private func drawSheet() {
+        guard let sheet = controller.shownSheet else { return }
+        turnPage(to: focus.map { $0.way(to: sheet.home(ofTile: $0)) }.map { PixelPoint(x: $0.x * sheet.tileSize, y: $0.y * sheet.tileSize) } ?? .zero)
+        arrange(sheet)
+        if let focus { brightArea = sheet.workArea(ofTile: focus) } else if dimming == 0 { brightArea = nil }
+        let isClean = editor.hidesTools || cornerScale != nil, time = CACurrentMediaTime()
+        renderer?.draw(SheetScene(
+            sheet: sheet, offset: offset, scale: scale, focus: brightArea, dimming: dimming, repeating: repeating,
+            barHeight: isClean ? 0 : barInsets.top, showsGrid: CanvasSettings.shared.showsGrid && !isClean,
+            showsFrame: !isClean, shownScale: cornerScale ?? 1, picture: focus == nil ? ShownPicture() : controller.shownPicture(at: time),
+            traits: traitCollection), in: self)
+        let next = controller.playsPictures ? controller.focusedPicture?.tile.nextChange(after: time) : nil
+        tileTimer.wake(at: next) { [weak self] in self?.tick() }
+        overlay.update(for: self, sheet: sheet)
+        let area = clearArea, middle = sheet.tile(at: pixel(at: CGPoint(x: area.midX, y: area.midY)))
+        controller.visibleTile = PixelPoint(x: min(max(middle.x, 0), sheet.columns - 1), y: min(max(middle.y, 0), sheet.rows - 1))
+    }
+
+    private func tick() { super.setNeedsDisplay() }
 
     // MARK: Moving the view
 

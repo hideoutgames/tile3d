@@ -84,7 +84,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
     private var restTimer: Task<Void, Never>?
     private let tileTimer = TileTimer()
     /// Whether nothing but the picture of a moving tile is different from the last image.
-    private var isTick = true
+    private var isTick = false
     private var lastKind = CanvasPace.Kind.still
     /// Called with the time at which an image has reached the screen. Only set while the speed is measured.
     static var onPresented: (@Sendable (CFTimeInterval) -> Void)?
@@ -147,9 +147,9 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
         guard bounds.width > 0 else { return }
         let isTick = isTick, time = CACurrentMediaTime()
         self.isTick = true
-        let frame = withObservationTracking {
-            editor.sceneFrame(camera: camera, colors: CanvasColors(traitCollection), size: bounds.size, isPreview: isPreview)
-        } onChange: { [weak self] in
+        func next() -> SceneFrame { editor.sceneFrame(camera: camera, colors: CanvasColors(traitCollection), size: bounds.size, isPreview: isPreview) }
+        // Everything is watched already as long as nothing has changed. Watching it again for every picture of a tile would pile up.
+        let frame = isTick ? next() : withObservationTracking(next) { [weak self] in
             Task { @MainActor [weak self] in self?.setNeedsDisplay() }
         }
         let start = CACurrentMediaTime(), isHeld = !touches.active.isEmpty
