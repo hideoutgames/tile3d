@@ -32,6 +32,7 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
     @State private var isDeleting = false
     @State private var name = ""
     @State private var showsSettings = false
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
         _ tab: HomeTab, _ store: ProjectStore, sky: SharedSky, namespace: Namespace.ID, failure: Binding<LocalizedStringKey?>, importer: LibraryImport? = nil,
@@ -205,7 +206,7 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
         .contextMenu { if !isSelecting { menu(for: item) } }
         .accessibilityElement(children: .combine)
         .accessibilityAddTraits(isSelected == true ? .isSelected : [])
-        .transition(.scale(scale: 0.8).combined(with: .opacity))
+        .transition(.scale(scale: reduceMotion ? 1 : 0.8).combined(with: .opacity))
     }
 
     @ViewBuilder private func menu(for item: ProjectItem) -> some View {

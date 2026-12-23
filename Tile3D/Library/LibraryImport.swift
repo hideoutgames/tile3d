@@ -160,10 +160,11 @@ final class LibraryImport {
         (isRunning, isSlow, access) = (false, false, [])
     }
 
-    /// Reads files without putting them into the library.
-    func models(in files: [URL]) async -> [ImportedModel] {
+    /// Reads files without putting them into the library. Gives up right away when there are too many.
+    func models(in files: [URL], limit: Int) async -> [ImportedModel]? {
         var models: [ImportedModel] = [], failures: [Failure] = []
         let sources = await sources(in: files)
+        guard sources.count <= limit else { return nil }
         if sources.isEmpty { failures = files.map(Self.nothing) }
         for source in sources {
             do { models.append(try await Self.model(from: source, read: read)) } catch {

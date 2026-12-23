@@ -126,6 +126,7 @@ private struct FollowImport: ViewModifier {
     let begin: () -> Void
     @State private var isFollowing = true
     @State private var seen: ProjectItem.ID?
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     func body(content: Content) -> some View {
         content
@@ -138,7 +139,7 @@ private struct FollowImport: ViewModifier {
             .task(id: importer?.arrival) {
                 guard let arrival = importer?.arrival, arrival != seen else { return }
                 seen = arrival
-                if isFollowing { withAnimation(.smooth(duration: 0.4)) { scroller.scrollTo(arrival, anchor: .center) } }
+                if isFollowing { withAnimation(reduceMotion ? nil : .smooth(duration: 0.4)) { scroller.scrollTo(arrival, anchor: .center) } }
             }
     }
 }

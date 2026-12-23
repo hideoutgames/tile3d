@@ -78,33 +78,40 @@ extension Editor {
         place(model, name: name, by: offset(of: piece, along: ray))
     }
 
-    /// Places 3D files right in the scene, in one step. The first one goes to where the ray leads, and the others next to it.
+    /// Places 3D files right in the scene, in one step. The first one goes to where the ray leads, and the others next to it. Whole kits
+    /// go into the library, where people can take what they need.
     func place(_ files: [URL], in folder: TemporaryFolder, along ray: Ray) {
         Task {
             let patience = Task {
                 try await Task.sleep(for: .milliseconds(400))
                 notice = Notice(text: "Importing", symbol: "square.and.arrow.down")
             }
-            let models = await LibraryImport.shared.models(in: files)
+            let models = await LibraryImport.shared.models(in: files, limit: 12)
             patience.cancel()
+            guard let models else {
+                CanvasSettings.shared.showsLibrary = true
+                return LibraryImport.shared.add(files, in: folder)
+            }
             withExtendedLifetime(folder) {}
             guard !models.isEmpty else { return }
             // Nothing gets mixed up with what somebody is drawing right now.
             while canvasFingers > 0 { try? await Task.sleep(for: .milliseconds(100)) }
             beginChange()
-            var view = camera
+            var view = camera, placed: Set<UUID> = []
             for (index, model) in models.enumerated() {
                 guard let piece = PlacedObject(model.project, pixelsPerUnit: project.pixelsPerUnit) else { continue }
                 let offset = index == 0 ? offset(of: piece, along: ray) : project.freeOffset(for: piece, near: view, cell: cell)
                 if index == 0 { view.target = (piece.low + piece.high) / 2 + offset }
-                place(model.project, name: model.name, by: offset)
+                placed.formUnion(place(model.project, name: model.name, by: offset))
             }
             endChange()
+            modeling.select(objects: placed)
         }
     }
 
     /// Adds a model to the scene as an object of its own and continues with it.
-    private func place(_ model: Project, name: String, by offset: SIMD3<Float>) {
+    @discardableResult
+    private func place(_ model: Project, name: String, by offset: SIMD3<Float>) -> Set<UUID> {
         let move = simd_float4x4(translation: offset)
         var placed: Set<UUID> = []
         change { project in
@@ -125,6 +132,7 @@ extension Editor {
         activeLayerID = project.layers.last?.id
         modeling.select(objects: placed)
         if let bounds = project.bounds, !isInView(bounds) { focus() }
+        return placed
     }
 
     /// The size of the cells that things from the library stand on, or 0 for anywhere.

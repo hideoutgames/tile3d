@@ -36,7 +36,7 @@ struct HomeTests {
         #expect(world.minY > 60 && world.minX >= 0 && world.maxX <= layout.size.width)
         #expect(world.maxY < layout.size.height - layout.starterRowHeight)
         // The name and the button are next to it, or between it and the row of starters.
-        let button = layout.welcomeTop + layout.welcomeTitleSize * 1.2 + layout.welcomeSpacing + 58
+        let button = layout.welcomeTop + layout.welcomeHeight
         #expect(button < layout.size.height - layout.starterRowHeight)
         if layout.isWide {
             #expect(world.minX > layout.margin * 2 + layout.welcomeTitleSize * 3.2 && layout.welcomeTop > layout.bar)
@@ -46,6 +46,15 @@ struct HomeTests {
         // Below the button of the library there is still room for how far an import is, above the tabs of a narrow window.
         #expect(button + 60 + 18 + 44 < layout.size.height - layout.foot)
         #expect(layout.starterRowHeight > layout.starterSize + 28 + layout.foot)
+    }
+
+    /// Windows can have any shape. What matters stays in place, even when there is hardly any room for the world.
+    @Test(arguments: [CGSize(width: 700, height: 500), CGSize(width: 731, height: 795), CGSize(width: 900, height: 520), CGSize(width: 375, height: 560)])
+    func oddWindowsWork(_ size: CGSize) throws {
+        let layout = HomeLayout(size: size, bar: 74, foot: size.width < 600 ? 72 : 20)
+        #expect(layout.welcomeTop >= layout.bar && layout.welcomeTop + layout.welcomeHeight <= size.height - layout.starterRowHeight)
+        #expect(try #require(layout.sky(isEmpty: true, scene: .cottage).worlds.first).size >= 1)
+        #expect(layout.titleWidth > layout.titleSize * 3.1 && layout.world.minY > layout.bar)
     }
 
     /// Nothing but the text and the button changes on the way from one empty tab to the other.

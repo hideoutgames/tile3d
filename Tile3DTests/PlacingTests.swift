@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import simd
 import Testing
 @testable import Tile3D
@@ -81,6 +82,27 @@ struct PlacingTests {
         #expect(editor.project.activeObject.name == "Barrel")
         #expect(Set(editor.project.allLayers.map(\.id)).count == 3)
         #expect(editor.project.sheets.count == 1)
+    }
+
+    /// Files that are dropped together are one step for undo, stand next to each other, and are all in hand.
+    @MainActor @Test(.timeLimit(.minutes(1))) func droppedFilesAreOneStep() async throws {
+        let editor = Editor(document: ProjectDocument(project: .tileSet())), folder = TemporaryFolder()
+        let files = try ["Crate", "Barrel", "Lamp"].map { name in
+            let file = folder.url.appending(path: "\(name).tile3d", directoryHint: .isDirectory)
+            try ProjectPackage.write(SamplePiece.crate.project).write(to: file, originalContentsURL: nil)
+            return file
+        }
+        let steps = editor.changeCount
+        editor.place(files, in: folder, along: Ray(origin: SIMD3(3.5, 9, 2.5), direction: SIMD3(0, -1, 0)))
+        while editor.changeCount == steps { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(editor.changeCount == steps + 1 && editor.project.objects.map(\.name) == ["Barrel", "Crate", "Lamp"])
+        #expect(editor.modeling.selection.objects == Set(editor.project.objects.map(\.id)))
+        let bounds = try editor.project.objects.map { try #require($0.bounds) }
+        #expect(bounds[0].min == SIMD3(3, 0, 2))
+        for (index, one) in bounds.enumerated() {
+            for other in bounds[(index + 1)...] { #expect((simd_min(one.max, other.max) - simd_max(one.min, other.min)).min() < 0.01) }
+            #expect(simd_distance(one.min, bounds[0].min) < 3)
+        }
     }
 
     /// Several taps in the library must not put everything into the same place.

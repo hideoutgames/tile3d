@@ -203,8 +203,9 @@ struct LibraryImportTests {
 
     @Test func filesCanBeReadWithoutTheLibrary() async throws {
         let importer = importer()
-        let models = await importer.models(in: files("Tree.glb", "bad.glb", "Crate.glb"))
+        let models = try #require(await importer.models(in: files("Tree.glb", "bad.glb", "Crate.glb"), limit: 3))
         #expect(models.map(\.name) == ["Crate", "Tree"] && library.items.isEmpty)
         #expect(importer.takeReport()?.title == "“bad.glb” can’t be imported.")
+        #expect(await importer.models(in: files("Tree.glb", "bad.glb", "Crate.glb"), limit: 2) == nil && importer.reports.isEmpty)
     }
 }

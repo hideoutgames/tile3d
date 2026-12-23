@@ -7,7 +7,10 @@ import UIKit
 @MainActor
 @Suite(.serialized, .enabled(if: ViewPicture.folder != nil))
 struct HomePictures {
-    private static let windows = ["wide": CGSize(width: 1210, height: 834), "tall": CGSize(width: 834, height: 1210), "mini": CGSize(width: 744, height: 1133), "narrow": CGSize(width: 375, height: 800)]
+    private static let windows = [
+        "wide": CGSize(width: 1210, height: 834), "tall": CGSize(width: 834, height: 1210), "mini": CGSize(width: 744, height: 1133),
+        "narrow": CGSize(width: 375, height: 800), "large": CGSize(width: 1376, height: 1032), "short": CGSize(width: 900, height: 520)
+    ]
 
     private struct Menu: View {
         let store: ProjectStore
@@ -41,7 +44,7 @@ struct HomePictures {
     @Test func empty() async throws {
         let nothing = try await store([])
         try await save("empty", .projects, nothing, nothing)
-        try await save("library-empty", .library, nothing, nothing, windows: ["wide", "tall", "mini", "narrow"])
+        try await save("library-empty", .library, nothing, nothing, windows: ["wide", "tall", "mini", "narrow", "large", "short"])
         try await save("library-empty-dark", .library, nothing, nothing, windows: ["wide"], style: .dark)
     }
 
@@ -57,7 +60,7 @@ struct HomePictures {
         let nothing = try await store([])
         try await save("library-few", .library, nothing, store(Array(pieces.prefix(4))))
         let many = try await store((0..<3).flatMap { round in pieces.map { (round == 1 ? $0.0 + " with a long name" : $0.0, $0.1) } })
-        try await save("library-many", .library, nothing, many, windows: ["wide", "tall", "mini", "narrow"])
+        try await save("library-many", .library, nothing, many, windows: ["wide", "tall", "mini", "narrow", "large", "short"])
         try await save("library-many-dark", .library, nothing, many, windows: ["wide", "tall"], style: .dark)
     }
 

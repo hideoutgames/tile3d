@@ -47,7 +47,7 @@ nonisolated struct HomeLayout: Equatable {
     /// The place of the world beside the name: below the tabs, and a little above the first cards.
     var world: CGRect {
         let bottom = bar + headerHeight + (isCompact ? 14 : 22), side = min(headerHeight + (isCompact ? 12 : 18), size.width * 0.3)
-        return CGRect(x: size.width * (isCompact ? 0.76 : size.height > size.width ? 0.7 : 0.5) - side / 2, y: bottom - side, width: side, height: side)
+        return CGRect(x: size.width * (isCompact ? 0.76 : isWide ? 0.5 : 0.7) - side / 2, y: bottom - side, width: side, height: side)
     }
 
     // MARK: Empty tabs
@@ -61,11 +61,14 @@ nonisolated struct HomeLayout: Equatable {
     /// The row of starters with its names, down to the lower edge of the window.
     var starterRowHeight: CGFloat { starterSize + 30 + max(foot + 16, isCompact ? 36 : 46) }
 
+    /// What the name and the button take together.
+    var welcomeHeight: CGFloat { welcomeTitleSize * 1.2 + welcomeSpacing + 58 }
+
     /// Where the name begins. The name and the world stay in their places when people go from one empty tab to the other, although
     /// only one of them has starters.
     var welcomeTop: CGFloat {
-        let bottom = size.height - starterRowHeight, height = welcomeTitleSize * 1.2 + welcomeSpacing + 58
-        return isWide ? (bar + bottom - height) / 2 : bottom - height - (isCompact ? 22 : 40)
+        let bottom = size.height - starterRowHeight
+        return max(isWide ? (bar + bottom - welcomeHeight) / 2 : bottom - welcomeHeight - (isCompact ? 22 : 40), bar)
     }
 
     /// The room for the first world.
@@ -93,7 +96,7 @@ nonisolated struct HomeLayout: Equatable {
             Sky.Cloud(start: CGPoint(x: width * x, y: y), size: isCompact ? size * 0.7 : size, speed: speed, depth: depth)
         }
         func place(in room: CGRect) -> Sky.World {
-            Sky.World(scene: scene, center: CGPoint(x: room.midX, y: room.midY), size: min(room.width, room.height))
+            Sky.World(scene: scene, center: CGPoint(x: room.midX, y: room.midY), size: max(min(room.width, room.height), 1))
         }
         if isEmpty {
             let height = size.height
