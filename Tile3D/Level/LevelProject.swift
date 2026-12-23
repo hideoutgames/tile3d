@@ -19,7 +19,9 @@ nonisolated extension SceneObject {
         return stacks
     }
 
-    func levelStack(_ indices: [Int]) -> LevelStack { LevelStack(maps: indices.map { layers[$0].level! }) }
+    func levelStack(_ indices: [Int]) -> LevelStack {
+        LevelStack(maps: indices.map { layers[$0].level! }, hidden: Set(indices.indices.filter { !layers[indices[$0]].isVisible }))
+    }
 
     /// The layers that a layer lies on, with itself, and which of them it is.
     func levelStack(around id: UUID) -> (stack: LevelStack, layer: Int, ids: [UUID])? {

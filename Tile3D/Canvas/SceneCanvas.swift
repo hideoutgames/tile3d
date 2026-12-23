@@ -77,8 +77,11 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
         didSet { if previewScale != oldValue { setNeedsDisplay() } }
     }
     private var isPreview: Bool { previewScale != nil }
-    /// Whether it belongs to Pixel mode, which has a canvas of its own.
-    private let isOnStage: Bool
+    /// Where the canvas is. Modes with two canvases have a stage of their own.
+    enum Home { case scene, pixels, level, map }
+    private let home: Home
+    /// Maps are seen from straight above. Fingers slide and zoom them, but never turn them.
+    private var isMap: Bool { home == .map }
     private let renderer = Renderer()
     private var pace = CanvasPace()
     private var nightfall = Nightfall()
@@ -95,8 +98,8 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
     private var pendingMenu: UIMenu?
     private lazy var editMenu = UIEditMenuInteraction(delegate: self)
 
-    init(editor: Editor, isOnStage: Bool = false) {
-        (self.editor, self.isOnStage) = (editor, isOnStage)
+    init(editor: Editor, home: Home = .scene) {
+        (self.editor, self.home) = (editor, home)
         super.init(frame: .zero, device: renderer?.device)
         delegate = self
         isPaused = true
@@ -105,7 +108,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
         (layer as? CAMetalLayer)?.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         isMultipleTouchEnabled = true
         isAccessibilityElement = true
-        accessibilityLabel = String(localized: "Model")
+        accessibilityLabel = home == .map ? String(localized: "Map") : String(localized: "Model")
         accessibilityIdentifier = "canvas"
         accessibilityTraits = .allowsDirectInteraction
         addInteraction(editMenu)
@@ -129,8 +132,8 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
     }
 
     private var camera: OrbitCamera {
-        get { editor.camera }
-        set { editor.camera = newValue }
+        get { isMap ? editor.levels.mapCamera : editor.camera }
+        set { if isMap { editor.levels.mapCamera = newValue } else { editor.camera = newValue } }
     }
 
     /// Without tools on screen, touches only move the view.
@@ -149,17 +152,30 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
         super.setNeedsDisplay()
     }
 
+    private var lag: Task<Void, Never>?
+
+    /// The small side of a level may lag behind a little while somebody draws on the large one, because nobody looks at both at once.
+    private func sceneChanged() {
+        guard isPreview, home == .level || home == .map, editor.canvasFingers > 0 else { return setNeedsDisplay() }
+        guard lag == nil else { return }
+        lag = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(80))
+            self?.lag = nil
+            self?.setNeedsDisplay()
+        }
+    }
+
     func draw(in view: MTKView) {
         guard bounds.width > 0 else { return }
         let isTick = isTick, time = CACurrentMediaTime()
         self.isTick = true
         func next() -> SceneFrame {
             editor.sceneFrame(
-                camera: camera, colors: CanvasColors(dayTraits), size: bounds.size, isPreview: isPreview, night: nightfall.amount(isNight: editor.isNight, at: time))
+                camera: camera, colors: CanvasColors(dayTraits), size: bounds.size, isPreview: isPreview, isMap: isMap, night: nightfall.amount(isNight: editor.isNight && !isMap, at: time))
         }
         // Everything is watched already as long as nothing has changed. Watching it again for every picture of a tile would pile up.
         let frame = isTick ? next() : withObservationTracking(next) { [weak self] in
-            Task { @MainActor [weak self] in self?.setNeedsDisplay() }
+            Task { @MainActor [weak self] in self?.sceneChanged() }
         }
         let start = CACurrentMediaTime(), isHeld = !touches.active.isEmpty
         // The next picture of a tile is no movement. It gets the same detail as the image before, or the canvas would keep changing between
@@ -201,7 +217,12 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
 
     /// While one canvas fades into the other, the touches already belong to the new one.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
-        (editor.mode == .pixel) == isOnStage ? super.hitTest(point, with: event) : nil
+        let isCurrent = switch editor.mode {
+        case .pixel: home == .pixels
+        case .level: home == .level || home == .map
+        case .model, .rig, .animate, .export: home == .scene
+        }
+        return isCurrent ? super.hitTest(point, with: event) : nil
     }
 
     /// `turn` is what two fingers do while one finger draws: they turn and zoom at once.
@@ -229,7 +250,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
     private static let gatherTime: TimeInterval = 0.15
 
     private var drawsWithFinger: Bool { controller?.editsOnlyWhereGrabbed == false && CanvasSettings.shared.drawsWithFinger }
-    private var turnsWithTwoFingers: Bool { drawsWithFinger || controller?.turnsWithTwoFingers == true }
+    private var turnsWithTwoFingers: Bool { isMap || drawsWithFinger || controller?.turnsWithTwoFingers == true }
     /// Felt in an Apple Pencil Pro or a trackpad when a drag snaps to the next step.
     private lazy var feedback = UICanvasFeedbackGenerator(view: self)
 
@@ -331,7 +352,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
             guard touches.hasMoved || hypot(delta.x, delta.y) > 6 || abs(newSpread - touches.lastSpread) > 10 else { return }
             touches.hasMoved = true
             turn(by: delta)
-            if touches.lastSpread > 1 { camera.zoom(by: Float(newSpread / touches.lastSpread)) }
+            if touches.lastSpread > 1 { zoom(by: Float(newSpread / touches.lastSpread), around: location) }
             touches.last = location
             touches.lastSpread = newSpread
         case .pan:
@@ -339,7 +360,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
             let delta = CGPoint(x: location.x - touches.last.x, y: location.y - touches.last.y)
             if touches.hasMoved || hypot(delta.x, delta.y) > 6 {
                 touches.hasMoved = true
-                editor.movesOrbitPoint = !isPreview
+                editor.movesOrbitPoint = !isPreview && !isMap
                 camera.pan(by: delta, in: bounds.size)
                 touches.last = location
             }
@@ -416,9 +437,20 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
         }
     }
 
+    /// Maps slide along with the finger instead.
     private func turn(by delta: CGPoint) {
+        if isMap { return camera.pan(by: delta, in: bounds.size) }
         let speed = CanvasSettings.shared.turningSpeed
         camera.orbit(by: CGPoint(x: delta.x * speed, y: delta.y * speed))
+    }
+
+    /// On a map, the place between the fingers stays there.
+    private func zoom(by factor: Float, around point: CGPoint) {
+        guard isMap else { return camera.zoom(by: factor) }
+        let old = camera.ray(through: point, in: bounds.size)
+        camera.zoom(by: factor)
+        let way = old.origin - camera.ray(through: point, in: bounds.size).origin
+        camera.target += way - camera.back * dot(way, camera.back)
     }
 
     private var middle: CGPoint {
@@ -500,7 +532,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
     }
 
     @objc private func pinch(_ recognizer: UIPinchGestureRecognizer) {
-        camera.zoom(by: Float(recognizer.scale))
+        zoom(by: Float(recognizer.scale), around: recognizer.location(in: self))
         recognizer.scale = 1
     }
 }

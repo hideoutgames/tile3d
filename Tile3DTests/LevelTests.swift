@@ -218,6 +218,8 @@ struct LevelTests {
             #expect(wedge.start == 0 && wedge.end == 2 && wedge.level == 0)
             let size = wedge.high &- wedge.low
             #expect(size.x * size.y == 12)
+            // Nothing has to be below it as well.
+            #expect(collision.boxes.isEmpty && collision.floorBoxes.count == 1)
             let isConvex = collision.mesh(sheet: Self.sheet).separated.allSatisfy(\.isConvex)
             #expect(isConvex)
         }

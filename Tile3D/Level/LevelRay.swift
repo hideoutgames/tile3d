@@ -35,11 +35,20 @@ nonisolated extension LevelStack {
 
     var fromGrid: simd_float4x4 { maps[0].placement.matrix * simd_float4x4(scale: SIMD3(cellLength, stepLength, cellLength)) }
 
+    /// The cell below a finger at a height, whatever is in between.
+    func cell(_ ray: Ray, at height: Float) -> SIMD2<Int>? {
+        let matrix = toGrid, start = matrix.transform(point: ray.origin), way = matrix.transform(direction: ray.direction)
+        guard abs(way.y) > 1e-6, case let distance = (height - start.y) / way.y, distance > 0 else { return nil }
+        let point = start + way * distance
+        guard abs(point.x) < Float(LevelMap.limit), abs(point.z) < Float(LevelMap.limit) else { return nil }
+        return SIMD2(Int(point.x.rounded(.down)), Int(point.z.rounded(.down)))
+    }
+
     /// The first thing that a ray in the scene meets. Where the level has nothing, that is the grid at a height in steps.
     func hit(_ ray: Ray, grid: Int = 0) -> LevelHit? {
         let matrix = toGrid
         let start = matrix.transform(point: ray.origin), way = matrix.transform(direction: ray.direction)
-        let bounds = maps.compactMap(\.bounds)
+        let bounds = maps.indices.filter { !hidden.contains($0) }.compactMap { maps[$0].roughBounds }
         var low = SIMD2<Int>(repeating: .max), high = SIMD2<Int>(repeating: .min)
         for bound in bounds { (low, high) = (pointwiseMin(low, bound.low), pointwiseMax(high, bound.high)) }
         var result: LevelHit?
@@ -104,7 +113,7 @@ nonisolated extension LevelStack {
         func crossing(_ height: Float) -> Float? { abs(way.y) < 1e-7 ? nil : (height - start.y) / way.y }
         for (layer, map) in maps.enumerated() {
             let own = map[cell], base = column.add(own, elevation: map.elevation)
-            guard own.exists else { continue }
+            guard own.exists, !hidden.contains(layer) else { continue }
             let ground = base.height - own.depth
             // The wall of a pit belongs to the ground beside it.
             if entered != nil, way.y < 0, start.y + way.y * from < Float(ground) - 1e-3 { offer(.ground, layer, from) }

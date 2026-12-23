@@ -33,6 +33,8 @@ struct EditorView: View {
                 if editor.mode == .pixel {
                     // It is there at once, below the model that fades out, because views that fade in take no touches yet.
                     PixelStage(editor: editor).ignoresSafeArea().accessibilitySortPriority(1).transition(.asymmetric(insertion: .identity, removal: .opacity))
+                } else if editor.mode == .level {
+                    LevelStage(editor: editor).placesDroppedObjects(editor).ignoresSafeArea().accessibilitySortPriority(1).transition(.asymmetric(insertion: .identity, removal: .opacity))
                 } else {
                     SceneCanvas(editor: editor).placesDroppedObjects(editor).ignoresSafeArea().accessibilitySortPriority(1).zIndex(1)
                 }
@@ -130,17 +132,19 @@ struct EditorView: View {
 
     /// Side panels end above the view compass, or above the small picture in Pixel mode.
     private var panelsBottom: CGFloat {
-        editor.mode == .pixel ? PixelStage.cornerSize.height + Metrics.margin + 12 : 116 + (editor.canvasController?.bottomInset ?? 0)
+        editor.mode == .pixel || editor.mode == .level ? PixelStage.cornerSize.height + Metrics.margin + 12 : 116 + (editor.canvasController?.bottomInset ?? 0)
     }
 
     /// Tips stay above the bar, and above the compass as well when the window is so small that they would reach it.
     private var tipsBottom: CGFloat { editor.modeling.barHeight + 34 + (editor.modeling.bottomInset > 0 && width < 500 ? 96 : 0) }
 
-    private var showsFlatSheet: Bool { editor.mode == .pixel && !editor.pixels.paintsOnModel }
+    /// The compass has nothing to turn there.
+    private var showsFlatSheet: Bool { editor.mode == .pixel && !editor.pixels.paintsOnModel || editor.mode == .level && editor.levels.isMapInFront }
 
     @ViewBuilder private var modeView: some View {
         switch editor.mode {
         case .model: ModelingView(editor: editor)
+        case .level: LevelView(editor: editor)
         case .pixel: PixelView(editor: editor)
         case .rig: RigView(editor: editor)
         case .animate: AnimateView(editor: editor)
@@ -181,13 +185,13 @@ struct EditorView: View {
     private func panelSwitches(height: CGFloat = 44) -> some View {
         HStack(spacing: 2) {
             Toggle(editor.mode == .pixel ? "Layers" : "Scene", systemImage: "square.3.layers.3d", isOn: $settings.showsLayers)
-            if editor.mode == .model {
+            if editor.mode == .model || editor.mode == .level {
                 Toggle("Library", systemImage: "shippingbox", isOn: $settings.showsLibrary)
             }
             if editor.mode == .rig || editor.mode == .animate, editor.project.hasRig {
                 Toggle("Bones", systemImage: "point.3.connected.trianglepath.dotted", isOn: $settings.showsBones)
             }
-            if editor.mode == .model || editor.mode == .rig || editor.mode == .animate, editor.project.hasCollisions {
+            if editor.mode != .pixel, editor.mode != .export, editor.project.hasCollisions {
                 Toggle("Collisions", systemImage: "cube.transparent", isOn: $settings.showsCollisions)
                     .onChange(of: settings.showsCollisions) { if !settings.showsCollisions { editor.leaveCollision() } }
             }

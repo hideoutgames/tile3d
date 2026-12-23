@@ -207,6 +207,8 @@ nonisolated struct ModelLayer: Codable, Identifiable, Sendable {
 
     /// Whether the layer can be moved as a whole.
     var isMovable: Bool { isVisible && !isLocked }
+    /// Whether a tap can take it in hand as a whole. Its tiles may still belong to a level.
+    var isReachable: Bool { isMovable && !isFolder }
     /// Whether tools can change its tiles.
     var isEditable: Bool { isMovable && !isFolder && !isMade }
 

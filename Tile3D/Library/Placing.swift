@@ -74,7 +74,7 @@ extension Editor {
     /// Places a model where people look, or as close to it as there is room.
     func place(_ model: Project, name: String) {
         guard let piece = PlacedObject(model, pixelsPerUnit: project.pixelsPerUnit) else { return }
-        place(model, name: name, by: visibleProject.freeOffset(for: piece, near: camera, cell: cell))
+        place(model, name: name, by: visibleProject.freeOffset(for: piece, near: frontCamera, cell: cell))
     }
 
     /// Places a model on whatever the ray meets first: on top of something, in front of a wall, or on the ground.
@@ -102,7 +102,7 @@ extension Editor {
             // Nothing gets mixed up with what somebody is drawing right now.
             while canvasFingers > 0 { try? await Task.sleep(for: .milliseconds(100)) }
             beginChange()
-            var view = camera, placed: Set<UUID> = []
+            var view = frontCamera, placed: Set<UUID> = []
             let isFirst = project.isSceneEmpty || project.firstCubeTile != nil
             for (index, model) in models.enumerated() {
                 guard let piece = PlacedObject(model.project, pixelsPerUnit: project.pixelsPerUnit) else { continue }
@@ -147,6 +147,8 @@ extension Editor {
             }
             if let unused { project.removeObject(unused) }
         }
+        // In a level, the models stand there and the level stays in hand.
+        if mode == .level { return levels.take(placed) }
         mode = .model
         activeLayerID = project.topLayer?.id
         modeling.select(objects: placed)
@@ -156,11 +158,12 @@ extension Editor {
     }
 
     /// The size of the cells that things from the library stand on, or 0 for anywhere.
-    private var cell: Float { CanvasSettings.shared.placesOnCells ? activeSheet.map(project.tileLength) ?? 1 : 0 }
+    private var cell: Float { mode == .level ? levels.ground.stack.cellLength : CanvasSettings.shared.placesOnCells ? activeSheet.map(project.tileLength) ?? 1 : 0 }
 
     /// How far a model has to move to stand where a ray leads.
     fileprivate func offset(of piece: PlacedObject, along ray: Ray) -> SIMD3<Float> {
-        let spot = visibleProject.landing(of: piece, along: ray, within: camera.distance * 2.5) ?? SIMD3(camera.target.x, 0, camera.target.z)
+        let camera = frontCamera, spot = visibleProject.landing(of: piece, along: ray, within: max(camera.distance * 2.5, camera.isOrthographic ? .infinity : 0)) ?? SIMD3(camera.target.x, 0, camera.target.z)
+        if mode == .level { return levels.offset(of: piece, to: spot) }
         return piece.offset(to: spot, cell: cell, pixel: 1 / Float(project.pixelsPerUnit))
     }
 
@@ -188,6 +191,9 @@ nonisolated struct PlacedObject {
         guard let bounds = mesh.bounds else { return nil }
         (low, high) = bounds
     }
+
+    /// Only the room that something takes up.
+    init(low: SIMD3<Float>, high: SIMD3<Float>) { (self.low, self.high) = (low, high) }
 
     var size: SIMD3<Float> { high - low }
 
@@ -377,7 +383,7 @@ extension Editor {
 
     /// The ray through a point of the window. The canvas fills all of it.
     func ray(throughWindow point: CGPoint) -> Ray {
-        camera.ray(through: CGPoint(x: point.x - canvasFrame.minX, y: point.y - canvasFrame.minY), in: canvasFrame.size)
+        frontCamera.ray(through: CGPoint(x: point.x - canvasFrame.minX, y: point.y - canvasFrame.minY), in: canvasFrame.size)
     }
 }
 
@@ -386,7 +392,7 @@ extension View {
     func placesDroppedObjects(_ editor: Editor) -> some View {
         onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { editor.canvasFrame = $0 }
             .onDrop(of: ModelDrop.types, delegate: ModelDrop { point in
-                let ray = editor.camera.ray(through: point, in: editor.canvasFrame.size)
+                let ray = editor.frontCamera.ray(through: point, in: editor.canvasFrame.size)
                 return { files, folder in editor.place(files, in: folder, along: ray) }
             })
     }

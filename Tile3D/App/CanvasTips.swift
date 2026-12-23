@@ -1,3 +1,4 @@
+import simd
 import SwiftUI
 import TipKit
 
@@ -24,6 +25,26 @@ struct CanvasTips: View {
         .animation(.snappy(duration: 0.3), value: tips.currentTip?.id)
         .background { if isLearning { Watcher(editor: editor) } }
     }
+}
+
+/// On the map of a level, one finger draws, so nobody finds out by chance how to move it.
+struct MapTips: View {
+    let levels: LevelController
+    private let tip = MapTip()
+
+    var body: some View {
+        TipView(tip)
+            .tipViewStyle(CapsuleTip())
+            .onChange(of: levels.mapCamera) { before, after in
+                if simd_distance(before.target, after.target) + abs(before.distance - after.distance) > 0.05, levels.editor.canvasFingers > 1 { tip.invalidate(reason: .actionPerformed) }
+            }
+    }
+}
+
+private struct MapTip: Tip {
+    var title: Text { Text("Move and zoom with two fingers") }
+    var image: Image? { Image(systemName: "hand.pinch") }
+    var options: [any TipOption] { MaxDisplayCount(3) }
 }
 
 private extension Tips.Status {

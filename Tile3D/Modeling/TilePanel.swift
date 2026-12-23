@@ -18,7 +18,9 @@ struct TilePanel: View {
                 if modeling.editsTexture {
                     textureControls
                 } else {
-                    if modeling.recentTiles.count > 1 { RecentTiles(editor: editor, modeling: modeling) }
+                    if modeling.recentTiles.count > 1 {
+                        RecentTiles(editor: editor, tiles: modeling.recentTiles, chosen: RecentTile(sheet: sheet.id, area: modeling.brush.area), use: modeling.use)
+                    }
                     brushControls(sheet)
                 }
             } swatch: {
@@ -42,33 +44,7 @@ struct TilePanel: View {
     }
 
     /// How the chosen tile gets drawn.
-    private func brushControls(_ sheet: Sheet) -> some View {
-        HStack(spacing: 2) {
-            BarButton(title: "Turn", symbol: "rotate.right") { modeling.brush.turn() }
-            BarButton(title: "Flip Horizontally", symbol: "arrow.left.and.right.righttriangle.left.righttriangle.right", isOn: modeling.brush.isFlippedX) {
-                modeling.brush.flipHorizontally()
-            }
-            BarButton(title: "Flip Vertically", symbol: "arrow.up.and.down.righttriangle.up.righttriangle.down", isOn: modeling.brush.isFlippedY) {
-                modeling.brush.flipVertically()
-            }
-            Menu {
-                Toggle("Turn Randomly", systemImage: "arrow.trianglehead.2.clockwise.rotate.90", isOn: $modeling.brush.turnsRandomly)
-                Toggle("Mix Chosen Tiles", systemImage: "square.grid.2x2", isOn: $modeling.brush.mixesTiles)
-            } label: {
-                BarSymbol(symbol: "dice", isOn: modeling.brush.isRandom)
-            }
-            .buttonStyle(.plain)
-            .menuActionDismissBehavior(.disabled)
-            .accessibilityLabel("Random")
-            TileMotionButton(editor: editor, area: sheet.area(ofTiles: modeling.brush.area))
-            Spacer(minLength: 0)
-            BrushPreview(sheet: sheet, brush: modeling.brush)
-                .frame(width: 32, height: 32)
-                .padding(.trailing, 6)
-        }
-        .padding(.horizontal, 10)
-        .padding(.bottom, 6)
-    }
+    private func brushControls(_ sheet: Sheet) -> some View { BrushControls(editor: editor, sheet: sheet, brush: modeling.brush) { $0(&modeling.brush) } }
 
     /// What can be done with the texture of the selected tiles.
     private var textureControls: some View {
@@ -90,20 +66,62 @@ struct TilePanel: View {
     }
 }
 
-/// Tiles that were drawn with a moment ago.
-private struct RecentTiles: View {
+/// Turns the chosen tile before it is drawn.
+struct BrushControls: View {
     let editor: Editor
-    let modeling: ModelingController
+    let sheet: Sheet
+    let brush: TileBrush
+    var canMix = true
+    /// Changes the brush.
+    let update: ((inout TileBrush) -> Void) -> Void
+
+    private func toggle(_ path: WritableKeyPath<TileBrush, Bool>) -> Binding<Bool> {
+        Binding { brush[keyPath: path] } set: { value in update { $0[keyPath: path] = value } }
+    }
+
+    var body: some View {
+        HStack(spacing: 2) {
+            BarButton(title: "Turn", symbol: "rotate.right") { update { $0.turn() } }
+            BarButton(title: "Flip Horizontally", symbol: Symbols.flipHorizontally, isOn: brush.isFlippedX) { update { $0.flipHorizontally() } }
+            BarButton(title: "Flip Vertically", symbol: Symbols.flipVertically, isOn: brush.isFlippedY) { update { $0.flipVertically() } }
+            if canMix {
+                Menu {
+                    Toggle("Turn Randomly", systemImage: "arrow.trianglehead.2.clockwise.rotate.90", isOn: toggle(\.turnsRandomly))
+                    Toggle("Mix Chosen Tiles", systemImage: "square.grid.2x2", isOn: toggle(\.mixesTiles))
+                } label: {
+                    BarSymbol(symbol: "dice", isOn: brush.isRandom)
+                }
+                .buttonStyle(.plain)
+                .menuActionDismissBehavior(.disabled)
+                .accessibilityLabel("Random")
+            }
+            TileMotionButton(editor: editor, area: sheet.area(ofTiles: brush.area))
+            Spacer(minLength: 0)
+            BrushPreview(sheet: sheet, brush: brush)
+                .frame(width: 32, height: 32)
+                .padding(.trailing, 6)
+        }
+        .padding(.horizontal, 10)
+        .padding(.bottom, 6)
+    }
+}
+
+/// Tiles that were drawn with a moment ago.
+struct RecentTiles: View {
+    let editor: Editor
+    let tiles: [RecentTile]
+    /// The one that is chosen right now.
+    let chosen: RecentTile?
+    let use: (RecentTile) -> Void
 
     var body: some View {
         HStack(spacing: 6) {
-            ForEach(modeling.recentTiles, id: \.self) { tile in
+            ForEach(tiles, id: \.self) { tile in
                 if let sheet = editor.project.sheet(tile.sheet), tile.area.maxX <= sheet.columns, tile.area.maxY <= sheet.rows {
-                    let isActive = tile.sheet == editor.activeSheet?.id && tile.area == modeling.brush.area
-                    Button { modeling.use(tile) } label: {
+                    Button { use(tile) } label: {
                         BrushPreview(sheet: sheet, brush: TileBrush(area: tile.area))
                             .frame(width: 31, height: 31)
-                            .overlay { if isActive { RoundedRectangle(cornerRadius: 7).strokeBorder(.tint, lineWidth: 2) } }
+                            .overlay { if tile == chosen { RoundedRectangle(cornerRadius: 7).strokeBorder(.tint, lineWidth: 2) } }
                             .contentShape(.rect)
                     }
                     .buttonStyle(.plain)
@@ -114,7 +132,7 @@ private struct RecentTiles: View {
         }
         .padding(.horizontal, 10)
         .padding(.top, 4)
-        .animation(.snappy(duration: 0.25), value: modeling.recentTiles)
+        .animation(.snappy(duration: 0.25), value: tiles)
     }
 }
 

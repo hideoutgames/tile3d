@@ -96,9 +96,17 @@ nonisolated struct LevelCollision {
         var high: SIMD3<Int>
     }
 
-    /// As few boxes as it takes to fill everything that is solid.
+    /// As few boxes as it takes to fill everything that is solid. What is below a ramp belongs to that.
     var boxes: [Box] {
         var rest = solid, result: [Box] = []
+        for wedge in wedges {
+            for y in wedge.low.y..<wedge.high.y {
+                for x in wedge.low.x..<wedge.high.x {
+                    guard let index = index(SIMD2(x, y)), let slope = slopes.first(where: { $0.place == SIMD2(x, y) }), slope.level > wedge.level else { continue }
+                    rest[index] &= ~LevelStack.bits(wedge.level..<slope.level)
+                }
+            }
+        }
         for index in rest.indices {
             while rest[index] != 0 {
                 let start = rest[index].trailingZeroBitCount, length = (~(rest[index] >> UInt64(start))).trailingZeroBitCount
@@ -115,7 +123,7 @@ nonisolated struct LevelCollision {
 
     /// The same for floors.
     var floorBoxes: [Box] {
-        // What is below a wall belongs to the floor around it, which makes that one piece.
+        // What is below a wall or a ramp belongs to the floor around it, which makes that one piece.
         var rest = floors, result: [Box] = []
         let hidden = solid.map { $0 | $0 << 1 }
         for index in rest.indices {

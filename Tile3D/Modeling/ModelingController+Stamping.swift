@@ -27,7 +27,7 @@ extension ModelingController {
     func paint(with source: ObjectStamp.Source) {
         stamp.sources = [source]
         plannedStamp = nil
-        tool = .stamp
+        if editor.mode == .level { editor.levels.tool = .objects } else { tool = .stamp }
     }
 
     /// Starts to paint with something from the library. It is read first, so that the first stroke does not have to wait.
@@ -80,11 +80,26 @@ extension ModelingController {
     }
 
     /// Where a copy would stand. Copies that are all the same stay on the grid.
-    private func stampPlace(_ touch: CanvasTouch) -> SIMD3<Float>? {
+    private func stampPlace(_ touch: CanvasTouch, for plan: StampPlan) -> SIMD3<Float>? {
         guard var place = editor.visibleProject.ground(touch.ray, ignoring: stampFamily) else { return nil }
+        if editor.mode == .level { return shape(of: plan).map { editor.levels.offset(of: $0, to: place, ignoring: stampFamily) } }
         let step = stamp.isExact ? snapStep : 0, pixel = 1 / Float(editor.project.pixelsPerUnit)
         for axis in [0, 2] { place[axis] = step > 0 ? (place[axis] / step).rounded() * step : (place[axis] / pixel).rounded() * pixel }
         return place
+    }
+
+    /// The room that a copy takes up around the point that it stands on.
+    private func shape(of plan: StampPlan) -> PlacedObject? {
+        var object: SceneObject, density: Float = 1, plan = plan
+        if let id = original(plan.source), let known = editor.project.objects.first(where: { $0.id == id }) {
+            (object, plan) = (known, relative(plan))
+        } else if case .library(let name) = plan.source, let file = file(name) {
+            (object, density) = (file.objects[0], Float(file.pixelsPerUnit) / Float(editor.project.pixelsPerUnit))
+        } else {
+            return nil
+        }
+        object.transform(by: matrix(of: plan, from: object.origin, to: .zero, density: density))
+        return object.bounds.map { PlacedObject(low: $0.min, high: $0.max) }
     }
 
     /// Brings something to its place, after it was turned and scaled by chance.
@@ -94,7 +109,7 @@ extension ModelingController {
 
     /// The next copy, right where a tap would put it, and the sheets that it needs.
     func stampPreview(_ touch: CanvasTouch) -> (mesh: Mesh, sheets: [Sheet])? {
-        guard !isErasingStamps, let plan = plan(), let place = stampPlace(touch) else { return nil }
+        guard !isErasingStamps, let plan = plan(), let place = stampPlace(touch, for: plan) else { return nil }
         var object: SceneObject, sheets: [Sheet] = []
         if let id = original(plan.source), let known = editor.project.objects.first(where: { $0.id == id }) {
             object = known
@@ -160,11 +175,11 @@ extension ModelingController {
     }
 
     private func put(at touch: CanvasTouch, keepsDistance: Bool) {
-        guard case .stamp(var painting) = stroke, let place = stampPlace(touch), let radius = radius(of: painting.next) else { return }
+        guard case .stamp(var painting) = stroke, let place = stampPlace(touch, for: painting.next), let radius = radius(of: painting.next) else { return }
         let plan = painting.next
         let isClose = painting.taken.contains { other in
             let gap = SIMD2(other.place.x - place.x, other.place.z - place.z)
-            return abs(other.place.y - place.y) < radius * 4 && simd_length(gap) < (radius + other.radius) * Float(stamp.spacing)
+            return abs(other.place.y - place.y) < radius * 4 && simd_length(gap) < (radius + other.radius) * Float(stamp.spacing) - 1e-3
         }
         guard !(keepsDistance && isClose) else { return }
         var id: UUID?
@@ -193,16 +208,16 @@ extension ModelingController {
 
     /// Takes copies away that a finger goes over. Everything else is safe.
     func eraseStamps(_ touch: CanvasTouch) {
-        guard let hit = sceneHit(touch), stampFamily.contains(hit.object), editor.project.objects.count > 1 else { return }
+        guard let object = editor.mode == .level ? editor.levels.model(at: touch) : sceneHit(touch)?.object, stampFamily.contains(object), editor.project.objects.count > 1 else { return }
         // Another copy takes over when the one that all others are made from goes away. The last one of its kind stays, because nothing
         // would be left to paint with.
-        let others = editor.project.linkedCopies(of: hit.object).filter { $0 != hit.object }
-        if let index = stamp.sources.firstIndex(of: .object(hit.object)) {
+        let others = editor.project.linkedCopies(of: object).filter { $0 != object }
+        if let index = stamp.sources.firstIndex(of: .object(object)) {
             guard let next = others.first else { return }
             stamp.sources[index] = .object(next)
         }
-        if let name = stamp.originals.first(where: { $0.value.object == hit.object })?.key { stamp.originals[name] = nil }
-        editor.change { $0.removeObject(hit.object) }
+        if let name = stamp.originals.first(where: { $0.value.object == object })?.key { stamp.originals[name] = nil }
+        editor.change { $0.removeObject(object) }
     }
 
     /// Ends a stroke. One that put nothing down is no step.

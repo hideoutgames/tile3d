@@ -4,15 +4,19 @@ import simd
 /// The title of the card in the corner. It names the side that waits there, and shows that a tap brings it forward.
 ///
 /// The card and its picture belong to the stage below the tools, which also takes the touches.
-struct CornerTitle: View {
-    let pixels: PixelController
+struct CornerCardTitle: View {
+    let title: LocalizedStringResource
+    let symbol: String
+    /// What a tap does.
+    let hint: LocalizedStringResource
+    let action: () -> Void
 
     var body: some View {
         HStack(spacing: 8) {
-            Image(systemName: pixels.paintsOnModel ? "square.grid.3x3.fill" : "cube.fill")
+            Image(systemName: symbol)
                 .font(.footnote)
                 .foregroundStyle(.secondary)
-            Text(pixels.paintsOnModel ? "Sheet" : "Model")
+            Text(title)
                 .font(.subheadline.weight(.semibold))
             Spacer()
             Image(systemName: "arrow.up.left.and.arrow.down.right")
@@ -22,13 +26,24 @@ struct CornerTitle: View {
         .padding(.horizontal, 16)
         .frame(height: PixelStage.titleHeight)
         .frame(width: PixelStage.cornerSize.width, height: PixelStage.cornerSize.height, alignment: .top)
-        .id(pixels.paintsOnModel)
         .transition(.opacity)
         .allowsHitTesting(false)
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(pixels.paintsOnModel ? "Draw on the Sheet" : "Paint on the Model")
+        .accessibilityLabel(Text(hint))
         .accessibilityAddTraits(.isButton)
-        .accessibilityAction { pixels.paint(onModel: !pixels.paintsOnModel) }
+        .accessibilityAction(.default, action)
+    }
+}
+
+struct CornerTitle: View {
+    let pixels: PixelController
+
+    var body: some View {
+        let isSheet = pixels.paintsOnModel
+        CornerCardTitle(title: isSheet ? "Sheet" : "Model", symbol: isSheet ? "square.grid.3x3.fill" : "cube.fill", hint: isSheet ? "Draw on the Sheet" : "Paint on the Model") {
+            pixels.paint(onModel: !isSheet)
+        }
+        .id(isSheet)
     }
 }
 

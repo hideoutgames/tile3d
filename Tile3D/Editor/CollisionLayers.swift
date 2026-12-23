@@ -132,7 +132,9 @@ struct CollisionPicture {
 extension Editor {
     /// Draws collisions over the model, wherever the model is right now. No picture that leaves the app comes through here.
     func addCollisions(to frame: inout SceneFrame) {
-        guard mode == .model || mode == .rig || mode == .animate, CanvasSettings.shared.showsCollisions else { return }
+        guard mode == .model || mode == .level || mode == .rig || mode == .animate, CanvasSettings.shared.showsCollisions else { return }
+        // From above, they would hide the whole map.
+        if mode == .level, levels.isMapInFront, !levels.tool.isMark { return }
         let traits = UITraitCollection(userInterfaceStyle: frame.colors.label.x > 0.5 ? .dark : .light)
         var seen: Set<UUID> = []
         for object in frame.project.objects where object.isVisible {

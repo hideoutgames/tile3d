@@ -21,12 +21,12 @@ struct EditorCommands: Commands {
         }
         CommandGroup(after: .pasteboard) {
             Section {
-                Button("Duplicate", systemImage: "plus.square.on.square") { editor?.modeling.duplicateSelection() }
+                Button("Duplicate", systemImage: "plus.square.on.square") { editor?.duplicateSelection() }
                     .keyboardShortcut("d")
-                    .disabled(editor?.mode != .model)
+                    .disabled(editor?.mode != .model && editor?.mode != .level)
                 Button("Delete", systemImage: "trash") { editor?.deleteSelection() }
                     .keyboardShortcut(.delete, modifiers: [])
-                    .disabled(editor?.mode != .model && editor?.mode != .pixel)
+                    .disabled(editor?.mode != .model && editor?.mode != .pixel && editor?.mode != .level)
                 Toggle("Mirror", systemImage: Symbols.flipHorizontally, isOn: Binding { editor?.isMirrored ?? false } set: { editor?.isMirrored = $0 })
                     .keyboardShortcut("m", modifiers: [.command, .shift])
                     .disabled(editor?.mode != .model && editor?.mode != .pixel)
@@ -73,7 +73,10 @@ extension Editor {
         switch mode {
         case .model: modeling.deleteSelection()
         case .pixel: pixels.deleteSelection()
+        case .level: levels.deleteSelection()
         case .rig, .animate, .export: break
         }
     }
+
+    func duplicateSelection() { if mode == .level { levels.duplicateSelected() } else { modeling.duplicateSelection() } }
 }

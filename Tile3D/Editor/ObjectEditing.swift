@@ -118,7 +118,7 @@ extension Editor {
     func otherObject(hitBy ray: Ray) -> (id: UUID, layer: ModelLayer, face: Int, distance: Float)? {
         var best: (id: UUID, layer: ModelLayer, face: Int, distance: Float)?
         for object in project.objects where object.isVisible && object.id != project.activeObjectID {
-            for layer in object.layers where layer.isEditable && !layer.isCollision && !isolation.hides(layer.id, of: object.id) {
+            for layer in object.layers where (layer.isEditable || layer.isMade && layer.isReachable && modeling.reachesLevels) && !layer.isCollision && !isolation.hides(layer.id, of: object.id) {
                 if let hit = isolation.seen(layer, of: object.id).hit(ray), hit.distance < best?.distance ?? .infinity { best = (object.id, layer, hit.face, hit.distance) }
             }
         }

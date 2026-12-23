@@ -133,6 +133,13 @@ nonisolated struct LevelMap: Sendable {
         return result
     }
 
+    /// The same as far as it can be told without looking into the pieces of the grid. Never smaller, and much quicker to find.
+    var roughBounds: (low: SIMD2<Int>, high: SIMD2<Int>)? {
+        guard let first = chunks.keys.first else { return nil }
+        let low = chunks.keys.reduce(first, pointwiseMin), high = chunks.keys.reduce(first, pointwiseMax)
+        return (low &* Chunk.size, high &* Chunk.size &+ (Chunk.size - 1))
+    }
+
     // MARK: Paints
 
     /// Nil for 0, and for numbers that nobody knows.

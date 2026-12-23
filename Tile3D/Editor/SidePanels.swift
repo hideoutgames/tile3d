@@ -22,7 +22,7 @@ struct SidePanels: View {
 
     private var shown: [Kind] {
         // The list of the scene grows while people place things, so it is the last one. Nothing moves away under a finger then.
-        (settings.showsLibrary && editor.mode == .model ? [.library] : []) + (settings.showsLayers ? [.layers] : [])
+        (settings.showsLibrary && (editor.mode == .model || editor.mode == .level) ? [.library] : []) + (settings.showsLayers ? [.layers] : [])
     }
 
     var body: some View {

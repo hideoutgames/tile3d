@@ -9,6 +9,7 @@ Tiles, blocks and shapes take their texture from a tile sheet and snap to its pi
 ## Modes
 
 * **Model** places tiles, blocks and shapes such as planes, stairs and spheres. It edits points, edges, faces, whole layers and whole objects.
+* **Level** builds floors, walls and whole houses on a grid, on a map from above and in 3D at the same time. Collisions for games follow by themselves.
 * **Pixel** draws tile sheets, with layers and a palette, next to a live view of the model. It also paints right on the model.
 * **Rig** fits a skeleton into people, animals and birds, or adds single bones, with a mirror for the other side. In the list, a bone that is dragged onto another one hangs from it. What each bone moves is worked out by the app and can be painted by hand, and Auto Weights starts over. Models work without a rig.
 * **Animate** poses bones and layers and sets keys on a timeline. Motions such as walking or jumping are ready to use for rigged models. Animals walk and gallop, and birds fly.
@@ -27,6 +28,23 @@ Merge Overlapping makes one part out of several that touch. It joins points that
 A project can have any number of tile sheets, with tiles of any size. The menu at the name of the sheet adds an empty one, or one from Photos, Files or the clipboard. It finds the tile size and the gaps between the tiles by itself. In a ZIP file, all pictures can be chosen from. The menu of an object or a layer in the scene list exchanges the sheets that it shows for others.
 
 Tiles can move. Water flows, fire flickers and grass sways: the Motion button shows the chosen tile in every ready made motion, and one tap lets all of these tiles in the model do the same. Tiles that lie side by side on a sheet can play in turn, and Pixel mode has a strip for drawing the pictures by hand. Videos, GIFs, sprites and GLB files keep the motion.
+
+## Levels
+
+Choose a tile and draw the floor on the map, the way every map editor works. The card in the corner shows the level in 3D, and a tap on it changes places. All tools work on both sides.
+
+* Walls are drawn as a line, or all around a room, which gets its floor right away. A side and an upper side can have tiles of their own. Tiles that lie above each other on the sheet make a wall whose top and bottom stay in place, while the middle repeats.
+* Raise pulls ground up, or down for water: a single cell, an area, everything connected, or every cell with the same tile.
+* A tap on a wall makes a door or a window. In 3D, a drag on the wall decides how large the hole gets. A second tap closes it.
+* Ramps and stairs lead up to whatever is higher beside them, and get less steep the longer they are drawn.
+* Trees, fences and grass stand up as pictures. Whole models come out of the library, or from the scene with the object brush. They stand in the cells, on whatever is there.
+* Selected cells can be moved, raised, turned and copied together. The ground below a wall stays where it is.
+
+Layers lie on top of each other, so flowers follow a hill when it grows. A layer can also float at a height of its own, as the floor of an upper story.
+
+The switch Collision adds a shape for games that follows every change, with as few boxes as possible: one for a floor, one for each straight piece of a wall, nothing where a door is, and a wedge for a whole ramp. Block and Walk Through mark places where a game should act differently.
+
+A level is an object in the scene, next to all others, so it can be painted on, rendered and exported like them. It keeps its grid when it is saved. Turn into Model makes ordinary tiles out of it.
 
 ## Light
 
@@ -56,7 +74,7 @@ A collision is a layer of an object that games bump into and that no picture eve
 
 ## Library
 
-The library keeps objects for use in all of your projects. It has a tab in the main menu, and a panel in Model mode.
+The library keeps objects for use in all of your projects. It has a tab in the main menu, and a panel in Model and Level mode.
 
 * Save objects from your projects, or import 3D files from other apps. Several files, whole folders and ZIP files can be imported at once. They can also be dropped onto the library, or opened with Tile3D from Files and other apps.
 * In the panel, tap an object to place it, pull it out to where it belongs, or paint with it.
@@ -84,6 +102,8 @@ For tracing, a picture stands in the scene behind the model, seen exactly from t
 | Drag with three fingers | Move the view |
 | Tap with two or three fingers | Undo or redo |
 | Press | Show what can be done there |
+
+The map of a level never turns. One finger draws there, and two fingers move and zoom it.
 
 With Draw with Finger turned on, one finger draws, and two fingers turn and zoom. A joystick can move the view as well. Both are in the settings.
 

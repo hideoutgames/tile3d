@@ -127,6 +127,10 @@ private struct OutlineHeader: View {
             Menu {
                 Button("New Layer", systemImage: "square.3.layers.3d") { editor.addLayer() }
                 Button("New Object", systemImage: "cube") { editor.addObject(inFolder: list.folder) }
+                Button("New Level", systemImage: "map") {
+                    editor.mode = .level
+                    editor.levels.addLevel()
+                }
                 Button("Import", systemImage: "square.and.arrow.down") { isImporting = true }
                 Section {
                     // A folder is of no use before it has a name, so that comes first.

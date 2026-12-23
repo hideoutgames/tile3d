@@ -111,6 +111,20 @@ A `MovingTile` lists the places of its pictures on the sheet. Its first picture 
 * Hidden tiles have no identity either. `HiddenTiles.following` finds them again after every single change: by the places of their corners, by the numbers of their corners when only points have moved, or as pieces after a cut. A tool that knows better says so with `Isolation.tell` before it shows a mesh.
 * `Mesh.joiningOverlaps` lets points meet where the one of them was that is closest to the pixel grid. Tiles that look into opposite directions only vanish when the model goes on around both of them, so leaves and walls between two rooms stay. `OverlapMerge` keeps what was there before, and is done again with another distance like a `Transformation`.
 
+## Levels
+
+A `ModelLayer` with a `level` belongs to a level. Its tiles are made from that grid after every change, by `Project.updateLevels`, so the rest of the app sees ordinary tiles. Nobody else may change them, see `isMade`. Several layers of one object with the same grid lie on each other, see `LevelStack`.
+
+* `LevelMap` keeps its cells in pieces of 16 by 16, and only those that something is in. A step of the history only holds the pieces that have changed, and the tiles are left out of it, because making them again takes a moment.
+* `LevelCell` has 16 bytes, which are saved as they are. Tiles are numbers of a `LevelPaint`, which is a place on a sheet with one of 8 ways to turn it. What is solid above the ground is one bit per step, so an opening is a gap, and a wall that gets higher or lower keeps its doors.
+* `LevelMesher` makes the tiles piece by piece and remembers them, together with everything around them that matters. Drawing in a large level costs as much as in a small one. `LevelTiles` counts places in whole numbers, so tiles that meet share their corners exactly. Corners get darker where something stands beside them, as shades like those of Model mode.
+* `LevelCollision` looks at all layers at once and grows boxes from what is solid. Floors go on below walls, and a ramp takes in what is under it, which keeps both in one piece. It waits for the end of a drag.
+* `LevelStack.hit` follows a ray from cell to cell. Tools never look at tiles, so they also find empty ground.
+* When something else gives a single tile another texture, such as painting with a copy of its own, `takeTiles` finds out where that tile is in the grid and writes it down there.
+* `LevelController` has two cameras, and `CanvasStageView` shows both views. Pixel mode uses the same stage. A map slides and zooms where 3D turns, see `SceneCanvasView.Home`.
+* `LevelLift` holds cells that were taken out. What they cover comes back when they move on.
+* A model beside the level can be in hand while the level stays ready, so `LevelController.layer` is not always the active layer.
+
 ## Pixels
 
 `PixelImage` remembers where its latest edits were. The merged layers of a sheet, the textures and the undo history all use this, so a stroke only costs as much as the pixels it touches. `ProjectMemory` is what an undo step keeps: the old project, with only the changed parts of its pictures and meshes.

@@ -39,8 +39,13 @@ extension Editor {
         }
     }
 
-    /// Goes on with a layer in the folder that is in hand, because a folder itself has no place for tiles.
+    /// Goes on with a layer in the folder that is in hand, because a folder itself has no place for tiles. The tiles of a level belong to
+    /// its grid, so everything else goes to a layer beside it.
     func goIntoFolder() {
+        if let layer = activeLayer, layer.level != nil {
+            if let other = project.layers.last(where: { $0.isEditable && !$0.isCollision }) { activeLayerID = other.id } else { addLayer() }
+            return
+        }
         guard let folder = activeLayer, folder.isFolder else { return }
         let inside = project.followers(ofLayer: folder.id)
         if let layer = project.layers.last(where: { inside.contains($0.id) && $0.isEditable && !$0.isCollision }) {

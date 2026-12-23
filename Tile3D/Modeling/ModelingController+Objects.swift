@@ -68,7 +68,7 @@ extension ModelingController {
     // MARK: Selecting
 
     /// Objects that can be selected, with what can be seen of them. Locked things stay out of the way.
-    private var reachableObjects: [SceneObject] { editor.visibleProject.objects.filter { $0.isVisible && $0.layers.contains { $0.isEditable && !$0.isCollision && !$0.mesh.isEmpty } } }
+    private var reachableObjects: [SceneObject] { editor.visibleProject.objects.filter { $0.isVisible && $0.layers.contains { $0.isReachable && !$0.isCollision && !$0.mesh.isEmpty } } }
     private var chosenObjects: [SceneObject] { editor.project.objects.filter { selection.objects.contains($0.id) } }
     private var chosenLayers: [ModelLayer] { editor.project.layers.filter { selection.layers.contains($0.id) } }
 
@@ -119,7 +119,7 @@ extension ModelingController {
     /// Where the points of each object are on the screen, for dragging a box over them.
     func objectSpots(_ touch: CanvasTouch) -> [UUID: [CGPoint]] {
         Dictionary(uniqueKeysWithValues: reachableObjects.map { object in
-            (object.id, object.layers.filter { $0.isEditable && !$0.isCollision }.flatMap { $0.mesh.vertices.compactMap { touch.camera.project($0.position, in: touch.size) } })
+            (object.id, object.layers.filter { $0.isReachable && !$0.isCollision }.flatMap { $0.mesh.vertices.compactMap { touch.camera.project($0.position, in: touch.size) } })
         })
     }
 
@@ -138,7 +138,7 @@ extension ModelingController {
 
     /// The active object, or else the parts of it of which nothing is hidden: whole layers, or tiles of the layer in hand.
     private var everythingInHand: ModelSelection {
-        let isolation = editor.isolation!, layers = editor.visibleProject.layers.filter { $0.isEditable && !$0.isCollision && !$0.mesh.isEmpty }.map(\.id)
+        let isolation = editor.isolation!, layers = editor.visibleProject.layers.filter { $0.isReachable && !$0.isCollision && !$0.mesh.isEmpty }.map(\.id)
         if isolation.showsAll(ofObject: editor.project.activeObjectID) { return ModelSelection(objects: [editor.project.activeObjectID]) }
         return layers.allSatisfy(isolation.showsAll(ofLayer:)) ? ModelSelection(layers: Set(layers)) : ModelSelection(faces: seenLayer?.faces ?? [])
     }

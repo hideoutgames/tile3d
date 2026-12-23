@@ -87,9 +87,16 @@ final class ModelingController: CanvasController {
     var recentTiles: [RecentTile] = []
 
     // Painting with objects
-    var stamp = ObjectStamp() {
-        didSet { if stamp.turn != oldValue.turn || stamp.variation != oldValue.variation { plannedStamp = nil } }
+    /// What the object brush paints with. In a level everything stands in cells, so that has settings of its own.
+    var stamp: ObjectStamp {
+        get { editor.mode == .level ? levelStamp : freeStamp }
+        set {
+            if newValue.turn != stamp.turn || newValue.variation != stamp.variation { plannedStamp = nil }
+            if editor.mode == .level { levelStamp = newValue } else { freeStamp = newValue }
+        }
     }
+    var freeStamp = ObjectStamp()
+    var levelStamp = ObjectStamp(turn: .none, variation: 0)
     var isErasingStamps = false
     var showsStampSources = false
     /// The next copy, chosen in advance.
@@ -152,6 +159,9 @@ final class ModelingController: CanvasController {
         return true
     }
 
+    /// Whether the tiles of levels count as something that a finger can find.
+    var reachesLevels: Bool { editor.mode != .model || selectsObjects || tool.places || tool == .stamp }
+
     // MARK: Measures
 
     var tileLength: Float { editor.activeSheet.map(editor.project.tileLength) ?? 1 }
@@ -173,6 +183,7 @@ final class ModelingController: CanvasController {
         cancelStroke()
         preview = nil
         draft = nil
+        plannedStamp = nil
     }
 
     /// Undo and redo bring back what was selected at that time.
@@ -191,6 +202,7 @@ final class ModelingController: CanvasController {
     func tap(_ touch: CanvasTouch) {
         preview = nil
         if mirror != nil, editor.mirror.grabbed(touch, isTap: true) != nil { return editor.mirror.showsPanel = true }
+        if meetsLevel(touch) { return }
         if tool == .select { return selectsObjects ? tapObject(touch) : select(touch) }
         beginStroke(touch)
         endStroke()
@@ -213,6 +225,7 @@ final class ModelingController: CanvasController {
             editor.goIntoFolder()
             editor.isolation.makeRoom()
         }
+        if tool != .select, meetsLevel(touch) { return }
         // Whatever changes a surface goes on with the object that it belongs to.
         if !tool.places, tool != .select, tool != .stamp, let hit = sceneHit(touch) {
             enter(hit)

@@ -1305,6 +1305,16 @@ struct ColliderTests {
         #expect(try Set(format.read(project, options: options).corners(clip: nil, seconds: 0).keys) == ["Tower"])
     }
 
+    /// Every floor, wall and ramp of a level arrives as a shape that all engines can work with.
+    @MainActor @Test(arguments: Format.allCases) fileprivate func levelsBringTheirShapes(format: Format) throws {
+        let project = LevelPictures.village(), shapes = collision(of: project.objects[0]).pieces.count
+        var options = ExportOptions()
+        options.collisions = .godot
+        let names = try format.read(project, options: options).corners(clip: nil, seconds: 0).keys
+        #expect(names.count { $0.hasSuffix("-convcolonly") } == shapes && !names.contains { $0.hasSuffix("-colonly") })
+        #expect(shapes < 30)
+    }
+
     @Test(arguments: Format.allCases) fileprivate func shapesBecomeConvexOnes(format: Format) throws {
         var project = Sample.still(), options = ExportOptions(), mesh = Mesh()
         // Two boxes that touch, one tile, and a corner with a dent.

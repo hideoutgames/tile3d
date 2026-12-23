@@ -99,16 +99,17 @@ struct OutlineLayerMenu: View {
         let project = editor.project
         Group {
             Button("Rename", systemImage: "pencil") { list.renaming = id }
-            if !layer.mesh.isEmpty {
+            if !layer.mesh.isEmpty, !layer.isMade {
                 Button("Select Contents", systemImage: "checkmark.square") { editor.selectContents(ofLayer: id) }
             }
             Button("Duplicate", systemImage: "plus.square.on.square") { editor.duplicateLayer(id) }
             SheetChoice(editor: editor, layers: chosen)
             Button("Group in Folder", systemImage: "folder.badge.plus") { list.renaming = editor.addLayerFolder(with: chosen) }
             if layer.isCollision {
-                CollisionShapeMenu(editor: editor, layer: layer)
+                if !layer.isMade { CollisionShapeMenu(editor: editor, layer: layer) }
                 CollisionColorMenu(editor: editor, layer: layer)
             }
+            LevelLayerItems(editor: editor, layer: layer)
             Section {
                 lockButton(layer)
                 if project.hasRig {

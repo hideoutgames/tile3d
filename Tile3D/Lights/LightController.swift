@@ -40,6 +40,7 @@ final class LightController: CanvasController {
         switch editor.mode {
         case .export: editor.export.tab == .render
         case .pixel: editor.pixels.paintsOnModel
+        case .level: !editor.levels.isMapInFront
         case .model, .rig, .animate: true
         }
     }

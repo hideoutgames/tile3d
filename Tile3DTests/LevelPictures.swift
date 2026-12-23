@@ -1,4 +1,5 @@
 import Foundation
+import Metal
 import simd
 import Testing
 @testable import Tile3D
@@ -125,6 +126,35 @@ struct LevelSpeed {
             let collision = try #require(LevelCollision(LevelStack(maps: [map])))
             print("LEVEL \(side) \(collision.boxes.count) boxes, \(collision.floorBoxes.count) floors")
             time("saving") { _ = try? JSONEncoder().encode(map) }
+        }
+    }
+
+    /// Everything that happens on the main thread for one step of a stroke, for one canvas.
+    @MainActor @Test func strokes() throws {
+        for side in [64, 128, 256] {
+            let sheet = LevelPictures.tiles()
+            var ground = ModelLayer(name: "Ground")
+            ground.level = LevelTests.floor(SIMD2(0, 0), SIMD2(side - 1, side - 1), sheet: sheet.id)
+            for z in stride(from: 4, to: side, by: 8) { for x in 0..<side where x % 9 != 4 { ground.level![SIMD2(x, z)].setHeight(3) } }
+            let editor = Editor(document: ProjectDocument(project: Project(layers: [ground], sheets: [sheet], palette: Palette.standard)))
+            editor.change { $0.layers[0].level![SIMD2(1, 1)].setHeight(1) }
+            editor.mode = .level
+            _ = try Look.canvas(Look.frame(editor.project, Look.camera(editor.project)))
+            var changes: [Double] = [], images: [Double] = []
+            editor.beginChange()
+            for step in 0..<12 {
+                let start = ContinuousClock.now
+                editor.levels.change { $0[SIMD2(20 + step, 20)].setHeight(2) }
+                let changed = ContinuousClock.now
+                let (_, commands) = try Look.encode(Look.frame(editor.project, Look.camera(editor.project)))
+                images.append((ContinuousClock.now - changed) / .milliseconds(1))
+                changes.append((changed - start) / .milliseconds(1))
+                commands.commit()
+                commands.waitUntilCompleted()
+            }
+            editor.endChange()
+            func middle(_ times: [Double]) -> String { times.sorted()[times.count / 2].formatted(.number.precision(.fractionLength(1))) }
+            print("LEVEL \(side) one step: \(middle(changes)) ms to change, \(middle(images)) ms for an image")
         }
     }
 }

@@ -4,6 +4,8 @@ import simd
 /// Some layers of a level that lie on each other, the lowest first. All of them have the same grid.
 nonisolated struct LevelStack: Sendable {
     var maps: [LevelMap]
+    /// Layers that nobody can see, by number. Others still lie on them.
+    var hidden: Set<Int> = []
 
     var cell: Int { maps[0].cell }
     var step: Int { maps[0].step }

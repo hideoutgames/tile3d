@@ -123,6 +123,7 @@ extension ModelingController {
         guard let (plane, point, surface) = canvas(for: touch), let met = plane.hit(touch.ray) else { return }
         // Tiles replace the ones below, so they belong to the same object. An empty one was made to be filled, though.
         if let surface, !editor.project.activeObject.isEmpty { enter(surface) }
+        editor.goIntoFolder()
         guard let mesh = editor.activeLayer?.mesh else { return }
         editor.beginChange()
         noteTile()

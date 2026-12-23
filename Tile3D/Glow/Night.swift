@@ -47,7 +47,7 @@ extension Editor {
         return switch mode {
         case .pixel: pixels.shownTool == .glow
         case .model: modeling.tool == .shade(.glow)
-        case .rig, .animate, .export: false
+        case .level, .rig, .animate, .export: false
         }
     }
 
@@ -58,8 +58,8 @@ extension Editor {
     }
 
     /// Whether the canvas that fills the window is dark, so that everything on top of it has to be dark as well.
-    /// The flat sheet stays bright with other tools, because colors are chosen there.
-    var isInTheDark: Bool { mode == .pixel && !pixels.paintsOnModel ? needsNight : isNight }
+    /// The flat sheet stays bright with other tools, because colors are chosen there, and so does the map of a level.
+    var isInTheDark: Bool { mode == .pixel && !pixels.paintsOnModel ? needsNight : isNight && !(mode == .level && levels.isMapInFront) }
 }
 
 extension UIView {

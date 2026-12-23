@@ -26,9 +26,10 @@ extension ModelingController {
         let isWhole = editor.isolation.showsAll(ofObject: hit.object)
         let isInside = hit.object == editor.project.activeObjectID && (!selection.layers.isEmpty || !selection.faces.isEmpty || selection.objects == [hit.object])
         guard isInside || !isWhole else { return select(objects: [hit.object]) }
-        let hasLayers = !isWhole || editor.project.layers.count { $0.isEditable && !$0.isCollision && !$0.mesh.isEmpty } > 1
+        let hasLayers = !isWhole || editor.project.layers.count { $0.isReachable && !$0.isCollision && !$0.mesh.isEmpty } > 1
         if hasLayers, !hit.seen.isPart, selection.faces.isEmpty || !isInside, !selection.layers.contains(hit.layer) { return select(layers: [hit.layer]) }
-        let part = hit.seen.connected(to: hit.face)
+        // A level has no parts, because the next change makes all of its tiles anew.
+        let isMade = editor.project.layerIndex(hit.layer).map { editor.project.layers[$0].isMade } ?? false, part = isMade ? hit.seen.faces : hit.seen.connected(to: hit.face)
         if part.count < hit.mesh.faces.count { select(parts: part, of: hit.layer) } else if hasLayers { select(layers: [hit.layer]) } else { select(objects: [hit.object]) }
     }
 

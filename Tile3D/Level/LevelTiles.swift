@@ -153,7 +153,7 @@ nonisolated struct LevelTiles {
 
     // MARK: Shades
 
-    private static let shades: [UInt8] = [255, 224, 196, 172]
+    private static let shades: [UInt8] = [255, 233, 212, 192]
 
     /// How dark a corner is, by what stands around it.
     private func shade(_ first: Bool, _ second: Bool, _ corner: Bool) -> UInt8 {

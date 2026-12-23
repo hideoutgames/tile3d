@@ -1,0 +1,456 @@
+import CoreGraphics
+import Foundation
+import simd
+import Testing
+@testable import Tile3D
+
+/// Level mode, used with fingers.
+@MainActor
+struct LevelControllerTests {
+    private let editor: Editor
+    private var levels: LevelController { editor.levels }
+    private let size = CGSize(width: 1194, height: 834)
+
+    init() {
+        editor = Editor(document: ProjectDocument(project: Project.starter().withFirstCube()))
+        editor.mode = .level
+    }
+
+    // MARK: Fingers
+
+    /// A finger on a place in the scene, on the map or on the model, whichever is in front.
+    private func touch(_ x: Float, _ z: Float, y: Float = 0) -> CanvasTouch {
+        let camera = editor.frontCamera
+        return CanvasTouch(location: camera.project(SIMD3(x, y, z), in: size)!, size: size, camera: camera)
+    }
+
+    private func tap(_ x: Float, _ z: Float, y: Float = 0) {
+        levels.tap(touch(x, z, y: y))
+        editor.endMoment()
+    }
+
+    private func drag(_ places: SIMD3<Float>...) {
+        #expect(levels.tool == .select || !levels.isMapInFront || levels.canGrab(touch(places[0].x, places[0].z)))
+        levels.beginStroke(touch(places[0].x, places[0].z, y: places[0].y))
+        for place in places.dropFirst() { levels.moveStroke(touch(place.x, place.z, y: place.y)) }
+        levels.endStroke()
+        editor.endMoment()
+    }
+
+    private func at(_ x: Float, _ z: Float, _ y: Float = 0) -> SIMD3<Float> { SIMD3(x, y, z) }
+
+    private var map: LevelMap { levels.layer!.level! }
+    private func cell(_ x: Int, _ z: Int) -> LevelCell { map[SIMD2(x, z)] }
+    private var count: Int {
+        var count = 0
+        map.forEachCell { _, _ in count += 1 }
+        return count
+    }
+
+    /// Looks at the model from the front and from above.
+    private func showModel() {
+        levels.show(map: false)
+        editor.camera = OrbitCamera(target: SIMD3(3, 0, 3), yaw: 0, pitch: 0.7, distance: 24)
+    }
+
+    private func floor(_ width: Float = 7.5, _ depth: Float = 7.5) {
+        levels.tool = .tile(.rectangle)
+        drag(at(0.5, 0.5), at(width, depth))
+    }
+
+    // MARK: Drawing
+
+    @Test func theFirstTileMakesALevel() {
+        #expect(levels.layer == nil && levels.tool == .tile(.free))
+        drag(at(0.5, 0.5), at(3.5, 0.5), at(3.5, 2.5))
+        #expect(editor.project.objects.count == 1 && editor.project.activeObject.isLevel && editor.project.firstCubeTile == nil)
+        #expect(count == 6)
+        #expect(cell(2, 0).exists && cell(3, 2).exists && !cell(2, 2).exists)
+        #expect(editor.project.layers[0].mesh.faces.count == 6)
+        // Everything was one step, and the cube comes back with it.
+        editor.undo()
+        #expect(editor.project.firstCubeTile != nil && levels.layer == nil && !editor.canUndo)
+        editor.redo()
+        #expect(count == 6 && levels.layer != nil)
+    }
+
+    @Test func modelsStayWhenALevelComes() {
+        editor.mode = .model
+        editor.changeMesh { $0.removeFaces([0]) }
+        editor.endMoment()
+        editor.mode = .level
+        tap(5.5, 5.5)
+        #expect(editor.project.objects.count == 2 && editor.project.activeObject.isLevel)
+    }
+
+    @Test func rectanglesAndLinesFollowTheFinger() {
+        floor()
+        #expect(count == 64)
+        levels.choose { $0.area = PixelRect(x: 3, y: 2, width: 1, height: 1) }
+        levels.tool = .tile(.line)
+        levels.beginStroke(touch(1.5, 1.5))
+        levels.moveStroke(touch(1.5, 6.5))
+        #expect(levels.dragLabel == "6")
+        levels.moveStroke(touch(5.5, 2.5))
+        levels.endStroke()
+        // Only the last way counts.
+        #expect(cell(5, 1).floor != cell(0, 0).floor && cell(1, 5).floor == cell(0, 0).floor && cell(5, 2).floor == cell(0, 0).floor)
+        #expect(levels.recentTiles.count == 2)
+    }
+
+    @Test func largeBrushesKeepTheirPattern() throws {
+        levels.choose { $0.area = PixelRect(x: 0, y: 0, width: 2, height: 2) }
+        levels.tool = .tile(.rectangle)
+        drag(at(0.5, 0.5), at(3.5, 3.5))
+        let paints = try [SIMD2(0, 0), SIMD2(1, 0), SIMD2(0, 1), SIMD2(1, 1)].map { try #require(map.paint(map[$0].floor)) }
+        #expect(paints.map(\.x) == [0, 16, 0, 16] && paints.map(\.y) == [0, 0, 16, 16])
+        #expect(cell(2, 2) == cell(0, 0) && cell(3, 0) == cell(1, 0))
+    }
+
+    @Test func fillingStopsAtOtherTilesAndHeights() {
+        floor()
+        levels.tool = .wall(.line)
+        drag(at(0.5, 3.5), at(7.5, 3.5))
+        levels.choose { $0.area = PixelRect(x: 5, y: 1, width: 1, height: 1) }
+        levels.tool = .fill(isEverywhere: false)
+        levels.choose { $0.area = PixelRect(x: 6, y: 1, width: 1, height: 1) }
+        tap(4.5, 1.5)
+        #expect(cell(0, 0).floor == cell(4, 1).floor && cell(0, 0).floor != cell(0, 5).floor)
+        // The other tool finds the tile everywhere.
+        levels.tool = .fill(isEverywhere: true)
+        levels.choose { $0.area = PixelRect(x: 1, y: 1, width: 1, height: 1) }
+        tap(0.5, 6.5)
+        #expect(cell(7, 7).floor == cell(0, 5).floor && cell(0, 0).floor == cell(4, 1).floor && cell(0, 5).floor != cell(4, 1).floor)
+    }
+
+    // MARK: Walls
+
+    @Test func roomsHaveWallsAndAFloor() {
+        levels.tool = .wall(.room)
+        drag(at(1.5, 1.5), at(6.5, 5.5))
+        #expect(count == 30)
+        #expect(cell(1, 1).height == 3 && cell(6, 3).height == 3 && cell(3, 5).height == 3 && cell(3, 3).height == 0 && cell(3, 3).floor != 0)
+        levels.tool = .opening(isWindow: false)
+        tap(3.5, 5.5)
+        #expect(cell(3, 5).runs == [2..<3] && cell(3, 5).floor != 0 && cell(2, 5).height == 3 && cell(2, 5).solid == 7)
+        // Once more closes it.
+        tap(3.5, 5.5)
+        #expect(cell(3, 5).solid == 7)
+        levels.tool = .opening(isWindow: true)
+        drag(at(6.5, 2.5), at(6.5, 3.5))
+        #expect(cell(6, 2).solid == 0b101 && cell(6, 3).solid == 0b101 && cell(6, 4).solid == 7 && cell(5, 2).solid == 0)
+    }
+
+    @Test func wallsHaveNoGapsAtCorners() {
+        levels.tool = .wall(.free)
+        drag(at(0.5, 0.5), at(3.5, 3.5), at(5.5, 1.5))
+        // From one end to the other without a step across a corner.
+        let whole = map.wall(around: SIMD2(0, 0))
+        #expect(whole.contains(SIMD2(3, 3)) && whole.contains(SIMD2(5, 1)) && whole.count == count)
+    }
+
+    @Test func holesFollowTheFingerOnAWall() {
+        floor()
+        levels.tool = .wall(.line)
+        levels.wallHeight = 4
+        drag(at(0.5, 2.5), at(7.5, 2.5))
+        drag(at(0.5, 3.5), at(7.5, 3.5))
+        showModel()
+        levels.tool = .opening(isWindow: true)
+        drag(at(2.5, 4, 1.5), at(4.5, 4, 2.5))
+        // Through both rows of the wall.
+        for z in 2...3 { for x in 2...4 { #expect(cell(x, z).solid == 0b1001) } }
+        #expect(cell(1, 3).solid == 15 && cell(5, 2).solid == 15)
+        levels.tool = .opening(isWindow: false)
+        drag(at(6.5, 4, 0.5), at(6.5, 4, 2.5))
+        #expect(cell(6, 3).solid == 0b1000)
+        // A single side can show another tile, and nothing else changes.
+        levels.tool = .tile(.free)
+        levels.choose { $0.area = PixelRect(x: 2, y: 2, width: 1, height: 1) }
+        tap(0.5, 4, y: 2.5)
+        let paint = map.paint(map[SIMD2(0, 3), .south, 2])
+        #expect(paint?.x == 32 && paint?.y == 32 && cell(0, 3).side == cell(1, 3).side)
+    }
+
+    @Test func raisingWorksOnBothSides() {
+        floor()
+        levels.tool = .raise(.cell)
+        levels.raisedHeight = 2
+        drag(at(1.5, 1.5), at(3.5, 1.5))
+        #expect(cell(1, 1).height == 2 && cell(3, 1).height == 2 && cell(4, 1).height == 0)
+        #expect(cell(2, 1).side != 0 && cell(2, 1).top == 0)
+        showModel()
+        levels.tool = .raise(.connected)
+        levels.beginStroke(touch(2.5, 1.5, y: 2))
+        levels.moveStroke(touch(2.5, 1.5, y: 4))
+        #expect(levels.dragLabel == "4")
+        levels.endStroke()
+        #expect((1...3).allSatisfy { cell($0, 1).height == 4 } && cell(4, 1).height == 0 && levels.raisedHeight == 4)
+        // Down below the ground.
+        levels.tool = .raise(.cell)
+        levels.beginStroke(touch(5.5, 5.5))
+        levels.moveStroke(touch(5.5, 5.5, y: -2))
+        levels.endStroke()
+        #expect(cell(5, 5).height == -2)
+    }
+
+    @Test func rampsLeadUpToWhatIsHigher() {
+        floor()
+        levels.tool = .raise(.area)
+        levels.raisedHeight = 2
+        drag(at(0.5, 0.5), at(7.5, 1.5))
+        levels.tool = .slope(isStairs: false)
+        tap(3.5, 2.3)
+        #expect(cell(3, 2).slope == LevelSlope(side: .north) && cell(3, 2).height == 1 && cell(3, 3).slope == LevelSlope(side: .north) && cell(3, 3).height == 0)
+        // A longer way is less steep.
+        levels.tool = .slope(isStairs: true)
+        drag(at(6.5, 7.5), at(6.5, 1.5))
+        let slopes = (2...7).map { cell(6, $0).slope }
+        #expect(slopes.allSatisfy { $0?.side == .north && $0?.count == 3 && $0?.isStairs == true })
+        #expect((2...7).map { cell(6, $0).height } == [1, 1, 1, 0, 0, 0])
+        // Taps and drags that lead nowhere leave a single one.
+        tap(1.5, 6.5)
+        #expect(cell(1, 6).slope != nil)
+    }
+
+    // MARK: Erasing and marking
+
+    @Test func erasersTakeWallsBeforeTheirFloor() {
+        floor()
+        levels.tool = .wall(.free)
+        drag(at(2.5, 2.5), at(4.5, 2.5))
+        levels.tool = .erase
+        drag(at(2.5, 2.5), at(5.5, 2.5))
+        #expect((2...5).allSatisfy { cell($0, 2).height == 0 && cell($0, 2).floor != 0 })
+        drag(at(2.5, 2.5), at(3.5, 2.5))
+        #expect(cell(2, 2).isEmpty && cell(3, 2).isEmpty && !cell(4, 2).isEmpty)
+        levels.tool = .clear(.area)
+        drag(at(0.5, 0.5), at(7.5, 7.5))
+        #expect(count == 0)
+        // A stroke over nothing is no step.
+        let steps = editor.changeCount
+        drag(at(0.5, 0.5), at(7.5, 7.5))
+        #expect(editor.changeCount == steps)
+    }
+
+    @Test func marksBringACollision() {
+        floor()
+        #expect(!levels.hasCollision)
+        levels.tool = .mark(isOpen: false)
+        drag(at(2.5, 2.5), at(3.5, 2.5))
+        #expect(levels.hasCollision && cell(2, 2).mark == .blocked && cell(3, 2).mark == .blocked)
+        let shapes = editor.project.layers.first(where: \.isCollision)!.mesh
+        #expect(shapes.bounds!.max.y == 2)
+        tap(2.5, 2.5)
+        #expect(cell(2, 2).mark == .automatic)
+        levels.hasCollision = false
+        #expect(!editor.project.hasCollisions)
+    }
+
+    // MARK: Selecting
+
+    @Test func cellsCanBeMovedWithoutLosingAnything() {
+        floor()
+        levels.tool = .wall(.free)
+        drag(at(1.5, 1.5), at(2.5, 1.5))
+        levels.tool = .select
+        tap(1.5, 1.5)
+        tap(2.5, 1.5)
+        #expect(levels.selection == [SIMD2(1, 1), SIMD2(2, 1)] && levels.selectedHeight == 3)
+        // The ground stays below a wall.
+        drag(at(1.5, 1.5), at(4.5, 3.5))
+        #expect(cell(1, 1).height == 0 && cell(1, 1).floor != 0 && cell(4, 3).height == 3 && cell(5, 3).height == 3)
+        drag(at(4.5, 3.5), at(6.5, 6.5))
+        #expect(cell(4, 3) == cell(0, 0) && cell(7, 6).height == 3 && count == 64)
+        editor.undo()
+        editor.undo()
+        #expect(cell(1, 1).height == 3 && levels.selection == [SIMD2(1, 1), SIMD2(2, 1)])
+        levels.raiseSelection(by: 2)
+        #expect(cell(1, 1).height == 5 && cell(2, 1).height == 5)
+        levels.duplicateSelection()
+        #expect(cell(3, 1).height == 5 && cell(4, 1).height == 5 && cell(1, 1).height == 5 && levels.selection == [SIMD2(3, 1), SIMD2(4, 1)])
+        levels.turnSelection()
+        #expect(cell(3, 1).height == 5 && cell(3, 2).height == 5 && cell(4, 1).height == 0)
+        levels.deleteSelection()
+        #expect(cell(3, 1).isEmpty && cell(3, 2).isEmpty && levels.selection.isEmpty)
+    }
+
+    @Test func fourTurnsChangeNothing() {
+        floor(4.5, 3.5)
+        levels.tool = .slope(isStairs: true)
+        tap(1.5, 1.5)
+        levels.tool = .select
+        levels.selectAll()
+        let before = editor.project.layers[0].mesh
+        for turn in 1...4 {
+            levels.turnSelection()
+            #expect(editor.project.layers[0].mesh.faces.count == before.faces.count)
+            if turn == 1 { #expect(cell(2, 1).slope?.side == .east && map.bounds!.high == SIMD2(3, 4)) }
+        }
+        #expect(editor.project.layers[0].mesh.faces.map(\.uv) == before.faces.map(\.uv) && editor.project.layers[0].mesh.vertices == before.vertices)
+    }
+
+    @Test func boxesAndDoubleTapsTakeMany() {
+        floor()
+        levels.tool = .select
+        drag(at(1.5, 1.5), at(3.5, 4.5))
+        #expect(levels.selection.count == 12)
+        levels.choose { $0.area = PixelRect(x: 4, y: 4, width: 1, height: 1) }
+        levels.finishChoosing()
+        #expect(cell(2, 2).floor != cell(0, 0).floor && cell(1, 1).floor == cell(3, 4).floor)
+        levels.clearSelection()
+        tap(2.5, 2.5)
+        tap(2.5, 2.5)
+        #expect(levels.selection.count == 12)
+        // Without anything selected, a new tile is for drawing.
+        levels.clearSelection()
+        levels.finishChoosing()
+        #expect(levels.tool == .tile(.free))
+    }
+
+    // MARK: Layers
+
+    @Test func layersLieOnTheGround() throws {
+        floor()
+        levels.tool = .raise(.cell)
+        levels.raisedHeight = 2
+        tap(2.5, 2.5)
+        let ground = try #require(levels.layer?.id)
+        editor.addLayer()
+        #expect(editor.project.layers.count == 2 && levels.layer?.id == editor.project.layers[1].id && levels.layer?.level?.isEmpty == true)
+        levels.tool = .tile(.free)
+        drag(at(2.5, 2.5), at(3.5, 2.5))
+        #expect(count == 2)
+        #expect(abs(editor.project.layers[1].mesh.bounds!.max.y - 2) < 0.05 && editor.project.layers[1].mesh.bounds!.min.y < 0.05)
+        // Tools that change something go on with the layer that has it.
+        levels.tool = .raise(.cell)
+        tap(5.5, 5.5)
+        #expect(levels.layer?.id == ground && cell(5, 5).height == 2)
+        // An eraser stays on its layer, so nobody loses the ground around a flower.
+        let details = editor.project.layers[1].id
+        editor.activateLayer(details)
+        levels.tool = .erase
+        drag(at(1.5, 2.5), at(2.5, 2.5))
+        #expect(levels.layer?.id == details && count == 1)
+        editor.activateLayer(ground)
+        #expect(count == 64)
+        levels.tool = .raise(.cell)
+        editor.toggleLock(ofLayer: ground)
+        tap(6.5, 6.5)
+        #expect(cell(6, 6).height == 0 && editor.notice != nil)
+    }
+
+    // MARK: Models
+
+    /// A block of two by one tiles.
+    private func crate(_ size: SIMD3<Float> = SIMD3(2, 1, 1)) -> Project {
+        var project = Project.starter()
+        project.layers[0].mesh = Solid(kind: .box, origin: .zero, size: size, detail: 1).mesh(brush: TileBrush(), sheet: project.sheets[0], tileLength: 1)
+        project.objects[0].name = "Crate"
+        project.objects[0].settleOrigin()
+        return project
+    }
+
+    @Test func modelsStandInCells() throws {
+        floor()
+        levels.tool = .wall(.free)
+        levels.wallHeight = 2
+        drag(at(4.5, 4.5), at(7.5, 4.5))
+        let level = levels.layer?.id
+        editor.place(crate(), name: "Crate", along: touch(2.3, 2.4).ray)
+        editor.endMoment()
+        let id = try #require(levels.held)
+        // The list shows the model, and the level is still there for all tools.
+        #expect(editor.mode == .level && editor.project.activeObjectID == id && levels.tool == .select && levels.layer?.id == level)
+        func bounds() -> BoundingBox { editor.project.objects.first { $0.id == id }!.bounds! }
+        #expect(bounds().min == SIMD3(1, 0, 2) && bounds().max == SIMD3(3, 1, 3))
+        // Dragged onto the wall, it stands on top of it.
+        drag(at(2, 2.5, 1), at(6, 4.5, 1))
+        #expect(bounds().min == SIMD3(5, 2, 4) && bounds().max == SIMD3(7, 3, 5))
+        levels.turnModel()
+        #expect(bounds().max.x - bounds().min.x == 1 && bounds().max.z - bounds().min.z == 2 && bounds().min.x == bounds().min.x.rounded() && bounds().min.y == 2)
+        editor.undo()
+        levels.duplicateModel()
+        #expect(editor.project.objects.count == 3 && levels.held != id && editor.project.activeObjectID == levels.held && levels.layer?.id == level)
+        let copy = try #require(editor.project.objects.first { $0.id == levels.held }?.bounds)
+        #expect(copy.min.x == 7 && copy.min.z == 4)
+        levels.deleteSelection()
+        #expect(editor.project.objects.count == 2 && levels.held == nil && editor.activeLayer?.id == level)
+        // A tap takes it in hand again, and one beside it the ground.
+        tap(6, 4.5, y: 3)
+        #expect(levels.held == id)
+        tap(1.5, 6.5)
+        #expect(levels.held == nil && levels.selection == [SIMD2(1, 6)] && editor.activeLayer?.id == level)
+        // The same from the list, and drawing goes on with the level.
+        editor.activate(id)
+        #expect(levels.held == id && levels.selection.isEmpty)
+        levels.tool = .tile(.free)
+        tap(10.5, 10.5)
+        #expect(cell(10, 10).exists && editor.project.objects.count == 2 && levels.held == nil)
+    }
+
+    @Test func theObjectBrushFillsCells() throws {
+        floor()
+        editor.place(crate(SIMD3(1, 1, 1)), name: "Crate", along: touch(0.5, 7.5).ray)
+        editor.endMoment()
+        let first = try #require(levels.held)
+        editor.modeling.paint(with: .object(first))
+        #expect(levels.tool == .objects)
+        drag(at(2.4, 2.6), at(5.6, 2.4))
+        let places = Set(editor.project.objects.filter { !$0.isLevel }.map { $0.bounds!.min })
+        #expect(places == [SIMD3(0, 0, 7), SIMD3(2, 0, 2), SIMD3(3, 0, 2), SIMD3(4, 0, 2), SIMD3(5, 0, 2)])
+        // All of them follow the first one.
+        #expect(editor.project.linkedCopies(of: first).count == 5)
+        editor.undo()
+        #expect(editor.project.objects.count == 2)
+    }
+
+    // MARK: Around it
+
+    @Test func toolsAreRemembered() throws {
+        floor()
+        levels.tool = .wall(.room)
+        levels.wallHeight = 5
+        levels.choose { $0.area = PixelRect(x: 1, y: 3, width: 1, height: 2) }
+        levels.mapCamera.target = SIMD3(4, 0, 2)
+        levels.show(map: false)
+        let saved = try JSONDecoder().decode(ToolMemory.self, from: JSONEncoder().encode(editor.toolMemory)), other = Editor(document: ProjectDocument(project: editor.project))
+        other.toolMemory = saved
+        other.mode = .level
+        #expect(other.levels.wallHeight == 5 && other.levels.wall == levels.wall && !other.levels.isMapInFront && other.levels.mapCamera.target == SIMD3(4, 0, 2))
+        #expect(other.levels.tool == .select && other.levels.layer != nil)
+        // Whoever never built a level has nothing to remember.
+        #expect(Editor(document: ProjectDocument(project: .starter())).toolMemory.levels == nil)
+    }
+
+    @Test func modelModeLeavesLevelsAlone() {
+        floor()
+        let mesh = editor.project.layers[0].mesh
+        editor.mode = .model
+        let modeling = editor.modeling!
+        editor.camera = OrbitCamera(target: SIMD3(3, 0, 3), yaw: 0, pitch: 0.7, distance: 24)
+        modeling.elementKind = .face
+        modeling.tap(touch(3.5, 3.5))
+        #expect(modeling.selection.isEmpty && editor.notice != nil)
+        // As a whole it can be taken and moved like everything else.
+        modeling.elementKind = .object
+        modeling.tap(touch(3.5, 3.5))
+        #expect(modeling.selection.objects == [editor.project.activeObjectID])
+        // New tiles go to a layer of their own.
+        modeling.tool = .tile
+        modeling.tap(touch(3.5, 3.5))
+        #expect(editor.project.layers.count == 2 && editor.project.layers.allSatisfy { !$0.mesh.isEmpty })
+        #expect(editor.project.layers.first { $0.level != nil }?.mesh.faces == mesh.faces)
+    }
+
+    @Test func levelsCanBecomeModels() {
+        floor()
+        levels.hasCollision = true
+        let id = levels.layer!.id, faces = levels.layer!.mesh.faces
+        editor.turnIntoModel(id)
+        #expect(editor.mode == .model && editor.activeLayer?.id == id && editor.activeLayer?.isEditable == true && editor.activeLayer?.mesh.faces == faces)
+        #expect(editor.project.layers.allSatisfy { !$0.isMade })
+        editor.undo()
+        #expect(editor.project.layers.contains { $0.level != nil })
+    }
+}

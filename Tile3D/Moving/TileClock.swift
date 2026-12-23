@@ -32,7 +32,7 @@ extension Editor {
         switch mode {
         case .pixel: return !pixels.paintsOnModel || pixels.tool == .move && pixels.surfaceStroke == nil && !pixels.isPicking
         case .export: return export.tab == .model
-        case .model, .rig, .animate: return true
+        case .model, .level, .rig, .animate: return true
         }
     }
 }

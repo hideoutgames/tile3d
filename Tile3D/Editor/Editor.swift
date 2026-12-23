@@ -3,13 +3,14 @@ import SwiftUI
 import simd
 
 enum EditorMode: String, CaseIterable, Identifiable {
-    case model, pixel, rig, animate, export
+    case model, level, pixel, rig, animate, export
 
     var id: Self { self }
 
     var title: LocalizedStringResource {
         switch self {
         case .model: "Model"
+        case .level: "Level"
         case .pixel: "Pixel"
         case .rig: "Rig"
         case .animate: "Animate"
@@ -32,16 +33,22 @@ final class Editor {
             canvasController?.finish()
             if mode == .pixel { pixels.finish() }
         }
-        didSet { if mode != oldValue { moveAside() } }
+        didSet {
+            guard mode != oldValue else { return }
+            if mode == .level { levels.open() }
+            moveAside()
+        }
     }
     var camera = OrbitCamera()
+    /// The camera of the canvas that fills the window. A level can be seen from above there, like a map.
+    var frontCamera: OrbitCamera { mode == .level && levels.isMapInFront ? levels.mapCamera : camera }
 
     /// The upper edge of the keyboard in the window, or nil without one.
     var keyboardEdge: CGFloat?
     /// Leaves nothing but the canvas on screen.
     var hidesTools = false
 
-    var activeLayerID: UUID?
+    var activeLayerID: UUID? { didSet { if activeLayerID != oldValue { levels?.activeLayerChanged() } } }
     var activeSheetID: UUID?
     /// A library object that is being dragged over the canvas.
     var placing: PlacingPreview?
@@ -74,6 +81,7 @@ final class Editor {
     private(set) var export: ExportController!
     private(set) var references: ReferenceController!
     private(set) var lights: LightController!
+    private(set) var levels: LevelController!
     @ObservationIgnored private var openChange: Project?
     @ObservationIgnored private let levelMesher = LevelMesher()
     /// The project before the first change of this moment. A tap may change several things, and all of them are one step.
@@ -92,6 +100,7 @@ final class Editor {
         export = ExportController(editor: self)
         references = ReferenceController(editor: self)
         lights = LightController(editor: self)
+        levels = LevelController(editor: self)
         refreshUndoState()
         frameModel()
     }
@@ -256,6 +265,7 @@ final class Editor {
         animation.validate()
         references.validate()
         lights.validate()
+        levels.validate()
     }
 
     /// Changes the mesh of the active layer.
@@ -272,6 +282,7 @@ final class Editor {
             modelToolBeforeEraser = modeling.tool
             modeling.tool = next
         case .pixel: pixels.switchEraser()
+        case .level: levels.switchEraser()
         case .rig, .animate, .export: break
         }
     }
@@ -288,7 +299,7 @@ final class Editor {
     var hasModePanel: Bool {
         switch mode {
         case .model: modeling.showsTiles
-        case .pixel, .rig, .export: true
+        case .level, .pixel, .rig, .export: true
         case .animate: false
         }
     }
@@ -296,6 +307,7 @@ final class Editor {
     var canvasController: (any CanvasController)? {
         switch mode {
         case .model: modeling
+        case .level: levels
         case .rig: rigging
         case .animate: animation
         case .pixel: pixels.paintsOnModel ? pixels : nil
@@ -304,11 +316,11 @@ final class Editor {
     }
 
     /// Without a time of day, it is the one that people want to see.
-    func sceneFrame(camera: OrbitCamera, colors: CanvasColors, size: CGSize, isPreview: Bool, night: Float? = nil) -> SceneFrame {
+    func sceneFrame(camera: OrbitCamera, colors: CanvasColors, size: CGSize, isPreview: Bool, isMap: Bool = false, night: Float? = nil) -> SceneFrame {
         let settings = CanvasSettings.shared, night = night ?? (isNight ? 1 : 0)
         var frame = SceneFrame(
             project: isolation.visible(mode == .pixel ? pixels.shownProject : project), camera: camera, plane: mode == .model ? modeling.plane : WorkPlane(),
-            isLit: settings.isLit || night > 0, night: night, colors: colors.at(night: night))
+            isLit: !isMap && (settings.isLit || night > 0), night: night, colors: colors.at(night: night))
         frame.light.castsShadows = settings.showsShadows
         frame.tileLength = activeSheet.map(project.tileLength) ?? 1
         frame.overlay.showsGrid = settings.showsGrid && !isPreview
@@ -341,7 +353,8 @@ final class Editor {
     /// Fits the camera to the selection, or to the whole model.
     func focus() {
         if mode == .pixel, !pixels.paintsOnModel { return pixels.showAll() }
-        withCameraAnimation { $0.frame(modeling.selectionBounds ?? visibleProject.sceneBounds ?? references.bounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2))) }
+        if mode == .level, levels.isMapInFront { return levels.frameMap() }
+        withCameraAnimation { $0.frame((mode == .level ? levels.selectionBounds : modeling.selectionBounds) ?? visibleProject.sceneBounds ?? references.bounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2))) }
     }
 
     /// Moves the camera to an object, or to a layer with everything attached to it, and circles that from then on. How close it is and where
@@ -356,17 +369,18 @@ final class Editor {
             return object.id == active ? pose : others[object.id] ?? { _ in .rest }
         }])
         guard let first = points.first else { return }
+        if mode == .level { levels.centerMap(on: (points.reduce(first, simd_min) + points.reduce(first, simd_max)) / 2) }
         withCameraAnimation { $0.target = (points.reduce(first, simd_min) + points.reduce(first, simd_max)) / 2 }
     }
 
     /// Moves the model into the free part of the canvas when panels reach its middle. Rig does that on its own, because its
     /// gallery covers the canvas from below as well, and Export has a frame for its pictures.
-    private func moveAside() {
+    func moveAside() {
         guard canvasFrame.width > 0 else { return }
         isTight = !PanelLayout.hasRoom(beside: panels, moved: panelInset)
         noteShift = isTight ? 0 : PanelLayout.noteShift(for: panels, in: canvasFrame.size)
         longNote = PanelLayout.longNote(for: panels, in: canvasFrame.size)
-        let aside = mode == .pixel ? 0 : PanelLayout.aside(for: panels, in: canvasFrame.size)
+        let aside = mode == .pixel || mode == .level && levels.isMapInFront ? 0 : PanelLayout.aside(for: panels, in: canvasFrame.size)
         guard mode != .export, mode != .rig, settledCamera.offset != SIMD2(aside, 0) else { return }
         func move(_ camera: inout OrbitCamera) { (camera.offset, camera.coveredWidth) = (SIMD2(aside, 0), abs(aside)) }
         // Nothing should move yet when a project has just been opened, unless something moves already.

@@ -70,6 +70,8 @@ struct ToolMemory: Codable, Equatable {
     var layer: UUID?
     /// The place that is sharp in pictures, when somebody has chosen one.
     var focus: SIMD3<Float>?
+    /// Nil in projects without a level.
+    var levels: Levels?
     /// Pictures to build from are out of sight. Nil in most projects, and in all that were saved before there were any.
     var hidesReferences: Bool?
 }
@@ -79,7 +81,8 @@ extension Editor {
         get {
             ToolMemory(
                 modeling: modeling.memory, pixels: pixels.memory, rigging: rigging.memory, poseTool: animation.tool, mirror: mirror.memory,
-                sheet: activeSheet?.id, layer: activeLayer?.id, focus: export.focus, hidesReferences: references.isHidden ? true : nil)
+                sheet: activeSheet?.id, layer: activeLayer?.id, focus: export.focus, levels: levels.isUsed ? levels.memory : nil,
+                hidesReferences: references.isHidden ? true : nil)
         }
         set {
             // Whatever is gone by now is left out.
@@ -94,6 +97,7 @@ extension Editor {
             mirror.memory = newValue.mirror
             export.focus = newValue.focus
             references.isHidden = newValue.hidesReferences ?? false
+            if let known = newValue.levels { levels.memory = known }
         }
     }
 }
@@ -103,7 +107,7 @@ extension ModelingController {
         get {
             ToolMemory.Modeling(
                 latest: latestTools, shape: shape, solids: solidOptions, direction: drawingPlane.direction == .surface ? .automatic : drawingPlane.direction,
-                brush: brush, recentTiles: recentTiles, elementKind: elementKind, selectsThrough: selectsThrough, shadeStrength: shadeStrength, shadeColor: shadeColor, stamp: stamp,
+                brush: brush, recentTiles: recentTiles, elementKind: elementKind, selectsThrough: selectsThrough, shadeStrength: shadeStrength, shadeColor: shadeColor, stamp: freeStamp,
                 handles: handleMode)
         }
         set {
@@ -116,7 +120,7 @@ extension ModelingController {
             recentTiles = newValue.recentTiles.filter { editor.project.sheet($0.sheet) != nil }
             (elementKind, selectsThrough) = (newValue.elementKind, newValue.selectsThrough)
             (shadeStrength, shadeColor) = (newValue.shadeStrength, newValue.shadeColor)
-            stamp = newValue.stamp ?? ObjectStamp()
+            freeStamp = newValue.stamp ?? ObjectStamp()
             handleMode = newValue.handles ?? .all
         }
     }

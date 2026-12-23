@@ -51,6 +51,7 @@ extension Editor {
 
     /// The new layer goes above the active one and follows the same parent.
     func addLayer() {
+        if mode == .level { return levels.addLayer() }
         var number = project.layers.count + 1
         let used = Set(project.layers.map(\.name))
         while used.contains(String(localized: "Layer \(number)")) { number += 1 }

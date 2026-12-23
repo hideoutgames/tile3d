@@ -26,8 +26,9 @@ extension ModelingController {
     /// Whether a collision is in hand. Tools only work on collisions then, and never on them otherwise.
     var editsCollision: Bool { editor.activeLayer?.isCollision == true }
 
+    /// Things can stand on the tiles of a level, and it can be taken as a whole. Nothing else can be done with it here.
     func canReach(_ layer: ModelLayer) -> Bool {
-        layer.isEditable && layer.isCollision == editsCollision && !editor.isolation.hides(layer.id, of: editor.project.activeObjectID)
+        (layer.isEditable || layer.isReachable && (selectsObjects || tool.places || tool == .stamp)) && layer.isCollision == editsCollision && !editor.isolation.hides(layer.id, of: editor.project.activeObjectID)
     }
 
     /// What can be seen of the layer in hand.
@@ -48,11 +49,22 @@ extension ModelingController {
         let ray = touch.ray
         var best: (layer: ModelLayer, seen: SeenMesh, face: Int, distance: Float)?
         // What a collision is built on can be the model, but a tool that changes surfaces must not touch that.
-        for layer in editor.project.layers where canReach(layer) || editsCollision && tool.places && layer.isEditable {
+        for layer in editor.project.layers where canReach(layer) || editsCollision && tool.places && layer.isReachable {
             let seen = editor.isolation.seen(layer)
             if let hit = seen.hit(ray), hit.distance < best?.distance ?? .infinity { best = (layer, seen, hit.face, hit.distance) }
         }
         return best.map { Hit($0.layer, $0.seen, of: editor.project.activeObjectID, face: $0.face, at: $0.distance, along: ray) }
+    }
+
+    /// Tells where the tiles of a level can be changed when a finger has come to one of them. Returns whether it has.
+    func meetsLevel(_ touch: CanvasTouch) -> Bool {
+        guard !selectsObjects, !editsCollision, !tool.places, tool != .stamp else { return false }
+        let ray = touch.ray, own = sceneHit(touch)?.distance ?? .infinity
+        let isLevel = editor.visibleProject.objects.contains { object in
+            object.isVisible && object.layers.contains { $0.level != nil && $0.isVisible && ($0.mesh.hit(ray)?.distance ?? .infinity) < own }
+        }
+        if isLevel { editor.notice = Editor.Notice(text: "Change This in Level", symbol: "map") }
+        return isLevel
     }
 
     // MARK: State
