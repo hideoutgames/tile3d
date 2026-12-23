@@ -475,6 +475,17 @@ struct TileStackTests {
         for axis in 0..<3 { #expect(try Self.heights(project, along: axis).values.allSatisfy { $0 == [0] }) }
     }
 
+    /// A tile reaches into several cells of the table that finds the others, and must not take itself for one of them.
+    @Test func tilesOnTheirOwnStayWhereTheyAre() {
+        for number in 0..<300 {
+            let place = SIMD3(Float(number % 10) * 1.7, Float(number / 10) * 0.9, Float(number % 7) * 2.3)
+            var mesh = Mesh()
+            mesh.setFace(EdgeSample.square(0).map { $0 + place }, uv: EdgeSample.corners(0, 0, 16, 16), sheet: Self.sheet.id)
+            var stack = TileStack([mesh], pixel: 1 / 16)
+            #expect(stack.add(&mesh, normals: mesh.normals, at: .zero) == nil)
+        }
+    }
+
     /// Something flat on the back of a wall is meant to be seen from there.
     @Test func postersOnTheInsideStandOutToo() throws {
         #expect(try Self.heights(Self.project([Self.wall, Self.poster(isTurnedAway: true)])) == ["Wall": [0], "Poster": [-20]])

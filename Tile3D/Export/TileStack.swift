@@ -137,6 +137,8 @@ nonisolated struct TileStack {
                     var height: Float = 0, meetsBack = false
 
                     func look(at other: Int) {
+                        // Two of its own cells can share a place in the table, and then a tile comes across itself.
+                        guard other != index else { return }
                         // Two tiles in one plane have an area in common only if they do so along two axes at least.
                         let common = simd_min(box.high, boxes[other].high) - simd_max(box.low, boxes[other].low)
                         guard SIMD3<Int32>.zero.replacing(with: 1, where: common .> margin).wrappedSum() > 1 else { return }
