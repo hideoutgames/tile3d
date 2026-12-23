@@ -112,7 +112,7 @@ private struct PasteControl: UIViewRepresentable {
         configuration.cornerRadius = 16
         // The system draws it, and knows neither transparent colors nor those that change with the appearance.
         let isDark = context.environment.colorScheme == .dark
-        configuration.baseBackgroundColor = UIColor(white: isDark ? 0.25 : 0.9, alpha: 1)
+        configuration.baseBackgroundColor = UIColor(white: isDark ? 0.37 : 0.92, alpha: 1)
         configuration.baseForegroundColor = isDark ? .white : .black
         let control = UIPasteControl(configuration: configuration)
         control.target = context.coordinator
