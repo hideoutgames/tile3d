@@ -109,29 +109,41 @@ struct StarterTests {
 
     // MARK: Pictures
 
-    /// The picture at the top of the README.
+    /// The picture at the top of the README, with the same sky as in the app.
     @Test(.enabled(if: StarterTests.pictures != nil)) func drawBanner() throws {
-        let size = CGSize(width: 1000, height: 420)
+        let size = CGSize(width: 1000, height: 430)
         let sky = Sky(worlds: [
-            .init(scene: .cottage, center: CGPoint(x: 500, y: 205), size: 330), .init(scene: .island, center: CGPoint(x: 190, y: 250), size: 220),
-            .init(scene: .tower, center: CGPoint(x: 815, y: 225), size: 270)
+            .init(scene: .cottage, center: CGPoint(x: 505, y: 232), size: 318), .init(scene: .island, center: CGPoint(x: 178, y: 226), size: 268),
+            .init(scene: .tower, center: CGPoint(x: 822, y: 214), size: 292)
         ], clouds: [
-            .init(start: CGPoint(x: 300, y: 70), size: 150, speed: 0, depth: 2.4), .init(start: CGPoint(x: 70, y: 80), size: 110, speed: 0, depth: 3),
-            .init(start: CGPoint(x: 930, y: 60), size: 170, speed: 0, depth: 2.2), .init(start: CGPoint(x: 665, y: 345), size: 190, speed: 0, depth: 1.8),
-            .init(start: CGPoint(x: 330, y: 385), size: 140, speed: 0, depth: 2.6), .init(start: CGPoint(x: 690, y: 50), size: 90, speed: 0, depth: 3.4)
+            .init(start: CGPoint(x: 330, y: 66), size: 130, speed: 0, depth: 2.4), .init(start: CGPoint(x: 60, y: 62), size: 100, speed: 0, depth: 3),
+            .init(start: CGPoint(x: 950, y: 92), size: 150, speed: 0, depth: 2.2), .init(start: CGPoint(x: 676, y: 372), size: 170, speed: 0, depth: 1.8),
+            .init(start: CGPoint(x: 330, y: 392), size: 130, speed: 0, depth: 2.6), .init(start: CGPoint(x: 672, y: 62), size: 96, speed: 0, depth: 3.4)
         ])
         let frame = SkyScene().frame(of: sky, size: size, time: 0, turn: 0, colors: CanvasColors(UITraitCollection(userInterfaceStyle: .light)))
-        let picture = try #require(Renderer.pictures?.picture(of: frame, width: 2000, height: 840))
-        // The same sky as in the app, from top to bottom.
-        var banner = PixelImage(width: picture.width, height: picture.height)
+        let picture = try #require(Renderer.pictures?.picture(of: frame, width: 1600, height: 688)), height = picture.height, width = picture.width
+        var banner = PixelImage(width: width, height: height)
         banner.edit { pixels in
-            for y in 0..<picture.height {
-                let t = Float(y) / Float(picture.height), color = simd_mix(SIMD3<Float>(0.70, 0.85, 0.96), SIMD3(0.93, 0.96, 0.98), SIMD3(repeating: t)) * 255
+            for y in 0..<height {
+                let color = simd_mix(SIMD3<Float>(0.70, 0.85, 0.96), SIMD3(0.93, 0.96, 0.98), SIMD3(repeating: Float(y) / Float(height))) * 255
                 let ground = RGBA(r: UInt8(color.x), g: UInt8(color.y), b: UInt8(color.z), a: 255)
-                for x in 0..<picture.width { pixels[y * picture.width + x] = picture[x, y].over(ground) }
+                for x in 0..<width { pixels[y * width + x] = picture[x, y].over(ground) }
             }
         }
-        try banner.pngData.write(to: Self.pictures!.appending(path: "banner.png"))
+        try banner.pngData.write(to: Self.pictures!.appending(path: "Banner.png"))
+    }
+
+    /// All templates in a row, for the README as well.
+    @Test(.enabled(if: StarterTests.pictures != nil)) func drawTemplates() throws {
+        let side = 320, scenes = StarterScene.allCases, width = side * scenes.count
+        var row = PixelImage(width: width, height: side)
+        for (index, scene) in scenes.enumerated() {
+            let picture = try #require(Renderer.thumbnail(of: build(scene), size: side))
+            row.edit { pixels in
+                for y in 0..<side { for x in 0..<side { pixels[y * width + index * side + x] = picture[x, y] } }
+            }
+        }
+        try row.pngData.write(to: Self.pictures!.appending(path: "Templates.png"))
     }
 
     /// What moves in a clip, at eight moments.
