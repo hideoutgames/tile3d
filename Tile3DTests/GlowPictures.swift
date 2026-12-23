@@ -185,6 +185,30 @@ struct GlowPictures {
         try Look.save(night, "Night")
     }
 
+    /// Everything that helps with the work has to be easy to see at night: the grid, collisions, handles and the outline of what is selected.
+    @Test func helpers() throws {
+        let settings = CanvasSettings.shared, size = CGSize(width: 1210, height: 834)
+        defer { (settings.isNight, settings.showsVerticalGrid) = (false, false) }
+        settings.showsCollisions = true
+        for name in ["handles", "collision", "edges"] {
+            let editor = Editor(document: ProjectDocument(project: Look.lit(try scene(.cottage))))
+            editor.mode = .model
+            editor.camera = camera(editor.project, closer: 1.3)
+            editor.addCollision(.automatic, to: editor.project.activeObjectID)
+            editor.modeling.tool = .select
+            switch name {
+            case "handles": editor.modeling.select(layers: [editor.project.layers.first { $0.name == "Roof" }!.id])
+            case "edges": (settings.showsVerticalGrid, editor.activeLayerID) = (true, editor.project.layers.first { $0.name == "House" }?.id)
+            default: break
+            }
+            for night in [false, true] {
+                settings.isNight = night
+                let frame = editor.sceneFrame(camera: editor.camera, colors: Look.colors(dark: night), size: size, isPreview: false)
+                try Look.save(Look.canvas(frame), "glow-helpers-\(name)-\(night ? "night" : "day")")
+            }
+        }
+    }
+
     /// Pictures and animations without a background, on top of a dark and a bright one.
     @Test func clear() async throws {
         let renderer = try #require(Renderer.pictures), lit = Look.lit(try scene(.cottage))

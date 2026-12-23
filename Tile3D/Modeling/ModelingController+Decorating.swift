@@ -20,7 +20,7 @@ extension ModelingController {
 
         if tool == .select, let layer = editor.activeLayer, layer.isVisible {
             if elementKind == .point || elementKind == .edge { frame.edgeOpacity = 0.4 }
-            if elementKind != .object { addSelection(of: layer.mesh, to: &frame) }
+            if !takesWhole { addSelection(of: layer.mesh, to: &frame) }
         }
         if selectsObjects { drawObjects(into: &frame) } else { editor.mirror.draw(into: &frame, size: size, isBusy: isDrawing) }
         drawPreview(into: &frame)
@@ -169,8 +169,15 @@ extension ModelingController {
         let accent = frame.colors.accent
         switch preview {
         case .tiles(let mesh):
-            frame.overlay.preview = mesh
+            if editsCollision {
+                for face in mesh.faces.indices { frame.overlay.fill(mesh.positions(of: face), accent.opacity(0.1)) }
+            } else {
+                frame.overlay.preview = mesh
+            }
             for edge in mesh.uniqueEdges { frame.overlay.line(mesh.position(edge.a), mesh.position(edge.b), accent.opacity(0.7), width: 1.5) }
+        case .stamp(let mesh, let sheets):
+            PlacingPreview(mesh: mesh, sheets: sheets).add(to: &frame)
+            frame.overlay.previewOpacity = 0.75
         case .face(let layer, let face):
             guard let mesh = editor.project.allLayers.first(where: { $0.id == layer })?.mesh, face < mesh.faces.count else { return }
             var color = accent
@@ -198,7 +205,7 @@ extension ModelingController {
     }
 }
 
-private nonisolated extension SceneOverlay {
+nonisolated extension SceneOverlay {
     mutating func add(_ other: SceneOverlay) {
         solids += other.solids
         lines += other.lines

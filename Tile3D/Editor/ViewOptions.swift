@@ -23,7 +23,8 @@ struct ViewOptions: View {
             VStack(spacing: 0) {
                 row { Toggle("Vertical Grid", isOn: $settings.showsVerticalGrid) }
                 row { Toggle("Shadows", isOn: $settings.showsShadows) }
-                row { Toggle("Night", isOn: editor.needsNight ? .constant(true) : $settings.isNight).disabled(editor.needsNight) }
+                row { Toggle("Night", isOn: editor.needsNight ? .constant(true) : $settings.showsNight).disabled(editor.needsNight) }
+                if editor.project.hasCollisions { row { Toggle("Collisions", isOn: $settings.showsCollisions) } }
                 row { Toggle("Draw with Finger", isOn: $settings.drawsWithFinger) }
                 row(isLast: true) { Toggle("Joystick", isOn: $settings.showsJoystick) }
             }

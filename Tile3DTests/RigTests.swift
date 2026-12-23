@@ -491,8 +491,6 @@ struct RigControllerTests {
 
     private func makeEditor(_ project: Project) -> Editor {
         let editor = Editor(document: ProjectDocument(project: project))
-        editor.undoManager = UndoManager()
-        editor.undoManager?.groupsByEvent = false
         editor.mode = .rig
         editor.camera = OrbitCamera(target: SIMD3(0, 1, 0), yaw: 0, pitch: 0, distance: 6)
         editor.rigging.editsBothSides = false
@@ -508,9 +506,9 @@ struct RigControllerTests {
     }
 
     private func grouped(_ editor: Editor, _ body: () -> Void) {
-        editor.undoManager?.beginUndoGrouping()
+        editor.endMoment()
         body()
-        editor.undoManager?.endUndoGrouping()
+        editor.endMoment()
     }
 
     @Test func aFewTapsBuildAChainAndUndoStepsBack() {

@@ -14,8 +14,6 @@ import UIKit
 
     init() {
         editor = Editor(document: ProjectDocument(project: .starter()))
-        editor.undoManager = UndoManager()
-        editor.undoManager?.groupsByEvent = false
         editor.camera = OrbitCamera(target: SIMD3(2, 0.5, 1), yaw: 0.5, pitch: 0.6, distance: 16)
         CanvasSettings.shared.placesOnCells = true
         CanvasSettings.shared.snapPixels = 1
@@ -24,9 +22,9 @@ import UIKit
     }
 
     private func inOneStep(_ body: () -> Void) {
-        editor.undoManager?.beginUndoGrouping()
+        editor.endMoment()
         body()
-        editor.undoManager?.endUndoGrouping()
+        editor.endMoment()
     }
 
     private func layer(_ name: String, _ size: SIMD3<Int> = .one, at place: SIMD3<Float>, under parent: UUID? = nil) -> ModelLayer {

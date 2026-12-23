@@ -29,6 +29,8 @@ enum ModelTool: Hashable, Codable {
     case fill(FillScope)
     case shade(ShadeStyle)
     case clear(FillScope)
+    /// Draws with whole objects.
+    case stamp
 
     static let tile = ModelTool.draw(.free)
     static let paint = ModelTool.fill(.tile)
@@ -56,6 +58,7 @@ enum ModelTool: Hashable, Codable {
             [.select],
             [shape],
             DrawStyle.allCases.map { .draw($0) },
+            [.stamp],
             CutScope.allCases.map { .cut($0) },
             FillScope.allCases.map { .fill($0) },
             ShadeStyle.allCases.map { .shade($0) },
@@ -84,6 +87,7 @@ enum ModelTool: Hashable, Codable {
         case .clear(.tile): "Erase"
         case .clear(.area): "Erase Area"
         case .clear: "Erase Connected"
+        case .stamp: "Object Brush"
         }
     }
 
@@ -108,6 +112,7 @@ enum ModelTool: Hashable, Codable {
         case .clear(.tile): "eraser"
         case .clear(.area): "eraser.line.dashed"
         case .clear: "trash"
+        case .stamp: "tree"
         }
     }
 
@@ -115,7 +120,15 @@ enum ModelTool: Hashable, Codable {
     var usesBrush: Bool {
         switch self {
         case .draw, .block, .solid, .fill: true
-        case .select, .cut, .shade, .clear: false
+        case .select, .cut, .shade, .clear, .stamp: false
+        }
+    }
+
+    /// Tools that only change what a surface looks like.
+    var needsPicture: Bool {
+        switch self {
+        case .fill, .shade: true
+        default: false
         }
     }
 

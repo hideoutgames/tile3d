@@ -5,13 +5,13 @@ import Foundation
 /// Of every picture and every mesh it only holds the part that has changed since. Without this, a hundred strokes on a big
 /// sheet would fill the memory with a hundred copies of the sheet, and the history could not be as long as people expect.
 nonisolated struct ProjectMemory: Sendable {
-    private var project: Project
+    fileprivate var project: Project
     /// By the id of the pixel layer. A picture without an entry has not changed.
-    private var pictures: [UUID: Picture] = [:]
+    fileprivate var pictures: [UUID: Picture] = [:]
     /// By the id of the model layer. A mesh without an entry has not changed.
-    private var meshes: [UUID: MeshMemory] = [:]
+    fileprivate var meshes: [UUID: MeshMemory] = [:]
 
-    private enum Picture {
+    fileprivate enum Picture {
         case part(PixelImage, x: Int, y: Int, Revision)
         case whole(PixelImage)
 
@@ -93,9 +93,11 @@ nonisolated struct ProjectMemory: Sendable {
 
 /// An earlier state of a mesh, without the points and faces at the beginning and the end that are still the same.
 private nonisolated struct MeshMemory: Sendable {
-    private struct Part<Element: Equatable & Sendable>: Sendable {
+    struct Part<Element: Equatable & Sendable>: Sendable {
         let start: Int, end: Int
         let middle: [Element]
+
+        init(start: Int, end: Int, middle: [Element]) { (self.start, self.end, self.middle) = (start, end, middle) }
 
         init(_ old: [Element], comparedTo new: [Element]) {
             let shared = min(old.count, new.count)
@@ -109,12 +111,15 @@ private nonisolated struct MeshMemory: Sendable {
             (self.start, self.end, middle) = (start, end, Array(old[start..<old.count - end]))
         }
 
-        func restored(from new: [Element]) -> [Element] { new.prefix(start) + middle + new.suffix(end) }
+        func restored(from new: [Element]) -> [Element] { new.prefix(max(start, 0)) + middle + new.suffix(max(end, 0)) }
     }
 
-    private let vertices: Part<Vertex>
-    private let faces: Part<Face>
+    let vertices: Part<Vertex>
+    let faces: Part<Face>
     private let revision: Revision
+
+    /// Reads one from a file. Nobody knows its number any more, so it gets a new one.
+    init(vertices: Part<Vertex>, faces: Part<Face>) { (self.vertices, self.faces, revision) = (vertices, faces, Revision()) }
 
     var count: Int { vertices.middle.count + faces.middle.count }
 
@@ -125,6 +130,119 @@ private nonisolated struct MeshMemory: Sendable {
     func restored(from new: Mesh) -> Mesh {
         Mesh(vertices: vertices.restored(from: new.vertices), faces: faces.restored(from: new.faces), revision: revision)
     }
+}
+
+// MARK: Storage
+
+/// Steps of the history in a form that can be written to a file.
+///
+/// Everything that is neither a picture nor a mesh is kept as text. A step only says what is different from the one after it, because
+/// most of them change a few letters at most. The text of the last step is complete, so nothing else is needed to read them.
+nonisolated struct StoredSteps: Codable, Sendable {
+    private var steps: [Step]
+
+    private struct Step: Codable, Sendable {
+        var text: Difference
+        var pictures: [Bitmap] = []
+        var meshes: [Shape] = []
+    }
+
+    /// The part of a text between a beginning and an end that it shares with another one.
+    private struct Difference: Codable, Sendable {
+        var start = 0
+        var end = 0
+        var middle: Data
+
+        init(_ text: Data, comparedTo other: Data) {
+            let shared = min(text.count, other.count)
+            var start = 0, end = 0
+            text.withUnsafeBytes { a in
+                other.withUnsafeBytes { b in
+                    while start < shared, a[start] == b[start] { start += 1 }
+                    while end < shared - start, a[a.count - 1 - end] == b[b.count - 1 - end] { end += 1 }
+                }
+            }
+            (self.start, self.end, middle) = (start, end, text.subdata(in: start..<text.count - end))
+        }
+
+        func text(after other: Data) throws -> Data {
+            guard start >= 0, end >= 0, start + end <= other.count else { throw CocoaError(.fileReadCorruptFile) }
+            return other.prefix(start) + middle + other.suffix(end)
+        }
+    }
+
+    private struct Bitmap: Codable, Sendable {
+        var layer: UUID
+        var width: Int
+        var height: Int
+        var pixels: Data
+        /// Where it belongs, for a part of a picture.
+        var place: PixelPoint?
+    }
+
+    private struct Shape: Codable, Sendable {
+        var layer: UUID
+        var vertices: StoredVertices
+        var faces: StoredFaces
+        /// How many points and faces there are before and after those that are saved.
+        var vertexStart: Int
+        var vertexEnd: Int
+        var faceStart: Int
+        var faceEnd: Int
+    }
+
+    /// The step that is taken back first comes last.
+    init(_ memories: [ProjectMemory]) throws {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.sortedKeys]
+        var next = Data()
+        steps = try memories.reversed().map { memory in
+            let text = try encoder.encode(memory.project)
+            defer { next = text }
+            var step = Step(text: Difference(text, comparedTo: next))
+            step.pictures = memory.pictures.map { layer, picture in
+                switch picture {
+                case .whole(let image): Bitmap(layer: layer, width: image.width, height: image.height, pixels: image.pixels.bytes)
+                case .part(let image, let x, let y, _):
+                    Bitmap(layer: layer, width: image.width, height: image.height, pixels: image.pixels.bytes, place: PixelPoint(x: x, y: y))
+                }
+            }
+            step.meshes = memory.meshes.map { layer, mesh in
+                Shape(
+                    layer: layer, vertices: StoredVertices(mesh.vertices.middle), faces: StoredFaces(mesh.faces.middle), vertexStart: mesh.vertices.start,
+                    vertexEnd: mesh.vertices.end, faceStart: mesh.faces.start, faceEnd: mesh.faces.end)
+            }
+            return step
+        }.reversed()
+    }
+
+    var memories: [ProjectMemory] {
+        get throws {
+            let decoder = JSONDecoder()
+            var next = Data()
+            return try steps.reversed().map { step in
+                next = try step.text.text(after: next)
+                var memory = ProjectMemory(try decoder.decode(Project.self, from: next))
+                for bitmap in step.pictures {
+                    let pixels = [RGBA](bytes: bitmap.pixels)
+                    guard bitmap.width > 0, bitmap.height > 0, pixels.count == bitmap.width * bitmap.height else { throw CocoaError(.fileReadCorruptFile) }
+                    let image = PixelImage(width: bitmap.width, height: bitmap.height, pixels: pixels)
+                    memory.pictures[bitmap.layer] = bitmap.place.map { .part(image, x: $0.x, y: $0.y, Revision()) } ?? .whole(image)
+                }
+                for shape in step.meshes {
+                    memory.meshes[shape.layer] = MeshMemory(
+                        vertices: .init(start: shape.vertexStart, end: shape.vertexEnd, middle: shape.vertices.vertices),
+                        faces: .init(start: shape.faceStart, end: shape.faceEnd, middle: try shape.faces.faces))
+                }
+                return memory
+            }.reversed()
+        }
+    }
+}
+
+private nonisolated extension ProjectMemory {
+    /// Without pictures and meshes, which come later.
+    init(_ project: Project) { self.project = project }
 }
 
 private nonisolated extension Project {

@@ -7,16 +7,18 @@ Tile3D is a SwiftUI app for iPad with a Metal canvas.
 `Project` holds everything a document contains. All model types are plain values, are `nonisolated`, and carry a `Revision` where they are expensive to compare.
 
 * `SceneObject` is one thing in the scene, with layers, bones and clips of its own. Everything in it is stored where it is in the scene. `Project.layers`, `skeleton` and `clips` are those of the active object.
+* Objects with the same `ObjectLink` are linked copies. Each keeps tiles of its own, right where they are, so nothing else has to know about links. `followLinks` runs after every change and makes the others the same as the one that has changed. Layers find their twins in the other copies by `twin`.
 * `ModelLayer` has a `Mesh` of quads and triangles. Vertices are shared, so moving one keeps the surface closed. Texture coordinates are sheet pixels with the origin at the top left.
+* A layer with a `Collision` is a shape for games. `isShown` and `pictureLayers` leave it out of everything that is about how a model looks. Its shapes are parts of the mesh that share no points, so whatever welds points there keeps them apart.
 * `Sheet` is a tile sheet with pixel layers. `Project.pixelsPerUnit` sets how many sheet pixels make one unit in space. `Sheet.glow` is a picture of the same size that tells how strongly each pixel shines.
 * `Skeleton` keeps bones in model space, parents first. Bone ids never change. Vertices store up to four bone ids with weights that add up to 1.
 * `Clip` has one `Track` per bone or layer. A `Pose` is relative to the model at rest, along the axes of the scene.
 * A layer can follow another one of its object. `Project.layerMatrices` is the only place that works out where layers end up.
-* `ProjectPackage` reads and writes the `.tile3d` folder.
+* `ProjectPackage` reads and writes the `.tile3d` folder. Large files that have not changed are linked from the old folder instead of written again. `Sheet.bitmaps` are all pictures that belong to a sheet, so whatever moves or copies tiles should use `updateBitmaps`.
 
 ## Main menu
 
-`RootView` shows the main menu and opens a project on top of it. `ProjectStore` knows all projects: those in the folder of the app, and bookmarks to those from elsewhere. An open one is a `ProjectSession`, which ties an `Editor` to a `ProjectFile`. That is a `UIDocument`, which saves by itself. Every project keeps a picture of itself for the menu and the Files app. It is drawn when the project closes, or by the store when it is missing.
+`RootView` shows the main menu and opens a project on top of it. `ProjectStore` knows all projects: those in the folder of the app, and bookmarks to those from elsewhere. An open one is a `ProjectSession`, which ties an `Editor` to a `ProjectFile`. That is a `UIDocument`, which saves by itself. When a file cannot be saved, the session stays alive and asks people what to do, even after they left the project. Versions that another device has saved at the same time become projects of their own. Every project keeps a picture of itself for the menu and the Files app. It is drawn when the project closes, or by the store when it is missing.
 
 `HomeLayout` and `PickerLayout` work out all sizes for a window of any shape, so tests can check them without one. `SkyScene` places worlds and clouds in space so that they appear at a point and in a size on the screen. The renderer of the canvas draws them, and the clips of their objects play. Nothing is drawn while a project covers the menu.
 
@@ -31,6 +33,8 @@ The templates that come with the app, and the clouds in the main menu, are built
 ## Editor
 
 `Editor` belongs to one window. Every change to the project goes through `change`, or through `beginChange` and `endChange` for drags, which makes it undoable and saves it automatically.
+
+Everything that changes in the same moment is one step. `ProjectHistory` holds all steps, each as a `ProjectMemory`, and is saved with the project. Its pages have up to 64 steps. A full page never changes, and it is only unpacked when somebody goes back that far. A step only says what is different from the one after it, so all of them depend on the exact state of the project that they were saved with, and are ignored with any other.
 
 `ToolMemory` is how the tools of a project were left: which ones were used last, and what they are set to. `ProjectFile` saves it as `Tools.json` beside the model, so a project opens the way it was closed. Undo knows nothing about it. A setting that belongs to a tool and should come back has to be added there.
 
@@ -59,7 +63,7 @@ What shines keeps the color of its sheet, and `Sheet.glow` only holds a strength
 
 `SceneFrame.night` goes from 0 by day to 1 at night. It changes the sun into a moon, and `CanvasColors.at(night:)` the sky and the floor. `Editor.isNight` decides about it: the switch in the view options, a glow tool in use, or the settings of a picture in Export. `Nightfall` lets the canvas fade from one to the other, and `NightLook` makes the interface dark along with it.
 
-The glow tool is an extension of `PixelController`, and in Model mode one of `ModelingController`. A tap lights everything that looks like one thing. `PixelMask(connectedShadesOf:)` goes by how similar colors look, because lamps and flames are painted in several shades.
+The glow tool is an extension of `PixelController`, and in Model mode one of `ModelingController`. A tap lights everything that looks like one thing. `PixelMask(connectedShadesOf:)` goes by how similar colors look, because lamps and flames are painted in several shades. Something that moves is lit in all of its pictures at once.
 
 ## Modeling
 
@@ -69,6 +73,9 @@ The glow tool is an extension of `PixelController`, and in Model mode one of `Mo
 * A shape stays a `SolidDraft` for as long as it can be adjusted. It keeps the mesh from before, so the shape can be made again with another size.
 * `Transformation` is what a handle does: move, turn, stretch, scale or pull. It starts from how things were, which is why its amount can still be typed after the drag. The typed one replaces the drag and stays one step for undo.
 * Whole objects and whole layers are only shown somewhere else while they are dragged. `Editor.transformObjects` and `Editor.transformLayers` change them once, at the end, together with their bones, motion and the points they turn around. Copies remember how they were moved in `sinceCopy`, so the next copy can go on the same way.
+* `ObjectStamp` is what the object brush paints with. A file from the library joins the project with its first copy, and all others are made from that one.
+* Tools reach either the model or the collision in hand, never both. In a collision, whole things are its shapes, see `takesShapes`, and `CollisionPicture` draws them over the model.
+* `ConvexParts` makes a collision out of a model. A coarse grid knows where the model is solid, and parts are cut in two for as long as the convex shape around them would be too hollow. `Hull` finds that shape.
 * `DrawingPlane` decides what new things are drawn on. It follows the view only when that rests or is far past the border between two planes.
 * `ModelMirror` is the mirror that people see and move. It finds the middle of every object by itself. `Mirror` is its geometry, with one `Reflection` for each way from a side to another. A tool changes the side that was touched, and the others follow: `Twins` finds the same point, edge or tile there, `PointMove` and `MirroredPull` take it along, and whatever adds tiles adds their reflections too.
 * Both sides have to stay exact counterparts, because the next change finds twins by the places of their corners. Whoever has to choose between equals, such as where to divide a tile, goes by `Mirror.rank`, which is the same on every side.
@@ -106,6 +113,8 @@ Dragging in the timeline always starts from the clip as it was when the finger c
 `ExportScene` turns a project into neutral parts, joints, materials and curves. `GLBExporter` and `FBXExporter` only write it down. An object on its own stands in the middle. In a scene, every object is a part that holds its layers and its skeleton.
 
 A material whose tiles shine gets a second image, black wherever there is no light. GLB files also say that this light is twice as bright as white, because engines draw a halo only around what is brighter than that. Files without light have none of this, and neither do unlit ones, which show their full colors anyway.
+
+Collisions become a `Collider` for each shape, and `CollisionNaming` says how an engine recognizes them. Unreal Engine only takes convex shapes, so others are divided for it. Engines without any rule get see-through meshes with a note in `extras`.
 
 Pictures come from the same renderer as the canvas. A `RenderPlan` says what is shown at every moment and how it looks. It plays whole rounds of every clip, so that all objects are back at the start when a video repeats. The canvas draws it inside the frame, and `RenderWriter` writes a copy of it as a picture, video, GIF or sprite sheet, so both always match.
 

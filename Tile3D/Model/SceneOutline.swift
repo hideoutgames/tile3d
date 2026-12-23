@@ -20,12 +20,25 @@ nonisolated extension Project {
         /// 0 for objects.
         var depth: Int
         var hasChildren: Bool
+        /// How many linked copies the row stands for. 1 for everything that has none.
+        var copies = 1
     }
 
-    /// Every row that is not inside of something folded.
-    func outline(folded: Set<UUID>) -> [OutlineRow] {
-        objects.flatMap { object -> [OutlineRow] in
-            let head = OutlineRow(item: .object(object.id), object: object.id, depth: 0, hasChildren: !object.layers.isEmpty)
+    /// Every row that is not inside of something folded. Linked copies share one row, which shows the one in hand, until somebody
+    /// opens their link. A forest would fill the whole list otherwise.
+    func outline(folded: Set<UUID>, openLinks: Set<UUID> = []) -> [OutlineRow] {
+        let links = Dictionary(grouping: objects.filter { $0.link != nil }) { $0.link!.group }
+        var shown: Set<UUID> = []
+        return objects.flatMap { object -> [OutlineRow] in
+            var object = object, copies = 1
+            if let group = object.link?.group, let all = links[group], all.count > 1 {
+                // The number stands on the first one, where everything can be folded again.
+                let isFirst = shown.insert(group).inserted
+                guard isFirst || openLinks.contains(group) else { return [] }
+                if isFirst { copies = all.count }
+                if !openLinks.contains(group) { object = all.first { $0.id == activeObjectID } ?? object }
+            }
+            let head = OutlineRow(item: .object(object.id), object: object.id, depth: 0, hasChildren: !object.layers.isEmpty, copies: copies)
             guard !folded.contains(object.id) else { return [head] }
             let view = focusing(on: object.id)
             return [head] + view.layerTree.compactMap { row in

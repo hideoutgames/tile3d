@@ -19,6 +19,7 @@ struct ToolMemory: Codable, Equatable {
         var selectsThrough: Bool
         var shadeStrength: Float
         var shadeColor: RGBA
+        var stamp: ObjectStamp?
     }
 
     struct Pixels: Codable, Equatable {
@@ -92,7 +93,7 @@ extension ModelingController {
         get {
             ToolMemory.Modeling(
                 tool: tool, latest: latestTools, shape: shape, solids: solidOptions, direction: drawingPlane.direction == .surface ? .automatic : drawingPlane.direction,
-                brush: brush, recentTiles: recentTiles, elementKind: elementKind, selectsThrough: selectsThrough, shadeStrength: shadeStrength, shadeColor: shadeColor)
+                brush: brush, recentTiles: recentTiles, elementKind: elementKind, selectsThrough: selectsThrough, shadeStrength: shadeStrength, shadeColor: shadeColor, stamp: stamp)
         }
         set {
             // The last shape is the one that the palette offers.
@@ -104,6 +105,7 @@ extension ModelingController {
             recentTiles = newValue.recentTiles.filter { editor.project.sheet($0.sheet) != nil }
             (elementKind, selectsThrough) = (newValue.elementKind, newValue.selectsThrough)
             (shadeStrength, shadeColor) = (newValue.shadeStrength, newValue.shadeColor)
+            stamp = newValue.stamp ?? ObjectStamp()
         }
     }
 }

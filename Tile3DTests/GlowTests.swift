@@ -145,19 +145,17 @@ struct GlowTests {
     /// Moving the slider while nothing is lit only sets it. Undo must not get a step that does nothing.
     @Test func theSliderAloneIsNoStep() {
         let editor = makeEditor(), pixels = editor.pixels!
-        editor.undoManager = UndoManager()
-        editor.undoManager?.groupsByEvent = false
         pixels.beginDimming()
         pixels.dim(to: 0.4)
         pixels.endDimming()
-        #expect(pixels.glowStrength == 0.4 && editor.undoManager?.canUndo == false)
+        #expect(pixels.glowStrength == 0.4 && !editor.canUndo)
         editor.inOneStep { pixels.begin(at: PixelPoint(x: 5, y: 5), isTap: true); pixels.end() }
         // A finger that only rests on it changes nothing either.
         pixels.beginDimming()
         pixels.endDimming()
         #expect(glow(editor, 5, 5) == 102)
         editor.undo()
-        #expect(sheet(editor).glow == nil && editor.undoManager?.canUndo == false)
+        #expect(sheet(editor).glow == nil && !editor.canUndo)
     }
 
     // MARK: Colors and light together
@@ -263,6 +261,21 @@ struct GlowTests {
         #expect(count(editor) == 80)
     }
 
+    /// Actions for a whole tile take its light along, and nothing is left behind when the only one that shines is cleared.
+    @Test func wholeTilesTakeTheirLightAlong() {
+        let editor = makeEditor(), pixels = editor.pixels!
+        drag(editor, [(4, 4), (11, 4)])
+        pixels.focus(on: PixelPoint(x: 0, y: 0))
+        editor.inOneStep { pixels.turnTile() }
+        #expect(count(editor) == 8 && glow(editor, 11, 4) == 255 && glow(editor, 11, 11) == 255 && glow(editor, 4, 4) == 0)
+        editor.inOneStep { pixels.shiftTile(x: 1, y: 0) }
+        #expect(count(editor) == 8 && glow(editor, 12, 4) == 255)
+        editor.inOneStep { pixels.clearTile() }
+        #expect(sheet(editor).glow == nil)
+        editor.undo()
+        #expect(count(editor) == 8)
+    }
+
     @Test func layersTakeTheirLightAlong() {
         var sheet = lampSheet()
         sheet.setGlow(200, of: PixelMask(PixelRect(x: 4, y: 4, width: 8, height: 8)))
@@ -349,7 +362,6 @@ struct GlowTests {
         }
         #expect(glow(editor, 5, 5) == 153)
         // Next to the model, on the frame, and on the lamp once more.
-        editor.undoManager?.groupsByEvent = false
         modeling.tap(touch(SIMD3(3, 0.5, 1), editor))
         #expect(count(editor) == 64)
         editor.inOneStep { modeling.tap(touch(SIMD3(0.5, 0.5, 1), editor)) }
@@ -503,6 +515,30 @@ struct GlowTests {
         #expect((20..<200).contains(picture[2048, edge - 30].r))
     }
 
+    /// Collisions are never a part of the picture. They neither shine nor hide the floor from a lamp.
+    @Test func collisionsGiveNoLight() throws {
+        let plain = lampFrame(night: 1)
+        var frame = plain
+        let id = frame.project.objects[0].id
+        #expect(frame.project.addCollision(.exact, to: id) != nil && frame.project.addCollision(.box, to: id) != nil)
+        let before = try picture(plain, width: 300, height: 300)
+        #expect(try picture(frame, width: 300, height: 300).pixels == before.pixels && before[150, 150].a == 255)
+        // With the model hidden, nothing is left, although the exact collision still shows the tile that shines.
+        for index in frame.project.layers.indices where !frame.project.layers[index].isCollision { frame.project.layers[index].isVisible = false }
+        #expect(try picture(frame, width: 300, height: 300).pixels.allSatisfy { $0.a == 0 })
+    }
+
+    /// The light bulb has nothing to do on a collision, not even on the model behind it.
+    @Test func theToolLeavesCollisionsAlone() {
+        let editor = makeEditor(), modeling = editor.modeling!
+        editor.mode = .model
+        editor.addCollision(.exact, to: editor.project.objects[0].id)
+        editor.activeLayerID = editor.project.layers.first(where: \.isCollision)?.id
+        modeling.tool = .shade(.glow)
+        editor.inOneStep { modeling.tap(touch(SIMD3(0.5, 0.5, 1), editor)) }
+        #expect(modeling.editsCollision && sheet(editor).glow == nil && editor.notice != nil)
+    }
+
     // MARK: Remembering
 
     @Test func theToolComesBackTheWayItWasLeft() throws {
@@ -549,6 +585,22 @@ struct GlowTests {
         for step in 0..<60 { shown.append(nightfall.amount(isNight: false, at: 11 + Double(step) / 60)) }
         #expect(shown[0] == 1 && shown[12] < 0.9 && shown[12] > 0.1 && shown[59] == 0 && !nightfall.isMoving)
         #expect(zip(shown, shown.dropFirst()).allSatisfy { $0 >= $1 })
+    }
+
+    /// No switch in the view options may be without effect.
+    @Test func nightAndLightGoTogether() {
+        let editor = makeEditor(), settings = CanvasSettings.shared
+        editor.mode = .model
+        defer { (settings.isNight, settings.isLit) = (false, true) }
+        settings.isLit = false
+        settings.showsNight = true
+        #expect(settings.isLit && editor.isNight)
+        settings.isLit = false
+        #expect(!settings.showsNight && !editor.isNight)
+        settings.isLit = true
+        #expect(editor.isNight)
+        settings.showsNight = false
+        #expect(settings.isLit && !editor.isNight)
     }
 
     @Test func symbolsExist() {

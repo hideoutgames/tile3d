@@ -41,6 +41,7 @@ extension PixelController {
             project.sheets[index].updateBitmaps { layer in
                 if !layer.isLocked { body(&layer.image, area) }
             }
+            project.sheets[index].dropLostGlow()
         }
     }
 

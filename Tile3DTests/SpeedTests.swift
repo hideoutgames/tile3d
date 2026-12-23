@@ -75,12 +75,10 @@ struct SpeedTests {
             measure("picture of a layer") { _ = Renderer.thumbnail(of: project, size: 80) }
             try measure("writing the file") { _ = try ProjectPackage.write(project) }
             let editor = Editor(document: ProjectDocument(project: project))
-            editor.undoManager = UndoManager()
-            editor.undoManager?.groupsByEvent = false
             measure("moving a point as one step") {
-                editor.undoManager?.beginUndoGrouping()
+                editor.endMoment()
                 editor.changeMesh { $0.updateVertices([0]) { $1.position.y += 0.01 } }
-                editor.undoManager?.endUndoGrouping()
+                editor.endMoment()
             }
             measure("undo") { editor.undo() }
         }
@@ -96,7 +94,6 @@ struct SpeedTests {
         }
         for (name, project) in Self.models {
             let editor = Editor(document: ProjectDocument(project: project))
-            editor.undoManager = UndoManager()
             window.rootViewController = UIHostingController(rootView: NavigationStack {
                 EditorView(editor: editor, share: URL.temporaryDirectory) {}
             })

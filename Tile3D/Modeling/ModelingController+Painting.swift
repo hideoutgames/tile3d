@@ -58,7 +58,7 @@ extension ModelingController {
     func applyToFaces(_ touch: CanvasTouch) {
         let before = editor.projectBeforeChange
         var best: (layer: Int, face: Int, distance: Float)?
-        for (index, layer) in before.layers.enumerated() where layer.isEditable {
+        for (index, layer) in before.layers.enumerated() where canReach(layer) {
             if let hit = layer.mesh.hit(touch.ray), hit.distance < best?.distance ?? .infinity { best = (index, hit.face, hit.distance) }
         }
         guard let best else { return }

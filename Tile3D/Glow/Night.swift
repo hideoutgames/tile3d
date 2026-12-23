@@ -12,7 +12,7 @@ nonisolated extension CanvasColors {
         mix(\.sky, SIMD4(0.022, 0.032, 0.085, 1))
         mix(\.ground, SIMD4(0.03, 0.04, 0.085, 1))
         mix(\.shadow, SIMD4(0, 0, 0.02, 1.4))
-        mix(\.grid, SIMD4(0.7, 0.8, 1, 0.2))
+        mix(\.grid, SIMD4(0.7, 0.8, 1, 0.36))
         mix(\.label, .white)
         return result
     }
@@ -51,7 +51,7 @@ extension Editor {
     /// Whether the model is shown at night right now. Pictures have a time of day of their own.
     var isNight: Bool {
         if mode == .export, export.tab == .render { return export.plan.isNight }
-        return needsNight || CanvasSettings.shared.isNight
+        return needsNight || CanvasSettings.shared.showsNight
     }
 
     /// Whether the canvas that fills the window is dark, so that everything on top of it has to be dark as well.
@@ -66,6 +66,17 @@ extension UIView {
         let style = chosen == .unspecified ? system : chosen
         guard style != .unspecified, style != traitCollection.userInterfaceStyle else { return traitCollection }
         return traitCollection.modifyingTraits { $0.userInterfaceStyle = style }
+    }
+}
+
+extension CanvasSettings {
+    /// Nights need light, if only that of the moon. They bring it back when it is off, and without it there are none.
+    var showsNight: Bool {
+        get { isNight && isLit }
+        set {
+            isNight = newValue
+            if newValue { isLit = true }
+        }
     }
 }
 

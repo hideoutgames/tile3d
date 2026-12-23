@@ -377,9 +377,9 @@ final class Renderer {
         }
 
         encoder.setDepthStencilState(pipelines.depthRead)
-        draw(frame.overlay.solids, frame.overlay.lines, frame.overlay.points, on: encoder)
+        for overlay in frame.overlay.still + [frame.overlay] { draw(overlay.solids, overlay.lines, overlay.points, on: encoder) }
         encoder.setDepthStencilState(pipelines.depthOff)
-        draw(frame.overlay.topSolids, frame.overlay.topLines, frame.overlay.topPoints, on: encoder)
+        for overlay in frame.overlay.still + [frame.overlay] { draw(overlay.topSolids, overlay.topLines, overlay.topPoints, on: encoder) }
     }
 
     private func drawSolid(_ part: Part, _ scene: Scene, lineScale: Float, on encoder: MTLRenderCommandEncoder) {
