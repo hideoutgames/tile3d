@@ -67,6 +67,40 @@ import UIKit
         }
     }
 
+    /// Points of all kinds: in clouds, on a ball, in a thin slab, on a grid with many in one plane, and turned a little so that nothing is straight.
+    @Test(arguments: 0..<300) func shapesAroundPointsAreClosedAndHoldThem(_ round: Int) throws {
+        var random = SystemRandomNumberGenerator()
+        func number(_ range: ClosedRange<Float>) -> Float { Float.random(in: range, using: &random) }
+        let turn = simd_quatf(angle: Float(round), axis: simd_normalize(SIMD3(1, 2, 3)))
+        let points = (0..<[5, 40, 600][round % 3]).map { _ -> SIMD3<Float> in
+            let cloud = SIMD3(number(-3...3), number(-3...3), number(-3...3))
+            switch round % 5 {
+            case 0: return cloud
+            case 1: return simd_normalize(cloud) * 4
+            case 2: return SIMD3(cloud.x, cloud.y * 0.01, cloud.z)
+            case 3: return cloud.rounded(.toNearestOrAwayFromZero)
+            default: return turn.act(cloud.rounded(.toNearestOrAwayFromZero)) + SIMD3(100, -40, 7)
+            }
+        }
+        // Few points can lie in one plane, and that is no shape.
+        guard let shape = ConvexShape(around: points) else { return #expect(points.count == 5) }
+        let first = points[0], size = simd_length(points.reduce(first, simd_max) - points.reduce(first, simd_min)), slack = size * 1e-3
+        var sides: [Way: Int] = [:]
+        for side in shape.sides {
+            let normal = ConvexShape.normal(of: side), reach = dot(side[0], normal)
+            #expect(points.allSatisfy { dot($0, normal) <= reach + slack } && side.allSatisfy { abs(dot($0, normal) - reach) < slack })
+            for index in side.indices { sides[Way(from: side[index], to: side[(index + 1) % side.count]), default: 0] += 1 }
+        }
+        // Every edge is there once in each direction, so there is no gap.
+        #expect(sides.allSatisfy { $0.value == 1 && sides[Way(from: $0.key.to, to: $0.key.from)] == 1 })
+        #expect(shape.volume > 0)
+    }
+
+    private struct Way: Hashable {
+        var from: SIMD3<Float>
+        var to: SIMD3<Float>
+    }
+
     // MARK: Following a model
 
     private func tiles(_ mesh: Mesh) -> [ConvexParts.Tile] { mesh.faces.indices.map { ConvexParts.Tile(points: mesh.positions(of: $0), normal: mesh.normal(of: $0)) } }
