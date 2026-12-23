@@ -222,6 +222,12 @@ nonisolated struct PanelLayout {
         return Float((tools + edge) / size.width) - 1
     }
 
+    /// How far a note at the top of the canvas moves to the side, so that it stays above the model and touches no panel.
+    static func noteShift(for panels: [CGRect], in size: CGSize) -> CGFloat {
+        let edge = panels.filter { $0.minY < 200 }.map(\.minX).min() ?? .infinity
+        return min(CGFloat(aside(for: panels, in: size)) / 2 * size.width, edge - 120 - size.width / 2, 0)
+    }
+
     /// Moves a panel up, and makes it shorter when it has to be, so that the keyboard does not cover it.
     static func lifted(_ frame: CGRect, above edge: CGFloat?) -> CGRect {
         guard let edge, frame.maxY > edge else { return frame }

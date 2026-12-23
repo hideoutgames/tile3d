@@ -53,8 +53,8 @@ final class Editor {
             moveAside()
         }
     }
-    /// How far the middle of the free part of the canvas is from the middle of all of it, in points.
-    private(set) var middleShift: CGFloat = 0
+    /// How far notes at the top move away from the middle, because panels are in their way.
+    private(set) var noteShift: CGFloat = 0
     @ObservationIgnored private let opened = ContinuousClock.now
 
     private(set) var modeling: ModelingController!
@@ -254,16 +254,16 @@ final class Editor {
             return object.id == active ? pose : others[object.id] ?? { _ in .rest }
         }])
         guard let first = points.first else { return }
-        withCameraAnimation { $0.frame((points.reduce(first, simd_min), points.reduce(first, simd_max)), closest: 1) }
+        withCameraAnimation { $0.frame((points.reduce(first, simd_min), points.reduce(first, simd_max)), space: 1.6, closest: 1.5) }
     }
 
     /// Moves the model into the free part of the canvas when panels reach its middle. Rig does that on its own, because its
     /// gallery covers the canvas from below as well, and Export has a frame for its pictures.
     private func moveAside() {
-        guard mode != .export, canvasFrame.width > 0 else { return }
+        guard canvasFrame.width > 0 else { return }
+        noteShift = PanelLayout.noteShift(for: panels, in: canvasFrame.size)
         let aside = mode == .pixel ? 0 : PanelLayout.aside(for: panels, in: canvasFrame.size)
-        middleShift = CGFloat(aside) / 2 * canvasFrame.width
-        guard mode != .rig, settledCamera.offset != SIMD2(aside, 0) else { return }
+        guard mode != .export, mode != .rig, settledCamera.offset != SIMD2(aside, 0) else { return }
         func move(_ camera: inout OrbitCamera) { (camera.offset, camera.coveredWidth) = (SIMD2(aside, 0), abs(aside)) }
         // Nothing should move yet when a project has just been opened.
         if opened.duration(to: .now) < .seconds(1) { move(&camera) } else { withCameraAnimation(move) }

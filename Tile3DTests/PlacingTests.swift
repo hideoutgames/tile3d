@@ -103,6 +103,40 @@ struct PlacingTests {
         #expect(abs(places[0].x - 500) < 100 && places[1].x > places[0].x + 100)
     }
 
+    /// Blocks are hollow, but that does not mean that there is room inside of them. They do not pile up either.
+    @MainActor @Test(arguments: [Float(0.6), 2.2, 3.9, 5.4], [Float(8), 16, 40]) func blocksStandInRows(yaw: Float, height: Float) throws {
+        var block = Project.tileSet(), part = Sculptor()
+        part.box(.zero, SIMD3(16, height, 16), Tile.planks)
+        block.layers[0].mesh = part.mesh
+        let editor = Editor(document: ProjectDocument(project: .tileSet()))
+        editor.camera.yaw = yaw
+        for _ in 0..<6 { editor.place(block, name: "Block") }
+        let blocks = try editor.project.objects.map { try #require($0.bounds) }
+        #expect(blocks.count == 6 && Set(blocks.map { $0.min * 16 }).count == 6)
+        #expect(blocks.allSatisfy { abs($0.min.y) < 1e-4 })
+    }
+
+    @MainActor @Test func smallThingsGoOnATableAndNothingGoesIntoAHouse() throws {
+        var table = Project.tileSet(), top = Sculptor(), cup = Project.tileSet(), small = Sculptor()
+        top.box(SIMD3(-24, 0, -24), SIMD3(48, 14, 48), Tile.planks)
+        table.layers[0].mesh = top.mesh
+        small.box(.zero, SIMD3(4, 5, 4), Tile.planks)
+        cup.layers[0].mesh = small.mesh
+        let editor = Editor(document: ProjectDocument(project: table))
+        editor.camera.target = SIMD3(0, 0.9, 0)
+        editor.place(cup, name: "Cup")
+        #expect(try #require(editor.project.activeObject.bounds).min.y == 14.0 / 16)
+
+        var house = Project.tileSet(), walls = Sculptor()
+        walls.box(SIMD3(-32, 0, -32), SIMD3(64, 64, 64), Tile.planks)
+        house.layers[0].mesh = walls.mesh
+        let street = Editor(document: ProjectDocument(project: house))
+        street.camera.target = SIMD3(0, 1, 0)
+        street.place(SamplePiece.crate.project, name: "Crate")
+        let crate = try #require(street.project.activeObject.bounds)
+        #expect(crate.min.y == 0 && (crate.min.x >= 2 || crate.max.x <= -2 || crate.min.z >= 2 || crate.max.z <= -2))
+    }
+
     /// The ground is no reason to go away.
     @MainActor @Test func tapsStandOnTheLandOfAScene() throws {
         let editor = Editor(document: ProjectDocument(project: try #require(StarterScene.tower.open())))

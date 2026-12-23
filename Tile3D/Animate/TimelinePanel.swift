@@ -9,7 +9,10 @@ struct TimelinePanel: View {
     var body: some View {
         VStack(spacing: 0) {
             MiddleLayout {
-                ClipButtons(animation: animation)
+                HStack(spacing: 0) {
+                    ObjectMenu(animation: animation, width: isWide ? 170 : 96)
+                    ClipButtons(animation: animation, width: isWide ? 170 : 110)
+                }
                 Transport(animation: animation)
                 KeyButtons(animation: animation, showsCount: isWide)
             }
@@ -86,9 +89,58 @@ private struct Transport: View {
     }
 }
 
+/// A name that opens a menu.
+private struct MenuName: View {
+    let name: String
+    var symbol: String?
+    /// Longer names end in dots.
+    let width: CGFloat
+
+    var body: some View {
+        HStack(spacing: 5) {
+            if let symbol { Image(systemName: symbol).font(.footnote.weight(.medium)).foregroundStyle(.secondary) }
+            Text(name)
+                .font(.subheadline.weight(.semibold))
+                .lineLimit(1)
+            Image(systemName: "chevron.up.chevron.down")
+                .font(.caption2.weight(.semibold))
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: width, minHeight: 40, alignment: .leading)
+        .fixedSize(horizontal: true, vertical: false)
+        .padding(.leading, 10)
+        .padding(.trailing, 6)
+        .contentShape(.rect)
+    }
+}
+
+/// The name of the object that is being animated, which opens a list with all of them.
+private struct ObjectMenu: View {
+    let animation: AnimationController
+    let width: CGFloat
+
+    var body: some View {
+        let project = animation.editor.project
+        Menu {
+            Picker("Object", selection: Binding { project.activeObjectID } set: { animation.editor.activate($0) }) {
+                ForEach(animation.objects) { Text($0.name).tag($0.id) }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        } label: {
+            MenuName(name: project.activeObject.name, symbol: "cube", width: width)
+        }
+        .buttonStyle(.plain)
+        .menuOrder(.fixed)
+        .accessibilityLabel("Object")
+        .accessibilityValue(project.activeObject.name)
+    }
+}
+
 /// The name of the clip, which opens everything about clips, and a button for new ones.
 private struct ClipButtons: View {
     let animation: AnimationController
+    let width: CGFloat
     @State private var showsGallery = false
     @State private var showsSettings = false
     @State private var isRenaming = false
@@ -150,19 +202,7 @@ private struct ClipButtons: View {
             }
             Button("Delete", systemImage: "trash", role: .destructive) { animation.deleteClip() }
         } label: {
-            HStack(spacing: 5) {
-                Text(animation.shownClip.name)
-                    .font(.subheadline.weight(.semibold))
-                    .lineLimit(1)
-                Image(systemName: "chevron.up.chevron.down")
-                    .font(.caption2.weight(.semibold))
-                    .foregroundStyle(.secondary)
-            }
-            .frame(maxWidth: 170, minHeight: 40, alignment: .leading)
-            .fixedSize(horizontal: true, vertical: false)
-            .padding(.leading, 10)
-            .padding(.trailing, 6)
-            .contentShape(.rect)
+            MenuName(name: animation.shownClip.name, width: width)
         }
         .buttonStyle(.plain)
         .menuOrder(.fixed)

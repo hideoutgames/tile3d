@@ -51,7 +51,7 @@ struct EditorView: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background { KeyboardGuard { editor.keyboardEdge = $0 } }
-        .overlay(alignment: .top) { CanvasLabel(editor: editor).padding(.top, isNarrow ? 70 : 12).offset(x: editor.middleShift) }
+        .overlay(alignment: .top) { CanvasLabel(editor: editor).padding(.top, isNarrow ? 70 : 12).offset(x: editor.noteShift) }
         .toolbar { toolbar }
         .toolbarRole(.editor)
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)

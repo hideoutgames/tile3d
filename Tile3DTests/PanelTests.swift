@@ -73,6 +73,19 @@ struct PanelTests {
         } } }
     }
 
+    /// A note such as "Saved" must not cover the title of a panel, whether the model moves aside or not.
+    @Test func notesStayAwayFromPanels() {
+        let size = CGSize(width: 1180, height: 820), half: CGFloat = 90
+        let tiles = CGRect(x: 890, y: 94, width: 272, height: 360), short = CGRect(x: 606, y: 94, width: 272, height: 230), tall = CGRect(x: 606, y: 94, width: 272, height: 460)
+        #expect(PanelLayout.noteShift(for: [tiles], in: size) == 0 && PanelLayout.noteShift(for: [], in: size) == 0)
+        for panel in [short, tall] {
+            let middle = size.width / 2 + PanelLayout.noteShift(for: [tiles, panel], in: size)
+            #expect(middle + half < panel.minX && middle - half > 160)
+        }
+        // Far below the note, a panel does not matter.
+        #expect(PanelLayout.noteShift(for: [CGRect(x: 606, y: 600, width: 272, height: 200)], in: size) == 0)
+    }
+
     @Test func onlyAKeyboardAtTheBottomCounts() {
         let window = CGRect(x: 0, y: 0, width: 1180, height: 820)
         #expect(KeyboardGuardView.edge(of: CGRect(x: 0, y: 420, width: 1180, height: 400), in: window) == 420)

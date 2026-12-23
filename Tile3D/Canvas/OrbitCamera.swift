@@ -63,11 +63,12 @@ nonisolated struct OrbitCamera: Sendable, Equatable {
         target += (right * direction.x + ahead * direction.y) * distance
     }
 
-    /// Circles the middle of something and shows all of it. `closest` keeps the camera away from what is tiny.
-    mutating func frame(_ bounds: (min: SIMD3<Float>, max: SIMD3<Float>), closest: Float = 4) {
+    /// Circles the middle of something and shows all of it. More `space` leaves more of its surroundings in view, and
+    /// `closest` keeps the camera away from what is tiny.
+    mutating func frame(_ bounds: (min: SIMD3<Float>, max: SIMD3<Float>), space: Float = 1.25, closest: Float = 4) {
         target = (bounds.min + bounds.max) / 2
         let radius = simd_distance(bounds.min, bounds.max) / 2
-        distance = min(max(radius / sin(Self.fieldOfView / 2) * 1.25, closest), Self.distanceRange.upperBound)
+        distance = min(max(radius / sin(Self.fieldOfView / 2) * space, closest), Self.distanceRange.upperBound)
     }
 
     // MARK: Projection

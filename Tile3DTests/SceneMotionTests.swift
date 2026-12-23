@@ -246,6 +246,21 @@ struct SceneMotionTests {
         #expect(!editor.canUndo)
     }
 
+    /// The name at the start of the timeline opens a list of them.
+    @Test func everythingWithTilesCanBeChosen() throws {
+        var project = Project.starter()
+        project.objects = [SamplePiece.crate.project.activeObject, .empty(named: "Nothing"), SamplePiece.cat.project.activeObject]
+        project.activeObjectID = project.objects[2].id
+        let editor = Editor(document: ProjectDocument(project: project)), animation = editor.animation!
+        editor.mode = .animate
+        #expect(animation.objects.map(\.name) == ["Crate", "Cat"] && animation.clips.count == 1)
+        editor.activate(animation.objects[0].id)
+        #expect(animation.clips.isEmpty && editor.project.activeObject.name == "Crate" && !editor.canUndo)
+        // The one in hand is part of the list, even without any tiles.
+        editor.activate(project.objects[1].id)
+        #expect(animation.objects.map(\.name) == ["Crate", "Nothing", "Cat"])
+    }
+
     @Test func playingGoesOnWhileCharactersChange() async throws {
         let (editor, _, friend) = editor(.animate), animation = editor.animation!
         animation.play()

@@ -104,6 +104,9 @@ final class AnimationController: CanvasController {
 
     var clips: [Clip] { editor.project.clips }
 
+    /// Everything that can be animated. The object in hand is always there, even when it is still empty.
+    var objects: [SceneObject] { editor.project.objects.filter { !$0.isEmpty || $0.id == editor.project.activeObjectID } }
+
     var clipID: UUID? {
         get { clipIDs[editor.project.activeObjectID] }
         set { clipIDs[editor.project.activeObjectID] = newValue }

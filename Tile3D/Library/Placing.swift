@@ -174,7 +174,8 @@ nonisolated extension Project {
     }
 
     /// How far an object has to move to stand on the closest free place to the point that a camera looks at.
-    /// Beside and in front of other things come before places behind them, where nobody would see it.
+    /// Beside and in front of other things come before places behind them, where nobody would see it, and level ground
+    /// comes before the top of something small.
     func freeOffset(for object: PlacedObject, near camera: OrbitCamera, cell: Float) -> SIMD3<Float> {
         let pixel = 1 / Float(pixelsPerUnit), layers = merged().layers.filter(\.isVisible)
         let tiles = layers.flatMap { layer in
@@ -190,27 +191,43 @@ nonisolated extension Project {
         func step(_ length: Float) -> Float { cell > 0 ? max(((length - pixel / 2) / cell).rounded(.up), 1) * cell : length + 2 * pixel }
         let across = step(alongX ? object.size.x : object.size.z), deep = step(alongX ? object.size.z : object.size.x)
 
+        func height(_ x: Float, _ z: Float) -> Float { surface(Ray(origin: SIMD3(x, camera.target.y + 1, z), direction: -.up), of: layers)?.point.y ?? 0 }
         func offset(_ column: Int, _ row: Int) -> SIMD3<Float> {
             var spot = camera.target + right * (Float(column) * across) + front * (Float(row) * deep)
-            spot.y = surface(Ray(origin: spot + .up, direction: -.up), of: layers)?.point.y ?? 0
+            spot.y = height(spot.x, spot.z)
             return object.offset(to: spot, cell: cell, pixel: pixel)
         }
         // Uneven ground may touch the lowest pixels.
         let margin = SIMD3(repeating: pixel * 1.5), foot = SIMD3(0, pixel * 3, 0)
         func isFree(_ offset: SIMD3<Float>) -> Bool {
             let low = object.low + offset + margin + foot, high = object.high + offset - margin
-            return !tiles.contains { all($0.low .< high) && all($0.high .> low) }
+            // Blocks are hollow, so nothing in there gets in the way.
+            return !tiles.contains { all($0.low .< high) && all($0.high .> low) } && !isInside((low + high) / 2, of: layers)
+        }
+        /// A crate does not go on top of another one, but there is room for a cup on a table.
+        func isLevel(_ offset: SIMD3<Float>) -> Bool {
+            let border = object.size / 4, low = object.low + offset - border, high = object.high + offset + border, floor = object.low.y + offset.y - pixel * 5
+            return [(low.x, low.z), (high.x, low.z), (high.x, high.z), (low.x, high.z)].allSatisfy { height($0, $1) > floor }
         }
         var places: [(column: Int, row: Int)] = []
         for row in -3...3 { for column in -4...4 { places.append((column, row)) } }
         func effort(_ place: (column: Int, row: Int)) -> Double {
             Double(abs(place.column)) + Double(abs(place.row)) * 1.1 + (place.row < 0 ? 0.6 : 0) + (place.column < 0 ? 0.05 : 0)
         }
-        for place in places.sorted(by: { effort($0) < effort($1) }) {
-            let offset = offset(place.column, place.row)
-            if isFree(offset) { return offset }
+        let free = places.sorted { effort($0) < effort($1) }.lazy.map { offset($0.column, $0.row) }.filter(isFree)
+        return free.first(where: isLevel) ?? free.first ?? offset(0, 0)
+    }
+
+    /// Whether a point is inside of something closed, which shows its walls from behind there.
+    private func isInside(_ point: SIMD3<Float>, of layers: [ModelLayer]) -> Bool {
+        // A little to the side, because tiles often meet right above the middle.
+        let ray = Ray(origin: point + SIMD3(0.011, 0, 0.007), direction: .up)
+        var best: (distance: Float, isBehind: Bool)?
+        for layer in layers {
+            guard let hit = layer.mesh.hit(ray), hit.distance < best?.distance ?? .infinity else { continue }
+            best = (hit.distance, layer.mesh.normal(of: hit.face).y > 0)
         }
-        return offset(0, 0)
+        return best?.isBehind ?? false
     }
 
     /// The first visible tile of the scene along a ray, with the side that faces the ray.

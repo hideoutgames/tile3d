@@ -377,7 +377,7 @@ private struct FocusButton: View {
 
     var body: some View {
         if editor.project.part(item) != nil {
-            Button("Focus", systemImage: "camera.viewfinder") { editor.focus(on: item) }
+            Button("Focus", systemImage: "camera") { editor.focus(on: item) }
         }
     }
 }
