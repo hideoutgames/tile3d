@@ -14,8 +14,12 @@ nonisolated struct ExportScene: Sendable {
         var origin: SIMD3<Float>
         /// Nil for a layer that only moves others.
         var mesh: Mesh?
+        /// The same mesh before anything moved by a tiny part of a pixel to look clean. Nil when nothing has.
+        var original: Mesh?
         /// One per face, always of length 1.
         var normals: [SIMD3<Float>] = []
+        /// What each face shows, as positions in `looks`.
+        var looks: [Int] = []
         /// One per face.
         var materials: [Int] = []
         /// The position in `rigs` of the bones that move this layer. Nil when they do not touch it.
@@ -24,6 +28,8 @@ nonisolated struct ExportScene: Sendable {
         var influences: [[Influence]] = []
         /// Whether it holds a whole object of a scene. Only the import of this app looks at that.
         var isObject = false
+        /// Its place in the order in which the canvas draws all layers.
+        var level = 0
     }
 
     /// The bones of one object.
@@ -72,6 +78,10 @@ nonisolated struct ExportScene: Sendable {
     nonisolated struct Picture: Sendable {
         var name: String
         var image: PixelImage
+        /// Tells the import of this app where everything was on the sheet.
+        var note: SheetNote?
+
+        var pngData: Data { PNG.encode(image, note: note?.text) }
     }
 
     nonisolated enum Alpha: Comparable, Sendable { case opaque, mask, blend }
@@ -102,6 +112,13 @@ nonisolated struct ExportScene: Sendable {
 
     /// Positions in `images`.
     private var imageIndices: [UUID: Int] = [:]
+    private var looks: [Look] = []
+    private var lookIndices: [Look: Int] = [:]
+    /// The material of each look, and the pixels that it shows.
+    private var lookMaterials: [Int] = []
+    private var lookAreas: [PixelRect] = []
+    /// Which pixels of an image are clear and can be seen, for images that have any of them.
+    private var holes: [Int: [Bool]] = [:]
     private var clipNames = UniqueNames()
 
     // These belong to the object that is being added.
@@ -115,6 +132,8 @@ nonisolated struct ExportScene: Sendable {
     private var layerJoints: [UUID: Int] = [:]
     /// The part and the joint that stand for the object, and where it is.
     private var node: Int?
+    /// How many layers all objects before this one have.
+    private var levels = 0
     /// The part that stands for each folder that objects are in.
     private var folderParts: [UUID: Int] = [:]
     private var root = 0
@@ -142,6 +161,11 @@ nonisolated struct ExportScene: Sendable {
         // Without light from outside everything shows its full color anyway.
         if !options.isUnlit { addGlow(of: project.sheets) }
         nameMaterials()
+        if options.hasCleanEdges {
+            for index in parts.indices { parts[index].original = parts[index].mesh }
+            arrangeTextures(of: project.sheets)
+            raiseUpperTiles(pixel: options.scale / Float(max(project.pixelsPerUnit, 1)))
+        }
         addMotions()
     }
 
@@ -164,8 +188,7 @@ nonisolated struct ExportScene: Sendable {
         let known = Set(project.sheets.map(\.id))
         let skeleton = options.includesRig ? project.skeleton : Skeleton()
         let meshes = Dictionary(uniqueKeysWithValues: project.layers.filter(\.isShown).compactMap { layer -> (UUID, Mesh)? in
-            // The canvas does not show faces that lost their sheet either.
-            let mesh = layer.mesh.extracting(layer.mesh.faces.indices.filter { known.contains(layer.mesh.faces[$0].sheet) })
+            let mesh = layer.mesh.showing(known)
             return mesh.isEmpty ? nil : (layer.id, skeleton.isEmpty ? mesh : mesh.takenApart())
         })
         guard !meshes.isEmpty || options.collisions != nil && project.activeObject.hasVisibleCollisions else { return }
@@ -189,6 +212,7 @@ nonisolated struct ExportScene: Sendable {
         }
         if let naming = options.collisions { addColliders(of: project.activeObject, firstPart: firstPart, naming: naming, bones: bones, scale: options.scale) }
         if joints.count > first { rigs.append(Rig(name: name ?? joints[first].name, part: node, joints: first..<joints.count)) }
+        levels += project.layers.count
         addAnimations(clips, prefix: clipPrefix, scale: options.scale, rotation: rotation)
     }
 
@@ -302,12 +326,9 @@ nonisolated struct ExportScene: Sendable {
             parts.append(Part(name: name, parent: parent ?? node, origin: hasPivot ? layer.pivotPoint * scale : place))
         }
         guard let mesh else { return }
-        let normals = mesh.faces.indices.map { face in
-            let normal = mesh.normal(of: face)
-            return normal == .zero ? .up : normal
-        }
+        let level = levels + (project.layerIndex(layer.id) ?? 0)
+        let normals = mesh.normals, looks = addLooks(of: mesh.faces, sheets: project.sheets), materials = looks.map { lookMaterials[$0] }
         var placed = mesh
-        let materials = addMaterials(for: mesh.faces, sheets: project.sheets, movesTiles: movesTiles)
         if isSkinned {
             let rig = movers.isEmpty
                 ? (base: root, bones: bones)
@@ -317,11 +338,22 @@ nonisolated struct ExportScene: Sendable {
             let folder = movers.isEmpty ? ancestors.first.flatMap { id in project.layerIndex(id).flatMap { project.layers[$0].isFolder ? layerParts[id] : nil } } : nil
             parts.append(Part(
                 name: partNames.next(layer.name, fallback: "Layer", isReserved: true), parent: folder ?? node, origin: place, mesh: placed, normals: normals,
-                materials: materials, rig: rigs.count, influences: mesh.vertices.map { Self.influences(of: $0, bones: rig.bones, base: rig.base) }))
+                looks: looks, materials: materials, rig: rigs.count, influences: mesh.vertices.map { Self.influences(of: $0, bones: rig.bones, base: rig.base) }, level: level))
         } else if let pivot {
             let origin = parts[pivot].origin
             placed.updateVertices(placed.vertices.indices) { $1.position = $1.position * scale - origin }
-            (parts[pivot].mesh, parts[pivot].normals, parts[pivot].materials) = (placed, normals, materials)
+            (parts[pivot].mesh, parts[pivot].normals, parts[pivot].looks, parts[pivot].materials, parts[pivot].level) = (placed, normals, looks, materials, level)
+        }
+    }
+
+    /// Moves tiles that lie directly on others a tiny bit to the front, so that they do not flicker.
+    private mutating func raiseUpperTiles(pixel: Float) {
+        let order = parts.indices.filter { parts[$0].mesh != nil }.sorted { parts[$0].level < parts[$1].level }
+        var stack = TileStack(order.map { parts[$0].mesh! }, pixel: pixel)
+        for index in order {
+            let part = parts[index]
+            guard let added = stack.add(&parts[index].mesh!, normals: part.normals, at: part.origin), !part.influences.isEmpty else { continue }
+            parts[index].influences += added.map { part.influences[$0] }
         }
     }
 
@@ -379,33 +411,26 @@ nonisolated struct ExportScene: Sendable {
 
     // MARK: Materials
 
-    /// Returns the material of each face.
-    private mutating func addMaterials(for faces: [Face], sheets: [Sheet], movesTiles: Bool) -> [Int] {
-        var seen: [Look: (alpha: Alpha, moving: MovingTile?)] = [:]
-        var result: [(image: Int, alpha: Alpha, moving: MovingTile?)] = []
-        for face in faces {
-            let sheet = sheets.first { $0.id == face.sheet }!, image = imageIndices[face.sheet] ?? addImage(sheet)
+    /// Returns what each face shows. Every look gets its material when it comes up for the first time.
+    private mutating func addLooks(of faces: [Face], sheets: [Sheet]) -> [Int] {
+        var sheet: Sheet?, image = 0
+        return faces.map { face in
+            if sheet?.id != face.sheet {
+                sheet = sheets.first { $0.id == face.sheet }!
+                image = imageIndices[face.sheet] ?? addImage(sheet!)
+            }
             let look = Look(image: image, uv: face.uv, isQuad: face.count == 4)
-            let known = seen[look] ?? {
-                let area = face.pixelArea, moving = movesTiles ? sheet.moving.first { $0.area.intersection(area) == area } : nil
-                // What a tile lets through depends on all of its pictures.
-                let shifts = [.zero] + (moving?.ways ?? []).map { SIMD2(Float($0.x), Float($0.y)) }
-                return (shifts.map { Self.alpha(of: images[image].image, shownBy: face, movedBy: $0) }.max()!, moving)
-            }()
-            seen[look] = known
-            result.append((image, known.alpha, known.moving))
+            if let known = lookIndices[look] { return known }
+            let area = face.pixelArea, moving = movesTiles ? sheet!.moving.first { $0.area.intersection(area) == area } : nil
+            // What a tile lets through depends on all of its pictures.
+            let shifts = [.zero] + (moving?.ways ?? []).map { SIMD2(Float($0.x), Float($0.y)) }
+            let alpha = shifts.map { alpha(of: image, shownBy: face, movedBy: $0) }.max()!
+            lookIndices[look] = looks.count
+            looks.append(look)
+            lookAreas.append(area)
+            lookMaterials.append(material(image: image, alpha: alpha, moving: moving))
+            return looks.count - 1
         }
-        // Holes are cheap, so tiles with and without them share a material.
-        let hasHoles = Set(result.filter { $0.alpha == .mask && $0.moving == nil }.map(\.image))
-        return result.map { image, alpha, moving in
-            material(image: image, alpha: alpha == .opaque && moving == nil && hasHoles.contains(image) ? .mask : alpha, moving: moving)
-        }
-    }
-
-    private nonisolated struct Look: Hashable {
-        var image: Int
-        var uv: SIMD8<Float>
-        var isQuad: Bool
     }
 
     private mutating func addImage(_ sheet: Sheet) -> Int {
@@ -414,6 +439,7 @@ nonisolated struct ExportScene: Sendable {
         return images.count - 1
     }
 
+    /// Holes are cheap, so tiles with and without them share a material.
     private mutating func material(image: Int, alpha: Alpha, moving: MovingTile?) -> Int {
         let isClear = alpha == .blend
         if let known = materials.firstIndex(where: { $0.image == image && ($0.alpha == .blend) == isClear && $0.moving?.id == moving?.id }) {
@@ -424,9 +450,9 @@ nonisolated struct ExportScene: Sendable {
         return materials.count - 1
     }
 
-    /// Only looks at pixels that the face shows, because the empty tiles of a sheet do not matter.
-    private static func alpha(of image: PixelImage, shownBy face: Face, movedBy shift: SIMD2<Float> = .zero) -> Alpha {
-        let size = SIMD2(Float(image.width), Float(image.height))
+    /// Only looks at pixels that the face shows, because the empty tiles of a sheet do not matter. Remembers those that are clear.
+    private mutating func alpha(of index: Int, shownBy face: Face, movedBy shift: SIMD2<Float>) -> Alpha {
+        let image = images[index].image, size = SIMD2(Float(image.width), Float(image.height))
         let corners = (0..<face.count).map { simd_clamp(face.uv(at: $0) + shift, .zero, size) }
         var result = Alpha.opaque
         for (a, b, c) in face.triangles {
@@ -435,8 +461,10 @@ nonisolated struct ExportScene: Sendable {
                 for x in area.columns(in: image) where area.touches(x: x, y: y) {
                     switch image[x, y].a {
                     case 255: break
-                    case 0: result = .mask
-                    default: return .blend
+                    case 0:
+                        result = max(result, .mask)
+                        holes[index, default: Array(repeating: false, count: image.width * image.height)][y * image.width + x] = true
+                    default: result = .blend
                     }
                 }
             }
@@ -457,6 +485,40 @@ nonisolated struct ExportScene: Sendable {
             guard !shining.isEmpty else { continue }
             images.append(Picture(name: "\(sheet.name) Glow", image: emission))
             for index in shining { materials[index].glow = images.count - 1 }
+        }
+    }
+
+    /// Gives every sheet a layout in which no tile touches another one.
+    private mutating func arrangeTextures(of sheets: [Sheet]) {
+        for sheet in sheets { arrangeTexture(of: sheet) }
+        for index in parts.indices {
+            let own = parts[index].looks
+            parts[index].mesh?.updateFaces { [looks] in $1.uv = looks[own[$0]].uv }
+        }
+    }
+
+    private mutating func arrangeTexture(of sheet: Sheet) {
+        guard let image = imageIndices[sheet.id] else { return }
+        let shown = looks.indices.filter { looks[$0].image == image }, own = materials.indices.filter { materials[$0].image == image }
+        let glow = own.lazy.compactMap { [materials] in materials[$0].glow }.first, moving = own.compactMap { materials[$0].moving }
+        // All pictures of a tile that moves stay whole, so that each of them is as far away from the first one for every face.
+        let pictures = moving.flatMap(\.areas), bitmaps = [images[image].image] + (glow.map { [images[$0].image] } ?? [])
+        var areas = JoinedAreas(shown.map { lookAreas[$0] } + pictures)
+        areas.settle()
+        joinPieces(&areas, looks: shown, tileSize: sheet.tileSize)
+        let (sources, numbers) = areas.result, isMoving = Set(numbers.suffix(pictures.count))
+        let layout = TextureLayout(sources, isPlain: sources.indices.map { index in !isMoving.contains(index) && bitmaps.allSatisfy { $0.isPlain(in: sources[index]) } }, on: sheet)
+
+        let note = SheetNote(layout, of: sheet)
+        (images[image].image, images[image].note) = (layout.paint(bitmaps[0], holes: holes[image] ?? []), note)
+        if let glow { (images[glow].image, images[glow].note) = (layout.paint(light: bitmaps[1]), note) }
+        for (number, look) in zip(numbers, shown) { looks[look].move { layout.place($0, in: number) } }
+        for material in own {
+            guard let frames = materials[material].moving?.frames else { continue }
+            materials[material].moving!.frames = frames.map { frame in
+                let place = layout.place(SIMD2(Float(frame.x), Float(frame.y)), in: numbers[shown.count + pictures.firstIndex { $0.x == frame.x && $0.y == frame.y }!])
+                return PixelPoint(x: Int(place.x), y: Int(place.y))
+            }
         }
     }
 

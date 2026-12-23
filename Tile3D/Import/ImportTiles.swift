@@ -333,9 +333,7 @@ nonisolated struct ImportTiles {
                 if wrap == .mirrors, round[axis].truncatingRemainder(dividingBy: 2) != 0 { uv[axis] = 1 - uv[axis] }
             }
             uv = simd_clamp(uv, .zero, .one) * size
-            let near = uv.rounded(.toNearestOrAwayFromZero)
-            if canvas.isSharp { uv.replace(with: near, where: simd_abs(near - uv) .< 0.06) }
-            face.setUV(uv, at: corner)
+            face.setUV(canvas.isSharp ? uv.onPixels : uv, at: corner)
         }
         return roomy(face, in: canvas)
     }

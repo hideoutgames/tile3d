@@ -65,7 +65,7 @@ private nonisolated struct GLBFile {
 
     /// An image and its texture share one index.
     mutating func add(_ image: ExportScene.Picture) {
-        document.images.append(GLTF.Image(name: image.name, bufferView: addView(image.image.pngData)))
+        document.images.append(GLTF.Image(name: image.name, bufferView: addView(image.pngData)))
         document.textures.append(GLTF.Texture(source: document.images.count - 1))
     }
 

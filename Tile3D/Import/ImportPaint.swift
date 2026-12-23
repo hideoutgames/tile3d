@@ -11,6 +11,8 @@ nonisolated struct ImportPaint {
         /// Every polygon shows a whole tile, because each tile is one plain color.
         var isPlain: Bool
         var isSharp = false
+        /// Whether it is a sheet of this app that was brought back.
+        fileprivate var isRestored = false
         fileprivate var glow: PixelImage?
         /// The tiles of plain colors that something shows, or anything at all for a picture.
         fileprivate var used: Set<Int> = []
@@ -146,7 +148,7 @@ nonisolated struct ImportPaint {
                 for user in users { sources[user] = .canvas(canvases.count) }
                 canvases.append(Canvas(
                     sheet: Sheet(name: names.next(title, fallback: name), image: image, tileSize: tileSize),
-                    size: SIMD2(Float(image.width), Float(image.height)), isPlain: false, isSharp: true))
+                    size: SIMD2(Float(image.width), Float(image.height)), isPlain: false, isSharp: true, isRestored: scene.pictures[picture].isRestored))
             } else {
                 add(image, named: title, for: users, parts: parts, fallback: name)
             }
@@ -344,9 +346,10 @@ nonisolated struct ImportPaint {
                 guard case .canvas(let index) = sources[Int(polygon.material)], !canvases[index].isPlain, canvases[index].isSharp else { continue }
                 let corners = (0..<3).map { part.corners[Int(polygon.start) + $0] }, points = corners.map { part.points[Int($0.point)] }
                 let a = points[1] - points[0], b = points[2] - points[0], across = cross(a, b), area = simd_length(across)
-                guard area > 1e-12 else { continue }
+                // Nobody can tell how far a plain color is stretched, so it says nothing about the size of pixels.
+                guard area > 1e-12, !canvases[index].isRestored || !showsPlainColor(polygon, in: part, canvases[index]) else { continue }
                 total += area
-                let uv = simd_float2x2((corners[1].uv - corners[0].uv) * canvases[index].size, (corners[2].uv - corners[0].uv) * canvases[index].size)
+                let places = corners.map { ($0.uv * canvases[index].size).onPixels }, uv = simd_float2x2(places[1] - places[0], places[2] - places[0])
                 let right = simd_normalize(a), up = cross(across / area, right)
                 let shape = simd_float2x2(SIMD2(simd_length(a), 0), SIMD2(dot(b, right), dot(b, up))), map = uv * shape.inverse
                 let pixels = abs(map.determinant), squares = simd_length_squared(map.columns.0) + simd_length_squared(map.columns.1)
@@ -359,6 +362,11 @@ nonisolated struct ImportPaint {
         guard let middle = samples.first(where: { half -= $0.area; return half <= 0 })?.density else { return nil }
         let even = samples.reduce(0) { abs($1.density / middle - 1) < 0.08 ? $0 + $1.area : $0 }
         return even > total * 0.6 ? middle : nil
+    }
+
+    private func showsPlainColor(_ polygon: ImportScene.Polygon, in part: ImportScene.Part, _ canvas: Canvas) -> Bool {
+        let area = part.area(of: polygon), low = (area.low * canvas.size + 0.1).rounded(.down), high = (area.high * canvas.size - 0.1).rounded(.up)
+        return canvas.sheet.layers[0].image.isPlain(in: PixelRect(x: Int(low.x), y: Int(low.y), width: max(Int(high.x - low.x), 1), height: max(Int(high.y - low.y), 1)))
     }
 
     // MARK: Finishing

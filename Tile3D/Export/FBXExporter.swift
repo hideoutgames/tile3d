@@ -59,7 +59,7 @@ private nonisolated struct FBXFile {
                 FBXNode("UseMipMap", .int32(0)),
                 FBXNode("Filename", .string(fileName)),
                 FBXNode("RelativeFilename", .string(fileName)),
-                FBXNode("Content", .raw(picture.image.pngData))
+                FBXNode("Content", .raw(picture.pngData))
             ])
             return (id: id, fileName: fileName)
         }
@@ -183,7 +183,7 @@ private nonisolated struct FBXFile {
         for (index, face) in mesh.faces.enumerated() {
             let material = part.materials[index], image = scene.images[scene.materials[material].image].image
             let normal = SIMD3<Double>(part.normals[index])
-            for corners in Self.polygons(of: face, in: mesh) {
+            for corners in Self.polygons(of: index, in: part.original ?? mesh) {
                 for corner in corners {
                     let uv = face.uv(at: corner)
                     polygons.append(Int32(face[corner]))
@@ -244,7 +244,8 @@ private nonisolated struct FBXFile {
     }
 
     /// Keeps a quad whole if it looks the same no matter which way a reader cuts it in two.
-    private static func polygons(of face: Face, in mesh: Mesh) -> [[Int]] {
+    private static func polygons(of index: Int, in mesh: Mesh) -> [[Int]] {
+        let face = mesh.faces[index]
         guard face.count == 4 else { return [[0, 1, 2]] }
         let points = face.indices.map { mesh.position($0) }
         let bend = simd_distance(points[0] + points[2], points[1] + points[3])

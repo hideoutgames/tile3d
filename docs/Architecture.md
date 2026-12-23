@@ -148,6 +148,17 @@ A material whose tiles shine gets a second image, black wherever there is no lig
 
 A moving tile has a material of its own in both. GLB files move its texture from picture to picture, and its light with it, with `KHR_texture_transform` and `KHR_animation_pointer`. FBX has no way to say that and shows the first picture.
 
+Engines read a little beyond the edge of a tile, most of all with smooth filtering and from far away. On a sheet that is where the next tile begins. So everything that some face shows gets a border in the file that repeats its outermost pixels. Whatever takes time is done once for each `Look`, because most faces show the same few tiles.
+
+* `JoinedAreas` puts parts of the sheet together that overlap, and `joinPieces` does the same with pieces of a tile that continue each other on the model. Everything else is kept apart. All pictures of a moving tile stay whole, so each of them is as far away from the first one for every face.
+* `TextureLayout` finds a place for all of them. People open these pictures in drawing apps, so it prefers what is easy to read: everything stays where it was when there is room for borders, or else the whole sheet, its rows and columns, or one tile after the other, each in a cell of the same size. Sides are powers of two, because some engines resize everything else. No picture grows as long as there is a way around it, and none gets sides that are more than twice as long. Plain colors have enough of the same color around them, so a sheet of colors never changes.
+* `TexturePainting` treats alpha like a color. Clear pixels that nothing shows are filled, and those that can be seen take on the color next to them but stay clear. A border ends with a clear rim, so that people can tell the tiles apart, but only where enough of it comes before that. Otherwise solid tiles would get holes at their edges from far away.
+* A `SheetNote` is a text inside of the PNG that says where everything was. The import brings the sheet back with it, and every other app skips it.
+
+`TileStack` goes through all tiles in the order in which the canvas draws them. One that lies in the same plane as an earlier one and overlaps it moves a fiftieth of a pixel to the front, together with the points that it shares with its neighbors. Blocks that touch stay where they are.
+
+`ExportOptions.hasCleanEdges` turns both off. Files are exactly what the project says then, which is what tests compare with. `EngineModel` in the tests reads and draws GLB files like an engine does.
+
 Collisions become a `Collider` for each shape, and `CollisionNaming` says how an engine recognizes them. Unreal Engine only takes convex shapes, so others are divided for it. Engines without any rule get see-through meshes with a note in `extras`.
 
 Pictures come from the same renderer as the canvas. A `RenderPlan` says what is shown at every moment and how it looks. It plays whole rounds of every clip and every moving tile, so that everything is back at the start when a video repeats. The canvas draws it inside the frame, and `RenderWriter` writes a copy of it as a picture, video, GIF or sprite sheet, so both always match.
@@ -168,7 +179,7 @@ Large pictures are drawn in pieces. With blur, each piece has a margin wider tha
 
 * Parts find their place first. The model at rest is the one that its joints took hold of, because many files begin in the middle of a motion. Then it gets a size: pixel art goes by the size of its pixels, and everything else keeps its own unless that makes no sense.
 * `ImportLayers` decides what becomes a layer. Kits consist of hundreds of small parts, which are joined by what they hang from or by their names. `ImportFolders` lets layers follow each other and makes folders of nodes that only hold others.
-* A scene from this app comes back with all of its objects. The export leaves a note on their nodes, so whatever is above one of them is a folder of the scene. Every object is built on its own then, and only sheets are shared. Any other file becomes a single object.
+* A scene from this app comes back with all of its objects. The export leaves a note on their nodes, so whatever is above one of them is a folder of the scene. Every object is built on its own then, and only sheets are shared. Any other file becomes a single object. `restoreSheets` takes the borders out of the pictures again, as long as everything in them is still where their note says.
 * `ImportPaint` makes sheets. A picture that only holds a color per square, and materials without a picture, become sheets with a tile for every color. What multiplies a picture goes into the tints of the tiles.
 * `ImportTiles` puts two triangles together again when they were a quad, shares points, and cuts tiles where a picture repeats, because sheets never do.
 * `ImportRig` keeps the joints that hold something or move others, and lets each bone end where the next one begins. `ImportClips` works every motion out on the frames of a clip. It keeps the keys of the file, or finds fewer when there is one on every frame.

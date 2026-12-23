@@ -117,6 +117,8 @@ nonisolated struct ImportScene: Sendable {
         var image: PixelImage?
         /// Set for a picture that is a finished sheet of tiles already.
         var tileSize: Int?
+        /// Whether it is a sheet of this app that was brought back.
+        var isRestored = false
     }
 
     nonisolated struct Motion: Sendable {
@@ -204,6 +206,8 @@ nonisolated struct ImportScene: Sendable {
     mutating func updateCorners(_ change: (inout Corner) -> Void) {
         for part in parts.indices { for corner in parts[part].corners.indices { change(&parts[part].corners[corner]) } }
     }
+
+    mutating func updateParts(_ change: (inout Part, Int) -> Void) { for index in parts.indices { change(&parts[index], index) } }
 
     mutating func updateSkin(of part: Int, _ change: (inout Skin) -> Void) {
         if parts[part].skin != nil { change(&parts[part].skin!) }

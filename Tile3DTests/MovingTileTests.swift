@@ -525,7 +525,8 @@ struct MovingExportTests {
         project.animate(Waterside.water, onSheet: 0, with: .flow, rate: 4)
         project.animate(Waterside.fire, onSheet: 0, with: .flicker)
         let sheet = project.sheets[0], tile = sheet.moving[0]
-        let file = try json(GLBExporter.data(for: project, name: "Pond", options: ExportOptions()))
+        // `EdgeTests` checks the pictures in files where the texture has another layout.
+        let file = try json(GLBExporter.data(for: project, name: "Pond", options: ExportOptions(hasCleanEdges: false)))
         #expect(file.document["extensionsUsed"] as? [String] == ["KHR_texture_transform", "KHR_animation_pointer"])
         let materials = try #require(file.document["materials"] as? [[String: Any]])
         #expect(materials.map { $0["name"] as? String } == ["Tiles Motion", "Tiles", "Tiles Motion 2"] || materials.count == 3)
