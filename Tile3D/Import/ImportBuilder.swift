@@ -37,8 +37,12 @@ nonisolated struct ImportBuilder {
         for group in groups {
             var maker = ImportTiles(paint: paint, pixelsPerUnit: Float(pixelsPerUnit), isRigid: rig.isRigid)
             for part in group.parts { maker.add(parts[part], hold: rig.holds[part]) }
+            maker.finish()
             tiles += maker.tiles
-            object.layers.append(ModelLayer(name: group.name, mesh: maker.mesh))
+            var mesh = maker.mesh
+            // Takes away the tiny errors that all the turning has left behind.
+            mesh.transform(by: .identity)
+            object.layers.append(ModelLayer(name: group.name, mesh: mesh))
             if !rig.skeleton.isEmpty, !object.layers[object.layers.count - 1].mesh.hasWeights { object.layers[object.layers.count - 1].ignoresBones = true }
         }
         guard !tiles.isEmpty else { throw ImportError.empty }
@@ -180,6 +184,8 @@ nonisolated struct ImportBuilder {
     private func offset(_ low: SIMD3<Float>, _ high: SIMD3<Float>) -> SIMD3<Float> {
         let size = high - low, middle = (low + high) / 2
         var offset = SIMD3<Float>(0, -low.y, 0)
+        // What was made here stands where it belongs already.
+        if scene.isFromHere, low.x <= 0, low.z <= 0, high.x >= 0, high.z >= 0 { return offset }
         let isBlock = [size.x, size.z].allSatisfy { $0 > 0.5 && abs($0 - $0.rounded()) < 0.01 } && parts.allSatisfy { $0.skin == nil }
         for axis in [0, 2] {
             if isBlock {

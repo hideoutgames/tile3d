@@ -99,8 +99,8 @@ nonisolated struct FBXReader {
             }
             pending += children(of: id, "Model").reversed().map { ($0.id, number, depth + 1) }
         }
-        for id in order {
-            guard let node = nodes[id], let object = objects[id], number("Show", of: object) != 0, number("Visibility", of: object) != 0 else { continue }
+        for (id, node) in nodes.sorted(by: { $0.value < $1.value }) {
+            guard let object = objects[id], number("Show", of: object) != 0, number("Visibility", of: object) != 0 else { continue }
             for (geometry, shape, _) in children(of: id, "Geometry") where shape.text(2) == "Mesh" { try add(geometry, shape, of: id, object, node: node) }
         }
         let rate = frameRate, owners = owners
@@ -440,7 +440,7 @@ nonisolated struct FBXReader {
         }
         if isStepped { times = keys }
         if times.last != last { times.append(last) }
-        let places = times.map { time in
+        func pose(_ time: Double) -> Pose {
             var place = rest
             func change(_ name: String, _ value: inout SIMD3<Float>) {
                 for (axis, curve) in (curves[name] ?? []).enumerated() { if let curve { value[axis] = Float(curve.value(at: time)) } }
@@ -450,10 +450,26 @@ nonisolated struct FBXReader {
             change("Lcl Scaling", &place.scale)
             return Pose(taking: place.matrix)
         }
+        let isKey = Set(keys)
+        var poses = times.map(pose)
+        if !isStepped, times.count > keys.count {
+            // Around a single axis, angles turn evenly after all.
+            var kept = [0], before = 0
+            for index in times.indices.dropFirst() where isKey.contains(times[index]) {
+                let between = before + 1..<index, isEven = between.allSatisfy { place in
+                    let even = Pose.blend(poses[before], poses[index], Float((times[place] - times[before]) / (times[index] - times[before]))), real = poses[place]
+                    return abs(dot(even.rotation.vector, real.rotation.vector)) > 1 - 1e-6 && simd_distance(even.translation, real.translation) < 1e-3 * max(simd_length(real.translation), 1)
+                        && simd_distance(even.scale, real.scale) < 1e-3
+                }
+                kept += isEven ? [index] : Array(between) + [index]
+                before = index
+            }
+            (times, poses) = (kept.map { times[$0] }, kept.map { poses[$0] })
+        }
         let kind: ImportCurve.Kind = isStepped ? .steps : .lines
         return ImportScene.Track(
-            rest: Pose(taking: rest.matrix), translation: ImportCurve(times: times, values: places.map { SIMD4($0.translation, 0) }, kind: kind),
-            rotation: ImportCurve(times: times, values: places.map(\.rotation.vector), kind: kind), scale: ImportCurve(times: times, values: places.map { SIMD4($0.scale, 0) }, kind: kind))
+            rest: Pose(taking: rest.matrix), translation: ImportCurve(times: times, values: poses.map { SIMD4($0.translation, 0) }, kind: kind),
+            rotation: ImportCurve(times: times, values: poses.map(\.rotation.vector), kind: kind), scale: ImportCurve(times: times, values: poses.map { SIMD4($0.scale, 0) }, kind: kind))
     }
 }
 

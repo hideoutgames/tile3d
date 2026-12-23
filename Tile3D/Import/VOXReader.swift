@@ -246,7 +246,7 @@ nonisolated struct VoxelPainter {
                     }
                 }
                 if isEmpty { continue }
-                for (area, piece) in Self.pieces(of: &shown, width: width, height: height) {
+                for (area, piece) in Self.pieces(of: shown, width: width, height: height) {
                     let spot = place(for: piece), voxel = first &+ right &* area.x &- up &* area.y &- out &* layer
                     // The outer corner at the top left of that voxel.
                     let corner = voxel &+ (up &- right &+ out &+ 1) / 2
@@ -259,23 +259,26 @@ nonisolated struct VoxelPainter {
         return part
     }
 
-    /// Divides what is visible of a layer into rectangles that are as large as possible, but not larger than a tile.
-    private static func pieces(of shown: inout [UInt8], width: Int, height: Int) -> [(area: PixelRect, piece: Piece)] {
-        var result: [(area: PixelRect, piece: Piece)] = []
-        for y in 0..<height {
-            for x in 0..<width where shown[y * width + x] != 0 {
-                var right = x + 1, bottom = y + 1
-                while right < min(width, x + tile), shown[y * width + right] != 0 { right += 1 }
-                while bottom < min(height, y + tile), (x..<right).allSatisfy({ shown[bottom * width + $0] != 0 }) { bottom += 1 }
-                var pixels: [UInt8] = []
-                for row in y..<bottom {
-                    pixels += shown[row * width + x..<row * width + right]
-                    for column in x..<right { shown[row * width + column] = 0 }
+    /// Divides what is visible of a layer into rectangles that are as large as possible, but not larger than a tile. Things on
+    /// top of a wall should not cut it into strips, and neither should what hangs below, so it tries both ways.
+    private static func pieces(of shown: [UInt8], width: Int, height: Int) -> [(area: PixelRect, piece: Piece)] {
+        let areas = [false, true].map { isUpward in
+            var left = shown, result: [PixelRect] = []
+            for line in 0..<height {
+                let step = isUpward ? -width : width, row = isUpward ? height - 1 - line : line
+                for x in 0..<width where left[row * width + x] != 0 {
+                    var right = x + 1, lines = 1
+                    while right < min(width, x + tile), left[row * width + right] != 0 { right += 1 }
+                    while line + lines < height, lines < tile, (x..<right).allSatisfy({ left[row * width + lines * step + $0] != 0 }) { lines += 1 }
+                    for other in 0..<lines { for column in x..<right { left[row * width + other * step + column] = 0 } }
+                    result.append(PixelRect(x: x, y: isUpward ? row - lines + 1 : row, width: right - x, height: lines))
                 }
-                result.append((PixelRect(x: x, y: y, width: right - x, height: bottom - y), Piece(width: right - x, height: bottom - y, pixels: pixels)))
             }
+            return result
         }
-        return result
+        return (areas[1].count < areas[0].count ? areas[1] : areas[0]).map { area in
+            (area, Piece(width: area.width, height: area.height, pixels: (area.y..<area.maxY).flatMap { shown[$0 * width + area.x..<$0 * width + area.maxX] }))
+        }
     }
 
     // MARK: Sheet

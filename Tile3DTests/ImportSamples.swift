@@ -291,3 +291,62 @@ extension ImportSample {
         return Data(text.utf8)
     }
 }
+
+extension ImportSample {
+    // MARK: More crates
+
+    /// The crate as glTF, any number of times as large.
+    static func glbCrate(size: Float = 1, picture: PixelImage = crate(), isSharp: Bool = true, _ more: GLTFSample.JSON = [:]) -> GLTFSample {
+        var file = GLTFSample()
+        let material = file.material("Wood", texture: file.picture(picture, name: "crate", isSharp: isSharp), more), sides = box(.zero, SIMD3(repeating: size))
+        file.json["scenes"] = [["nodes": [file.node(["name": "Crate", "mesh": file.mesh("Crate", [file.primitive(sides, uv: sides.map { _ in square }, material: material)])])]]]
+        return file
+    }
+
+    /// The crate as USD, in centimeters and with z up. It needs crate.png beside it.
+    static let usdCrate = Data("""
+        #usda 1.0
+        (
+            defaultPrim = "Root"
+            metersPerUnit = 0.01
+            upAxis = "Z"
+        )
+        def Xform "Root"
+        {
+            def Mesh "Crate"
+            {
+                int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
+                int[] faceVertexIndices = [0, 1, 5, 4, 1, 2, 6, 5, 2, 3, 7, 6, 3, 0, 4, 7, 4, 5, 6, 7, 3, 2, 1, 0]
+                point3f[] points = [(-50, -50, 0), (50, -50, 0), (50, 50, 0), (-50, 50, 0), (-50, -50, 100), (50, -50, 100), (50, 50, 100), (-50, 50, 100)]
+                texCoord2f[] primvars:st = [\((0..<6).map { _ in "(0, 0), (1, 0), (1, 1), (0, 1)" }.joined(separator: ", "))] (
+                    interpolation = "faceVarying"
+                )
+                rel material:binding = </Root/Wood>
+            }
+            def Material "Wood"
+            {
+                token outputs:surface.connect = </Root/Wood/Surface.outputs:surface>
+                def Shader "Surface"
+                {
+                    uniform token info:id = "UsdPreviewSurface"
+                    color3f inputs:diffuseColor.connect = </Root/Wood/Texture.outputs:rgb>
+                    token outputs:surface
+                }
+                def Shader "Texture"
+                {
+                    uniform token info:id = "UsdUVTexture"
+                    asset inputs:file = @crate.png@
+                    float2 inputs:st.connect = </Root/Wood/Reader.outputs:result>
+                    float3 outputs:rgb
+                }
+                def Shader "Reader"
+                {
+                    uniform token info:id = "UsdPrimvarReader_float2"
+                    token inputs:varname = "st"
+                    float2 outputs:result
+                }
+            }
+        }
+
+        """.utf8)
+}

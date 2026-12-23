@@ -135,4 +135,97 @@ enum KitSample {
         file.json["scenes"] = [["nodes": [file.node(["name": "Wall", "mesh": file.mesh("Wall", [file.primitive(quads, uv: uv, material: bricks)])])]]]
         return file
     }
+
+    /// A person the way services for animations deliver one: in centimeters, with z up, below an armature that is turned and
+    /// scaled, and with joints that are turned any way. It may already stand in the first pose of its animation.
+    static func person(isPosed: Bool = false) -> GLTFSample {
+        struct Joint {
+            var name: String
+            var parent: Int?
+            var head: SIMD3<Float>
+            /// What it holds.
+            var box: (low: SIMD3<Float>, high: SIMD3<Float>)?
+        }
+        var joints = [
+            Joint(name: "Hips", head: SIMD3(0, 0.95, 0), box: (SIMD3(-0.18, 0.88, -0.1), SIMD3(0.18, 1.08, 0.1))),
+            Joint(name: "Spine", parent: 0, head: SIMD3(0, 1.08, 0), box: (SIMD3(-0.18, 1.08, -0.1), SIMD3(0.18, 1.5, 0.1))),
+            Joint(name: "Head", parent: 1, head: SIMD3(0, 1.5, 0), box: (SIMD3(-0.13, 1.5, -0.13), SIMD3(0.13, 1.8, 0.13))),
+            Joint(name: "HeadTop_End", parent: 2, head: SIMD3(0, 1.8, 0))
+        ]
+        for (side, sign) in [("Left", Float(1)), ("Right", -1)] {
+            func box(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> (SIMD3<Float>, SIMD3<Float>) { let m = SIMD3<Float>(sign, 1, 1); return (simd_min(a * m, b * m), simd_max(a * m, b * m)) }
+            let leg = joints.count
+            joints += [
+                Joint(name: "\(side)UpLeg", parent: 0, head: SIMD3(0.1 * sign, 0.88, 0), box: box(SIMD3(0.02, 0.48, -0.08), SIMD3(0.18, 0.88, 0.08))),
+                Joint(name: "\(side)Leg", parent: leg, head: SIMD3(0.1 * sign, 0.48, 0), box: box(SIMD3(0.03, 0.08, -0.07), SIMD3(0.17, 0.48, 0.07))),
+                Joint(name: "\(side)Foot", parent: leg + 1, head: SIMD3(0.1 * sign, 0.08, 0), box: box(SIMD3(0.03, 0, -0.07), SIMD3(0.17, 0.08, 0.18))),
+                Joint(name: "\(side)Arm", parent: 1, head: SIMD3(0.18 * sign, 1.43, 0), box: box(SIMD3(0.18, 1.37, -0.06), SIMD3(0.45, 1.49, 0.06))),
+                Joint(name: "\(side)ForeArm", parent: leg + 3, head: SIMD3(0.45 * sign, 1.43, 0), box: box(SIMD3(0.45, 1.38, -0.05), SIMD3(0.8, 1.48, 0.05)))
+            ]
+        }
+        let armature = simd_float4x4(simd_quatf(angle: -.pi / 2, axis: .right)) * simd_float4x4(scale: SIMD3(repeating: 0.01))
+        // Any turn will do, because the file has to cancel it out.
+        let places = joints.enumerated().map { index, joint in
+            simd_float4x4(translation: joint.head, rotation: simd_quatf(angle: Float(index) * 0.7, axis: simd_normalize(SIMD3(1, 2, Float(index % 3)))), scale: SIMD3(repeating: 0.01))
+        }
+        let locals = joints.indices.map { index in (joints[index].parent.map { places[$0] } ?? armature).inverse * places[index] }
+
+        var file = GLTFSample()
+        var points: [SIMD3<Float>] = [], holds: [SIMD4<UInt8>] = [], colors: [SIMD4<Float>] = [], quads = 0
+        for (index, joint) in joints.enumerated() {
+            guard let box = joint.box else { continue }
+            for side in ImportSample.box(box.low, box.high) {
+                points += side.map(armature.inverse.transform(point:))
+                holds += Array(repeating: SIMD4(UInt8(index), 0, 0, 0), count: 4)
+                colors += Array(repeating: SIMD4(index < 3 ? 0.8 : 0.1, Float(index) / 20, 0.3, 1), count: 4)
+                quads += 1
+            }
+        }
+        var primitive: GLTFSample.JSON = ["attributes": [
+            "POSITION": file.points(points), "JOINTS_0": file.joints(holds), "WEIGHTS_0": file.wide(Array(repeating: SIMD4(1, 0, 0, 0), count: points.count)), "COLOR_0": file.wide(colors)
+        ]]
+        primitive["indices"] = file.indices((0..<quads).flatMap { quad in [0, 1, 2, 0, 2, 3].map { quad * 4 + $0 } })
+        let mesh = file.mesh("Body", [primitive])
+
+        /// How a joint turns at a moment, around the axes of the scene.
+        func turn(_ index: Int, _ time: Float) -> simd_quatf {
+            let swing = sin(time * 2 * .pi)
+            return switch joints[index].name {
+            case "LeftArm": simd_quatf(angle: -1.3, axis: .forward) * simd_quatf(angle: swing * 0.5, axis: .up)
+            case "RightArm": simd_quatf(angle: 1.3, axis: .forward) * simd_quatf(angle: swing * 0.5, axis: .up)
+            case "LeftUpLeg": simd_quatf(angle: -swing * 0.6, axis: .right)
+            case "RightUpLeg": simd_quatf(angle: swing * 0.6, axis: .right)
+            case "LeftLeg": simd_quatf(angle: max(swing, 0) * 0.8, axis: .right)
+            case "RightLeg": simd_quatf(angle: max(-swing, 0) * 0.8, axis: .right)
+            default: simd_quatf(angle: 0, axis: .up)
+            }
+        }
+        func local(_ index: Int, _ time: Float) -> Pose {
+            let parent = joints[index].parent.map { simd_quatf(places[$0].directions) } ?? simd_quatf(armature.directions)
+            var pose = Pose(taking: locals[index])
+            pose.rotation = parent.inverse * turn(index, time) * parent * pose.rotation
+            return pose
+        }
+        let first = joints.indices.map { index in
+            let pose = isPosed ? local(index, 0) : Pose(taking: locals[index]), q = pose.rotation.vector
+            return file.node([
+                "name": "mixamorig:\(joints[index].name)", "translation": [pose.translation.x, pose.translation.y, pose.translation.z].map(Double.init),
+                "rotation": [q.x, q.y, q.z, q.w].map(Double.init), "scale": [pose.scale.x, pose.scale.y, pose.scale.z].map(Double.init)
+            ])
+        }[0]
+        var nodes = file.json["nodes"] as! [GLTFSample.JSON]
+        for (index, joint) in joints.enumerated() { if let parent = joint.parent { nodes[parent]["children"] = (nodes[parent]["children"] as? [Int] ?? []) + [index] } }
+        file.json["nodes"] = nodes
+        let body = file.node(["name": "Body", "mesh": mesh, "skin": 0]), q = simd_quatf(angle: -.pi / 2, axis: .right).vector
+        let root = file.node(["name": "Armature", "children": [body, first], "rotation": [q.x, q.y, q.z, q.w].map(Double.init), "scale": [0.01, 0.01, 0.01]])
+        file.json["scenes"] = [["nodes": [root]]]
+        let binds = places.flatMap { place in let m = place.inverse * armature; return (0..<4).flatMap { [m[$0].x, m[$0].y, m[$0].z, m[$0].w] } }
+        _ = file.add(["joints": Array(joints.indices), "inverseBindMatrices": file.accessor(binds, "MAT4", 16)], to: "skins")
+
+        let times = (0...30).map { Float($0) / 30 }, input = file.accessor(times, "SCALAR", 1)
+        let samplers = joints.indices.map { index in ["input": input, "output": file.wide(times.map { local(index, $0).rotation.vector })] as GLTFSample.JSON }
+        let channels = joints.indices.map { ["sampler": $0, "target": ["node": $0, "path": "rotation"]] as GLTFSample.JSON }
+        _ = file.add(["name": "Armature|mixamo.com|Walking", "samplers": samplers, "channels": channels], to: "animations")
+        return file
+    }
 }

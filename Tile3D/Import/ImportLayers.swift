@@ -15,11 +15,17 @@ nonisolated extension ImportBuilder {
 
     func groups(_ rig: ImportRig) -> [Group] {
         let all = parts.indices.map { Group(name: parts[$0].name, parts: [$0], mover: rig.layerMovers[$0]) }
-        return named(all.count <= Self.mostLayers ? all : joined(rig))
+        guard all.count > Self.mostLayers else { return named(all) }
+        // Whatever moves together is one thing.
+        let moving = Dictionary(grouping: all.filter { $0.mover != nil }, by: { $0.mover! }).sorted { $0.key < $1.key }.map { mover, groups in
+            Group(name: groups.count == 1 ? groups[0].name : scene.nodes[rig.movers[mover].node].name, parts: groups.flatMap(\.parts), mover: mover)
+        }
+        let still = parts.indices.filter { rig.layerMovers[$0] == nil }, most = max(Self.mostLayers - moving.count, 6)
+        return named((still.count <= most ? all.filter { $0.mover == nil } : joined(still, most: most)) + moving)
     }
 
     /// Joins small parts: whatever hangs from the same place, or has the same name apart from its number.
-    private func joined(_ rig: ImportRig) -> [Group] {
+    private func joined(_ list: [Int], most: Int) -> [Group] {
         // The nodes that every part hangs from, outermost first, and the part itself.
         let paths = parts.map { part in
             var path: [(id: Int, name: String)] = [], node = part.node
@@ -34,14 +40,13 @@ nonisolated extension ImportBuilder {
         }
         func groups(_ key: (Int) -> (key: String, name: String)) -> [Group] {
             var places: [String: Int] = [:], result: [Group] = []
-            for part in parts.indices {
-                // Parts that move differently stay apart.
-                let (key, name) = key(part), mover = rig.layerMovers[part], place = "\(mover ?? -1) \(key)"
-                if let known = places[place] {
+            for part in list {
+                let (key, name) = key(part)
+                if let known = places[key] {
                     result[known].parts.append(part)
                 } else {
-                    places[place] = result.count
-                    result.append(Group(name: name, parts: [part], mover: mover))
+                    places[key] = result.count
+                    result.append(Group(name: name, parts: [part]))
                 }
             }
             for index in result.indices where result[index].parts.count == 1 { result[index].name = parts[result[index].parts[0]].name }
@@ -53,31 +58,20 @@ nonisolated extension ImportBuilder {
                 let step = min(depth, paths[part].count)
                 return ("\(step) \(paths[part][step - 1].id)", paths[part][step - 1].name)
             }
-            if (2...Self.mostLayers).contains(found.count) { return found }
+            if found.count > 1, found.count <= most { return found }
         }
         for depth in (1...deepest).reversed() {
             let found = groups { part in
                 let name = Self.stem(of: paths[part][min(depth, paths[part].count) - 1].name)
                 return (name.lowercased(), name)
             }
-            if (2...Self.mostLayers).contains(found.count) { return found }
+            if found.count > 1, found.count <= most { return found }
         }
         // The largest keep a layer of their own, and the rest stays together.
         let found = groups { (Self.stem(of: parts[$0].name).lowercased(), Self.stem(of: parts[$0].name)) }
         let sizes = found.map { group in group.parts.reduce(0) { $0 + parts[$1].polygons.count } }
-        let large = Set(found.indices.sorted { (sizes[$1], $0) < (sizes[$0], $1) }.prefix(Self.mostLayers - 1))
-        var result: [Group] = [], rest: [Int?: Int] = [:]
-        for (index, group) in found.enumerated() {
-            if large.contains(index) {
-                result.append(group)
-            } else if let place = rest[group.mover] {
-                result[place].parts += group.parts
-            } else {
-                rest[group.mover] = result.count
-                result.append(Group(name: String(localized: "Details"), parts: group.parts, mover: group.mover))
-            }
-        }
-        return result
+        let large = Set(found.indices.sorted { (sizes[$1], $0) < (sizes[$0], $1) }.prefix(most - 1)), rest = found.indices.filter { !large.contains($0) }.flatMap { found[$0].parts }
+        return large.sorted().map { found[$0] } + (rest.isEmpty ? [] : [Group(name: String(localized: "Details"), parts: rest)])
     }
 
     /// A name without the number that apps add to copies, such as "Window.012".

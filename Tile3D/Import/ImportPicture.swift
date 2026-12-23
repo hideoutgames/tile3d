@@ -35,9 +35,9 @@ nonisolated extension PixelImage {
         return PixelSize(width: across, height: down)
     }
 
-    /// Every plain square becomes one pixel, but something of the picture has to stay.
+    /// Every plain square becomes one pixel, as long as there is enough left for a tile. Smaller pictures were drawn that way.
     func shrunk(by side: Int) -> PixelImage {
-        guard let side = (2...max(side, 2)).reversed().first(where: { side % $0 == 0 && min(width, height) / $0 >= 8 }) else { return self }
+        guard let side = (2...max(side, 2)).reversed().first(where: { side % $0 == 0 && min(width, height) / $0 >= 16 }) else { return self }
         let columns = width / side, rows = height / side
         return PixelImage(width: columns, height: rows, pixels: (0..<columns * rows).map { pixels[$0 / columns * side * width + $0 % columns * side] })
     }

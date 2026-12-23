@@ -65,7 +65,7 @@ nonisolated struct ImportClips {
             (times[frame], offsets[frame]) = (time, offset)
         }
         let jumps = early.keys.sorted(), poses = poses(of: motion, at: times + jumps.map { early[$0]! })
-        clip.loops = motion.loops ?? poses.allSatisfy { isClose($0[0], $0[clip.frameCount], 3) }
+        clip.loops = motion.loops ?? (!Self.happensOnce(motion.name) && poses.allSatisfy { isClose($0[0], $0[clip.frameCount], 3) })
         for (index, mover) in movers.enumerated() {
             let own = Array(poses[index][...clip.frameCount]), before = Dictionary(uniqueKeysWithValues: zip(jumps, poses[index][(clip.frameCount + 1)...]))
             guard !own.allSatisfy({ isClose($0, .rest, 0.1) }) else { continue }
@@ -73,6 +73,11 @@ nonisolated struct ImportClips {
             clip.updateTrack(mover.target) { track in keys.forEach { track.setKey($0) } }
         }
         return clip.tracks.isEmpty ? nil : clip
+    }
+
+    /// Somebody who jumps stands the same way before and after, but does not jump all the time.
+    private static func happensOnce(_ name: String) -> Bool {
+        name.contains(/(?i)jump|attack|strike|slash|punch|kick|shoot|throw|hit|death|die|land|roll|dodge|open|close|pick|interact/) && !name.contains(/(?i)idle|loop|cycle/)
     }
 
     /// The lowest common frame rate that has a frame for every key.
@@ -118,7 +123,9 @@ nonisolated struct ImportClips {
     /// How far two poses are apart. At 1 it can just be seen.
     private func distance(_ a: Pose, _ b: Pose) -> Float {
         let angle = 2 * acos(min(abs(dot(a.rotation.vector, b.rotation.vector)), 1)) * 180 / .pi
-        return max(angle / 1, simd_distance(a.translation, b.translation) / (size * 0.003), simd_distance(a.scale, b.scale) / 0.01)
+        // Motion that was made with keys needs few of them, however exact they are. Motion that was recorded needs more.
+        let slack: Float = scene.isFromHere ? 1 : 1.5
+        return max(angle, simd_distance(a.translation, b.translation) / (size * 0.003), simd_distance(a.scale, b.scale) / 0.01) / slack
     }
 
     private func isClose(_ a: Pose, _ b: Pose, _ limit: Float) -> Bool { distance(a, b) <= limit }

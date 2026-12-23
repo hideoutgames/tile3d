@@ -62,7 +62,7 @@ nonisolated struct MeshBuilder {
     }
 
     /// The same for all faces with the same corners, no matter where they start or which way they turn.
-    private static func place(of face: Face) -> SIMD4<Int32> {
+    static func place(of face: Face) -> SIMD4<Int32> {
         var c = face.corners
         if c.x > c.y { (c.x, c.y) = (c.y, c.x) }
         if c.z > c.w { (c.z, c.w) = (c.w, c.z) }

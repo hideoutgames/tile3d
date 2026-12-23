@@ -33,6 +33,41 @@ nonisolated struct ImportTiles {
 
     private func position(_ vertex: Int) -> SIMD3<Float> { vertices[vertex].position }
 
+    /// Leaves out tiles that lie on top of another one with the same bone. The app shows both sides of a tile, so one is enough.
+    mutating func finish() {
+        var places = [SIMD4<Int32>: Int32](minimumCapacity: tiles.count)
+        tiles.removeAll { tile in
+            guard let bone = places[MeshBuilder.place(of: tile.face)] else {
+                places[MeshBuilder.place(of: tile.face)] = tile.face.bone
+                return false
+            }
+            return bone == tile.face.bone
+        }
+    }
+
+    /// Leaves out what only closes a joint, so that nobody can look inside when it bends. The app does that by itself while a
+    /// model moves, and without it the surface is one piece again.
+    ///
+    /// Such a cover is there twice, once for each bone, and has a point in its middle that nothing else uses.
+    private func withoutCovers(_ triangles: [Tile]) -> [Tile] {
+        var places = [SIMD4<Int32>: Int](minimumCapacity: triangles.count), pairs: [(Int, Int)] = [], isDouble = [Bool](repeating: false, count: triangles.count)
+        for (index, tile) in triangles.enumerated() {
+            let place = MeshBuilder.place(of: tile.face)
+            guard let other = places[place], triangles[other].face.bone != tile.face.bone, dot(across(tile.face), across(triangles[other].face)) < 0 else {
+                places[place] = index
+                continue
+            }
+            pairs.append((other, index))
+            (isDouble[other], isDouble[index]) = (true, true)
+        }
+        guard !pairs.isEmpty else { return triangles }
+        var isHeld = [Bool](repeating: false, count: vertices.count)
+        for (index, tile) in triangles.enumerated() where !isDouble[index] { for corner in 0..<3 { isHeld[tile.face[corner]] = true } }
+        var isGone = [Bool](repeating: false, count: triangles.count)
+        for (first, second) in pairs where triangles[first].face.indices.contains(where: { !isHeld[$0] }) { (isGone[first], isGone[second]) = (true, true) }
+        return triangles.indices.filter { !isGone[$0] }.map { triangles[$0] }
+    }
+
     // MARK: Points
 
     /// Points at the same place become one, so that the surface stays closed when somebody moves it.
@@ -74,20 +109,22 @@ nonisolated struct ImportTiles {
             if outline.count > 1, outline.first?.vertex == outline.last?.vertex { outline.removeLast() }
             guard outline.count > 2 else { continue }
             let bone = isRigid ? hold.main(of: part.corners[Int(polygon.start)..<Int(polygon.start + polygon.count)].lazy.map { Int($0.point) }).bone : -1
-            for var face in divided(outline, sheet: canvas.sheet.id) where area(of: face) > 1e-10 {
+            for var face in divided(outline, sheet: canvas.sheet.id) where hasArea(face) {
                 face.bone = bone
                 let tile = Tile(face: face, material: polygon.material, canvas: look.canvas, facing: polygon.facing)
                 if face.count == 3 { triangles.append(tile) } else { whole.append(tile) }
             }
         }
-        for tile in whole + merged(triangles) { tiles += cut(tile) }
+        for tile in whole + merged(isRigid ? withoutCovers(triangles) : triangles) { tiles += cut(tile) }
     }
 
-    /// Twice the area of a face.
-    private func area(of face: Face) -> Float {
+    /// Points away from the front of a face, and is as long as twice its area.
+    private func across(_ face: Face) -> SIMD3<Float> {
         let a = position(face[0]), b = position(face[1]), c = position(face[2])
-        return simd_length(face.count == 4 ? cross(c - a, position(face[3]) - b) : cross(b - a, c - a))
+        return face.count == 4 ? cross(c - a, position(face[3]) - b) : cross(b - a, c - a)
     }
+
+    private func hasArea(_ face: Face) -> Bool { simd_length_squared(across(face)) > 1e-20 }
 
     private func divided(_ outline: [FaceCorner], sheet: UUID) -> [Face] {
         if outline.count == 3 || outline.count == 4 && isConvex(outline.map { position($0.vertex) }) { return [Face(outline, sheet: sheet)] }
@@ -237,7 +274,7 @@ nonisolated struct ImportTiles {
         var pieces = isEven(tile.face) ? [corners] : tile.face.triangles.map { [corners[$0.0], corners[$0.1], corners[$0.2]] }
         for (axis, lines) in [across, down].enumerated() { pieces = pieces.flatMap { split($0, axis: axis, at: lines) } }
         return pieces.flatMap { piece in
-            divided(piece, sheet: tile.face.sheet).filter { area(of: $0) > 1e-10 }.map { face in
+            divided(piece, sheet: tile.face.sheet).filter(hasArea).map { face in
                 var face = face
                 face.bone = tile.face.bone
                 return finished(face)
@@ -322,16 +359,16 @@ nonisolated struct ImportTiles {
 
     /// The corners of a face in its own plane, to the right and downward.
     private func flat(_ face: Face) -> [SIMD2<Float>] {
-        let points = face.indices.map(position), across = face.count == 4 ? cross(points[2] - points[0], points[3] - points[1]) : cross(points[1] - points[0], points[2] - points[0])
-        let axes = Mesh.surfaceAxes(normal: across.normalizedOrZero)
-        return points.map { SIMD2(dot($0, axes.right), -dot($0, axes.up)) }
+        let axes = Mesh.surfaceAxes(normal: across(face).normalizedOrZero)
+        return face.indices.map(position).map { SIMD2(dot($0, axes.right), -dot($0, axes.up)) }
     }
 
-    /// Spreads a plain part of a sheet over a face, with pixels as large as everywhere else as long as there is room.
+    /// Spreads a plain part of a sheet over a face, with pixels as large as everywhere else as long as there is room. The
+    /// smallest face still shows a whole one.
     private func laid(_ face: Face, on area: PixelRect) -> Face {
         var face = face
         let flat = flat(face).map { $0 * pixelsPerUnit }, low = flat.dropFirst().reduce(flat[0], simd_min), size = simd_max(flat.dropFirst().reduce(flat[0], simd_max) - low, SIMD2(repeating: 1e-6))
-        let scale = min(1, Float(area.width) / size.x, Float(area.height) / size.y)
+        let scale = simd_max(SIMD2(repeating: min(1, Float(area.width) / size.x, Float(area.height) / size.y)), 1 / size)
         for corner in 0..<face.count {
             let uv = SIMD2(Float(area.x), Float(area.y)) + (flat[corner] - low) * scale, near = uv.rounded(.toNearestOrAwayFromZero)
             face.setUV(uv.replacing(with: near, where: simd_abs(near - uv) .< 0.02), at: corner)

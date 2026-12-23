@@ -115,8 +115,17 @@ nonisolated struct ImportRig {
         // Nobody can pose something with this many bones, so it stands still.
         if kept.count > Self.mostBones { kept = [] }
 
+        // Bones keep the order that they have in their skin, as far as parents come first.
+        var sorted: [Int] = [], isListed: Set<Int> = []
+        func list(_ node: Int) {
+            guard kept.contains(node), isListed.insert(node).inserted else { return }
+            if let parent = closest(nodes[node].parent, in: kept) { list(parent) }
+            sorted.append(node)
+        }
+        for node in parts.flatMap({ $0.skin?.joints ?? [] }) + kept.sorted() { list(node) }
+
         var names = UniqueNames(), ids: [Int: Int32] = [:]
-        for node in kept.sorted() {
+        for node in sorted {
             let parent = closest(nodes[node].parent, in: kept), place = places[node].translation
             // A joint far away from everything is a mistake.
             let head = simd_reduce_max(simd_abs(place)) < size * 1000 ? place : parent.flatMap { ids[$0] }.flatMap { skeleton.bone(Int($0))?.head } ?? .zero
