@@ -32,7 +32,7 @@ extension Sculptor {
             // Whatever fits into one tile stays in one tile.
             low - simd_min(inset, simd_max(16 - size, .zero).rounded(.down))
         }
-        let spots = zip(corners, flat).map { Spot(point: $0, place: ($1 - start).onBorders) }
+        let spots = zip(corners, flat).map { Spot(point: $0, place: ($1 - start).onBorders) }, surface = Surface(spots)
         let from = spots.map(\.place).reduce(spots[0].place, simd_min) / 16, to = spots.map(\.place).reduce(spots[0].place, simd_max) / 16
         for row in Int(from.y.rounded(.down))..<max(Int(to.y.rounded(.up)), Int(from.y.rounded(.down)) + 1) {
             for column in Int(from.x.rounded(.down))..<max(Int(to.x.rounded(.up)), Int(from.x.rounded(.down)) + 1) {
@@ -41,6 +41,8 @@ extension Sculptor {
                 for (axis, limit, above) in [(0, base.x, true), (0, base.x + 16, false), (1, base.y, true), (1, base.y + 16, false)] {
                     part = Spot.cut(part, axis: axis, at: limit, keepsAbove: above)
                 }
+                // Neighbors reach their common corners along different edges, but have to meet in the same point.
+                for index in part.indices { part[index].point = surface.point(at: part[index].place) }
                 add(part, skin(column, row), base: base)
             }
         }
@@ -196,8 +198,8 @@ extension Sculptor {
 
     private mutating func add(_ part: [Spot], _ skin: Skin, base: SIMD2<Float>) {
         let part = Spot.tidied(part)
-        // Nobody would see the hole that a sliver of a tenth of a pixel leaves.
-        guard part.count > 2, abs(Spot.area(part)) > 0.1 else { return }
+        // Even the smallest sliver would leave a hole that flashes when the view turns.
+        guard part.count > 2, abs(Spot.area(part)) > 1e-7 else { return }
         let origin = SIMD2(Float(skin.column), Float(skin.row)) * 16 - base
         var index = 1
         while index < part.count - 1 {
@@ -205,6 +207,26 @@ extension Sculptor {
             add(picked.map(\.point), picked.map { $0.place + origin })
             index += picked.count - 2
         }
+    }
+}
+
+/// The surface of a piece before it is cut. Four corners are never exactly in one plane, so it consists of triangles.
+private struct Surface {
+    private let spots: [Spot]
+
+    init(_ spots: [Spot]) { self.spots = spots }
+
+    func point(at place: SIMD2<Float>) -> SIMD3<Float> {
+        var best: (inside: Float, point: SIMD3<Float>)?
+        for index in 1..<max(spots.count - 1, 1) {
+            let a = spots[0], b = spots[index], c = spots[index + 1], area = Spot.turn(a.place, b.place, c.place)
+            guard abs(area) > 1e-6 else { continue }
+            let u = Spot.turn(place, b.place, c.place) / area, v = Spot.turn(a.place, place, c.place) / area, w = 1 - u - v
+            // On the edge of two triangles, both have the same answer.
+            guard min(u, v, w) > best?.inside ?? -.infinity else { continue }
+            best = (min(u, v, w), a.point * u + b.point * v + c.point * w)
+        }
+        return best?.point ?? spots[0].point
     }
 }
 
@@ -231,11 +253,11 @@ private struct Spot {
     /// Without corners that lie on top of each other or in the middle of an edge.
     static func tidied(_ spots: [Spot]) -> [Spot] {
         var result: [Spot] = []
-        for spot in spots where result.last.map({ simd_distance($0.place, spot.place) > 0.01 }) ?? true { result.append(spot) }
-        while result.count > 2, simd_distance(result[0].place, result.last!.place) <= 0.01 { result.removeLast() }
+        for spot in spots where result.last.map({ simd_distance($0.place, spot.place) > 2e-4 }) ?? true { result.append(spot) }
+        while result.count > 2, simd_distance(result[0].place, result.last!.place) <= 2e-4 { result.removeLast() }
         return result.indices.filter { index in
             let a = result[(index + result.count - 1) % result.count].place, b = result[index].place, c = result[(index + 1) % result.count].place
-            return abs(turn(a, b, c)) > 0.01
+            return abs(turn(a, b, c)) > 2e-4 * simd_distance(a, c)
         }.map { result[$0] }
     }
 
@@ -246,7 +268,7 @@ private struct Spot {
         }
     }
 
-    private static func turn(_ a: SIMD2<Float>, _ b: SIMD2<Float>, _ c: SIMD2<Float>) -> Float { (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x) }
+    static func turn(_ a: SIMD2<Float>, _ b: SIMD2<Float>, _ c: SIMD2<Float>) -> Float { (b.x - a.x) * (c.y - b.y) - (b.y - a.y) * (c.x - b.x) }
 
     /// Cuts off one corner after the other until nothing points inward anymore.
     static func convexParts(of spots: [Spot]) -> [[Spot]] {

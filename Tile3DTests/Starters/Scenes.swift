@@ -56,10 +56,11 @@ enum Scene {
     static func project(_ scene: String, _ things: [Thing]) -> Project {
         var project = Project.tileSet()
         project.objects = things.map { thing in
-            var object = SceneObject(name: thing.name, layers: thing.parts.map { part in
+            let meshes = thing.parts.map(\.shape.mesh).stitched
+            var object = SceneObject(name: thing.name, layers: zip(thing.parts, meshes).map { part, mesh in
                 var layer = ModelLayer(name: part.name)
                 layer.id = UUID(named: "\(scene) \(thing.name) \(part.name)")
-                layer.mesh = part.shape.mesh
+                layer.mesh = mesh
                 layer.pivot = part.hinge.map { $0 * Sculptor.pixel }
                 layer.parent = part.follows.map { UUID(named: "\(scene) \(thing.name) \($0)") }
                 return layer

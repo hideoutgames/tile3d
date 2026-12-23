@@ -167,7 +167,7 @@ fragment half4 smoothFragment(FullscreenVaryings in [[stage_in]],
             int2 other = clamp(pixel + int2(x, y), int2(0), last);
             uint2 found = occlusionMap.read(uint2(other)).xy;
             int2 turned = abs(int2(found.y >> 8 & 0xFF, found.y & 0xFF) - facing);
-            if (found.y == 0 || ((found.y ^ own.y) & 0x10000) != 0 || max(turned.x, turned.y) > 5) continue;
+            if (found.y == 0 || ((found.y ^ own.y) & 0x10000) != 0 || max(turned.x, turned.y) > 3) continue;
             float above = plane.above(view, other.x + 0.5, other.y + 0.5, as_type<float>(found.x)).x;
             half weight = half(saturate(1.5 - abs(above) * limit));
             sum += half2(half(found.y >> 25) / 127, half(found.y >> 17 & 0xFF) / 255) * weight;

@@ -252,14 +252,17 @@ final class Renderer {
 
     // MARK: Drawing
 
-    /// Draws the canvas and brings it to the screen.
-    @discardableResult
-    func draw(_ frame: SceneFrame, detail: ImageDetail = .full, in view: MTKView) -> MTLCommandBuffer? {
-        guard let commands = queue.makeCommandBuffer() else { return nil }
+    /// Draws the canvas and brings it to the screen. `shown` hears when it has arrived there, and how long the graphics chip took.
+    func draw(_ frame: SceneFrame, detail: ImageDetail = .full, in view: MTKView, shown: (@Sendable (_ time: CFTimeInterval, _ duration: Double) -> Void)? = nil) {
+        guard let commands = queue.makeCommandBuffer() else { return }
         draw(frame, size: view.drawableSize, scale: Float(view.contentScaleFactor), detail: detail, commands: commands) { view.currentDrawable?.texture }
-        if let drawable = view.currentDrawable { commands.present(drawable) }
+        if let drawable = view.currentDrawable {
+            #if !targetEnvironment(simulator)
+            if let shown { drawable.addPresentedHandler { shown($0.presentedTime, commands.gpuEndTime - commands.gpuStartTime) } }
+            #endif
+            commands.present(drawable)
+        }
         commands.commit()
-        return commands
     }
 
     /// Draws everything that the canvas shows. The target is only asked for once everything else is on its way, because a

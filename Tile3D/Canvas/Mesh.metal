@@ -56,6 +56,27 @@ static float3 place(uint id, constant MeshUniforms &mesh, const device Point *po
     return (mesh.transform * position).xyz;
 }
 
+/// How far every tile reaches over its edges, in pixels of the screen.
+///
+/// The chip rounds each corner to 1/256 of a pixel. Where the corner of one tile meets the edge of another one, they would not
+/// quite touch, and whatever is behind them would flash through in single pixels. This is just enough to prevent that. With more,
+/// tiles in one plane would flicker where they lie on top of each other.
+constant float overlap = 1.0 / 400;
+
+/// Moves a corner on the screen so that both edges that meet in it move outward a little.
+static float4 reachingOut(float4 corner, float4 before, float4 after, float2 viewport) {
+    // Corners behind the viewer have no place on the screen.
+    if (min(corner.w, min(before.w, after.w)) <= 1e-4) return corner;
+    float2 at = corner.xy / corner.w, scale = viewport * 0.5, along = (at - before.xy / before.w) * scale, back = (at - after.xy / after.w) * scale;
+    if (length_squared(along) * length_squared(back) <= 0) return corner;
+    along = normalize(along);
+    back = normalize(back);
+    // Very sharp corners would go far, and show up beside whatever covers their tile.
+    float2 way = along + back;
+    way *= min(1 / max(abs(along.x * back.y - along.y * back.x), 1e-3), 2.5 * rsqrt(max(length_squared(way), 1e-6)));
+    return corner + float4(way * overlap / scale * corner.w, 0, 0);
+}
+
 /// Moves toward the middle of a pixel of the sheet, except for a soft edge.
 static float2 sharpened(float2 at, float2 sharpness) {
     float2 seam = floor(at + 0.5);
@@ -127,19 +148,25 @@ vertex MeshVaryings meshVertex(uint id [[vertex_id]],
                                const device Influences *influences [[buffer(4)]],
                                const device Corner *corners [[buffer(5)]]) {
     Corner corner = corners[id];
-    float3 at = place(id, mesh, points, joints, influences), normal;
+    uint first = id & ~3u, number = id & 3, count = corner.tint.a < 4 ? 4 : 3, next = (number + 1) % count, last = (number + count - 1) % count;
+    float3 at, before, after, normal;
     if (mesh.hasJoints != 0) {
         // Every corner may go its own way, so the direction only shows once all of them are in place.
-        uint first = id & ~3u;
-        float3 other[4];
-        for (uint index = 0; index < 4; index++) other[index] = place(first + index, mesh, points, joints, influences);
-        normal = cross(other[2] - other[0], other[3] - other[1]);
+        float3 all[4];
+        for (uint index = 0; index < 4; index++) all[index] = place(first + index, mesh, points, joints, influences);
+        at = all[number];
+        before = all[last];
+        after = all[next];
+        normal = cross(all[2] - all[0], all[3] - all[1]);
     } else {
+        at = place(id, mesh, points, joints, influences);
+        before = place(first + last, mesh, points, joints, influences);
+        after = place(first + next, mesh, points, joints, influences);
         normal = (mesh.transform * float4(unpack_unorm10a2_to_float(points[id].normal).xyz * 2 - 1, 0)).xyz;
     }
 
     MeshVaryings out;
-    out.position = uniforms.viewProjection * float4(at, 1);
+    out.position = reachingOut(uniforms.viewProjection * float4(at, 1), uniforms.viewProjection * float4(before, 1), uniforms.viewProjection * float4(after, 1), uniforms.viewport);
     out.position.z -= mesh.depthBias * uniforms.depthUnit;
     out.seen = seen(uniforms.view, at);
     out.normal = half3(length_squared(normal) > 0 ? normalize(normal) : float3(0, 1, 0));

@@ -265,8 +265,8 @@ final class Editor {
         let aside = mode == .pixel ? 0 : PanelLayout.aside(for: panels, in: canvasFrame.size)
         guard mode != .export, mode != .rig, settledCamera.offset != SIMD2(aside, 0) else { return }
         func move(_ camera: inout OrbitCamera) { (camera.offset, camera.coveredWidth) = (SIMD2(aside, 0), abs(aside)) }
-        // Nothing should move yet when a project has just been opened.
-        if opened.duration(to: .now) < .seconds(1) { move(&camera) } else { withCameraAnimation(move) }
+        // Nothing should move yet when a project has just been opened, unless something moves already.
+        if cameraGoal == nil, opened.duration(to: .now) < .seconds(1) { move(&camera) } else { withCameraAnimation(move) }
     }
 
     /// Shows the point that the camera circles, for as long as it is being moved.

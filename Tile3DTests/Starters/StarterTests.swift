@@ -77,6 +77,16 @@ struct StarterTests {
         if Self.pictures != nil { try draw(project, name) }
     }
 
+    /// Whoever looks at a floating island from below must not see its grass between two pieces of earth.
+    @Test(arguments: [(StarterScene.cottage, ["Earth", "Grass"]), (.tower, ["Earth", "Grass"]), (.island, ["Edge"])])
+    func groundHasNoCracks(_ scene: StarterScene, _ parts: [String]) {
+        let layers = build(scene).allLayers.filter { parts.contains($0.name) }
+        #expect(layers.count >= parts.count)
+        // Things that stand in the ground are open below, and may end right beside one of its edges.
+        let cracks = layers.map(\.mesh).cracks.filter { simd_distance($0.a, $0.b) < 3 * Sculptor.pixel }
+        #expect(cracks.map { "\($0.a * 16) \($0.b * 16)" } == [])
+    }
+
     /// A loop ends where it starts, so that nobody can tell where that is.
     @Test(arguments: StarterScene.allCases) func loopsClose(_ scene: StarterScene) {
         for object in build(scene).objects {

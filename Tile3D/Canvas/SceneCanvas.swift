@@ -79,8 +79,6 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
     private var isPreview: Bool { previewScale != nil }
     private let renderer = Renderer()
     private var pace = CanvasPace()
-    /// Images that the graphics chip still works on.
-    private var images: [(commands: any MTLCommandBuffer, kind: CanvasPace.Kind)] = []
     private var restTimer: Task<Void, Never>?
     /// Called with the time at which an image has reached the screen. Only set while the speed is measured.
     static var onPresented: (@Sendable (CFTimeInterval) -> Void)?
@@ -139,22 +137,19 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in self?.setNeedsDisplay() }
         }
-        while let image = images.first, [.completed, .error].contains(image.commands.status) {
-            if image.commands.status == .completed {
-                pace.add(image.commands.gpuEndTime - image.commands.gpuStartTime, of: image.kind, between: 1 / Double(window?.screen.maximumFramesPerSecond ?? 60))
-            }
-            images.removeFirst()
+        let start = CACurrentMediaTime(), isHeld = !touches.active.isEmpty
+        let kind = pace.next(frame.camera, at: start, isHeld: isHeld), detail = pace.detail(for: kind), onPresented = Self.onPresented
+        renderer?.draw(frame, detail: detail, in: self) { [weak self] time, duration in
+            onPresented?(time)
+            // Images that never made it to the screen have no time.
+            guard kind != .still, time > start else { return }
+            Task { @MainActor [weak self] in self?.pace.add(delay: time - start, duration: duration, of: kind) }
         }
-        #if !targetEnvironment(simulator)
-        if let onPresented = Self.onPresented { currentDrawable?.addPresentedHandler { onPresented($0.presentedTime) } }
-        #endif
-        let kind = pace.next(frame.camera, at: CACurrentMediaTime()), detail = pace.detail(for: kind)
-        if let commands = renderer?.draw(frame, detail: detail, in: self) { images.append((commands, kind)) }
 
         restTimer?.cancel()
         guard detail != .full else { return }
         restTimer = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(CanvasPace.rest + 0.01))
+            try? await Task.sleep(for: .seconds(CanvasPace.pause(isHeld: isHeld) + 0.01))
             if !Task.isCancelled { self?.setNeedsDisplay() }
         }
     }

@@ -384,24 +384,31 @@ struct CanvasSpeedTests {
         }
     }
 
-    @Test func slowImagesGetLessDetail() {
+    /// The chip takes its time on purpose when there is little to do. Only images that come late are a reason to leave something out.
+    @Test func lateImagesGetLessDetail() {
         var pace = CanvasPace(), camera = OrbitCamera(), time = 0.0
-        func draw(_ duration: Double, moves: Bool = true, pause: Double = 1 / 60.0) -> ImageDetail {
+        func draw(late: Bool = false, duration: Double = 0.012, moves: Bool = true, pause: Double = 1 / 60.0, isHeld: Bool = false) -> ImageDetail {
             time += pause
             if moves { camera.yaw += 0.01 }
-            let kind = pace.next(camera, at: time), detail = pace.detail(for: kind)
-            pace.add(duration, of: kind, between: 1 / 60.0)
+            let kind = pace.next(camera, at: time, isHeld: isHeld), detail = pace.detail(for: kind)
+            pace.add(delay: late ? 0.06 : 0.03, duration: duration, of: kind)
             return detail
         }
-        #expect(draw(0.02) == .full)
-        for _ in 0..<Pace.count { #expect(draw(0.014).pixels == 1) }
-        #expect(draw(0.014).pixels == 0.75)
+        #expect(draw() == .full)
+        for _ in 0..<Pace.count * 4 { #expect(draw(duration: 0.015).pixels == 1) }
+        // When the chip had nothing to do, something else was late, and fewer pixels would not help.
+        for _ in 0..<Pace.count * 4 { #expect(draw(late: true, duration: 0.002).pixels == 1) }
+        for _ in 0..<Pace.count { #expect(draw(late: true).pixels == 1) }
+        #expect(draw(late: true).pixels == 0.75)
         // An image after a short rest has everything, and so does one in which only the model changes.
-        #expect(draw(0.01, pause: 0.12) == .full)
-        #expect(draw(0.003, moves: false).pixels == 1)
-        for _ in 0..<Pace.count * 3 { #expect(draw(0.005).pixels == 0.75) }
-        for _ in 0..<Pace.count { _ = draw(0.001) }
-        #expect(draw(0.001).pixels == 1)
+        #expect(draw(pause: 0.12) == .full)
+        #expect(draw(moves: false).pixels == 1)
+        // A finger that stops for a moment does not make the image jump to and fro.
+        #expect(draw().pixels == 0.75 && draw(pause: 0.3, isHeld: true).pixels == 0.75 && draw(pause: 0.5, isHeld: true) == .full)
+        // Later on it tries again, but not all the time.
+        for _ in 0..<Pace.count * 10 { #expect(draw().pixels == 0.75) }
+        for _ in 0..<Pace.count * 8 { _ = draw() }
+        #expect(draw().pixels == 1)
     }
 }
 

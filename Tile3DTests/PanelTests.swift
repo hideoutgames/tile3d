@@ -117,6 +117,25 @@ struct PanelTests {
     }
 }
 
+/// The camera, which keeps the model out from under the panels.
+@MainActor
+struct CoveredModelTests {
+    /// Somebody may switch to another mode right after opening a project, while the camera is still on its way.
+    @Test func theModelMovesBackAtAnyTime() async throws {
+        let editor = Editor(document: ProjectDocument(project: .starter()))
+        let first = CGRect(x: 890, y: 94, width: 272, height: 360), second = CGRect(x: 606, y: 94, width: 272, height: 460)
+        editor.canvasFrame = CGRect(x: 0, y: 0, width: 1180, height: 820)
+        editor.panels = [first, second]
+        // There is nothing to watch yet, so it starts where it belongs.
+        #expect(editor.camera.offset.x < -0.2 && editor.camera == editor.settledCamera)
+        editor.withCameraAnimation { $0.coveredHeight = 0.2 }
+        editor.panels = [first]
+        #expect(editor.settledCamera.offset.x == 0 && editor.settledCamera.coveredWidth == 0)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(editor.camera.offset.x == 0 && editor.camera.coveredHeight == 0.2)
+    }
+}
+
 /// The panels on screen, next to a stand in for the panel of the mode.
 @MainActor
 @Suite(.serialized)

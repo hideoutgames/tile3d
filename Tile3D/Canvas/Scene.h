@@ -83,18 +83,15 @@ static inline float spread(uint2 pixel) {
 // MARK: Surfaces
 
 /// Folds a direction into two numbers from 0 to 1.
-static inline float2 folded(float3 direction) {
-    float2 flat = direction.xy / (abs(direction.x) + abs(direction.y) + abs(direction.z));
-    if (direction.z < 0) flat = (1 - abs(flat.yx)) * select(float2(-1), float2(1), flat >= 0);
-    return flat * 0.5 + 0.5;
-}
+///
+/// Directions that are close to each other always get numbers that are close to each other, except for those that point straight away
+/// from the viewer, which nobody ever sees. A seam anywhere else would make shadows flicker, because rounding decides on its side.
+static inline float2 folded(float3 direction) { return direction.xy * rsqrt(max(8 + 8 * direction.z, 1e-6)) + 0.5; }
 
 static inline float3 unfolded(float2 flat) {
-    flat = flat * 2 - 1;
-    float3 direction = float3(flat, 1 - abs(flat.x) - abs(flat.y));
-    float low = saturate(-direction.z);
-    direction.xy += select(float2(low), float2(-low), flat >= 0);
-    return normalize(direction);
+    flat = flat * 4 - 2;
+    float squared = dot(flat, flat);
+    return float3(flat * sqrt(max(1 - squared / 4, 0.0)), 1 - squared / 2);
 }
 
 /// What a pixel of the surface maps shows. The distance comes first, because many places need nothing else.
@@ -147,7 +144,7 @@ static inline half2 readOcclusion(float2 pixel, float3 seen, float3 across, floa
     float3 normal = facing(view, seen, across, down);
     float2 flat = folded(normal) * 32767;
     float4 turned = max(abs(float4(facings >> 15 & 0x7FFF) - flat.x), abs(float4(facings & 0x7FFF) - flat.y));
-    bool4 same = turned < 1000 && facings != 0 && ((facings & 0x40000000) != 0) == onGround;
+    bool4 same = turned < 500 && facings != 0 && ((facings & 0x40000000) != 0) == onGround;
     float4 away = abs(Plane(view, seen, normal).above(view, x, y, distanceMap.gather(exact, middle)));
     float4 weights = 1e-3 + select(float4(0), share, same) * saturate(1.5 - away / (0.004 + unitsPerPixel(view, -seen.z) * 0.75));
     half4 parts = half4(weights / dot(weights, 1));

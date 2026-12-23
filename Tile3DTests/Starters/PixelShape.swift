@@ -14,12 +14,9 @@ struct PixelShape {
             let a = points[first] - points[0], b = points[second] - points[0], c = uv[first] - uv[0], d = uv[second] - uv[0]
             return (a: a, b: b, c: c, d: d, area: c.x * d.y - c.y * d.x)
         }
-        // Two corners that almost meet leave a half that says nothing about the picture.
+        // A sliver only fills a gap, and two corners that almost meet leave a half that says nothing about the picture.
         let largest = halves.map { abs($0.area) }.max()!
-        guard largest > 1e-3 else {
-            error = .infinity
-            return
-        }
+        guard largest > 0.2 else { return }
         for (a, b, c, d, area) in halves where abs(area) > largest * 0.05 {
             // Where one pixel to the right and one pixel down lead on the surface.
             let right: SIMD3<Float> = (a * d.y - b * c.y) / area
