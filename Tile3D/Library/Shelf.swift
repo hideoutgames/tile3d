@@ -25,7 +25,11 @@ nonisolated struct PackedProject: Sendable {
     let name: String
     let file: URL
 
-    init(name: String, file: URL) { (self.name, self.file) = (name, file) }
+    /// Takes a project that came from somewhere else. It is new here, whatever its age.
+    init(name: String, file: URL) {
+        (self.name, self.file) = (name, file)
+        ProjectStore.setModificationDate(.now, of: file)
+    }
 
     /// The project counts as changed at that time, which decides about its place in the list.
     @MainActor init(_ project: Project, name: String, date: Date = .now) async throws {

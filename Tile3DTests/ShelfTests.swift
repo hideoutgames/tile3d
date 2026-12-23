@@ -46,6 +46,17 @@ struct ShelfTests {
         #expect(try ProjectPackage.read(FileWrapper(url: project.url)).objects.map(\.name) == ["Cat"])
     }
 
+    /// Whatever its age is, people look for it at the beginning.
+    @Test func projectsFromElsewhereComeFirst() async throws {
+        let old = TemporaryFolder(), file = old.url.appending(path: "Old.tile3d", directoryHint: .isDirectory), projects = ProjectStore(folder: folder)
+        try ProjectPackage.write(SamplePiece.crate.project).write(to: file, originalContentsURL: nil)
+        ProjectStore.setModificationDate(.now.addingTimeInterval(-1e6), of: file)
+        try await projects.save(SamplePiece.crate.project, name: "New")
+        try projects.add([PackedProject(name: "Old", file: file)])
+        await projects.reload()
+        #expect(projects.items.map(\.name) == ["Old", "New"])
+    }
+
     /// Somebody may import a kit with hundreds of models.
     @Test func hundredsOfObjects() async throws {
         var shelf = ProjectStore(folder: folder, pictureSize: 64)

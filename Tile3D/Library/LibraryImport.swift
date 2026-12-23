@@ -72,6 +72,11 @@ final class LibraryImport {
         }
     }
 
+    /// Imports what somebody has chosen.
+    func add(_ choice: Result<[URL], any Error>) {
+        do { add(try choice.get()) } catch { report(String(localized: "The files can’t be opened."), error) }
+    }
+
     /// What is in the library already stays there.
     func stop() {
         guard isRunning else { return }

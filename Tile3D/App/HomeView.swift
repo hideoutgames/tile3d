@@ -71,7 +71,7 @@ struct HomeView: View {
             }
         }
         .fileImporter(isPresented: $isOpeningFile, allowedContentTypes: [.image] + ModelDrop.types.filter { $0 != .folder }) { result in
-            if let url = try? result.get() { receive(url) }
+            do { receive(try result.get()) } catch { failure = "The file can’t be opened." }
         }
     }
 
@@ -99,9 +99,7 @@ struct HomeView: View {
         } starters: { _, _ in
         }
         .dropsModels(isTargeted: $isTargeted) { files, folder in importer.add(files, in: folder) }
-        .fileImporter(isPresented: $isImporting, allowedContentTypes: ModelDrop.choices, allowsMultipleSelection: true) { result in
-            if let files = try? result.get() { importer.add(files) }
-        }
+        .fileImporter(isPresented: $isImporting, allowedContentTypes: ModelDrop.choices, allowsMultipleSelection: true, onCompletion: importer.add)
     }
 
     /// Starts a project with a copy of an object, and goes to where it is from now on.

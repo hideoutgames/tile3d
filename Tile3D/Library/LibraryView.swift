@@ -57,9 +57,7 @@ struct LibraryView: View {
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .overlay { pulledPicture }
         .task { await shelf.reload() }
-        .fileImporter(isPresented: $isImporting, allowedContentTypes: ModelDrop.choices, allowsMultipleSelection: true) { result in
-            if let files = try? result.get() { importer.add(files) }
-        }
+        .fileImporter(isPresented: $isImporting, allowedContentTypes: ModelDrop.choices, allowsMultipleSelection: true, onCompletion: importer.add)
         .alert("The object can’t be opened.", isPresented: $failed) {}
     }
 
