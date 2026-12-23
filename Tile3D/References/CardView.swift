@@ -104,6 +104,16 @@ final class CardCanvasView: UIView {
         setNeedsLayout()
     }
 
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        guard window != nil else { return }
+        let fade = CABasicAnimation(keyPath: "opacity"), growth = CABasicAnimation(keyPath: "transform.scale"), both = CAAnimationGroup()
+        (fade.fromValue, growth.fromValue) = (0, UIAccessibility.isReduceMotionEnabled ? 1 : 0.9)
+        both.animations = [fade, growth]
+        (both.duration, both.timingFunction) = (0.25, CAMediaTimingFunction(name: .easeOut))
+        layer.add(both, forKey: "arrive")
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
         withoutAnimation {

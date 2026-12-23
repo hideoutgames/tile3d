@@ -23,7 +23,8 @@ struct ReferenceCards: View {
                             .frame(width: place.width + 2 * CardCanvasView.margin, height: place.height + 2 * CardCanvasView.margin)
                             .position(x: place.midX, y: place.midY)
                             .zIndex(references.held?.id == card.id ? 1 : 0)
-                            .transition(.scale(scale: 0.9).combined(with: .opacity))
+                            // It is there at once and fades in by itself, because views that fade in like this take no touches yet.
+                            .transition(.asymmetric(insertion: .identity, removal: .scale(scale: 0.9).combined(with: .opacity)))
                     }
                 }
             }
