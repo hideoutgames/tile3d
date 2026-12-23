@@ -168,7 +168,7 @@ final class AnimationController: CanvasController {
     /// Adds ready made motion as a clip like any other, and plays it.
     func add(_ motion: Motion) {
         let project = editor.project, name = freeName(String(localized: motion.title))
-        guard let clip = motion.clip(named: name, skeleton: project.skeleton, meshes: project.layers.map(\.mesh)) else { return }
+        guard let clip = motion.clip(named: name, skeleton: project.skeleton, meshes: project.activeObject.pictureLayers.map(\.mesh)) else { return }
         select(nil)
         add(clip)
         play()

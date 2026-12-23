@@ -111,7 +111,6 @@ struct ReferencePickers: ViewModifier {
             .fullScreenCover(isPresented: isAsking(.camera)) {
                 CameraPicker { image in references.add([{ image.jpegData(compressionQuality: 0.95) }], replacing: references.replaced) }.ignoresSafeArea()
             }
-            .alert("The image can’t be opened.", isPresented: $references.failed) {}
             .alert("Remove Picture?", isPresented: isAsking(.removal)) {
                 Button("Cancel", role: .cancel) {}
                 Button("Remove", role: .destructive) { references.removeSelected() }

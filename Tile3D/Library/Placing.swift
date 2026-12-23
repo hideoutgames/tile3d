@@ -25,7 +25,7 @@ extension Editor {
             try Shelf.objects.save(piece, name: name.replacing(/\s\d+$/, with: ""))
             notice = Notice(text: "Saved", symbol: "checkmark")
         } catch {
-            notice = Notice(text: "Could Not Save", symbol: "exclamationmark.triangle")
+            problem = Problem(title: "The object can’t be saved.", error)
         }
     }
 }
@@ -36,6 +36,7 @@ nonisolated extension Project {
         guard let index = objectIndex(id), !objects[index].isEmpty else { return nil }
         var piece = self
         piece.objects[index].isVisible = true
+        piece.objects[index].unlink()
         piece.objects[index].settleOrigin()
         piece = piece.isolating(id)
         let used = piece.usedSheets
@@ -100,7 +101,7 @@ extension Editor {
             if let unused { project.removeObject(unused) }
         }
         mode = .model
-        activeLayerID = project.layers.last?.id
+        activeLayerID = project.topLayer?.id
         modeling.select(objects: placed)
         if let bounds = project.bounds, !isInView(bounds) { focus() }
     }
@@ -244,12 +245,12 @@ nonisolated extension Project {
     }
 
     /// Whether this is a new project in which nothing has happened yet.
-    fileprivate var isUntouched: Bool { objects.count == 1 && isSceneEmpty && objects[0].name == String(localized: "Object 1") }
+    var isUntouched: Bool { objects.count == 1 && isSceneEmpty && !hasCollisions && objects[0].name == String(localized: "Object 1") }
 
     /// The objects of another project with ids of their own, sheets of this project and pixels of the same size. They still have to be added.
     mutating func adoptObjects(of other: Project) -> [SceneObject] {
         let sheets = adopt(other.sheets), scale = Float(other.pixelsPerUnit) / Float(pixelsPerUnit)
-        return other.objects.map { object in
+        return separatingLinks(of: other.objects).map { object in
             var copy = object.copied(named: object.name)
             copy.sinceCopy = nil
             for layer in copy.layers.indices { copy.layers[layer].mesh.updateFaces { $1.sheet = sheets[$1.sheet] ?? $1.sheet } }

@@ -5,6 +5,8 @@ struct EditorView: View {
     let editor: Editor
     /// The file, for sharing.
     let share: URL
+    /// Tells why the project is not saved. Nil when it is.
+    let warn: (() -> Void)?
     let close: () -> Void
     @State private var width: CGFloat = 1200
     @State private var modePanel: CGRect?
@@ -14,8 +16,8 @@ struct EditorView: View {
     @State private var showsOptions = false
     @Environment(\.preferredPencilDoubleTapAction) private var pencilTap
 
-    init(editor: Editor, share: URL, close: @escaping () -> Void) {
-        (self.editor, self.share, self.close) = (editor, share, close)
+    init(editor: Editor, share: URL, warn: (() -> Void)? = nil, close: @escaping () -> Void) {
+        (self.editor, self.share, self.warn, self.close) = (editor, share, warn, close)
     }
 
     /// Without room for everything in one row, the modes get a row of their own.
@@ -81,6 +83,9 @@ struct EditorView: View {
             Button("Cancel", role: .cancel) {}
             Button("Save") { saveTemplate() }
         }
+        .alert(
+            Text(editor.problem?.title ?? ""), isPresented: Binding { editor.problem != nil } set: { if !$0 { editor.problem = nil } }, presenting: editor.problem
+        ) { _ in } message: { Text($0.message) }
         .pencilPalette(editor: editor)
         .focusedSceneValue(\.editor, editor)
         .onPencilDoubleTap { _ in
@@ -96,7 +101,7 @@ struct EditorView: View {
             try Shelf.templates.save(editor.project, name: templateName)
             editor.notice = Editor.Notice(text: "Saved", symbol: "checkmark")
         } catch {
-            editor.notice = Editor.Notice(text: "Could Not Save", symbol: "exclamationmark.triangle")
+            editor.problem = Editor.Problem(title: "The template can’t be saved.", error)
         }
     }
 
@@ -133,6 +138,10 @@ struct EditorView: View {
             if editor.mode == .rig || editor.mode == .animate, editor.project.hasRig {
                 Toggle("Bones", systemImage: "point.3.connected.trianglepath.dotted", isOn: $settings.showsBones)
             }
+            if editor.mode == .model || editor.mode == .rig || editor.mode == .animate, editor.project.hasCollisions {
+                Toggle("Collisions", systemImage: "cube.transparent", isOn: $settings.showsCollisions)
+                    .onChange(of: settings.showsCollisions) { if !settings.showsCollisions { editor.leaveCollision() } }
+            }
             if editor.references.isAllowed { ReferenceSwitch(references: editor.references) }
             Toggle("View", systemImage: "slider.horizontal.3", isOn: $showsOptions)
                 .popover(isPresented: $showsOptions) { ViewOptions(editor: editor) { setToolsHidden(true) } }
@@ -150,6 +159,11 @@ struct EditorView: View {
         } else {
             ToolbarItem(placement: .topBarLeading) {
                 Button("Projects", systemImage: "chevron.backward", action: close)
+            }
+            if let warn {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button("Not Saved", systemImage: "exclamationmark.triangle.fill", action: warn).tint(.orange)
+                }
             }
             tools
         }

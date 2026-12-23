@@ -83,7 +83,7 @@ nonisolated struct Keyframe: Codable, Sendable, Equatable {
     var easing: Easing = .smooth
 }
 
-nonisolated struct Track: Codable, Sendable {
+nonisolated struct Track: Codable, Sendable, Equatable {
     var target: TrackTarget
     /// Sorted by frame, at most one key per frame.
     private(set) var keys: [Keyframe] = []
@@ -198,7 +198,7 @@ nonisolated extension simd_quatf {
     }
 }
 
-nonisolated struct Clip: Codable, Identifiable, Sendable {
+nonisolated struct Clip: Codable, Identifiable, Sendable, Equatable {
     var id = UUID()
     var name: String
     var frameCount = 24

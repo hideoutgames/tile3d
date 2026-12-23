@@ -98,7 +98,7 @@ struct ReferenceTests {
         #expect(await Reference.make(from: Data("Not a picture".utf8)) == nil)
         let editor = editor()
         editor.references.add([{ Data([1, 2, 3]) }, { nil }])
-        while !editor.references.failed { try await Task.sleep(for: .milliseconds(2)) }
+        while editor.problem == nil { try await Task.sleep(for: .milliseconds(2)) }
         #expect(editor.references.all.isEmpty)
     }
 
@@ -118,13 +118,50 @@ struct ReferenceTests {
         var reference = Reference(width: 40, height: 24, picture: Self.quarters(40, 24).pngData)
         (reference.place, reference.size, reference.opacity) = (SIMD2(1, 0.25), 0.5, 0.6)
         reference.stand = PictureStand(right: -.right, up: .up, foot: SIMD3(1, 0, -2), size: SIMD2(4, 2))
-        let wrapper = try ProjectPackage.write(Look.cube(), references: [reference]), saved = try #require(ProjectPackage.references(in: wrapper).first)
+        let url = URL.temporaryDirectory.appending(path: "\(UUID()).tile3d", directoryHint: .isDirectory)
+        _ = try ProjectPackage.write(SavedProject(project: Look.cube(), references: [reference]), to: url)
+        let saved = try #require(ProjectPackage.open(url).saved.references.first)
         #expect(saved == reference && saved.picture == reference.picture)
         for change in [{ $0.place.x = 0 }, { $0.size = 1 }, { $0.opacity = 1 }, { $0.stand = nil }, { $0.stand?.foot.y = 1 }] as [(inout Reference) -> Void] {
             var other = reference
             change(&other)
             #expect(other != reference)
         }
+    }
+
+    /// Nothing about a picture is a step for undo, so nobody else notes that there is something to save.
+    @Test func picturesStayWhereTheyWerePut() async throws {
+        let folder = URL.temporaryDirectory.appending(path: "ReferenceTests-\(UUID())", directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        let store = ProjectStore(folder: folder, defaults: try #require(UserDefaults(suiteName: folder.lastPathComponent))), item = try store.create(Look.cube(), name: "Pictures")
+        func open() async -> ProjectSession {
+            let file = ProjectFile(item.url)
+            #expect(await file.openProject())
+            let session = ProjectSession(file: file, item: item, store: store)
+            session.editor.references.layout = layout
+            return session
+        }
+        var session = await open()
+        let card = try await add(Self.quarters(40, 24), to: session.editor), second = try await add(Self.quarters(30, 30), to: session.editor)
+        #expect(await session.file.closeProject())
+
+        // Only the places change this time.
+        session = await open()
+        var references = session.editor.references!
+        #expect(references.all.map(\.id) == [card.id, second.id] && !session.file.hasUnsavedChanges)
+        references.hold(card.id, at: CGRect(x: 700, y: 400, width: 300, height: 180))
+        references.letGo()
+        references.placeInScene(second.id)
+        references.isHidden = true
+        let place = references.frame(of: try #require(references[card.id])), stand = try #require(references[second.id]?.stand)
+        #expect(await session.file.closeProject())
+
+        session = await open()
+        references = session.editor.references!
+        #expect(isSame(references.frame(of: try #require(references[card.id])), place) && isSame(place, CGRect(x: 700, y: 400, width: 300, height: 180)))
+        #expect(references[second.id]?.stand == stand && references.isHidden && references.all.map(\.id) == [second.id, card.id])
+        #expect(await ReferencePicture.open(try #require(references[card.id]).picture)?.width == 40)
+        #expect(await session.file.closeProject())
     }
 
     /// References are neither a part of the model nor of any picture of it.
@@ -524,8 +561,8 @@ struct ReferenceTests {
         await measure("unpacking the saved one of \(reference.picture.count / 1000) KB") { _ = await ReferencePicture.open(reference.picture) }
         for count in [0, 10] {
             let references = (0..<count).map { _ in Reference(width: reference.width, height: reference.height, picture: reference.picture) }
-            let url = URL.temporaryDirectory.appending(path: "Speed \(UUID()).tile3d")
-            try ProjectPackage.write(project, references: references).write(to: url, originalContentsURL: nil)
+            let url = URL.temporaryDirectory.appending(path: "\(UUID()).tile3d", directoryHint: .isDirectory)
+            _ = try ProjectPackage.write(SavedProject(project: project, references: references), to: url)
             try await measure("opening a project with \(count) pictures") {
                 let file = ProjectFile(url)
                 #expect(await file.openProject())

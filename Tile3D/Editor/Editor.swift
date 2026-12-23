@@ -22,7 +22,8 @@ enum EditorMode: String, CaseIterable, Identifiable {
 @Observable
 final class Editor {
     let document: ProjectDocument
-    @ObservationIgnored var undoManager: UndoManager?
+    /// Hears about everything that has to be saved.
+    @ObservationIgnored var changed: (() -> Void)?
 
     var mode = EditorMode.model {
         willSet {
@@ -66,10 +67,12 @@ final class Editor {
     private(set) var export: ExportController!
     private(set) var references: ReferenceController!
     @ObservationIgnored private var openChange: Project?
+    /// The project before the first change of this moment. A tap may change several things, and all of them are one step.
+    @ObservationIgnored private var momentStart: Project?
 
     init(document: ProjectDocument) {
         self.document = document
-        activeLayerID = document.project.layers.last?.id
+        activeLayerID = document.project.topLayer?.id
         activeSheetID = document.project.mostUsedSheet
         mirror = ModelMirror(editor: self)
         modeling = ModelingController(editor: self)
@@ -78,6 +81,7 @@ final class Editor {
         animation = AnimationController(editor: self)
         export = ExportController(editor: self)
         references = ReferenceController(editor: self)
+        refreshUndoState()
         frameModel()
     }
 
@@ -85,7 +89,7 @@ final class Editor {
 
     // MARK: Active layer and sheet
 
-    var activeLayer: ModelLayer? { project.layerIndex(activeLayerID).map { project.layers[$0] } ?? project.layers.last }
+    var activeLayer: ModelLayer? { project.layerIndex(activeLayerID).map { project.layers[$0] } ?? project.topLayer }
     var activeSheet: Sheet? { project.sheetIndex(activeSheetID).map { project.sheets[$0] } ?? project.sheets.first }
 
     // MARK: Changes
@@ -95,6 +99,7 @@ final class Editor {
         let before = document.project
         var next = before
         body(&next)
+        next.followLinks(since: before)
         document.project = next
         if openChange == nil { registerUndo(before) }
     }
@@ -121,23 +126,48 @@ final class Editor {
     /// Counts up with every step, also when one is taken back.
     private(set) var changeCount = 0
 
+    /// The history that belongs to the project as it is right now, even in the middle of a drag.
+    var currentHistory: ProjectHistory {
+        guard let openChange else { return document.history }
+        var history = document.history
+        history.add(ProjectMemory(openChange, comparedTo: document.project))
+        return history
+    }
+
     /// Takes the last step back without a word, to make it again in another way.
     func takeBackLastChange() {
         guard openChange == nil else { return }
-        undoManager?.undo()
-        refreshUndoState()
+        travel { $0.stepBack(from: $1) }
     }
 
     private func registerUndo(_ before: Project) {
         changeCount += 1
-        let memory = ProjectMemory(before, comparedTo: document.project)
-        undoManager?.registerUndo(withTarget: self) { editor in
-            let current = editor.document.project
-            editor.document.project = memory.restored(from: current)
-            editor.registerUndo(current)
-            editor.validate()
+        if momentStart != nil {
+            document.history.removeLast()
+        } else {
+            momentStart = before
+            Task { endMoment() }
         }
+        document.history.add(ProjectMemory(momentStart ?? before, comparedTo: document.project))
         refreshUndoState()
+        changed?()
+    }
+
+    /// Whatever changes from now on is another step.
+    func endMoment() { momentStart = nil }
+
+    /// Goes to another state of the project. Returns whether there was one.
+    @discardableResult
+    private func travel(_ step: (inout ProjectHistory, Project) -> Project?) -> Bool {
+        endMoment()
+        let project = step(&document.history, document.project)
+        refreshUndoState()
+        guard let project else { return false }
+        document.project = project
+        changeCount += 1
+        validate()
+        changed?()
+        return true
     }
 
     /// A short message that shows up over the canvas and goes away by itself.
@@ -148,6 +178,19 @@ final class Editor {
     }
 
     var notice: Notice?
+
+    /// Something that did not work out. It stays until people have read it, because they count on it.
+    struct Problem: Identifiable {
+        let id = UUID()
+        var title: LocalizedStringResource
+        var message: String
+
+        init(title: LocalizedStringResource, _ error: any Error) {
+            (self.title, message) = (title, error.localizedDescription)
+        }
+    }
+
+    var problem: Problem?
     /// How many fingers are on the canvas right now.
     @ObservationIgnored var canvasFingers = 0
     /// Where the canvas was touched last.
@@ -156,30 +199,35 @@ final class Editor {
     private(set) var canUndo = false
     private(set) var canRedo = false
 
-    private func refreshUndoState() {
-        Task {
-            canUndo = undoManager?.canUndo ?? false
-            canRedo = undoManager?.canRedo ?? false
-        }
+    func refreshUndoState() {
+        let history = document.history
+        if canUndo == history.past.isEmpty { canUndo.toggle() }
+        if canRedo == history.future.isEmpty { canRedo.toggle() }
     }
 
     func undo() {
-        guard openChange == nil, let undoManager, undoManager.canUndo else { return }
-        undoManager.undo()
+        guard openChange == nil, travel({ $0.stepBack(from: $1) }) else { return }
         notice = Notice(text: "Undo", symbol: "arrow.uturn.backward")
-        refreshUndoState()
     }
 
     func redo() {
-        guard openChange == nil, let undoManager, undoManager.canRedo else { return }
-        undoManager.redo()
+        guard openChange == nil, travel({ $0.stepForward(from: $1) }) else { return }
         notice = Notice(text: "Redo", symbol: "arrow.uturn.forward")
+    }
+
+    /// Another device or app has changed the file, and the project came in anew.
+    func projectWasReplaced() {
+        openChange = nil
+        endMoment()
+        canvasController?.cancelStroke()
+        validate()
         refreshUndoState()
+        notice = Notice(text: "Updated from Another Device", symbol: "arrow.trianglehead.2.clockwise")
     }
 
     /// Drops references to things that no longer exist.
     func validate() {
-        if project.layerIndex(activeLayerID) == nil { activeLayerID = project.layers.last?.id }
+        if project.layerIndex(activeLayerID) == nil { activeLayerID = project.topLayer?.id }
         if project.sheetIndex(activeSheetID) == nil { activeSheetID = project.sheets.first?.id }
         modeling.validate()
         pixels.validate()
@@ -205,6 +253,9 @@ final class Editor {
         case .rig, .animate, .export: break
         }
     }
+
+    /// What collisions look like, by layer.
+    @ObservationIgnored var collisionPictures: [UUID: CollisionPicture] = [:]
 
     @ObservationIgnored private var modelToolBeforeEraser = ModelTool.tile
 
@@ -243,6 +294,7 @@ final class Editor {
             frame.overlay = SceneOverlay()
             frame.edgeOpacity = 0
         }
+        if !isPreview, !hidesTools { addCollisions(to: &frame) }
         if !isPreview { references.show(in: &frame, size: size) }
         placing?.add(to: &frame)
         if movesOrbitPoint, !isPreview { addOrbitPoint(to: &frame, size: size) }
@@ -374,6 +426,8 @@ final class CanvasSettings {
     /// Grids that stand on the floor, in addition to the floor itself.
     /// In Rig and Animate. Without them nothing covers the model, and parts are chosen by a tap on the model itself.
     var showsBones = CanvasSettings.stored("canvas.bones", true) { didSet { store("canvas.bones", showsBones) } }
+    /// Shapes that only matter in a game. Pictures never show them.
+    var showsCollisions = CanvasSettings.stored("canvas.collisions", true) { didSet { store("canvas.collisions", showsCollisions) } }
     var showsVerticalGrid = CanvasSettings.stored("canvas.verticalGrid", false) { didSet { store("canvas.verticalGrid", showsVerticalGrid) } }
     var showsJoystick = CanvasSettings.stored("canvas.joystick", false) { didSet { store("canvas.joystick", showsJoystick) } }
     /// One finger draws like the Pencil does, and two fingers turn the view.

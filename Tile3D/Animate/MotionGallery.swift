@@ -114,7 +114,7 @@ private final class MotionPreviews {
         pictures = [:]
         guard editor.project.hasRig else { return }
         while editor.rigging.isWeighting { try? await Task.sleep(for: .milliseconds(30)) }
-        let project = editor.project.solo, meshes = project.layers.map(\.mesh)
+        let project = editor.project.solo, meshes = project.activeObject.pictureLayers.map(\.mesh)
         guard let bounds = project.bounds else { return }
         let size = CGSize(width: MotionCard.size.width * 2, height: MotionCard.size.height * 2)
         let front = project.skeleton.facing.forward, turn = atan2(front.x, front.z)

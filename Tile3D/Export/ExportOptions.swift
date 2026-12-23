@@ -10,6 +10,8 @@ nonisolated struct ExportOptions: Sendable {
     var isDoubleSided = false
     /// FBX has no such setting, so only glTF files carry it.
     var isUnlit = false
+    /// How shapes that things bump into are called. Without a way to call them, they are left out.
+    var collisions: CollisionNaming?
 }
 
 nonisolated enum ExportError: LocalizedError {

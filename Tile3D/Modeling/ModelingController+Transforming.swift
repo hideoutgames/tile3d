@@ -7,7 +7,7 @@ extension ModelingController {
 
     /// The handles of selected parts, or nil when there is nothing to take hold of.
     var gizmo: TransformGizmo? {
-        guard tool == .select, elementKind != .object, !selection.isEmpty, let layer = editor.activeLayer, layer.isEditable else { return nil }
+        guard tool == .select, !takesWhole, !selection.isEmpty, let layer = editor.activeLayer, layer.isEditable else { return nil }
         let revision = layer.mesh.revision, isCopy = repeatableMove != nil
         if let known = cache.gizmo, known.version == selectionVersion, known.revision == revision, known.isCopy == isCopy { return known.gizmo }
         var gizmo: TransformGizmo?

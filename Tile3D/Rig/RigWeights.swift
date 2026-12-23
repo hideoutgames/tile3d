@@ -249,6 +249,7 @@ extension Editor {
     func amend(_ body: (inout Project) -> Void) {
         var next = document.project
         body(&next)
+        next.followLinks(since: document.project)
         document.project = next
     }
 }

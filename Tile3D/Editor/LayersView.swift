@@ -17,7 +17,7 @@ struct LayersView: View {
     var body: some View {
         VStack(spacing: 0) {
             OutlineHeader(editor: editor, canPaste: list.canPaste)
-            OutlineList(editor: editor, list: list, rows: editor.project.outline(folded: list.folded(in: editor.project)), active: editor.markedRow)
+            OutlineList(editor: editor, list: list, rows: editor.project.outline(folded: list.folded(in: editor.project), openLinks: list.openLinks), active: editor.markedRow)
                 .mask {
                     // Rows fade out where there is more to scroll to.
                     VStack(spacing: 0) {
@@ -45,6 +45,8 @@ private final class OutlineState {
     /// Objects whose layers somebody wants to see.
     private var unfoldedObjects: Set<UUID> = []
     private var foldedLayers: Set<UUID> = []
+    /// Linked copies that each have a row of their own.
+    var openLinks: Set<UUID> = []
     /// The object that only shows its layers because it is in hand. The next one takes its place, which keeps big scenes short.
     private var opened: UUID?
     var canPaste = false
@@ -94,6 +96,11 @@ private struct OutlineHeader: View {
             Menu {
                 Button("New Layer", systemImage: "square.3.layers.3d") { editor.addLayer() }
                 Button("New Object", systemImage: "cube") { editor.addObject() }
+                Section {
+                    Button("Collision", systemImage: "cube.transparent") { editor.addCollision(to: editor.project.activeObjectID) }
+                        .disabled(editor.project.activeObject.isEmpty)
+                    Button("Empty Collision", systemImage: "square.dashed") { editor.addCollision(nil, to: editor.project.activeObjectID) }
+                }
                 if canPaste { Button("Paste Object", systemImage: "document.on.clipboard") { editor.pasteObjects() } }
             } label: {
                 Image(systemName: "plus")
@@ -137,12 +144,13 @@ private struct OutlineCell: View {
     private func objectRow(_ object: SceneObject) -> some View {
         let isActive = object.id == editor.project.activeObjectID
         return content(isVisible: object.isVisible, isActive: editor.isMarked(object.id)) {
-            OutlinePicture(layers: object.layers.filter(\.isVisible), sheets: editor.project.sheets, isActive: isActive)
+            OutlinePicture(layers: object.layers.filter(\.isShown), sheets: editor.project.sheets, isActive: isActive)
         } name: {
             OutlineName(list: list, id: object.id, name: object.name, isStrong: true, isVisible: object.isVisible) { name in
                 editor.updateObject(object.id) { $0.name = name }
             }
         } options: {
+            if row.copies > 1, let group = object.link?.group { linkButton(group) }
             if isActive, list.renaming != object.id { options("Object Options") { ObjectMenu(editor: editor, list: list, id: object.id) } }
         } toggle: {
             editor.updateObject(object.id) { $0.isVisible.toggle() }
@@ -154,7 +162,15 @@ private struct OutlineCell: View {
     private func layerRow(_ layer: ModelLayer) -> some View {
         let isActive = editor.isMarked(layer.id)
         return content(isVisible: layer.isVisible, isActive: isActive) {
-            OutlinePicture(layers: [layer], sheets: editor.project.sheets)
+            if let collision = layer.collision {
+                Image(systemName: "cube.transparent")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(Color(uiColor: collision.hue.uiColor))
+                    .frame(width: 32, height: 32)
+                    .background(Color(uiColor: collision.hue.uiColor).opacity(0.14), in: .rect(cornerRadius: 9))
+            } else {
+                OutlinePicture(layers: [layer], sheets: editor.project.sheets)
+            }
         } name: {
             OutlineName(list: list, id: layer.id, name: layer.name, isStrong: isActive, isVisible: layer.isVisible) { name in
                 editor.updateLayer(layer.id) { $0.name = name }
@@ -198,6 +214,29 @@ private struct OutlineCell: View {
         .padding(.horizontal, 6)
         .contentShape(.rect)
         .accessibilityElement(children: .contain)
+    }
+
+    /// How many linked copies there are. A tap gives each of them a row, or puts them together again.
+    private func linkButton(_ group: UUID) -> some View {
+        let isOpen = list.openLinks.contains(group)
+        return Button {
+            withAnimation(.snappy(duration: 0.2)) { list.openLinks.formSymmetricDifference([group]) }
+        } label: {
+            HStack(spacing: 3) {
+                Image(systemName: "link").font(.system(size: 9, weight: .bold))
+                Text(row.copies, format: .number).font(.caption.weight(.semibold).monospacedDigit())
+            }
+            .foregroundStyle(isOpen ? AnyShapeStyle(.white) : AnyShapeStyle(.tint))
+            .padding(.horizontal, 7)
+            .frame(height: 20)
+            .background(isOpen ? AnyShapeStyle(.tint) : AnyShapeStyle(.tint.opacity(0.16)), in: .capsule)
+            .padding(.horizontal, 3)
+            .frame(height: Self.height)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Linked Copies")
+        .accessibilityValue(Text(row.copies, format: .number))
     }
 
     private var foldButton: some View {
@@ -325,12 +364,43 @@ private struct ObjectMenu: View {
         FocusButton(editor: editor, item: .object(id))
         Button("Rename", systemImage: "pencil") { list.renaming = id }
         Button("Duplicate", systemImage: "plus.square.on.square") { editor.duplicateObject(id) }
+        LinkMenu(editor: editor, objects: [id])
+        Section {
+            Button("Add Collision", systemImage: "cube.transparent") { editor.addCollision(to: id) }
+                .disabled(editor.project.objects.first { $0.id == id }?.isEmpty != false)
+            Button("Add Empty Collision", systemImage: "square.dashed") { editor.addCollision(nil, to: id) }
+        }
         Section {
             Button("Copy", systemImage: "document.on.document") { editor.copyObject(id) }
             if list.canPaste { Button("Paste", systemImage: "document.on.clipboard") { editor.pasteObjects() } }
         }
         Button("Save to Library", systemImage: "shippingbox") { editor.saveToLibrary(id) }
+        if editor.mode == .model, !editor.project.activeObject.isEmpty {
+            Button("Paint with It", systemImage: "tree") { editor.modeling.paint(with: .object(id)) }
+        }
         Section { Button("Delete", systemImage: "trash", role: .destructive) { editor.deleteObject(id) } }
+    }
+}
+
+/// Making linked copies, and what can be done with those that are there.
+struct LinkMenu: View {
+    let editor: Editor
+    let objects: Set<UUID>
+
+    var body: some View {
+        Button { editor.modeling.select(objects: editor.duplicateObjects(objects, linked: true)) } label: {
+            Text("Linked Copy")
+            Text("Changes together with the original")
+            Image(systemName: "link.badge.plus")
+        }
+        if objects.contains(where: editor.hasLinkedCopies) {
+            Section {
+                Button("Select Linked Copies", systemImage: "link") {
+                    editor.modeling.select(objects: Set(objects.flatMap(editor.project.linkedCopies)))
+                }
+                Button("Make Independent", systemImage: "personalhotspot.slash") { editor.unlinkObjects(objects) }
+            }
+        }
     }
 }
 
@@ -350,6 +420,10 @@ private struct LayerMenu: View {
                 Button("Select Contents", systemImage: "checkmark.square") { editor.selectContents(ofLayer: id) }
             }
             Button("Duplicate", systemImage: "plus.square.on.square") { editor.duplicateLayer(id) }
+            if layer.isCollision {
+                CollisionShapeMenu(editor: editor, layer: layer)
+                CollisionColorMenu(editor: editor, layer: layer)
+            }
             Section {
                 Button(layer.isLocked ? "Unlock" : "Lock", systemImage: layer.isLocked ? "lock.open" : "lock") {
                     editor.updateLayer(id) { $0.isLocked.toggle() }

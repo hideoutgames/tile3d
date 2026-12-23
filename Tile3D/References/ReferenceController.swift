@@ -23,7 +23,6 @@ final class ReferenceController {
     /// What a picker or an alert is asking right now, and which picture gets replaced by the answer.
     var question: Question?
     var replaced: Reference.ID?
-    var failed = false
     /// How many pictures are still being read.
     private(set) var waiting = 0
 
@@ -33,9 +32,6 @@ final class ReferenceController {
     var dragLabel: String?
 
     enum Question { case photos, files, camera, removal }
-
-    /// Called when a picture has come or gone. That is worth saving soon, unlike a card that has moved.
-    @ObservationIgnored var changed: () -> Void = {}
 
     init(editor: Editor) { self.editor = editor }
 
@@ -63,7 +59,10 @@ final class ReferenceController {
 
     /// Called after undo, and when the file was changed by somebody else.
     func validate() {
-        if selection != nil, self[selection] == nil { selection = nil }
+        if selection != nil, self[selection] == nil {
+            selection = nil
+            cancelStroke()
+        }
         if let id = held?.id, self[id] == nil { held = nil }
     }
 
@@ -115,7 +114,7 @@ final class ReferenceController {
                 let made = if let data { await Reference.make(from: data) } else { nil as (reference: Reference, picture: ReferencePicture)? }
                 waiting -= 1
                 guard let made else {
-                    failed = true
+                    editor.problem = Editor.Problem(title: "The image can’t be opened.", CocoaError(.fileReadCorruptFile))
                     continue
                 }
                 if let replaced, index == 0, self[replaced] != nil {
@@ -137,7 +136,6 @@ final class ReferenceController {
             // Shows what can be done with it.
             selection = isAlone ? card.id : nil
         }
-        changed()
     }
 
     /// The new picture keeps everything but the shape of the old one.
@@ -150,7 +148,6 @@ final class ReferenceController {
         loaded[next.id] = Loaded(made.picture)
         all[index] = next
         if selection == id { selection = next.id }
-        changed()
     }
 
     func removeSelected() {
@@ -159,7 +156,6 @@ final class ReferenceController {
             all.removeAll { $0.id == selection }
             self.selection = nil
         }
-        changed()
     }
 
     // MARK: Cards

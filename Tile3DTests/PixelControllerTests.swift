@@ -28,13 +28,9 @@ struct PixelControllerTests {
 
     /// Runs one undoable step the way the main run loop would.
     private func step(_ editor: Editor, _ body: () -> Void) {
-        if editor.undoManager == nil {
-            editor.undoManager = UndoManager()
-            editor.undoManager?.groupsByEvent = false
-        }
-        editor.undoManager?.beginUndoGrouping()
+        editor.endMoment()
         body()
-        editor.undoManager?.endUndoGrouping()
+        editor.endMoment()
     }
 
     private func image(_ editor: Editor) -> PixelImage { editor.project.sheets[0].layers[0].image }
@@ -102,8 +98,6 @@ struct PixelControllerTests {
     @Test func cancelledAndEmptyStrokesLeaveNoTrace() {
         let editor = makeSketch(), pixels = editor.pixels!, before = image(editor)
         // Without an open group, registering an undo step would fail the test.
-        editor.undoManager = UndoManager()
-        editor.undoManager?.groupsByEvent = false
         pixels.begin(at: PixelPoint(x: 30, y: 30))
         pixels.cancel()
         pixels.tool = .eraser
