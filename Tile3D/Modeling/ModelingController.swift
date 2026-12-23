@@ -104,6 +104,8 @@ final class ModelingController: CanvasController {
     var dragLabel: String?
     /// Set by the view when the bottom bar reaches the corner of the compass.
     var bottomInset: CGFloat = 0
+    /// How tall the bar at the bottom is. Small windows give it several rows.
+    var barHeight: CGFloat = 50
 
     enum Stroke {
         case none

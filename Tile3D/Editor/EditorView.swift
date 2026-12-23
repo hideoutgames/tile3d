@@ -22,6 +22,8 @@ struct EditorView: View {
 
     /// Without room for everything in one row, the modes get a row of their own.
     private var isNarrow: Bool { width < 1000 }
+    /// Where the tools and panels begin. In small windows they leave room for whatever stays at the top.
+    private var top: CGFloat { (isNarrow ? 66 : 8) + (editor.isTight ? editor.topInset + editor.noteInset : 0) }
 
     var body: some View {
         ZStack {
@@ -40,20 +42,21 @@ struct EditorView: View {
                     modeView
                         .padding(.horizontal, Metrics.margin)
                         .padding(.bottom, Metrics.margin)
-                        .padding(.top, isNarrow ? 66 : 8)
+                        .padding(.top, top)
                         // Several changes may happen before the next image, and `onPreferenceChange` would miss the last one.
                         .backgroundPreferenceValue(ModePanelFrame.self) { frame in Color.clear.task(id: frame) { modePanel = frame } }
                     if !showsFlatSheet { CanvasNavigator(editor: editor, panel: editor.hasModePanel ? modePanel : nil).padding(Metrics.margin) }
                     SidePanels(editor: editor, modePanel: editor.hasModePanel ? modePanel : nil)
                         .padding(.horizontal, Metrics.margin)
-                        .padding(.top, isNarrow ? 66 : 8)
+                        .padding(.top, top)
                         .padding(.bottom, panelsBottom)
-                    ShowAllButton(editor: editor)
+                    TopBars(editor: editor)
                         .padding(.top, isNarrow ? 66 : 8)
                         .offset(x: editor.noteShift)
                         .frame(maxHeight: .infinity, alignment: .top)
-                    if editor.mode == .model { CanvasTips(editor: editor).padding(.bottom, 84).frame(maxHeight: .infinity, alignment: .bottom) }
+                    if editor.mode == .model { CanvasTips(editor: editor).padding(.bottom, tipsBottom).frame(maxHeight: .infinity, alignment: .bottom) }
                 }
+                .animation(.snappy(duration: 0.25), value: top)
                 .transition(.opacity)
             }
         }
@@ -109,6 +112,9 @@ struct EditorView: View {
     private var panelsBottom: CGFloat {
         editor.mode == .pixel ? PixelStage.cornerSize.height + Metrics.margin + 12 : 116 + (editor.canvasController?.bottomInset ?? 0)
     }
+
+    /// Tips stay above the bar, and above the compass as well when the window is so small that they would reach it.
+    private var tipsBottom: CGFloat { editor.modeling.barHeight + 34 + (editor.modeling.bottomInset > 0 && width < 500 ? 96 : 0) }
 
     private var showsFlatSheet: Bool { editor.mode == .pixel && !editor.pixels.paintsOnModel }
 

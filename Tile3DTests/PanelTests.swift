@@ -89,6 +89,17 @@ struct PanelTests {
         #expect(PanelLayout.noteShift(for: [CGRect(x: 606, y: 600, width: 272, height: 200)], in: size) == 0)
     }
 
+    /// In a small window the panels move down instead, and stay there for as long as something is above them.
+    @Test func smallWindowsHaveNoRoomBesidePanels() {
+        for (width, columns, hasRoom) in [(375, 1, false), (500, 1, false), (600, 1, true), (600, 2, false), (820, 2, true)] {
+            for inset in [CGFloat(0), 52, 110] {
+                let panels = (1...columns).map { CGRect(x: CGFloat(width - 288 * $0 + 4 * ($0 - 1)), y: 152 + inset, width: 272, height: 300) }
+                #expect(PanelLayout.hasRoom(beside: panels, inset: inset) == hasRoom, "\(width), \(columns), \(inset)")
+            }
+        }
+        #expect(PanelLayout.hasRoom(beside: [], inset: 0) && PanelLayout.hasRoom(beside: [CGRect(x: 0, y: 500, width: 375, height: 200)], inset: 110))
+    }
+
     @Test func onlyAKeyboardAtTheBottomCounts() {
         let window = CGRect(x: 0, y: 0, width: 1180, height: 820)
         #expect(KeyboardGuardView.edge(of: CGRect(x: 0, y: 420, width: 1180, height: 400), in: window) == 420)
