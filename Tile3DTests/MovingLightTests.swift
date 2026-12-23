@@ -92,6 +92,45 @@ struct MovingLightTests {
         #expect(editor.project.sheets[0].glow == nil)
     }
 
+    /// Wherever somebody taps, on the tile or on any of its pictures, the same things light up and go out.
+    @Test(arguments: [false, true]) func everyPictureIsAsGoodAsTheOthers(isDrawn: Bool) throws {
+        let editor = editor(isDrawn: isDrawn), pixels = editor.pixels!, sheet = editor.project.sheets[0]
+        tap(editor, Self.flame(editor.project))
+        let lit = try #require(editor.project.sheets[0].glow?.image)
+        for (frame, area) in sheet.moving[0].areas.enumerated() {
+            let shining = (area.y..<area.maxY).flatMap { y in (area.x..<area.maxX).map { PixelPoint(x: $0, y: y) } }.filter { lit[$0.x, $0.y].a > 0 }
+            pixels.focus(on: sheet.tile(at: area.corner))
+            for point in [shining.first, shining.last, shining[shining.count / 2]].compactMap({ $0 }) {
+                tap(editor, point)
+                #expect(editor.project.sheets[0].glow == nil, "picture \(frame) at \(point.x), \(point.y)")
+                editor.undo()
+                #expect(editor.project.sheets[0].glow?.image.pixels == lit.pixels)
+            }
+        }
+    }
+
+    /// What shows while the finger is still down is what stays.
+    @Test(arguments: [false, true]) func theLightShowsAtOnce(isDrawn: Bool) {
+        let editor = editor(isDrawn: isDrawn), pixels = editor.pixels!, sheet = editor.project.sheets[0]
+        pixels.focus(on: sheet.tile(at: sheet.moving[0].frames[2]))
+        editor.inOneStep {
+            pixels.begin(at: Self.flame(editor.project, picture: 2), isTap: true)
+            let shown = pixels.shownSheet?.glow?.image.pixels
+            pixels.end()
+            #expect(shown != nil && editor.project.sheets[0].glow?.image.pixels == shown)
+        }
+        #expect((editor.project.sheets[0].moving[0].motion == nil) == isDrawn)
+    }
+
+    /// With a selection, light stays inside of it.
+    @Test func aSelectionKeepsItsPicture() throws {
+        let editor = editor(isDrawn: true), pixels = editor.pixels!, sheet = editor.project.sheets[0], point = Self.flame(editor.project, picture: 2)
+        pixels.focus(on: sheet.tile(at: sheet.moving[0].frames[2]))
+        pixels.selection = PixelMask(PixelRect(x: point.x, y: point.y, width: 1, height: 1))
+        tap(editor, point)
+        #expect(light(editor.project) == sheet.moving[0].frames.indices.map { $0 == 2 ? 1 : 0 })
+    }
+
     /// Light does the same as colors: a stroke on the model reaches all pictures that somebody drew, but only where they have pixels.
     @Test func aStrokeOnTheModelReachesEveryPicture() throws {
         var project = Self.project(isDrawn: true)

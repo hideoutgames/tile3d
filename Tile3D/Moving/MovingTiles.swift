@@ -60,11 +60,19 @@ nonisolated extension Sheet {
         }
     }
 
+    /// What becomes of a tile in every other picture of a ready made motion.
+    private func changes(of tile: MovingTile) -> [PictureChange] {
+        tile.motion?.changes(of: TileShape(composite.cropped(to: tile.area)), way: tile.way ?? .right) ?? []
+    }
+
+    /// Where every pixel of each picture comes from in the tile itself, or -1 for nothing. The first picture is the tile.
+    func sources(of tile: MovingTile) -> [[Int]] { [Array(0..<tile.width * tile.height)] + changes(of: tile).map(\.sources) }
+
     /// Draws all pictures of a ready made motion again, from what the tile looks like now.
     mutating func drawPictures(of tile: MovingTile, palette: [RGBA]) {
-        guard let motion = tile.motion else { return }
-        let picture = composite.cropped(to: tile.area), colors = TileColors(picture, palette: palette)
-        for (area, change) in zip(tile.areas.dropFirst(), motion.changes(of: TileShape(picture), way: tile.way ?? .right)) {
+        guard tile.motion != nil else { return }
+        let colors = TileColors(composite.cropped(to: tile.area), palette: palette)
+        for (area, change) in zip(tile.areas.dropFirst(), changes(of: tile)) {
             for index in layers.indices { layers[index].image.replace(area, with: change.apply(to: layers[index].image.cropped(to: tile.area), colors: colors)) }
             // Light goes where its pixels go.
             if let light = glow?.image.cropped(to: tile.area) { glow?.image.replace(area, with: change.apply(to: light)) }

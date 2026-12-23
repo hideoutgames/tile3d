@@ -24,12 +24,35 @@ extension PixelController {
     /// its pictures, because it would flicker otherwise. The first mask is the one with the pixel.
     func glowMasks(around point: PixelPoint, on sheet: Sheet, in region: PixelRegion, putsOut: Bool) -> [PixelMask] {
         let image = sheet.composite, glow = sheet.glow?.image, own = sheet.workArea(ofTile: sheet.tile(at: point))
-        let pictures = sheet.picture(at: own).map { sheet.moving[$0.tile].areas } ?? []
+        func shines(_ x: Int, _ y: Int) -> Bool { (glow?[x, y].a ?? 0) > 0 }
+        func mask(around point: PixelPoint, in region: PixelRegion) -> PixelMask? {
+            putsOut ? PixelMask(connectedTo: [point], inside: region, of: image.bounds, where: shines) : PixelMask(connectedShadesOf: point, in: image, region: region)
+        }
         var region = region
         region.area = region.area.intersection(own)
-        func shines(_ x: Int, _ y: Int) -> Bool { (glow?[x, y].a ?? 0) > 0 }
-        guard let mask = putsOut ? PixelMask(connectedTo: point, inside: region, of: image.bounds, where: shines) : PixelMask(connectedShadesOf: point, in: image, region: region) else { return [] }
-        return [mask] + pictures.compactMap { $0 == own ? nil : mask.found(in: $0, of: image, like: image[point.x, point.y]) }
+        // A selection means exactly what is in it. Only the pictures of a ready made motion still follow their tile.
+        guard let (index, frame) = sheet.picture(at: own), case let tile = sheet.moving[index], region.mask == nil || frame == 0 && tile.motion != nil else {
+            return mask(around: point, in: region).map { [$0] } ?? []
+        }
+
+        if tile.motion != nil {
+            // These pictures take their light from the tile itself, so a tap on any of them counts there.
+            let sources = sheet.sources(of: tile), place = (point.y - own.y) * tile.width + point.x - own.x
+            func origin(_ source: Int) -> PixelPoint { PixelPoint(x: tile.area.x + source % tile.width, y: tile.area.y + source / tile.width) }
+            region.area = tile.area
+            guard frame < sources.count, sources[frame][place] >= 0, let light = mask(around: origin(sources[frame][place]), in: region) else { return [] }
+            var masks = zip(tile.areas, sources).compactMap { area, sources in
+                PixelMask(area, bits: sources.map { source in source >= 0 && light.contains(origin(source).x, origin(source).y) })
+            }
+            if let first = masks.firstIndex(where: { $0.contains(point.x, point.y) }) { masks.swapAt(0, first) }
+            return masks
+        }
+        // Parts that have come off, such as sparks, belong to the rest in every picture.
+        guard let thing = mask(around: point, in: region) else { return [] }
+        return ([own] + tile.areas.filter { $0 != own }).compactMap { area in
+            let found = thing.found(in: area, of: image, like: image[point.x, point.y])
+            return putsOut ? found.flatMap { PixelMask(connectedTo: $0.points, inside: PixelRegion(area: area), of: image.bounds, where: shines) } : found
+        }
     }
 
     // MARK: On the flat sheet

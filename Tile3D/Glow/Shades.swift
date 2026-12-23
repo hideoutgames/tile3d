@@ -12,7 +12,7 @@ nonisolated extension PixelMask {
         let color = image[place.x, place.y], lab = color.lab
         // Pixel art repeats few colors many times.
         var known: [RGBA: Bool] = [color: true]
-        self.init(connectedTo: place, inside: region, of: image.bounds) { x, y in
+        self.init(connectedTo: [place], inside: region, of: image.bounds) { x, y in
             let other = image[x, y]
             if let answer = known[other] { return answer }
             let answer = other.a > 0 && simd_distance(other.lab, lab) <= Self.likeness
@@ -38,20 +38,20 @@ nonisolated extension PixelMask {
         return PixelMask(area, bits: bits)
     }
 
-    /// The connected pixels that belong together in any way.
-    init?(connectedTo start: PixelPoint, inside region: PixelRegion, of bounds: PixelRect, where belongs: (Int, Int) -> Bool) {
+    /// Everything that belongs together in any way and is connected with one of the first pixels. Nil when none of them belongs to it.
+    init?(connectedTo starts: [PixelPoint], inside region: PixelRegion, of bounds: PixelRect, where belongs: (Int, Int) -> Bool) {
         let area = region.area.intersection(bounds)
-        guard let start = region.place(start.x, start.y), area.contains(start.x, start.y), belongs(start.x, start.y) else { return nil }
-        var bits = [Bool](repeating: false, count: area.width * area.height), queue = [start]
-        bits[(start.y - area.y) * area.width + start.x - area.x] = true
+        var bits = [Bool](repeating: false, count: area.width * area.height), queue: [PixelPoint] = []
+        func add(_ x: Int, _ y: Int) {
+            guard let place = region.place(x, y), area.contains(place.x, place.y) else { return }
+            let index = (place.y - area.y) * area.width + place.x - area.x
+            guard !bits[index], belongs(place.x, place.y) else { return }
+            bits[index] = true
+            queue.append(place)
+        }
+        for start in starts { add(start.x, start.y) }
         while let next = queue.popLast() {
-            for (x, y) in [(next.x + 1, next.y), (next.x - 1, next.y), (next.x, next.y + 1), (next.x, next.y - 1)] {
-                guard let place = region.place(x, y), area.contains(place.x, place.y) else { continue }
-                let index = (place.y - area.y) * area.width + place.x - area.x
-                guard !bits[index], belongs(place.x, place.y) else { continue }
-                bits[index] = true
-                queue.append(place)
-            }
+            for (x, y) in [(next.x + 1, next.y), (next.x - 1, next.y), (next.x, next.y + 1), (next.x, next.y - 1)] { add(x, y) }
         }
         self.init(area, bits: bits)
     }
