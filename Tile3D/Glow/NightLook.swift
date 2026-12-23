@@ -24,6 +24,8 @@ struct NightLook: UIViewControllerRepresentable {
         }
         private var change: Task<Void, Never>?
         private var isAtRest = false
+        /// The looks that the night has taken the place of.
+        private var own: (screen: UIUserInterfaceStyle, window: UIUserInterfaceStyle)?
 
         override func viewDidLoad() {
             super.viewDidLoad()
@@ -52,8 +54,10 @@ struct NightLook: UIViewControllerRepresentable {
         private func show() {
             var screen: UIViewController = self
             while let parent = screen.parent { screen = parent }
-            screen.overrideUserInterfaceStyle = isDark ? .dark : .unspecified
-            view.window?.overrideUserInterfaceStyle = isDark && isAtRest ? .dark : CanvasSettings.shared.appearance.style
+            guard let window = view.window, let own = own ?? (isDark ? (screen.overrideUserInterfaceStyle, window.overrideUserInterfaceStyle) : nil) else { return }
+            screen.overrideUserInterfaceStyle = isDark ? .dark : own.screen
+            window.overrideUserInterfaceStyle = isDark && isAtRest ? .dark : own.window
+            self.own = isDark ? own : nil
         }
     }
 }

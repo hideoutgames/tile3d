@@ -587,6 +587,31 @@ struct GlowTests {
         #expect(zip(shown, shown.dropFirst()).allSatisfy { $0 >= $1 })
     }
 
+    /// The interface goes dark along with the canvas, and gets back exactly the look that it had.
+    @Test func theLookOfTheAppComesBack() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let window = UIWindow(windowScene: scene), screen = UIViewController(), look = NightLook.Controller()
+        window.rootViewController = screen
+        window.overrideUserInterfaceStyle = .light
+        screen.addChild(look)
+        screen.view.addSubview(look.view)
+        look.didMove(toParent: screen)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        func show(_ isDark: Bool) async throws -> [UIUserInterfaceStyle] {
+            look.isDark = isDark
+            try await Task.sleep(for: .seconds(Nightfall.duration))
+            return [window.overrideUserInterfaceStyle, screen.overrideUserInterfaceStyle]
+        }
+        #expect(try await show(true) == [.dark, .dark])
+        #expect(try await show(false) == [.light, .unspecified])
+        #expect(try await show(true) == [.dark, .dark])
+        // When a project closes at night, the main menu below is bright right away.
+        screen.beginAppearanceTransition(false, animated: false)
+        #expect(window.overrideUserInterfaceStyle == .light && screen.overrideUserInterfaceStyle == .dark)
+        screen.endAppearanceTransition()
+    }
+
     /// No switch in the view options may be without effect.
     @Test func nightAndLightGoTogether() {
         let editor = makeEditor(), settings = CanvasSettings.shared
