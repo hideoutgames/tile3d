@@ -266,6 +266,8 @@ extension Editor {
     var topInset: CGFloat { ShowAllButton.isShown(editor: self) ? ShowAllButton.height + 8 : 0 }
     /// Notes also give way to numbers that can be changed.
     var noteInset: CGFloat { mode == .model && modeling.showsAmounts ? 58 : 0 }
+    /// In small windows panels give way as well, because there is no room beside them.
+    var panelInset: CGFloat { isTight ? topInset + noteInset : 0 }
 }
 
 /// Hides everything but the selection, and shows it again.
