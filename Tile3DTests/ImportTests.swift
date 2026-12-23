@@ -24,7 +24,7 @@ enum Importing {
     }
 
     /// What has to be true for everything that comes from a file, whatever it was.
-    static func expectUsable(_ project: Project, sourceLocation: SourceLocation = #_sourceLocation) throws {
+    static func expectUsable(_ project: Project, _ name: String = "", sourceLocation: SourceLocation = #_sourceLocation) throws {
         #expect(!project.objects.isEmpty && !project.sheets.isEmpty && !project.palette.isEmpty, sourceLocation: sourceLocation)
         for object in project.objects {
             #expect(Set(object.layers.map(\.name)).count == object.layers.count && !object.layers.contains { $0.name.isEmpty }, sourceLocation: sourceLocation)
@@ -53,7 +53,7 @@ enum Importing {
                 if welded.vertices.count != layer.mesh.vertices.count { problems.insert("points at the same place") }
             }
         }
-        #expect(problems.isEmpty, "\(problems.sorted())", sourceLocation: sourceLocation)
+        #expect(problems.isEmpty, "\(name) \(problems.sorted())", sourceLocation: sourceLocation)
         let saved = try ProjectPackage.read(ProjectPackage.write(project))
         #expect(saved.allLayers.map(\.mesh.faces) == project.allLayers.map(\.mesh.faces) && saved.clips.count == project.clips.count, sourceLocation: sourceLocation)
     }

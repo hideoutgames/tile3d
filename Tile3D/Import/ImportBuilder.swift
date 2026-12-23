@@ -19,24 +19,46 @@ nonisolated struct ImportBuilder {
     /// The node of the object that these parts belong to. Nil for a file without any.
     private(set) var home: Int?
 
-    static func project(from scene: ImportScene, named name: String) throws -> Project {
+    /// Parts of a kit share a scale, so that they fit together.
+    static func project(from scene: ImportScene, named name: String, kit: ImportScale? = nil) throws -> Project {
         var scene = scene
         scene.shortenNames()
         var builder = ImportBuilder(scene, name: name)
-        return try builder.build()
+        return try builder.build(kit)
+    }
+
+    /// Nil for anything that has no size to compare, and for files from here, which always come back the way they were.
+    static func measure(_ scene: ImportScene) -> ImportScale.Measure? {
+        var builder = ImportBuilder(scene, name: "")
+        builder.arrange()
+        guard !builder.parts.isEmpty, !builder.isFromHere else { return nil }
+        return builder.measure(ImportPaint(scene, parts: builder.parts, name: ""))
     }
 
     private init(_ scene: ImportScene, name: String) { (self.scene, self.name, parts, space) = (scene, name, scene.parts, scene.space) }
 
-    private mutating func build() throws -> Project {
+    private var isFromHere: Bool { scene.isFromHere || scene.nodes.contains(where: \.isObject) }
+
+    private mutating func arrange() {
         removeDistantVersions()
         placeEverything()
         parts.removeAll(where: \.polygons.isEmpty)
         findColliders()
+    }
+
+    private func measure(_ paint: ImportPaint) -> ImportScale.Measure {
+        let (low, high) = bounds
+        return ImportScale.Measure(longest: max((high - low).max(), 1e-9), density: paint.density(of: parts), sizes: scene.sizes)
+    }
+
+    private mutating func build(_ kit: ImportScale?) throws -> Project {
+        arrange()
         nameParts()
         guard !parts.isEmpty || !colliders.isEmpty else { throw ImportError.empty }
         var paint = ImportPaint(scene, parts: parts, name: name)
-        let pixelsPerUnit = settle(density: paint.density(of: parts))
+        let measure = measure(paint), scale = kit.flatMap { !isFromHere && $0.fits(measure) ? $0 : nil } ?? ImportScale(measure), pixelsPerUnit = scale.pixels
+        settle(scale.factor)
+        paint.settleTiles(pixelsPerUnit)
 
         // Sheets are only finished when every tile of every object has its place.
         let animated = ImportRig.animated(in: scene)
@@ -234,24 +256,9 @@ nonisolated struct ImportBuilder {
         return (low, high)
     }
 
-    /// Gives the model a sensible size and stands it on the floor. Returns how many pixels one unit has.
-    ///
-    /// `density` is what the model has in its own size, if it is made of pixel art.
-    private mutating func settle(density: Float?) -> Int {
-        let (low, high) = bounds, longest = max((high - low).max(), 1e-9)
-        var scale: Float = 1, pixels = 16
-        // Meters, centimeters and millimeters are a power of ten apart.
-        if !scene.sizes.contains(longest) { scale = pow(10, -log10(longest).rounded(.down)) }
-        if let density = density.map({ $0 / scale }) {
-            if density > 7.5, density < 64.5 {
-                pixels = Int(density.rounded())
-                scale *= density / Float(pixels)
-            } else if density > 0.9 && density <= 7.5 || density >= 64.5 && longest * scale * density <= 256 {
-                // The size of the pixels says more than the unit of the file.
-                scale *= density / 16
-            }
-        }
-        if abs(scale - 1) < 2e-3 { scale = 1 }
+    /// Gives the model its size and stands it on the floor.
+    private mutating func settle(_ scale: Float) {
+        let (low, high) = bounds
         let move = simd_float4x4(translation: offset(low * scale, high * scale)) * simd_float4x4(scale: SIMD3(repeating: scale))
         for index in parts.indices { parts[index].points = parts[index].points.map(move.transform(point:)) }
         for index in colliders.indices {
@@ -265,7 +272,6 @@ nonisolated struct ImportBuilder {
         }
         places = places.map { move * $0 }
         space = move * space
-        return pixels
     }
 
     /// Whether anybody could ever get there. Farther away, numbers are no longer exact enough for a tile.

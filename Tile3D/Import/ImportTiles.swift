@@ -115,7 +115,18 @@ nonisolated struct ImportTiles {
                 if face.count == 3 { triangles.append(tile) } else { whole.append(tile) }
             }
         }
+        triangles = withoutRepeats(triangles)
         for tile in whole + merged(isRigid ? withoutCovers(triangles) : triangles) { tiles += cut(tile) }
+    }
+
+    /// Some files have every triangle twice. The second ones have to go first, or nobody could tell which two make up a quad.
+    private func withoutRepeats(_ triangles: [Tile]) -> [Tile] {
+        var seen = Set<SIMD4<Int32>>(minimumCapacity: triangles.count)
+        return triangles.filter { tile in
+            // The same corners in the same order, wherever it begins.
+            let corners = (0..<3).map { Int32(tile.face[$0]) }, first = corners.firstIndex(of: corners.min()!)!
+            return seen.insert(SIMD4(corners[first], corners[(first + 1) % 3], corners[(first + 2) % 3], tile.face.bone)).inserted
+        }
     }
 
     /// Points away from the front of a face, and is as long as twice its area.
@@ -124,7 +135,12 @@ nonisolated struct ImportTiles {
         return face.count == 4 ? cross(c - a, position(face[3]) - b) : cross(b - a, c - a)
     }
 
-    private func hasArea(_ face: Face) -> Bool { simd_length_squared(across(face)) > 1e-20 }
+    /// Real files are full of triangles whose corners lie on one line, left over where some app has cut or joined something. Thin ones stay,
+    /// because many of them side by side are a surface.
+    private func hasArea(_ face: Face) -> Bool {
+        let points = face.indices.map(position), longest = points.indices.map { simd_distance(points[$0], points[($0 + 1) % points.count]) }.max()!
+        return simd_length(across(face)) > longest * 1e-6
+    }
 
     private func divided(_ outline: [FaceCorner], sheet: UUID) -> [Face] {
         if outline.count == 3 || outline.count == 4 && isConvex(outline.map { position($0.vertex) }) { return [Face(outline, sheet: sheet)] }

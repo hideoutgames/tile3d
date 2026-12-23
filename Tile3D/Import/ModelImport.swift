@@ -9,6 +9,8 @@ nonisolated struct ModelSource: Identifiable, Sendable {
     var companions: [URL] = []
     /// Keeps the files readable for as long as somebody holds on to this.
     var access: [ScopedAccess] = []
+    /// What it shares with all others that were chosen together.
+    var kit: ImportScale?
 
     var name: String { file.deletingPathExtension().lastPathComponent }
 }
@@ -67,8 +69,23 @@ nonisolated enum ModelImport {
             models += isFolder ? best(of: found, in: url) : found
             others += files.filter { !isModel($0) }
         }
-        var seen: Set<URL> = []
-        return models.filter { seen.insert($0).inserted }.map { ModelSource(file: $0, companions: others, access: access) }
+        var seen: Set<URL> = [], result = models.filter { seen.insert($0).inserted }.map { ModelSource(file: $0, companions: others, access: access) }
+        if let kit = await kit(of: result) { for index in result.indices { result[index].kit = kit } }
+        return result
+    }
+
+    /// Looks at some of the models, spread over all of them, and finds the scale at which their parts fit together.
+    private static func kit(of sources: [ModelSource]) async -> ImportScale? {
+        guard sources.count > 1 else { return nil }
+        let some = Set((0..<32).map { $0 * sources.count / 32 }).map { sources[$0] }.filter { source in
+            // Large ones take their time, and do not come in kits.
+            ((try? source.file.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0) < 6 << 20
+        }
+        let measures = await withTaskGroup(of: ImportScale.Measure?.self) { group in
+            for source in some { group.addTask { (try? scene(of: source)).flatMap { ImportBuilder.measure($0) } } }
+            return await group.reduce(into: []) { $0 += $1.map { [$0] } ?? [] }
+        }
+        return ImportScale(kit: measures)
     }
 
     /// Everything in a folder and the folders in it, up to a number that no kit of models has.
@@ -98,6 +115,11 @@ nonisolated enum ModelImport {
     }
 
     @concurrent static func read(_ source: ModelSource) async throws -> ImportedModel {
+        let scene = try scene(of: source)
+        return ImportedModel(name: source.name, project: try ImportBuilder.project(from: scene, named: source.name, kit: source.kit), missing: scene.missingPictures)
+    }
+
+    private static func scene(of source: ModelSource) throws -> ImportScene {
         let files = ImportFiles(source)
         guard let data = ImportFiles.read(source.file) else { throw ImportError.unreadable }
         var scene = switch source.file.pathExtension.lowercased() {
@@ -113,6 +135,6 @@ nonisolated enum ModelImport {
         try Task.checkCancellation()
         scene.addLoosePictures(from: files)
         scene.restoreSheets()
-        return ImportedModel(name: source.name, project: try ImportBuilder.project(from: scene, named: source.name), missing: scene.missingPictures)
+        return scene
     }
 }

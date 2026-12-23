@@ -13,6 +13,8 @@ nonisolated struct ImportPaint {
         var isSharp = false
         /// Whether it is a sheet of this app that was brought back.
         fileprivate var isRestored = false
+        /// Whether nothing that the model shows of the picture says how large its tiles are.
+        fileprivate var isGuessed = false
         fileprivate var glow: PixelImage?
         /// The tiles of plain colors that something shows, or anything at all for a picture.
         fileprivate var used: Set<Int> = []
@@ -175,14 +177,24 @@ nonisolated struct ImportPaint {
         let small = image.shrunk(by: Self.greatestDivisor(square.width, square.height))
         let isSharp = users.contains { materials[$0].isSharp } || small.width < image.width || small.isPixelArt
         let fitted = small.fitted(into: isSharp ? Self.largestPhoto * 2 : Self.largestPhoto)
-        let tile = isSharp ? tileSize(of: fitted, users: Set(users.map(Int32.init)), parts: parts) : 16
+        let shown = isSharp ? tileSize(of: fitted, users: Set(users.map(Int32.init)), parts: parts) : (size: 16, isSure: true), grid = shown == nil ? TileGrid(recognizing: fitted) : nil
+        let tile = shown?.size ?? (grid!.spacing > 0 ? 16 : grid!.tileSize)
         canvases.append(Canvas(
             sheet: Sheet(name: name, image: fitted, tileSize: min(tile, fitted.width, fitted.height)),
-            size: SIMD2(Float(fitted.width), Float(fitted.height)), isPlain: false, isSharp: isSharp))
+            size: SIMD2(Float(fitted.width), Float(fitted.height)), isPlain: false, isSharp: isSharp, isGuessed: shown?.isSure != true))
     }
 
-    /// Nothing tells more about the tiles of a picture than what a model shows of them.
-    private func tileSize(of image: PixelImage, users: Set<Int32>, parts: [ImportScene.Part]) -> Int {
+    /// Where the model itself says nothing about the tiles of a picture, they are as large as one unit.
+    mutating func settleTiles(_ pixels: Int) {
+        for index in canvases.indices where canvases[index].isGuessed {
+            let sheet = canvases[index].sheet
+            if sheet.width % pixels == 0, sheet.height % pixels == 0 { canvases[index].sheet.tileSize = pixels }
+        }
+    }
+
+    /// Nothing tells more about the tiles of a picture than what a model shows of them. Nil when that is something else every time, and not
+    /// sure when there is a size that comes up again and again, but not for most of the model.
+    private func tileSize(of image: PixelImage, users: Set<Int32>, parts: [ImportScene.Part]) -> (size: Int, isSure: Bool)? {
         let size = SIMD2(Float(image.width), Float(image.height)), sizes = [8, 16, 18, 24, 32, 48, 64].filter { image.width % $0 == 0 && image.height % $0 == 0 }
         var counts = [Int](repeating: 0, count: sizes.count), all = 0
         for part in parts {
@@ -197,9 +209,8 @@ nonisolated struct ImportPaint {
                 }
             }
         }
-        if let best = counts.indices.max(by: { counts[$0] < counts[$1] }), counts[best] * 4 > all { return sizes[best] }
-        let grid = TileGrid(recognizing: image)
-        return grid.spacing > 0 ? 16 : grid.tileSize
+        guard let best = counts.indices.max(by: { counts[$0] < counts[$1] }), counts[best] * 4 > all else { return nil }
+        return (sizes[best], counts[best] * 2 > all)
     }
 
     private static func greatestDivisor(_ a: Int, _ b: Int) -> Int { b == 0 ? a : greatestDivisor(b, a % b) }
@@ -381,9 +392,10 @@ nonisolated struct ImportPaint {
         for (index, tiles) in groups {
             canvases[index].used = canvases[index].isPlain ? Set(tiles.map { canvases[index].number(ofTileAt: $0.face) }) : [0]
             let canvas = canvases[index], original = canvas.sheet.layers[0].image, width = original.width, hasHoles = original.pixels.contains { $0.a < 255 }
-            // In some pictures the alpha stands for something else, such as how smooth a surface is.
+            // In some pictures the alpha stands for something else, such as how smooth a surface is. Others have only lost a little of it, mostly
+            // along their border, and nobody meant them to be glass.
             let holes = original.pixels.count { $0.a == 0 }, veils = original.pixels.count { $0.a > 0 && $0.a < 255 }
-            let isSolid = veils * 4 > original.pixels.count && veils > holes
+            let isSolid = veils * 4 > original.pixels.count && veils > holes || !original.pixels.contains { $0.a < 200 }
             var pixels = original.pixels, glow = [RGBA](repeating: .clear, count: pixels.count), shines = false
             for tile in tiles where tile.material >= 0 {
                 let number = Int(tile.material), material = materials[number], light = material.lightPicture.flatMap { pictures[$0] }

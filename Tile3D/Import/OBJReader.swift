@@ -13,10 +13,12 @@ nonisolated struct OBJReader {
     /// Moves and sizes the picture of every material.
     private var layouts: [(scale: SIMD2<Float>, offset: SIMD2<Float>)] = []
 
-    private var part = ImportScene.Part()
+    /// A group goes on when its name comes up again, which happens for every material in some files.
+    private var parts = [ImportScene.Part()]
+    private var numbers: [String: Int] = [:]
+    private var number = 0
     /// Where the points of the file are in the current part, together with the number of that part.
     private var places: [(part: Int, point: Int32)] = []
-    private var number = 0
 
     static func read(_ data: Data, files: ImportFiles) throws -> ImportScene {
         var reader = OBJReader(files: files)
@@ -45,7 +47,7 @@ nonisolated struct OBJReader {
                 normals.append(SIMD3(text.number() ?? 0, text.number() ?? 0, text.number() ?? 0))
             } else if text.skip("f") {
                 readFace(&text, material: material)
-                if part.corners.count > ImportScene.largestModel * 6 { throw ImportError.tooLarge }
+                if parts[number].corners.count > ImportScene.largestModel * 6 { throw ImportError.tooLarge }
             } else if text.skip("usemtl") {
                 let name = text.rest()
                 if materials[name] == nil {
@@ -58,12 +60,11 @@ nonisolated struct OBJReader {
                 libraries.append(text.rest())
                 readMaterials(libraries.last!)
             } else if text.skip("o") || !hasObjects && text.skip("g") {
-                try finishPart()
-                part.name = text.rest()
+                go(on: text.rest())
             }
             text.skipLine()
         }
-        try finishPart()
+        for part in parts { try scene.add(part) }
         if libraries.isEmpty { readMaterials(files.file.deletingPathExtension().lastPathComponent + ".mtl") }
     }
 
@@ -104,22 +105,24 @@ nonisolated struct OBJReader {
             corners.append(corner)
             if let normal = normal.flatMap({ index($0, normals.count) }) { directions.append(normals[normal]) }
         }
-        part.add(corners, material: material, normals: directions)
+        parts[number].add(corners, material: material, normals: directions)
     }
 
     private mutating func local(_ point: Int) -> Int32 {
         while places.count < points.count { places.append((-1, 0)) }
         if places[point].part != number {
-            places[point] = (number, Int32(part.points.count))
-            part.points.append(points[point])
+            places[point] = (number, Int32(parts[number].points.count))
+            parts[number].points.append(points[point])
         }
         return places[point].point
     }
 
-    private mutating func finishPart() throws {
-        try scene.add(part)
-        part = ImportScene.Part()
-        number += 1
+    private mutating func go(on name: String) {
+        if let known = numbers[name] { return number = known }
+        parts.append(ImportScene.Part())
+        number = parts.count - 1
+        parts[number].name = name
+        numbers[name] = number
     }
 
     // MARK: Materials
