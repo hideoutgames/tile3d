@@ -45,6 +45,10 @@ final class CardCanvasView: UIView {
         var holdTimer: Task<Void, Never>?
     }
 
+    /// Room around the card for the handles, which reach over its edge.
+    static let margin: CGFloat = 20
+    private var area: CGRect { bounds.insetBy(dx: Self.margin, dy: Self.margin) }
+
     private static let moveThreshold: CGFloat = 6
     private static let holdDelay = Duration.milliseconds(380)
     private static let cornerReach: CGFloat = 24
@@ -104,11 +108,11 @@ final class CardCanvasView: UIView {
         super.layoutSubviews()
         withoutAnimation {
             // A picture that was cut out has no corners of its own to round, and throws a shadow in its own shape.
-            let isCutOut = picture?.hasHoles == true, radius = isCutOut ? 0 : min(16, min(bounds.width, bounds.height) * 0.12)
-            (surface.frame, content.frame) = (bounds, bounds)
+            let area = area, isCutOut = picture?.hasHoles == true, radius = isCutOut ? 0 : min(16, min(area.width, area.height) * 0.12)
+            (surface.frame, content.frame) = (area, CGRect(origin: .zero, size: area.size))
             (content.cornerRadius, content.masksToBounds) = (radius, !isCutOut)
-            surface.shadowPath = isCutOut ? nil : UIBezierPath(roundedRect: bounds, cornerRadius: radius).cgPath
-            let place = bounds.insetBy(dx: -1, dy: -1)
+            surface.shadowPath = isCutOut ? nil : UIBezierPath(roundedRect: content.frame, cornerRadius: radius).cgPath
+            let place = area.insetBy(dx: -1, dy: -1)
             outline.path = UIBezierPath(roundedRect: place, cornerRadius: radius + 1).cgPath
             // In the middle of each round corner.
             knobs.path = CGPath.knobs(at: Self.corners(of: place.insetBy(dx: (radius + 1) * 0.29, dy: (radius + 1) * 0.29)))
@@ -129,12 +133,11 @@ final class CardCanvasView: UIView {
 
     // MARK: Touches
 
-    /// The handles reach over the edge.
-    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { bounds.contains(point) || corner(at: point) != nil }
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { area.contains(point) || corner(at: point) != nil }
 
     private func corner(at point: CGPoint) -> Int? {
         guard isSelected else { return nil }
-        let gaps = Self.corners(of: bounds).map { hypot($0.x - point.x, $0.y - point.y) }, closest = gaps.indices.min { gaps[$0] < gaps[$1] }!
+        let gaps = Self.corners(of: area).map { hypot($0.x - point.x, $0.y - point.y) }, closest = gaps.indices.min { gaps[$0] < gaps[$1] }!
         return gaps[closest] < Self.cornerReach ? closest : nil
     }
 

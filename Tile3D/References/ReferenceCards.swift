@@ -20,7 +20,7 @@ struct ReferenceCards: View {
                     ForEach(references.cards) { card in
                         let place = references.frame(of: card).offsetBy(dx: -frame.minX, dy: -frame.minY)
                         CardView(references: references, card: card, picture: references.picture(of: card), isSelected: references.selection == card.id)
-                            .frame(width: place.width, height: place.height)
+                            .frame(width: place.width + 2 * CardCanvasView.margin, height: place.height + 2 * CardCanvasView.margin)
                             .position(x: place.midX, y: place.midY)
                             .zIndex(references.held?.id == card.id ? 1 : 0)
                             .transition(.scale(scale: 0.9).combined(with: .opacity))
