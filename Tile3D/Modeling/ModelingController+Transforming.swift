@@ -54,7 +54,7 @@ extension ModelingController {
                 var keepsShape = true
                 if case .stretch = handle { keepsShape = false }
                 // A copy that has not been moved yet lies on top of what it was made from, and gets its twin on the way.
-                subject = .points(PointMove(mesh, selectedVertices(in: mesh), keepsShape: keepsShape, mirror: repeatableMove == .identity ? nil : mirror))
+                subject = .points(PointMove(mesh, selectedVertices(in: mesh), keepsShape: keepsShape, mirror: repeatableMove == .identity ? nil : mirror, clipping: clippedTileSizes))
             }
         }
         return Transformation(subject, handle, gizmo, camera, pixelsPerUnit: editor.project.pixelsPerUnit, earlier: repeatableMove)

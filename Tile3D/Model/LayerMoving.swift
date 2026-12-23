@@ -8,6 +8,7 @@ nonisolated extension ModelLayer {
     mutating func transform(by matrix: simd_float4x4, isAnimated: Bool) {
         if isAnimated { pivot = pivotPoint }
         pivot = pivot.map(matrix.transform(point:))
+        folder = folder.map { LayerFolder(middle: $0.middle.map(matrix.transform(point:))) }
         mesh.transform(by: matrix)
     }
 
@@ -24,9 +25,9 @@ nonisolated extension ModelLayer {
 nonisolated extension Project {
     /// Layers together with everything that follows them. Hidden and locked ones stay where they are.
     func movable(_ ids: Set<UUID>) -> Set<UUID> {
-        let chosen = layers.filter { ids.contains($0.id) && $0.isEditable }.map(\.id)
+        let chosen = layers.filter { ids.contains($0.id) && $0.isMovable }.map(\.id)
         let family = chosen.reduce(into: Set(chosen)) { $0.formUnion(followers(ofLayer: $1)) }
-        return Set(layers.filter { family.contains($0.id) && $0.isEditable }.map(\.id))
+        return Set(layers.filter { family.contains($0.id) && $0.isMovable }.map(\.id))
     }
 
     /// Moves, turns or scales layers with everything that follows them, and turns their motion along with them.

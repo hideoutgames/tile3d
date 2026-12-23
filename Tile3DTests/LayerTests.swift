@@ -88,6 +88,8 @@ struct LayerTreeTests {
             let name = switch row.item {
             case .object(let id): project.objects.first { $0.id == id }!.name
             case .layer(let id): project.allLayers.first { $0.id == id }!.name
+            case .folder(let id): project.folder(id)!.name
+            case .part(_, let number): "Part \(number + 1)"
             }
             return String(repeating: "-", count: row.depth) + name
         }
@@ -131,9 +133,9 @@ struct LayerTreeTests {
 
     @Test func objectsChangePlaces() {
         var (project, ids) = scene()
-        project.moveObject(ids["Wardrobe"]!, above: ids["Person"])
+        project.place(ids["Wardrobe"]!, in: nil, above: ids["Person"])
         #expect(project.objects.map(\.name) == ["Wardrobe", "Person"])
-        project.moveObject(ids["Wardrobe"]!, above: nil)
+        project.place(ids["Wardrobe"]!, in: nil, above: nil)
         #expect(project.objects.map(\.name) == ["Person", "Wardrobe"])
     }
 

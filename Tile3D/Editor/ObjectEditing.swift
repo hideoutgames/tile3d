@@ -11,8 +11,13 @@ extension Editor {
         selectTopLayer()
     }
 
-    func addObject() {
-        change { $0.add(SceneObject.empty(named: $0.freeObjectName())) }
+    func addObject(inFolder folder: UUID? = nil) {
+        change { project in
+            var object = SceneObject.empty(named: project.freeObjectName())
+            // It belongs to the folder of the object in hand, or to the one that was chosen.
+            object.folder = folder ?? project.activeObject.folder
+            project.add(object)
+        }
         selectTopLayer()
     }
 
@@ -20,7 +25,7 @@ extension Editor {
         change { project in
             // The last one stays, but empty.
             if ids.count >= project.objects.count { project.add(SceneObject.empty(named: String(localized: "Object 1"))) }
-            for id in ids { project.removeObject(id) }
+            project.removeObjects(ids)
         }
         selectTopLayer()
     }
