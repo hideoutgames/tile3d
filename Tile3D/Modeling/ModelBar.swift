@@ -327,6 +327,7 @@ private struct SelectionBar: View {
             }
             Section {
                 flipMenu { modeling.flipWhole(axis: $0) }
+                MergeOverlappingButton { modeling.mergeOverlapping() }
                 if modeling.selection.objects.count > 1 {
                     Button("Join", systemImage: "arrow.triangle.merge") { modeling.joinObjects() }
                 }
@@ -364,6 +365,7 @@ private struct SelectionBar: View {
             } else {
                 Button("Merge", systemImage: "arrow.triangle.merge") { modeling.mergeSelection() }
             }
+            MergeOverlappingButton { modeling.mergeOverlapping() }
             if !modeling.takesParts { Button("Flatten", systemImage: "arrow.down.to.line") { modeling.flattenSelection() } }
             Button("Snap to Grid", systemImage: "grid") { modeling.snapSelection() }
             if !modeling.selection.faces.isEmpty {

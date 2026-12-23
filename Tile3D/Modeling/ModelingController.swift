@@ -39,6 +39,7 @@ final class ModelingController: CanvasController {
         didSet {
             selectionVersion &+= 1
             if lastTransformation != nil { lastTransformation = nil }
+            if lastMerge != nil { lastMerge = nil }
             // What is selected in the middle of a drag is of no use later.
             if !isDrawing { remember() }
         }
@@ -49,6 +50,8 @@ final class ModelingController: CanvasController {
     var repeatableMove: simd_float4x4?
     /// What a handle did last. Its numbers can be typed until something else changes.
     var lastTransformation: Transformation?
+    /// The same for joining what overlaps.
+    var lastMerge: OverlapMerge?
     /// The next tap starts a new selection, because something was done with this one.
     @ObservationIgnored var isSelectionUsed = false
     /// Whether the box that is being drawn takes parts of a layer, and not whole objects.

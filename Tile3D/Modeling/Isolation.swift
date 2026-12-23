@@ -264,6 +264,8 @@ extension Editor {
 
     /// How far everything at the top of the canvas gives way to the button that shows all again.
     var topInset: CGFloat { ShowAllButton.isShown(editor: self) ? ShowAllButton.height + 8 : 0 }
+    /// Notes also give way to numbers that can be changed.
+    var noteInset: CGFloat { mode == .model && modeling.showsAmounts ? 58 : 0 }
 }
 
 /// Hides everything but the selection, and shows it again.

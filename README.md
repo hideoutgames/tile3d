@@ -20,6 +20,8 @@ When points move, their tiles either stretch the texture or show more or less of
 
 Isolate hides everything but the selection, which makes it easy to work on places that something else covers. Show All at the top of the canvas, or Escape on a keyboard, brings everything back. It is only a way of looking, so nothing of it is saved or exported, and Pixel keeps it for painting on the model.
 
+Merge Overlapping makes one part out of several that touch. It joins points that lie on top of each other and removes tiles that are there twice or hidden between two parts. How far apart the points may be can be changed right after it.
+
 ## Starting
 
 ![The templates Cottage, Tower, Island, Room and Hero](docs/Templates.png)

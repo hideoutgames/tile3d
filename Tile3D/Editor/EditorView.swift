@@ -204,7 +204,7 @@ private struct CanvasLabel: View {
             if let dragLabel {
                 label { Text(dragLabel).monospacedDigit() }
             } else if let notice = editor.notice {
-                label { Label { Text(notice.text) } icon: { Image(systemName: notice.symbol) } }
+                label { Label { Text(notice.text) } icon: { Image(systemName: notice.symbol) } }.padding(.top, editor.noteInset)
             }
         }
         .animation(.easeOut(duration: 0.18), value: isShown)

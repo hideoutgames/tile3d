@@ -21,6 +21,8 @@ struct OutlineObjectMenu: View {
                 .disabled(editor.project.objects.first { $0.id == id }?.isEmpty != false)
             Button("Add Empty Collision", systemImage: "square.dashed") { editor.addCollision(nil, to: id) }
         }
+        MergeOverlappingButton { editor.mergeOverlapping(in: .object(id)) }
+            .disabled(editor.project.objects.first { $0.id == id }?.layers.contains { $0.isEditable && !$0.mesh.isEmpty } != true)
         Section {
             Button("Copy", systemImage: "document.on.document") { editor.copyObject(id) }
             if list.canPaste { Button("Paste", systemImage: "document.on.clipboard") { editor.pasteObjects() } }
@@ -114,6 +116,7 @@ struct OutlineLayerMenu: View {
                 if let target = project.mergeTarget(ofLayer: id), let below = project.layerIndex(target) {
                     Button("Merge into \(project.layers[below].name)", systemImage: "arrow.down.to.line") { editor.mergeLayer(id, into: target) }
                 }
+                if layer.isEditable, !layer.mesh.isEmpty { MergeOverlappingButton { editor.mergeOverlapping(in: .layer(id)) } }
             }
             if project.layers.count > 1 {
                 Section { Button("Delete", systemImage: "trash", role: .destructive) { editor.deleteLayer(id) } }
