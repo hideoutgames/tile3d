@@ -178,6 +178,7 @@ private struct ModelOptions: View {
         if export.model.format == .glb {
             OptionRow("Double Sided") { Toggle("Double Sided", isOn: $export.model.isDoubleSided) }
         }
+        OptionRow("Clean Edges") { Toggle("Clean Edges", isOn: $export.hasCleanEdges) }
         OptionRow("Scale") { ScaleField(scale: $export.model.scale) }
         OptionRow("Triangles", isLast: true) {
             Text(objects.flatMap(\.layers).filter(\.isShown).reduce(0) { $0 + $1.mesh.triangleCount }, format: .number)

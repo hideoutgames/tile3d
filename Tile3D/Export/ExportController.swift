@@ -49,6 +49,10 @@ final class ExportController: CanvasController {
         get { model.includesCollisions ?? destination.takesCollisions }
         set { model.includesCollisions = newValue == destination.takesCollisions ? nil : newValue }
     }
+    var hasCleanEdges: Bool {
+        get { model.hasCleanEdges ?? true }
+        set { model.hasCleanEdges = newValue ? nil : false }
+    }
 
     var render = ExportController.stored("export.render", RenderSettings()) { didSet { if render != oldValue { store("export.render", render) } } }
     /// Whether animations are shown, or everything at rest.

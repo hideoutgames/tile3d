@@ -157,7 +157,7 @@ Engines read a little beyond the edge of a tile, most of all with smooth filteri
 
 `TileStack` goes through all tiles in the order in which the canvas draws them. One that lies in the same plane as an earlier one and overlaps it moves a fiftieth of a pixel to the front, together with the points that it shares with its neighbors. Blocks that touch stay where they are.
 
-`ExportOptions.hasCleanEdges` turns both off. Files are exactly what the project says then, which is what tests compare with. `EngineModel` in the tests reads and draws GLB files like an engine does.
+`ExportOptions.hasCleanEdges` turns both off, for models that share a texture. Files are exactly what the project says then, which is also what tests compare with. `EngineModel` in the tests reads and draws GLB files like an engine does.
 
 Collisions become a `Collider` for each shape, and `CollisionNaming` says how an engine recognizes them. Unreal Engine only takes convex shapes, so others are divided for it. Engines without any rule get see-through meshes with a note in `extras`.
 

@@ -1416,5 +1416,10 @@ struct ColliderTests {
         let old = Data(#"{"format":"glb","includesRig":true,"includesAnimations":false,"isDoubleSided":true,"isUnlit":false,"scale":2}"#.utf8)
         let settings = try JSONDecoder().decode(ModelSettings.self, from: old)
         #expect(settings.includesCollisions == nil && settings.scale == 2 && !settings.includesAnimations)
+        // They are from before there were clean edges as well, which are on unless somebody turns them off.
+        #expect(settings.options.hasCleanEdges)
+        var whole = settings
+        whole.hasCleanEdges = false
+        #expect(!whole.options.hasCleanEdges)
     }
 }

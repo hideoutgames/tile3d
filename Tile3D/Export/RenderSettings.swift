@@ -250,6 +250,8 @@ nonisolated struct ModelSettings: Codable, Equatable, Sendable {
     var scale: Float = 1
     /// Nil until somebody has decided, which is when it depends on where the model goes.
     var includesCollisions: Bool?
+    /// False for people who want to share the texture between models, which only works with the whole sheet. Nil means true.
+    var hasCleanEdges: Bool?
 
     var options: ExportOptions {
         var options = ExportOptions()
@@ -258,6 +260,7 @@ nonisolated struct ModelSettings: Codable, Equatable, Sendable {
         options.isDoubleSided = isDoubleSided
         options.isUnlit = isUnlit
         options.scale = scale
+        options.hasCleanEdges = hasCleanEdges ?? true
         return options
     }
 }

@@ -12,8 +12,8 @@ nonisolated struct ExportOptions: Sendable {
     var isUnlit = false
     /// How shapes that things bump into are called. Without a way to call them, they are left out.
     var collisions: CollisionNaming?
-    /// Gives every tile a border in the texture, and lets those stand out a little that lie on others. Nobody has to choose this. Without it,
-    /// files show what the difference is.
+    /// Gives every tile a border in the texture, and lets those stand out a little that lie on others. Without it, files bring the sheet the
+    /// way it is, so that several models can share it.
     var hasCleanEdges = true
 }
 
