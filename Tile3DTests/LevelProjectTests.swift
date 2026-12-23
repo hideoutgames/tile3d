@@ -168,6 +168,38 @@ struct LevelProjectTests {
         #expect(changed.filter { !layers[0].mesh.faces.map(\.uv).contains($0.uv) }.isEmpty)
     }
 
+    /// The whole way: a pencil on a wall in Pixel mode, with a copy of its own for the tile.
+    @Test func wallsCanBePaintedOn() throws {
+        let pixels = editor.pixels!, size = CGSize(width: 1194, height: 834), red = RGBA(r: 255, g: 0, b: 0, a: 255)
+        editor.mode = .pixel
+        (pixels.paintsOnModel, pixels.tool, pixels.makesUnique, pixels.color) = (true, .pencil, true, red)
+        editor.camera = OrbitCamera(target: SIMD3(4.5, 1, 10), yaw: 0, pitch: 0.1, distance: 8)
+        func touch(_ point: SIMD3<Float>) -> CanvasTouch { CanvasTouch(location: editor.camera.project(point, in: size)!, size: size, camera: editor.camera) }
+        let old = layers[0].mesh.faces.map(\.uv)
+        for (first, last) in [(SIMD3<Float>(4.2, 1.5, 10), SIMD3<Float>(4.8, 1.5, 10)), (SIMD3(7.2, 0.5, 10), SIMD3(7.8, 0.5, 10))] {
+            pixels.beginStroke(touch(first))
+            pixels.moveStroke(touch(last))
+            pixels.endStroke()
+            editor.endMoment()
+        }
+        expectMade()
+        #expect(zip(old, layers[0].mesh.faces.map(\.uv)).count { $0 != $1 } == 2)
+        /// How many pixels of the tile at a place are red.
+        func paint(_ point: SIMD3<Float>) throws -> Int {
+            let hit = try #require(layers[0].mesh.hit(touch(point).ray)), area = layers[0].mesh.faces[hit.face].uvBounds
+            return editor.project.sheets[0].composite.cropped(to: PixelRect(x: Int(area.min.x), y: Int(area.min.y), width: 16, height: 16)).pixels.count { $0 == red }
+        }
+        #expect(try paint(SIMD3(4.5, 1.5, 10)) > 8)
+        #expect(try paint(SIMD3(4.5, 0.5, 10)) == 0)
+        // Building goes on, and what was painted stays.
+        editor.mode = .level
+        editor.levels.change { $0[SIMD2(1, 14)].setHeight(2) }
+        editor.endMoment()
+        expectMade()
+        #expect(try paint(SIMD3(4.5, 1.5, 10)) > 8)
+        #expect(try paint(SIMD3(7.5, 0.5, 10)) > 8)
+    }
+
     @Test func nobodyElseChangesTheTiles() {
         let mesh = layers[0].mesh
         editor.activeLayerID = layers[0].id
