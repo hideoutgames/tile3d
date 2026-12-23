@@ -69,6 +69,8 @@ struct SceneFrame {
     var overlay = SceneOverlay()
     /// Shows every color exactly as it was painted when off.
     var isLit = true
+    /// From 0 by day to 1 at night.
+    var night: Float = 0
     var light = SceneLight()
     /// Model space matrices per bone, in skeleton order. Nil at rest.
     var bones: [simd_float4x4]?

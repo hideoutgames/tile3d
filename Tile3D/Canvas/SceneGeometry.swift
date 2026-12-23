@@ -460,7 +460,7 @@ struct SheetTexture {
     }
 
     /// Brings the smaller copies up to date, each from the one before.
-    private func shrink(_ texture: MTLTexture, around area: PixelRect, on pipelines: RenderPipelines, commands: MTLCommandBuffer) {
+    func shrink(_ texture: MTLTexture, around area: PixelRect, on pipelines: RenderPipelines, commands: MTLCommandBuffer) {
         let tiles = touchedTiles(area)
         for level in 1..<max(texture.mipmapLevelCount, 1) {
             let size = tileSize >> level, larger = tileSize >> (level - 1), pass = MTLRenderPassDescriptor()

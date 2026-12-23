@@ -23,20 +23,24 @@ fragment Surface groundSurfaceFragment(GroundVaryings in [[stage_in]], constant 
     return { -seen(view, in.place).z, packedFacing(toCamera(view, float3(0, 1, 0)), true) };
 }
 
-/// How much darker the ground is at a place than it would be without the model.
+/// How much darker the ground is at a place than it would be without the model, and how much light it gets from everything that shines.
 static half groundShade(float2 pixel, float3 place, constant Uniforms &uniforms, constant View &view, texture2d<half> occlusionMap,
-                        texture2d<float> distanceMap, texture2d<uint> facingMap, texture2d<half> contactMap) {
+                        texture2d<float> distanceMap, texture2d<uint> facingMap, texture2d<half> contactMap, texture2d<half> lampMap, thread half3 &lamps) {
     constexpr sampler linearSampler(filter::linear, address::clamp_to_edge);
     float2 offset = (place.xz - uniforms.light.contact.xz) / uniforms.light.contact.w;
     float away = length(offset);
     if (away >= 1) return 0;
     float3 across = toCamera(view, float3(0, 0, 1)), down = toCamera(view, float3(1, 0, 0));
-    half2 open = readOcclusion(pixel, seen(view, place), across, down, true, uniforms, view, occlusionMap, distanceMap, facingMap);
+    half2 open = readOcclusion(pixel, seen(view, place), across, down, true, uniforms, view, occlusionMap, distanceMap, facingMap, lampMap, lamps);
     open.x *= 1 - 0.55h * contactMap.sample(linearSampler, offset * 0.5 + 0.5).x;
-    half full = daylight(half3(0, 1, 0), uniforms.light, 1, 1).y;
-    half now = withTones(daylight(half3(0, 1, 0), uniforms.light, open.x, open.y), uniforms.tones).y;
-    return saturate(1 - now / full) * half(1 - smoothstep(0.8, 1.0, away));
+    half full = daylight(half3(0, 1, 0), uniforms.light, 1, 1, half(uniforms.night), 0).y;
+    half now = withTones(daylight(half3(0, 1, 0), uniforms.light, open.x, open.y, half(uniforms.night), 0), uniforms.tones).y, edge = half(1 - smoothstep(0.8, 1.0, away));
+    lamps *= edge * (0.4h + 0.6h * open.x);
+    return saturate(1 - now / full) * edge;
 }
+
+/// The light of lamps on the ground, as a color on screen. The ground is not much brighter than a stone.
+static half3 pool(half3 lamps, float tones) { return withTones(min(pow(lamps * 0.22h, 1.0h / 2.2h), 1.0h), lamps.g > 0.002h ? tones : 0); }
 
 /// Darkens whatever is behind the ground. Nothing else of the ground shows.
 fragment half4 groundFragment(GroundVaryings in [[stage_in]],
@@ -47,14 +51,23 @@ fragment half4 groundFragment(GroundVaryings in [[stage_in]],
                               texture2d<half> occlusionMap [[texture(2)]],
                               texture2d<float> distanceMap [[texture(3)]],
                               texture2d<uint> facingMap [[texture(4)]],
-                              texture2d<half> contactMap [[texture(5)]]) {
-    half shade = groundShade(in.position.xy, in.place, uniforms, view, occlusionMap, distanceMap, facingMap, contactMap) * half(tone.a);
+                              texture2d<half> contactMap [[texture(5)]],
+                              texture2d<half> lampMap [[texture(7)]]) {
+    half3 lamps = 0;
+    half shade = groundShade(in.position.xy, in.place, uniforms, view, occlusionMap, distanceMap, facingMap, contactMap, lampMap, lamps) * half(tone.a);
     // Pictures without a background must not cut a shadow off at their edge.
     if (fade > 0) {
         float2 inside = min(in.position.xy, uniforms.viewport - in.position.xy) / (uniforms.viewport * fade);
-        shade *= half(smoothstep(0.0, 1.0, min(inside.x, inside.y)));
+        half edge = half(smoothstep(0.0, 1.0, min(inside.x, inside.y)));
+        shade *= edge;
+        lamps *= edge;
     }
-    return half4(half3(tone.rgb), 1) * shade;
+    half4 dark = half4(half3(tone.rgb), 1) * shade;
+    if (uniforms.hasLamps <= 0) return dark;
+    // Light takes the place of what is below it as far as it is bright, so that it also shows where nothing is.
+    half3 light = pool(lamps, uniforms.tones);
+    half bright = max(light.r, max(light.g, light.b));
+    return half4(light, bright) + dark * (1 - bright);
 }
 
 // MARK: Grids
@@ -200,7 +213,8 @@ fragment float4 settingFragment(FullscreenVaryings in [[stage_in]],
                                 texture2d<half> occlusionMap [[texture(2)]],
                                 texture2d<float> distanceMap [[texture(3)]],
                                 texture2d<uint> facingMap [[texture(4)]],
-                                texture2d<half> contactMap [[texture(5)]]) {
+                                texture2d<half> contactMap [[texture(5)]],
+                                texture2d<half> lampMap [[texture(7)]]) {
     constant View &view = uniforms.view;
     bool isDeep = view.spread.y > 0;
     float2 ray = view.ray.xy + view.ray.zw * in.position.xy;
@@ -217,8 +231,13 @@ fragment float4 settingFragment(FullscreenVaryings in [[stage_in]],
         float glow = exp(-dot(place.xz, place.xz) / (setting.pool * setting.pool));
         color = mix(color, setting.horizon.rgb, glow * smoothstep(0.02, 0.35, abs(slope)));
         if (setting.hasShadow != 0) {
-            half shade = groundShade(in.position.xy, place, uniforms, occlusionView, occlusionMap, distanceMap, facingMap, contactMap);
+            half3 lamps = 0;
+            half shade = groundShade(in.position.xy, place, uniforms, occlusionView, occlusionMap, distanceMap, facingMap, contactMap, lampMap, lamps);
             color = mix(color, setting.shadow.rgb, float(shade) * setting.shadow.a);
+            if (uniforms.hasLamps > 0) {
+                float3 light = float3(pool(lamps, uniforms.tones));
+                color = light + color * (1 - light);
+            }
         }
         if (setting.hasGrid != 0) {
             float4 lines = floorColor(setting.grid, place, across, down, uniforms.lineScale);

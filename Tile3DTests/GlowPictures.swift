@@ -1,0 +1,123 @@
+import Foundation
+import simd
+import Testing
+import UIKit
+@testable import Tile3D
+
+extension Look {
+    /// The places on the tile set that look as if they gave off light, tile by tile.
+    private static let lights: [PixelRect] = [
+        PixelRect(x: 50, y: 178, width: 12, height: 12), PixelRect(x: 66, y: 98, width: 12, height: 8), PixelRect(x: 36, y: 338, width: 8, height: 12),
+        PixelRect(x: 104, y: 296, width: 8, height: 8), PixelRect(x: 112, y: 336, width: 16, height: 16), PixelRect(x: 0, y: 384, width: 48, height: 16),
+        PixelRect(x: 32, y: 432, width: 16, height: 9), PixelRect(x: 112, y: 432, width: 4, height: 6), PixelRect(x: 0, y: 480, width: 24, height: 8),
+        PixelRect(x: 80, y: 208, width: 16, height: 16)
+    ]
+
+    /// Lets lamps, lit windows, fire and lava of a template shine.
+    static func lit(_ project: Project, _ strength: UInt8 = 255) -> Project {
+        var project = project
+        for index in project.sheets.indices where project.sheets[index].width == 128 && project.sheets[index].height == 512 {
+            let colors = project.sheets[index].composite
+            project.sheets[index].updateGlow { glow in
+                for area in lights {
+                    for y in area.y..<area.maxY {
+                        for x in area.x..<area.maxX {
+                            let lab = colors[x, y].lab
+                            if colors[x, y].a > 0, lab.x > 0.66, lab.z > 0.05 || lab.x > 0.93 { glow[x, y] = .glow(strength) }
+                        }
+                    }
+                }
+            }
+        }
+        return project
+    }
+
+    /// Two lava pools between stones, with a bridge.
+    static func lava() -> Project {
+        var project = Project.tileSet()
+        project.layers = [ModelLayer(name: "Lava")]
+        let sheet = project.sheets[0].id
+        func block(_ x: Int, _ y: Int, _ z: Int, _ column: Int, _ row: Int) {
+            project.layers[0].mesh.addBlock(at: SIMD3(Float(x), Float(y), Float(z)), size: 1, uv: { _ in tile(column, row) }, sheet: sheet)
+        }
+        for x in -5..<6 {
+            for z in -5..<6 {
+                let isPool = abs(x) < 4 && abs(z) < 4 && z != 0
+                block(x, isPool ? -1 : 0, z, isPool ? 5 : 4, isPool ? 13 : 0)
+            }
+        }
+        for (x, z, height) in [(-5, -5, 3), (5, -5, 4), (-5, 5, 1), (4, -5, 2), (-2, -5, 1), (5, 2, 1)] { for y in 1...height { block(x, y, z, 4, 0) } }
+        return project
+    }
+
+    /// A lantern on a plain floor, with a wall and a few blocks around it.
+    static func lantern() -> Project {
+        var project = Project.starter()
+        let sheet = project.sheets[0].id
+        func block(_ corner: SIMD3<Float>, _ size: Float, _ column: Int, _ row: Int) {
+            project.layers[0].mesh.addBlock(at: corner, size: size, uv: { _ in tile(column, row) }, sheet: sheet)
+        }
+        for x in -4..<4 { for y in 0..<3 { block(SIMD3(Float(x), Float(y), -3), 1, 1, 6) } }
+        block(SIMD3(-0.25, 0.75, -0.25), 0.5, 5, 1)
+        block(SIMD3(-0.125, 0.5, -0.125), 0.25, 4, 6)
+        block(SIMD3(-0.125, 0.25, -0.125), 0.25, 4, 6)
+        block(SIMD3(-0.125, 0, -0.125), 0.25, 4, 6)
+        block(SIMD3(1.5, 0, 0.5), 1, 2, 2)
+        block(SIMD3(-2.75, 0, -0.5), 1, 7, 1)
+        block(SIMD3(-1.5, 0, 1.75), 0.75, 0, 2)
+        project.sheets[0].setGlow(255, of: PixelMask(PixelRect(x: 80, y: 16, width: 16, height: 16)))
+        return project
+    }
+}
+
+@MainActor
+@Suite(.enabled(if: Look.folder != nil), .serialized)
+struct GlowPictures {
+    private func scene(_ scene: StarterScene) throws -> Project { try #require(scene.open()) }
+
+    private func camera(_ project: Project, yaw: Float = 0.6, pitch: Float = 0.4, closer: Float = 1.5) -> OrbitCamera {
+        var camera = OrbitCamera(yaw: yaw, pitch: pitch)
+        if let bounds = project.sceneBounds { camera.frame(bounds) }
+        camera.distance /= closer
+        return camera
+    }
+
+    private func canvas(_ project: Project, _ camera: OrbitCamera, night: Float, dark: Bool = false, grid: Bool = true, _ name: String) throws {
+        var frame = Look.frame(project, camera, dark: dark)
+        frame.colors = CanvasColors(UITraitCollection(userInterfaceStyle: dark ? .dark : .light)).at(night: night)
+        frame.night = night
+        frame.overlay.showsGrid = grid
+        try Look.save(Look.canvas(frame), "glow-\(name)")
+    }
+
+    @Test func cottage() throws {
+        let plain = try scene(.cottage), lit = Look.lit(plain), camera = camera(plain)
+        try canvas(plain, camera, night: 0, "cottage-day-plain")
+        try canvas(lit, camera, night: 0, "cottage-day")
+        try canvas(lit, camera, night: 0, dark: true, "cottage-day-dark")
+        try canvas(plain, camera, night: 1, "cottage-night-plain")
+        try canvas(lit, camera, night: 1, "cottage-night")
+        var close = camera
+        close.target = SIMD3(-1.2, 1.6, 1)
+        close.distance = 7
+        try canvas(lit, close, night: 1, "cottage-night-close")
+        close.distance = 2.4
+        close.target = SIMD3(1.4, 1.8, -0.2)
+        try canvas(lit, close, night: 1, "cottage-night-window")
+    }
+
+    @Test func others() throws {
+        for (name, scene, yaw, pitch) in [("room", StarterScene.room, Float(0.785), Float(0.6)), ("tower", .tower, 0.6, 0.35), ("island", .island, 0.6, 0.4)] {
+            let lit = Look.lit(try self.scene(scene))
+            try canvas(lit, camera(lit, yaw: yaw, pitch: pitch), night: 1, "\(name)-night")
+            try canvas(lit, camera(lit, yaw: yaw, pitch: pitch), night: 0, "\(name)-day")
+        }
+    }
+
+    @Test func lamps() throws {
+        for (name, project) in [("lava", Look.lava()), ("lantern", Look.lantern())] {
+            let lit = name == "lava" ? Look.lit(project) : project
+            for night in [Float(0), 1] { try canvas(lit, camera(lit, yaw: 0.5, pitch: 0.55, closer: 1.4), night: night, "\(name)-\(night > 0 ? "night" : "day")") }
+        }
+    }
+}

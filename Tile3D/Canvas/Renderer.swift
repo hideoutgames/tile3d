@@ -13,6 +13,8 @@ nonisolated struct SceneUniforms {
     var lighting: Float
     var depthUnit: Float
     var tones: Float = 0
+    var night: Float = 0
+    var hasLamps: Float = 0
 }
 
 private nonisolated struct MeshUniforms {
@@ -27,6 +29,7 @@ private nonisolated struct MeshUniforms {
     var isGrounded: Float = 0
     var tileSize: Float = 1
     var hasGlass: Int32 = 0
+    var hasGlow: Int32 = 0
 }
 
 private nonisolated struct GridUniforms {
@@ -81,6 +84,7 @@ final class Renderer {
     /// For images with all pixels, and for those with fewer while the camera moves.
     private var samples: [Bool: SampleTarget] = [:]
     private var smallImage: MTLTexture?
+    private let glow: SceneGlow
 
     private struct MeshKey: Equatable {
         var mesh: Revision
@@ -138,8 +142,8 @@ final class Renderer {
     init?() {
         guard let pipelines = RenderPipelines.shared, let queue = pipelines.device.makeCommandQueue(), let shadows = ShadowMaps(pipelines),
               let canvasOcclusion = OcclusionMap(pipelines), let movingOcclusion = OcclusionMap(pipelines),
-              let pictureOcclusion = OcclusionMap(pipelines) else { return nil }
-        (self.pipelines, self.queue, self.shadows) = (pipelines, queue, shadows)
+              let pictureOcclusion = OcclusionMap(pipelines), let glow = SceneGlow(pipelines) else { return nil }
+        (self.pipelines, self.queue, self.shadows, self.glow) = (pipelines, queue, shadows, glow)
         (self.canvasOcclusion, self.movingOcclusion, self.pictureOcclusion) = (canvasOcclusion, movingOcclusion, pictureOcclusion)
         memory = FrameMemory(pipelines.device)
     }
@@ -173,6 +177,8 @@ final class Renderer {
         fileprivate(set) var showsGround: Bool
         /// The lowest place of anything solid.
         fileprivate var lowest: Float
+        /// Everything that shines, the brightest first.
+        fileprivate var lamps: [LampUniforms] = []
     }
 
     /// Uploads what has changed and draws the maps that light needs. The margin is for windows that cut through the model.
@@ -181,13 +187,17 @@ final class Renderer {
         isPicture: Bool = false, commands: MTLCommandBuffer
     ) -> Scene? {
         let project = frame.project
-        for sheet in project.sheets { update(sheet, commands: commands) }
+        for sheet in project.sheets {
+            update(sheet, commands: commands)
+            if let texture = textures[sheet.id]?.texture { glow.update(sheet, beside: texture, commands: commands) }
+        }
+        glow.finishUpdate(of: project)
         prune(project)
         surfaces.update(project.sheets.compactMap { sheet in textures[sheet.id].map { ListedSheet(id: sheet.id, revision: $0.surfaces) } })
         holes.update(project.sheets.compactMap { sheet in textures[sheet.id].map { ListedSheet(id: sheet.id, revision: $0.holes) } })
 
         let bodies = frame.bodies, count = bodies.reduce(0) { $0 + $1.layers.count }
-        var parts: [Part] = [], joints: [simd_float4x4] = [], bounds = Bounds(), rest = Bounds(), number: Float = 0
+        var parts: [Part] = [], joints: [simd_float4x4] = [], bounds = Bounds(), rest = Bounds(), number: Float = 0, lamps: [Lamp] = [], shapes: [(mesh: Mesh, matrix: simd_float4x4)] = []
         parts.reserveCapacity(count)
         for body in bodies {
             let weightJoint = frame.overlay.weightBone.flatMap { body.object == project.activeObjectID ? body.bones.firstIndex(of: $0) : nil }
@@ -203,6 +213,11 @@ final class Renderer {
                 bounds.add(mesh.bounds(moved: uniforms.transform, joints: body.joints))
                 rest.add(mesh.rest)
                 parts.append(Part(mesh: mesh, revision: layer.mesh.revision, uniforms: uniforms, firstJoint: joints.count))
+                if !glow.isDark { shapes.append((layer.mesh, uniforms.transform)) }
+                for lamp in glow.lamps(of: layer) {
+                    let joint = lamp.bone.flatMap { body.bones.firstIndex(of: Int($0)) }.map { body.joints[$0] } ?? .identity
+                    lamps.append(lamp.moved(by: uniforms.transform * joint))
+                }
             }
             joints += body.joints
         }
@@ -233,7 +248,28 @@ final class Renderer {
         scene.occlusion.update(
             for: key, camera: frame.camera, window: mapWindow, uniforms: &uniforms, shadows: shadows,
             showsGround: scene.showsGround, isFine: detail.isFine, commands: commands) { drawShape(of: scene, on: $0, tiles: $1, cutouts: $2) }
+        if !lamps.isEmpty {
+            lamps = Array(lamps.sorted { $0.brightness > $1.brightness }.prefix(Self.mostLamps))
+            let views = scene.showsGround ? glow.views(of: lamps, over: ground, past: shapes, isFine: detail.isFine) : lamps.map { _ in 1 }
+            scene.lamps = zip(lamps, views).map { LampUniforms($0, night: frame.night, floor: $1) }
+            light(&scene, uniforms: uniforms, width: width, height: height, isPicture: isPicture, commands: commands)
+        }
         return scene
+    }
+
+    /// More lamps than these would take too long. The brightest ones stay.
+    private static let mostLamps = 48
+
+    /// Draws the maps for everything that shines by itself.
+    private func light(_ scene: inout Scene, uniforms: SceneUniforms, width: Int, height: Int, isPicture: Bool, commands: MTLCommandBuffer) {
+        guard let place = memory.store(scene.lamps) else { return scene.lamps = [] }
+        // A quarter of the image is enough for something that is this soft. Small pictures need more, or it would flicker.
+        let share = isPicture ? min(max(256, Float(max(width, height)) / 4), 1024) / Float(max(width, height)) : 0.25
+        let size = SIMD2(max(Int(Float(width) * share), 1), max(Int(Float(height) * share), 1)), view = self.uniforms(for: scene, window: scene.window, width: size.x, height: size.y, lineScale: 1)
+        scene.occlusion.glow.update(
+            scene.lamps, sheets: glow.revisions, opacities: scene.parts.map(\.uniforms.opacity), camera: scene.frame.camera, window: scene.window, size: size,
+            matrix: view.viewProjection, occlusion: scene.occlusion, lampPlace: place, mapView: scene.mapView, mapMatrix: uniforms.viewProjection, commands: commands
+        ) { [scene] in drawGlow(of: scene, on: $0) }
     }
 
     private func uniforms(for scene: Scene, window: SceneWindow, width: Int, height: Int, lineScale: Float) -> SceneUniforms {
@@ -247,6 +283,7 @@ final class Renderer {
         let low = (window.center - SIMD2(1, -1) / window.scale - whole.center) * whole.scale
         let share = whole.scale / window.scale
         uniforms.occlusionArea = SIMD4((low.x + 1) / 2 * size.x, (1 - low.y) / 2 * size.y, share.x * size.x / Float(width), share.y * size.y / Float(height))
+        (uniforms.night, uniforms.hasLamps) = (scene.frame.night, scene.lamps.isEmpty ? 0 : 1)
         return uniforms
     }
 
@@ -324,6 +361,7 @@ final class Renderer {
         var mapView = scene.mapView
         encoder.setFragmentBytes(&mapView, length: MemoryLayout<ViewUniforms>.stride, index: 3)
         encoder.setFragmentTextures(scene.occlusion.maps + [shadows.contact], range: 2..<6)
+        encoder.setFragmentTexture(scene.occlusion.glow.lamps ?? glow.dark, index: 7)
 
         for part in scene.parts where part.uniforms.opacity >= 1 { drawSolid(part, scene, lineScale: lineScale, on: encoder) }
         encoder.setDepthStencilState(pipelines.depthRead)
@@ -333,6 +371,10 @@ final class Renderer {
         if frame.overlay.showsGrid { drawPlanes(frame, on: encoder) }
         drawGlass(scene, lineScale: lineScale, on: encoder)
         drawPreview(scene, lineScale: lineScale, on: encoder)
+        if !isPicture, !scene.lamps.isEmpty {
+            encoder.setDepthStencilState(pipelines.depthOff)
+            scene.occlusion.glow.encodeHalo(pipelines.glow.halo, width: width, height: height, night: frame.night, on: encoder)
+        }
 
         encoder.setDepthStencilState(pipelines.depthRead)
         draw(frame.overlay.solids, frame.overlay.lines, frame.overlay.points, on: encoder)
@@ -373,6 +415,18 @@ final class Renderer {
         }
     }
 
+    /// Only the light that the model gives off by itself. Glass comes after everything that can hide it.
+    private func drawGlow(of scene: Scene, on encoder: MTLRenderCommandEncoder) {
+        encoder.setDepthStencilState(pipelines.depthWrite)
+        drawShape(of: scene, on: encoder, tiles: pipelines.glow.tiles, cutouts: pipelines.glow.cutouts)
+        encoder.setDepthStencilState(pipelines.depthRead)
+        for part in scene.parts {
+            bind(part, joints: scene.jointPlace, on: encoder)
+            var uniforms = part.uniforms
+            draw(part.mesh, \.cutouts, &uniforms, pipelines.glow.glass, on: encoder)
+        }
+    }
+
     private func bind(_ part: Part, joints: FrameMemory.Place, on encoder: MTLRenderCommandEncoder) {
         let mesh = part.mesh
         encoder.setVertexBuffer(mesh.points, offset: 0, index: 0)
@@ -391,6 +445,7 @@ final class Renderer {
             guard !range.isEmpty, let sheet = textures[batch.sheet]?.texture else { continue }
             uniforms.tileSize = Float(sheet.tileSize)
             uniforms.hasGlass = sheet.glass == nil ? 0 : 1
+            shine(batch.sheet, &uniforms, on: encoder)
             encoder.setRenderPipelineState(pipeline)
             encoder.setVertexBytes(&uniforms, length: MemoryLayout<MeshUniforms>.stride, index: 2)
             encoder.setFragmentBytes(&uniforms, length: MemoryLayout<MeshUniforms>.stride, index: 2)
@@ -399,6 +454,13 @@ final class Renderer {
             encoder.drawIndexedPrimitives(
                 type: .triangle, indexCount: range.count, indexType: .uint32, indexBuffer: mesh.order, indexBufferOffset: range.lowerBound * MemoryLayout<UInt32>.stride)
         }
+    }
+
+    /// Lets the tiles of a sheet shine where it does. The colors of weights would be hard to read with light on top.
+    private func shine(_ sheet: UUID, _ uniforms: inout MeshUniforms, on encoder: MTLRenderCommandEncoder) {
+        let light = glow[sheet]
+        uniforms.hasGlow = light == nil || uniforms.weightJoint >= 0 ? 0 : 1
+        encoder.setFragmentTexture(light ?? glow.dark, index: 6)
     }
 
     /// Faces that are about to be placed. They hide each other, but nothing else.
@@ -454,6 +516,7 @@ final class Renderer {
             var uniforms = part.uniforms
             uniforms.edgeWidth = lineScale * 0.5
             uniforms.tileSize = Float(sheet.tileSize)
+            shine(faces[run.first].face.sheet, &uniforms, on: encoder)
             bind(part, joints: joints, on: encoder)
             encoder.setVertexBytes(&uniforms, length: MemoryLayout<MeshUniforms>.stride, index: 2)
             encoder.setFragmentBytes(&uniforms, length: MemoryLayout<MeshUniforms>.stride, index: 2)
@@ -525,6 +588,14 @@ final class Renderer {
         var view = scene.mapView
         encoder.setFragmentBytes(&view, length: MemoryLayout<ViewUniforms>.stride, index: 3)
         encoder.setFragmentTextures(scene.occlusion.maps + [shadows.contact], range: 2..<6)
+        encoder.setFragmentTexture(scene.occlusion.glow.lamps ?? glow.dark, index: 7)
+    }
+
+    /// Lays the light in the air over a finished picture.
+    func drawHalo(_ scene: Scene, keepsEmpty: Bool, tones: Float, width: Int, height: Int, on encoder: MTLRenderCommandEncoder) {
+        guard !scene.lamps.isEmpty else { return }
+        let pipeline = keepsEmpty ? pipelines.glow.innerHalo : pipelines.glow.pictureHalo
+        scene.occlusion.glow.encodeHalo(pipeline, width: width, height: height, night: scene.frame.night, tones: tones, on: encoder)
     }
 
     // MARK: Grids

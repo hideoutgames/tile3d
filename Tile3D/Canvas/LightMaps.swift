@@ -205,6 +205,10 @@ final class OcclusionMap {
     private let pipelines: RenderPipelines
     private var textures: Textures
     private var key: Key?
+    /// Changes whenever the map is drawn again.
+    private(set) var revision = Revision()
+    /// The light of everything that shines, as seen from the same place.
+    let glow: GlowMaps
 
     var openness: MTLTexture { textures.openness }
     /// What `readOcclusion` needs.
@@ -212,13 +216,14 @@ final class OcclusionMap {
 
     init?(_ pipelines: RenderPipelines) {
         guard let textures = Textures(pipelines, width: 1, height: 1) else { return nil }
-        (self.pipelines, self.textures) = (pipelines, textures)
+        (self.pipelines, self.textures, glow) = (pipelines, textures, GlowMaps(pipelines))
     }
 
     /// Gives back the memory that a very large picture needed.
     func shrink() {
         guard openness.width * openness.height > 4_000_000, let textures = Textures(pipelines, width: 1, height: 1) else { return }
         (self.textures, key) = (textures, nil)
+        glow.shrink()
     }
 
     func update(
@@ -232,7 +237,7 @@ final class OcclusionMap {
             guard let textures = Textures(pipelines, width: width, height: height) else { return }
             self.textures = textures
         }
-        self.key = key
+        (self.key, revision) = (key, Revision())
 
         var view = uniforms.view, light = uniforms.light
         if let encoder = commands.encoder(textures.distances, textures.facings, depth: textures.depth) {
@@ -257,7 +262,7 @@ final class OcclusionMap {
     }
 }
 
-private extension MTLCommandBuffer {
+extension MTLCommandBuffer {
     /// Works out every pixel of an image from others.
     func fill(_ target: MTLTexture, _ pipeline: MTLRenderPipelineState, from sources: [MTLTexture], _ bind: (MTLRenderCommandEncoder) -> Void = { _ in }) {
         guard let encoder = encoder(target) else { return }
