@@ -154,16 +154,28 @@ final class SkyScene {
     /// A model with a camera that shows it about as large as it will be on screen. From closer up, perspective would change its size.
     private struct Model {
         static let share: CGFloat = 0.16
-        var layers: [ModelLayer]
+        /// All objects as one.
+        let project: Project
+        /// What the layers of each object do all the time, such as smoke that rises or a flag that waves.
+        private var clips: [UUID: Clip] = [:]
         var camera: OrbitCamera
 
-        @MainActor init?(_ project: Project?) {
-            guard let project = project?.merged(), let bounds = project.withoutHaze.bounds else { return nil }
+        @MainActor init?(_ scene: Project?) {
+            guard let scene, case let merged = scene.merged(), let bounds = merged.withoutHaze.bounds else { return nil }
+            project = merged
+            for object in scene.objects { for layer in object.layers { clips[layer.id] = object.clips.first } }
             let middle = (bounds.min + bounds.max) / 2
-            layers = project.layers
             camera = SkyScene.view
             let view = CGRect(x: 0, y: 0, width: 1000, height: 1000), border = view.width * (1 - Self.share) / 2
             camera.fit(project.withoutHaze.outerPoints([{ _ in .rest }]), around: middle, into: view.insetBy(dx: border, dy: border), of: view.size)
+        }
+
+        /// Where the layers that move are after some seconds.
+        func matrices(at time: Double) -> [UUID: simd_float4x4] {
+            project.layerMatrices { id in
+                guard let clip = clips[id] else { return .rest }
+                return clip.pose(of: .layer(id), at: (time * clip.rate).truncatingRemainder(dividingBy: Double(clip.frameCount)))
+            }
         }
     }
 
@@ -209,8 +221,9 @@ final class SkyScene {
             guard let model = worlds[world.scene] else { continue }
             let bob = CGFloat(sin(time * 0.8 + Double(index) * 1.7)) * world.size * 0.008
             let place = matrix(model, at: CGPoint(x: world.center.x, y: world.center.y - scroll + bob), depth: 1, size: world.size, turn: turn)
-            project.layers += model.layers
-            for layer in model.layers { transforms[layer.id] = place }
+            project.layers += model.project.layers
+            for layer in model.project.layers { transforms[layer.id] = place }
+            for (layer, matrix) in model.matrices(at: time) { transforms[layer] = place * matrix }
         }
 
         // Clouds are drawn like previews: they cast no shadows on the worlds.
@@ -221,7 +234,7 @@ final class SkyScene {
             let way = size.width + item.size * 1.4
             let x = (item.start.x + item.size * 0.7 + item.speed * time).truncatingRemainder(dividingBy: way) - item.size * 0.7
             let place = matrix(cloud, at: CGPoint(x: x, y: item.start.y - scroll * CGFloat(0.7 / max(item.depth, 1))), depth: item.depth, size: item.size, turn: 0)
-            corners += cloud.layers[0].mesh.vertices.map { Vertex(position: place.transform(point: $0.position)) }
+            corners += cloud.project.layers[0].mesh.vertices.map { Vertex(position: place.transform(point: $0.position)) }
         }
 
         var frame = SceneFrame(project: project, camera: camera, plane: WorkPlane(), colors: colors)
@@ -242,7 +255,7 @@ final class SkyScene {
 
     /// The tiles of several clouds, one after the other. Only their corners move, so this stays the same from image to image.
     private func cloudFaces(_ count: Int) -> [Face] {
-        guard let mesh = cloud?.layers.first?.mesh else { return [] }
+        guard let mesh = cloud?.project.layers.first?.mesh else { return [] }
         if faces.count != mesh.faces.count * count {
             faces = (0..<count).flatMap { index in
                 mesh.faces.map { face in
