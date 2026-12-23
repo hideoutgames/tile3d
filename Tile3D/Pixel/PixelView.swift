@@ -48,7 +48,7 @@ struct PixelView: View {
             .frame(maxWidth: .infinity, alignment: .trailing)
 
             PixelBar(editor: editor, pixels: pixels)
-                .makesWay(for: editor.references)
+                .makesWay(in: editor)
                 .padding(.leading, pixels.isNarrow ? 0 : Metrics.toolSize + 12)
                 .padding(.trailing, pixels.isNarrow ? 0 : PixelStage.cornerSize.width + 12 + (pixels.paintsOnModel ? 100 : 0))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)

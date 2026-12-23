@@ -185,9 +185,9 @@ struct ReferenceMenu: View {
 }
 
 extension View {
-    /// Leaves the place at the bottom to the controls of a picture in the scene. The tools have nothing to do while they show.
-    func makesWay(for references: ReferenceController) -> some View {
-        let isGone = references.adjusted != nil
+    /// Leaves the place at the bottom to the controls of a picture or a light in the scene. The tools have nothing to do while they show.
+    func makesWay(in editor: Editor) -> some View {
+        let isGone = editor.references.adjusted != nil || editor.lights.adjusted != nil
         return opacity(isGone ? 0 : 1).allowsHitTesting(!isGone).animation(.snappy(duration: 0.2), value: isGone)
             // Otherwise the controls would stay above the empty place of a panel.
             .transformPreference(CanvasCover.self) { if isGone { $0 = CanvasCover.defaultValue } }

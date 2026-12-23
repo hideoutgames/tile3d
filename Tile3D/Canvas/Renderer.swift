@@ -94,6 +94,7 @@ final class Renderer {
     private var samples: [Bool: SampleTarget] = [:]
     private var smallImage: MTLTexture?
     private let glow: SceneGlow
+    private let lightShadows: LightShadows
 
     private struct MeshKey: Equatable {
         var mesh: Revision
@@ -159,6 +160,7 @@ final class Renderer {
         (self.pipelines, self.queue, self.shadows, self.glow) = (pipelines, queue, shadows, glow)
         (self.canvasOcclusion, self.movingOcclusion, self.pictureOcclusion) = (canvasOcclusion, movingOcclusion, pictureOcclusion)
         memory = FrameMemory(pipelines.device)
+        lightShadows = LightShadows(pipelines)
     }
 
     func makeCommandBuffer() -> MTLCommandBuffer? { queue.makeCommandBuffer() }
@@ -194,6 +196,8 @@ final class Renderer {
         fileprivate(set) var ground: Float
         /// Everything that shines, the brightest first.
         fileprivate var lamps: [LampUniforms] = []
+        /// Lights that somebody has put into the scene.
+        fileprivate var lights: [RenderLightUniforms] = []
         /// Whether far parts fade into nothing.
         var vanishes: Bool { frame.fog.map { $0.colors == nil } ?? false }
         var hasGlass: Bool { parts.contains { !$0.mesh.glass.isEmpty } }
@@ -204,7 +208,7 @@ final class Renderer {
     /// Uploads what has changed and draws the maps that light needs. The margin is for windows that cut through the model.
     func prepare(
         _ frame: SceneFrame, width: Int, height: Int, mapScale: Float, mapMargin: Float = 0, detail: ImageDetail = .full,
-        isPicture: Bool = false, commands: MTLCommandBuffer
+        isPicture: Bool = false, isFine: Bool = true, commands: MTLCommandBuffer
     ) -> Scene? {
         let project = frame.project
         for sheet in project.sheets {
@@ -277,7 +281,15 @@ final class Renderer {
             lamps = Array(lamps.sorted { $0.brightness > $1.brightness }.prefix(Self.mostLamps))
             let views = scene.showsGround ? glow.views(of: lamps, over: ground, past: shapes, isFine: detail.isFine) : lamps.map { _ in 1 }
             scene.lamps = zip(lamps, views).map { LampUniforms($0, night: frame.night, floor: $1) }
-            light(&scene, uniforms: uniforms, width: width, height: height, isPicture: isPicture, commands: commands)
+        }
+        if frame.lights.isEmpty {
+            lightShadows.forget()
+        } else {
+            scene.lights = LightShadows.uniforms(frame.lights, around: bounds)
+            lightShadows.update(scene.lights, for: key, isPicture: isPicture, commands: commands) { drawShape(of: scene, on: $0, tiles: $1, cutouts: $2) }
+        }
+        if !scene.lamps.isEmpty || !scene.lights.isEmpty {
+            light(&scene, uniforms: uniforms, width: width, height: height, isPicture: isPicture, isFine: isFine && detail.isFine, commands: commands)
         }
         return scene
     }
@@ -286,13 +298,14 @@ final class Renderer {
     private static let mostLamps = 48
 
     /// Draws the maps for everything that shines by itself.
-    private func light(_ scene: inout Scene, uniforms: SceneUniforms, width: Int, height: Int, isPicture: Bool, commands: MTLCommandBuffer) {
-        guard let place = memory.store(scene.lamps) else { return scene.lamps = [] }
+    private func light(_ scene: inout Scene, uniforms: SceneUniforms, width: Int, height: Int, isPicture: Bool, isFine: Bool, commands: MTLCommandBuffer) {
+        let place = memory.store(scene.lamps)
+        if place == nil { scene.lamps = [] }
         // A quarter of the image is enough for something that is this soft. Small pictures need more, or it would flicker.
         let share = isPicture ? min(max(256, Float(max(width, height)) / 4), 1024) / Float(max(width, height)) : 0.25
         let size = SIMD2(max(Int(Float(width) * share), 1), max(Int(Float(height) * share), 1))
         scene.occlusion.glow.update(
-            scene.lamps, sheets: glow.revisions, pictures: scene.frame.pictures.filter { glow[$0.key] != nil }, opacities: scene.parts.map(\.uniforms.opacity),
+            scene.lamps, lights: GlowMaps.Lights(list: scene.lights, shadows: lightShadows, isFine: isFine), sheets: glow.revisions, pictures: scene.frame.pictures.filter { glow[$0.key] != nil }, opacities: scene.parts.map(\.uniforms.opacity),
             camera: scene.frame.camera, window: scene.window, size: size,
             view: glowView(scene, window: scene.window), occlusion: scene.occlusion, lampPlace: place, mapView: scene.mapView, mapMatrix: uniforms.viewProjection, commands: commands
         ) { [scene] in drawGlow(of: scene, on: $0) }
@@ -309,7 +322,7 @@ final class Renderer {
         let low = (window.center - SIMD2(1, -1) / window.scale - whole.center) * whole.scale
         let share = whole.scale / window.scale
         uniforms.occlusionArea = SIMD4((low.x + 1) / 2 * size.x, (1 - low.y) / 2 * size.y, share.x * size.x / Float(width), share.y * size.y / Float(height))
-        (uniforms.night, uniforms.hasLamps) = (scene.frame.night, scene.lamps.isEmpty ? 0 : 1)
+        (uniforms.night, uniforms.hasLamps) = (scene.frame.night, scene.lamps.isEmpty && scene.lights.isEmpty ? 0 : 1)
         uniforms.fog = fog(of: scene, window: window)
         return uniforms
     }

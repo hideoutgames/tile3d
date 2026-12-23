@@ -76,6 +76,10 @@ final class GlowMaps {
         /// Which pictures moving tiles show.
         var pictures: [UUID: [Int]]
         var lamps: [LampUniforms]
+        var lights: [RenderLightUniforms]
+        /// Changes with the shadows of the lights.
+        var shadows: Revision
+        var isFine: Bool
         var opacities: [Float]
         var window: SceneWindow
         var size: SIMD2<Int>
@@ -116,30 +120,53 @@ final class GlowMaps {
     /// Gives back the memory that a very large picture needed.
     func shrink() { (levels, lamps, key) = ([], nil, nil) }
 
-    /// `drawModel` draws the light that everything gives off.
-    func update(
-        _ list: [LampUniforms], sheets: [Revision], pictures: [UUID: [Int]], opacities: [Float], camera: OrbitCamera, window: SceneWindow, size: SIMD2<Int>, view: GlowView,
-        occlusion: OcclusionMap, lampPlace: FrameMemory.Place, mapView: ViewUniforms, mapMatrix: simd_float4x4, commands: MTLCommandBuffer, drawModel: (MTLRenderCommandEncoder) -> Void
-    ) {
-        let key = Key(surfaces: occlusion.revision, sheets: sheets, pictures: pictures, lamps: list, opacities: opacities, window: window, size: size, fog: view.fog)
-        guard key != self.key else { return }
-        self.key = key
-        drawLamps(list.count, at: lampPlace, occlusion: occlusion, view: mapView, matrix: mapMatrix, commands: commands)
-        drawHalo(camera: camera, window: window, size: size, view: view, commands: commands, drawModel: drawModel)
+    /// Lights that somebody has put into the scene, with their shadows.
+    struct Lights {
+        var list: [RenderLightUniforms] = []
+        var shadows: LightShadows
+        /// Shadows are only worth many samples in an image that stays.
+        var isFine = true
     }
 
-    private func drawLamps(_ count: Int, at place: FrameMemory.Place, occlusion: OcclusionMap, view: ViewUniforms, matrix: simd_float4x4, commands: MTLCommandBuffer) {
+    /// `drawModel` draws the light that everything gives off.
+    func update(
+        _ list: [LampUniforms], lights: Lights, sheets: [Revision], pictures: [UUID: [Int]], opacities: [Float], camera: OrbitCamera, window: SceneWindow, size: SIMD2<Int>, view: GlowView,
+        occlusion: OcclusionMap, lampPlace: FrameMemory.Place?, mapView: ViewUniforms, mapMatrix: simd_float4x4, commands: MTLCommandBuffer, drawModel: (MTLRenderCommandEncoder) -> Void
+    ) {
+        let key = Key(
+            surfaces: occlusion.revision, sheets: sheets, pictures: pictures, lamps: list, lights: lights.list, shadows: lights.shadows.revision, isFine: lights.isFine,
+            opacities: opacities, window: window, size: size, fog: view.fog)
+        guard key != self.key else { return }
+        self.key = key
+        drawLamps(list.count, at: lampPlace, lights, occlusion: occlusion, view: mapView, matrix: mapMatrix, commands: commands)
+        // Only tiles have a halo. A light has no picture that could shine.
+        if !list.isEmpty { drawHalo(camera: camera, window: window, size: size, view: view, commands: commands, drawModel: drawModel) }
+    }
+
+    private func drawLamps(
+        _ count: Int, at place: FrameMemory.Place?, _ lights: Lights, occlusion: OcclusionMap, view: ViewUniforms, matrix: simd_float4x4, commands: MTLCommandBuffer
+    ) {
         let width = occlusion.openness.width, height = occlusion.openness.height
         if lamps?.width != width || lamps?.height != height { lamps = pipelines.texture(GlowPipelines.format, width: width, height: height) }
         guard let lamps, let encoder = commands.encoder(lamps) else { return }
         var view = view, matrix = matrix
-        encoder.setRenderPipelineState(pipelines.glow.lamps)
-        encoder.setVertexBuffer(place.buffer, offset: place.offset, index: 0)
         encoder.setVertexBytes(&matrix, length: MemoryLayout<simd_float4x4>.stride, index: 1)
         encoder.setFragmentBytes(&view, length: MemoryLayout<ViewUniforms>.stride, index: 0)
-        encoder.setFragmentBuffer(place.buffer, offset: place.offset, index: 1)
         encoder.setFragmentTextures(Array(occlusion.maps.dropFirst()), range: 0..<2)
-        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: count)
+        if count > 0, let place {
+            encoder.setRenderPipelineState(pipelines.glow.lamps)
+            encoder.setVertexBuffer(place.buffer, offset: place.offset, index: 0)
+            encoder.setFragmentBuffer(place.buffer, offset: place.offset, index: 1)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: count)
+        }
+        encoder.setRenderPipelineState(lights.isFine ? pipelines.lights.fineLights : pipelines.lights.lights)
+        for var light in lights.list {
+            guard let map = lights.shadows.map(of: light) else { break }
+            encoder.setVertexBytes(&light, length: MemoryLayout<RenderLightUniforms>.stride, index: 0)
+            encoder.setFragmentBytes(&light, length: MemoryLayout<RenderLightUniforms>.stride, index: 1)
+            encoder.setFragmentTexture(map, index: 2)
+            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
+        }
         encoder.endEncoding()
     }
 

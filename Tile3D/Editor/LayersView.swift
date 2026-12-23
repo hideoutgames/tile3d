@@ -30,7 +30,7 @@ struct LayersView: View {
                         LinearGradient(colors: [.black, .black.opacity(list.isAtEnd ? 1 : 0)], startPoint: .top, endPoint: .bottom).frame(height: 20)
                     }
                 }
-            ReferenceRows(references: editor.references, rowsAbove: rows.count)
+            SceneExtras(editor: editor, list: list, rowsAbove: rows.count)
         }
         .frame(minWidth: 220, idealWidth: Metrics.panelWidth, minHeight: 140, idealHeight: 400)
         .onChange(of: rows.count, initial: true) { count = rows.count }
@@ -138,6 +138,7 @@ private struct OutlineHeader: View {
                         .disabled(editor.project.activeObject.isEmpty)
                     Button("Empty Collision", systemImage: "square.dashed") { editor.addCollision(nil, to: editor.project.activeObjectID) }
                 }
+                Section { Button("Light", systemImage: "lightbulb") { editor.lights.add() }.disabled(!editor.lights.canShow) }
                 if list.canPaste { Button("Paste Object", systemImage: "document.on.clipboard") { editor.pasteObjects() } }
             } label: {
                 Image(systemName: "plus")

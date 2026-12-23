@@ -73,6 +73,7 @@ final class Editor {
     private(set) var animation: AnimationController!
     private(set) var export: ExportController!
     private(set) var references: ReferenceController!
+    private(set) var lights: LightController!
     @ObservationIgnored private var openChange: Project?
     /// The project before the first change of this moment. A tap may change several things, and all of them are one step.
     @ObservationIgnored private var momentStart: Project?
@@ -89,6 +90,7 @@ final class Editor {
         animation = AnimationController(editor: self)
         export = ExportController(editor: self)
         references = ReferenceController(editor: self)
+        lights = LightController(editor: self)
         refreshUndoState()
         frameModel()
     }
@@ -250,6 +252,7 @@ final class Editor {
         rigging.validate()
         animation.validate()
         references.validate()
+        lights.validate()
     }
 
     /// Changes the mesh of the active layer.
@@ -314,7 +317,11 @@ final class Editor {
             frame.edgeOpacity = 0
         }
         if !isPreview, !hidesTools { addCollisions(to: &frame) }
-        if !isPreview { references.show(in: &frame, size: size) }
+        if !isPreview {
+            frame.lights += lights.shining
+            lights.show(in: &frame, size: size)
+            references.show(in: &frame, size: size)
+        }
         placing?.add(to: &frame)
         // Whatever is being placed has brought its own sheets by now.
         if movesTiles { frame.showPictures(at: CACurrentMediaTime()) }

@@ -69,6 +69,7 @@ extension Editor {
     /// Deletes whatever is selected in the current mode.
     func deleteSelection() {
         if references.selection != nil { return references.question = .removal }
+        if let light = lights.adjusted { return lights.delete(light.id) }
         switch mode {
         case .model: modeling.deleteSelection()
         case .pixel: pixels.deleteSelection()

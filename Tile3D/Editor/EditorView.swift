@@ -62,6 +62,7 @@ struct EditorView: View {
                 .transition(.opacity)
             }
             ReferenceControls(editor: editor)
+            LightControls(editor: editor)
         }
         .backgroundPreferenceValue(CanvasCover.self) { cover in
             Color.clear.task(id: cover) { (editor.references.layout.covers, editor.references.bars) = (cover.panels, cover.bars) }
@@ -249,7 +250,7 @@ private struct UndoButtons: View {
 private struct CanvasLabel: View {
     let editor: Editor
 
-    private var dragLabel: String? { editor.references.dragLabel ?? (editor.mode == .pixel ? editor.pixels.dragLabel : editor.canvasController?.dragLabel) }
+    private var dragLabel: String? { editor.references.dragLabel ?? editor.lights.dragLabel ?? (editor.mode == .pixel ? editor.pixels.dragLabel : editor.canvasController?.dragLabel) }
     private var isShown: Bool { dragLabel != nil || editor.notice != nil }
 
     var body: some View {

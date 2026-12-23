@@ -78,13 +78,13 @@ struct ModelingView: View {
                 HandleBar(modeling: modeling, isFolded: handlePlace.isFolded)
                     .coversCanvas()
                     .padding(.bottom, handlePlace.lift)
-                    .makesWay(for: editor.references)
+                    .makesWay(in: editor)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                     .transition(.opacity.combined(with: .scale(0.9, anchor: .bottomLeading)))
             }
 
             ModelBar(editor: editor, modeling: modeling, showsHandles: handlePlace == nil) { barReach = $0 }
-                .makesWay(for: editor.references)
+                .makesWay(in: editor)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
         .background { shortcuts }

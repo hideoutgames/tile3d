@@ -17,22 +17,8 @@ struct LampVaryings {
     uint number [[flat]];
 };
 
-/// Covers the part of the image that a lamp can reach.
 vertex LampVaryings lampVertex(uint id [[vertex_id]], uint number [[instance_id]], const device Lamp *lamps [[buffer(0)]], constant float4x4 &matrix [[buffer(1)]]) {
-    constexpr float2 corners[6] = { {0, 0}, {1, 0}, {0, 1}, {1, 0}, {1, 1}, {0, 1} };
-    Lamp lamp = lamps[number];
-    float reach = rsqrt(lamp.power.w);
-    float2 low = 1, high = -1;
-    for (int corner = 0; corner < 8; corner++) {
-        float3 offset = float3(corner & 1 ? reach : -reach, corner & 2 ? reach : -reach, corner & 4 ? reach : -reach);
-        float4 at = matrix * float4(lamp.place.xyz + offset, 1);
-        // Around the viewer, it can reach everything.
-        bool isBehind = at.w < 0.01;
-        low = isBehind ? -1 : min(low, at.xy / at.w);
-        high = isBehind ? 1 : max(high, at.xy / at.w);
-        if (isBehind) break;
-    }
-    return { float4(clamp(mix(low, high, corners[id]), -1.0, 1.0), 0, 1), number };
+    return { reached(id, lamps[number].place.xyz, rsqrt(lamps[number].power.w), matrix), number };
 }
 
 /// The light of one lamp at every visible place. All lamps add up.

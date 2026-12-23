@@ -611,20 +611,6 @@ private struct Chip: View {
     }
 }
 
-private struct ColorWell: View {
-    let title: LocalizedStringKey
-    @Binding var color: RGBA
-
-    init(_ title: LocalizedStringKey, color: Binding<RGBA>) {
-        self.title = title
-        _color = color
-    }
-
-    var body: some View {
-        ColorPicker(title, selection: Binding { color.cgColor } set: { color = RGBA($0) }, supportsOpacity: false).labelsHidden()
-    }
-}
-
 private nonisolated extension RGBA {
     init(hex: Int) { self.init(r: UInt8(hex >> 16 & 0xFF), g: UInt8(hex >> 8 & 0xFF), b: UInt8(hex & 0xFF), a: 255) }
 }

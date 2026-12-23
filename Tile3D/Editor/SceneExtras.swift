@@ -1,68 +1,104 @@
 import SwiftUI
 
-/// The pictures that stand in the scene, below its objects. Touches on the canvas go right through them, so this is one of the
-/// places where people take them in hand again.
-struct ReferenceRows: View {
+/// What else is in the scene, below its objects: lights for renders, and pictures to build from. Touches on the canvas go right through
+/// pictures, so this is one of the places where people take them in hand again.
+struct SceneExtras: View {
     private static let height: CGFloat = 44
     private static let edge: CGFloat = 6
-    let references: ReferenceController
+    let editor: Editor
+    let list: OutlineState
     /// How many rows the objects have.
     let rowsAbove: Int
     @Environment(\.panelHeight) private var panelHeight
 
-    /// With many pictures, half a row more shows that there are others.
+    private var lights: LightController { editor.lights }
+    private var references: ReferenceController { editor.references }
+
+    static func count(in editor: Editor) -> Int { editor.lights.listed.count + editor.references.listed.count }
+    /// With many of them, half a row more shows that there are others.
     static func height(for count: Int) -> CGFloat { count == 0 ? 0 : (count > 3 ? 3.5 : CGFloat(count)) * height + edge + 1 }
 
-    /// In a low panel, pictures take what the objects leave, but at least half of it.
-    private var shownHeight: CGFloat {
+    /// In a low panel, these take what the objects leave, but at least half of it.
+    private func shownHeight(_ count: Int) -> CGFloat {
         let room = panelHeight - 46, objects = CGFloat(rowsAbove) * Self.height + 8
-        return min(Self.height(for: references.listed.count), max(room - objects, room / 2))
+        return min(Self.height(for: count), max(room - objects, room / 2))
     }
 
     var body: some View {
-        if !references.listed.isEmpty {
+        let count = Self.count(in: editor)
+        if count > 0 {
             VStack(spacing: 0) {
                 Divider().padding(.horizontal, 18)
-                RowScroller(height: CGFloat(references.listed.count) * Self.height + Self.edge, rows: VStack(spacing: 0) { ForEach(references.listed) { row($0) } }.padding(.bottom, Self.edge))
+                RowScroller(height: CGFloat(count) * Self.height + Self.edge, rows: VStack(spacing: 0) {
+                    ForEach(lights.listed) { row($0) }
+                    ForEach(references.listed) { row($0) }
+                }.padding(.bottom, Self.edge))
             }
-            .frame(height: shownHeight)
+            .frame(height: shownHeight(count))
         }
+    }
+
+    private func row(_ light: RenderLight) -> some View {
+        let isSelected = lights.selection == light.id
+        return row(isSelected: isSelected, isShown: light.isVisible, select: { lights.adjust(light.id) }, toggle: { lights.toggle(light.id) }) {
+            Image(systemName: light.cone == nil ? "lightbulb.fill" : "flashlight.on.fill")
+                .font(.system(size: 16, weight: .medium))
+                .foregroundStyle(Color(cgColor: light.color.cgColor))
+                .shadow(color: .black.opacity(0.35), radius: 1)
+        } name: {
+            OutlineName(list: list, id: light.id, name: light.name, isStrong: isSelected, isVisible: light.isVisible) { name in lights.update(light.id) { $0.name = name } }
+        } menu: {
+            LightMenu(lights: lights, light: light) { list.renaming = light.id }
+        }
+        .accessibilityLabel(light.name)
     }
 
     private func row(_ reference: Reference) -> some View {
         let isSelected = references.selection == reference.id, isShown = reference.isVisible && !references.isHidden
-        return HStack(spacing: 0) {
-            Button { references.adjust(reference.id) } label: {
-                HStack(spacing: 9) {
-                    Color.clear
-                        .frame(width: 32, height: 32)
-                        .overlay {
-                            if let picture = references.picture(of: reference) {
-                                Image(decorative: picture.image, scale: 1).resizable().interpolation(picture.hasHardPixels ? .none : .medium).scaledToFill()
-                            }
-                        }
-                        .background(.fill.tertiary)
-                        .clipShape(.rect(cornerRadius: 9))
-                        .opacity(isShown ? 1 : 0.4)
-                    Text("Picture")
-                        .font(.callout)
-                        .fontWeight(isSelected ? .semibold : .regular)
-                        .foregroundStyle(isShown ? .primary : .secondary)
-                        .frame(maxWidth: .infinity, alignment: .leading)
+        return row(isSelected: isSelected, isShown: isShown, select: { references.adjust(reference.id) }, toggle: { references.toggle(reference.id) }) {
+            Color.clear.overlay {
+                if let picture = references.picture(of: reference) {
+                    Image(decorative: picture.image, scale: 1).resizable().interpolation(picture.hasHardPixels ? .none : .medium).scaledToFill()
                 }
-                .padding(.leading, 17)
-                .frame(height: Self.height)
-                .contentShape(.rect)
             }
-            .accessibilityAddTraits(isSelected ? .isSelected : [])
+        } name: {
+            Text("Picture")
+                .font(.callout)
+                .fontWeight(isSelected ? .semibold : .regular)
+                .foregroundStyle(isShown ? .primary : .secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } menu: {
+            ReferenceMenu(references: references, picture: reference)
+        }
+    }
+
+    private func row(
+        isSelected: Bool, isShown: Bool, select: @escaping () -> Void, toggle: @escaping () -> Void, @ViewBuilder picture: () -> some View, @ViewBuilder name: () -> some View,
+        @ViewBuilder menu: () -> some View
+    ) -> some View {
+        HStack(spacing: 0) {
+            HStack(spacing: 9) {
+                picture()
+                    .frame(width: 32, height: 32)
+                    .background(.fill.tertiary)
+                    .clipShape(.rect(cornerRadius: 9))
+                    .opacity(isShown ? 1 : 0.4)
+                name()
+            }
+            .padding(.leading, 17)
+            .frame(height: Self.height)
+            .contentShape(.rect)
+            .onTapGesture(perform: select)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(isSelected ? [.isButton, .isSelected] : .isButton)
             if isSelected {
-                Menu { ReferenceMenu(references: references, picture: reference) } label: {
+                Menu(content: menu) {
                     Image(systemName: "ellipsis").font(.callout).frame(width: 30, height: Self.height).contentShape(.rect)
                 }
                 .menuOrder(.fixed)
-                .accessibilityLabel("Picture Options")
+                .accessibilityLabel("Options")
             }
-            Button { references.toggle(reference.id) } label: {
+            Button(action: toggle) {
                 Image(systemName: isShown ? "eye" : "eye.slash")
                     .font(.callout)
                     .contentTransition(.symbolEffect(.replace))

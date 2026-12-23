@@ -149,6 +149,7 @@ struct RenderPlan {
             if blur > 0 || fog > 0 { frame.depth = PictureDepth(blur: blur, fog: fog, fogColor: settings.fogColor, focus: focus ?? PictureFocus(place: middle), middle: middle, size: bounds.max - middle) }
         }
         frame.isLit = settings.isLit || frame.night > 0
+        frame.lights = frame.project.lights.filter(\.isVisible)
         frame.light = SceneLight(yaw: frame.camera.yaw + settings.sunYaw, pitch: settings.sunPitch, castsShadows: settings.hasShadow)
         frame.pictures = shot.pictures
         for (object, moment) in shot.frames {

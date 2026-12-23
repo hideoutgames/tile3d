@@ -84,7 +84,7 @@ struct SidePanels: View {
         switch kind {
         case .layers:
             let rows = editor.mode == .pixel ? editor.pixels.sheet?.layers.count ?? 1 : sceneRows
-            let ideal = editor.mode == .pixel ? CGFloat(rows) * 44 + 108 : CGFloat(rows) * 44 + 54 + ReferenceRows.height(for: editor.references.listed.count)
+            let ideal = editor.mode == .pixel ? CGFloat(rows) * 44 + 108 : CGFloat(rows) * 44 + 54 + SceneExtras.height(for: SceneExtras.count(in: editor))
             return PanelLayout.Height(least: 170, ideal: min(max(ideal, 170), 420))
         case .library:
             return PanelLayout.Height(least: 230, ideal: min(max(LibraryView.height(for: Shelf.objects.items.count), 230), 460))

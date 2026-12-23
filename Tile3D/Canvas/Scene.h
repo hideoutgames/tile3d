@@ -89,6 +89,22 @@ struct FullscreenVaryings {
     float4 position [[position]];
 };
 
+/// One of the six corners that cover the part of an image that something with this reach can get to.
+static inline float4 reached(uint id, float3 middle, float reach, constant float4x4 &matrix) {
+    constexpr float2 corners[6] = { {0, 0}, {1, 0}, {0, 1}, {1, 0}, {1, 1}, {0, 1} };
+    float2 low = 1, high = -1;
+    for (int corner = 0; corner < 8; corner++) {
+        float3 offset = float3(corner & 1 ? reach : -reach, corner & 2 ? reach : -reach, corner & 4 ? reach : -reach);
+        float4 at = matrix * float4(middle + offset, 1);
+        // Around the viewer, it can reach everything.
+        bool isBehind = at.w < 0.01;
+        low = isBehind ? -1 : min(low, at.xy / at.w);
+        high = isBehind ? 1 : max(high, at.xy / at.w);
+        if (isBehind) break;
+    }
+    return float4(clamp(mix(low, high, corners[id]), -1.0, 1.0), 0, 1);
+}
+
 // MARK: Pictures
 
 /// Turns depth back into a distance from the viewer.

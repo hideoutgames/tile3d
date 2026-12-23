@@ -41,9 +41,10 @@ struct Nightfall {
 }
 
 extension Editor {
-    /// Nobody can judge a lamp at noon, so it gets dark as long as somebody makes one.
+    /// Nobody can judge a lamp at noon, so it gets dark as long as somebody makes one or has a light in hand.
     var needsNight: Bool {
-        switch mode {
+        if lights.adjusted != nil, mode != .export { return true }
+        return switch mode {
         case .pixel: pixels.shownTool == .glow
         case .model: modeling.tool == .shade(.glow)
         case .rig, .animate, .export: false

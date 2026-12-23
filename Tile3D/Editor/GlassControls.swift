@@ -331,6 +331,21 @@ struct WordSwitch: View {
     }
 }
 
+/// A color that opens the picker of the system.
+struct ColorWell: View {
+    let title: LocalizedStringKey
+    @Binding var color: RGBA
+
+    init(_ title: LocalizedStringKey, color: Binding<RGBA>) {
+        self.title = title
+        _color = color
+    }
+
+    var body: some View {
+        ColorPicker(title, selection: Binding { color.cgColor } set: { color = RGBA($0) }, supportsOpacity: false).labelsHidden()
+    }
+}
+
 /// A large switch with a symbol, like the ones in Control Center.
 struct SwitchTile: View {
     let title: LocalizedStringKey

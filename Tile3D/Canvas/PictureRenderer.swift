@@ -81,7 +81,7 @@ extension Renderer {
         frame.window = frame.window ?? SceneWindow(aspect: Float(width) / Float(height))
         frame.fog = frame.depth?.sceneFog(frame.camera, over: style.background)
         let mapScale = min(style.isPixelated ? 4 : 1, Self.largestMap / Float(longSide))
-        guard let scene = prepare(frame, width: width, height: height, mapScale: mapScale, mapMargin: 0.15, isPicture: true, commands: commands) else { return nil }
+        guard let scene = prepare(frame, width: width, height: height, mapScale: mapScale, mapMargin: 0.15, isPicture: true, isFine: isFine, commands: commands) else { return nil }
         var picture = Picture(scene: scene, style: style, target: target, detail: detail, lens: frame.camera.lens(frame.window!), largestBlurredPiece: largestBlurredPiece, hasOwnFog: frame.fog?.colors != nil && frame.depth?.fogColor != nil)
         // Hard pixels are never out of focus.
         if !style.isPixelated { picture.blur = frame.depth?.blurUniforms(frame.camera, longSide: longSide, ground: scene.ground, detail: detail, isFine: isFine) }
