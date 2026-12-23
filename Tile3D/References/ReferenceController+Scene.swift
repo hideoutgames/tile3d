@@ -1,0 +1,200 @@
+import SwiftUI
+import simd
+
+/// Pictures that stand in the scene, for tracing.
+///
+/// Touches go through them to whatever is being built. Only while the controls of one show, it takes over from the mode: fingers
+/// on the canvas move and scale it then.
+extension ReferenceController {
+    /// Export has nothing to do with pictures in the scene.
+    var canStand: Bool { editor.mode != .export }
+
+    /// All pictures in the scene, also those that are hidden.
+    var listed: [Reference] { canStand ? all.filter { $0.stand != nil } : [] }
+
+    /// Those that show.
+    var standing: [(reference: Reference, stand: PictureStand)] {
+        isHidden || !canStand ? [] : all.compactMap { reference in reference.isVisible ? reference.stand.map { (reference, $0) } : nil }
+    }
+
+    /// The one whose controls show.
+    var adjusted: (reference: Reference, stand: PictureStand)? { selection.flatMap { id in standing.first { $0.reference.id == id } } }
+
+    /// The closest one that a touch meets.
+    func hit(_ touch: CanvasTouch) -> (reference: Reference, stand: PictureStand, share: SIMD2<Float>, distance: Float)? {
+        standing.compactMap { reference, stand in
+            stand.faces(touch.camera) ? stand.hit(touch.ray).map { (reference, stand, $0.share, $0.distance) } : nil
+        }.min { $0.distance < $1.distance }
+    }
+
+    // MARK: Going in and out
+
+    /// Puts a card into the scene, facing the way people look right now, and turns the camera to it.
+    func placeInScene(_ id: Reference.ID) {
+        guard canStand, let reference = self[id] else { return }
+        let project = editor.project, model = project.sceneBounds
+        var stand = PictureStand(facing: editor.settledCamera)
+        stand.size = size(of: reference, behind: model, seenBy: stand)
+        stand.settle(behind: model)
+        // Only the model shows pictures in the scene, not the flat sheet.
+        if editor.mode == .pixel { editor.pixels.paint(onModel: true) }
+        withAnimation(.snappy(duration: 0.3)) {
+            update(id) { $0.stand = stand }
+            selection = id
+        }
+        look(at: stand)
+    }
+
+    /// Turns a picture in the scene back into a card, where it was before.
+    func takeOut(_ id: Reference.ID) {
+        withAnimation(.snappy(duration: 0.3)) { update(id) { $0.stand = nil } }
+    }
+
+    /// Shows or hides a single picture in the scene.
+    func toggle(_ id: Reference.ID) {
+        let isShown = !isHidden && self[id]?.isVisible == true
+        if isShown, selection == id { selection = nil }
+        if !isShown { isHidden = false }
+        update(id) { $0.isVisible = !isShown }
+    }
+
+    /// Shows the controls of a picture in the scene, and brings it into view when nobody could see it.
+    func adjust(_ id: Reference.ID) {
+        isHidden = false
+        update(id) { $0.isVisible = true }
+        select(id)
+        guard let stand = self[id]?.stand else { return }
+        let view = CGRect(origin: .zero, size: editor.canvasFrame.size).insetBy(dx: 40, dy: 40)
+        let isSeen = stand.faces(editor.camera) && editor.camera.project(stand.middle, in: view.size).map(view.contains) ?? false
+        if !isSeen { look(at: stand) }
+    }
+
+    /// Pictures with few pixels keep the size of pixels on tiles, so that they can be traced one by one. Others are about as large as
+    /// the model, or a few tiles without one.
+    private func size(of reference: Reference, behind model: (min: SIMD3<Float>, max: SIMD3<Float>)?, seenBy stand: PictureStand) -> SIMD2<Float> {
+        let shape = SIMD2(Float(reference.width), Float(reference.height)), room = model.map(stand.covering) ?? .zero
+        if let exact = exactWidth(of: reference), max(reference.width, reference.height) <= 256 { return shape * exact / shape.x }
+        let covering = (room * 1.1 / shape).max(), usual = editor.modeling.tileLength * 4 / shape.max()
+        return shape * max(covering, usual)
+    }
+
+    private func exactWidth(of reference: Reference) -> Float? {
+        picture(of: reference)?.hasHardPixels == true ? Float(reference.width) / Float(editor.project.pixelsPerUnit) : nil
+    }
+
+    /// Looks at a picture exactly from the front, together with the model.
+    private func look(at stand: PictureStand) {
+        var low = stand.corners.reduce(stand.foot, simd_min), high = stand.corners.reduce(stand.foot, simd_max)
+        if let model = editor.project.sceneBounds { (low, high) = (simd_min(low, model.min), simd_max(high, model.max)) }
+        let normal = stand.normal
+        editor.withCameraAnimation { camera in
+            if stand.isFlat {
+                (camera.pitch, camera.yaw) = (normal.y * (.pi / 2 - 0.001), atan2(-stand.right.z, stand.right.x))
+            } else {
+                (camera.pitch, camera.yaw) = (0, atan2(normal.x, normal.z))
+            }
+            camera.frame((low, high), space: 1.1)
+        }
+    }
+
+    /// Resting a finger on a picture offers to take it in hand, after everything else that the mode offers there.
+    func menu(_ touch: CanvasTouch, after menu: UIMenu?) -> UIMenu? {
+        guard editor.mode != .pixel, adjusted == nil, let hit = hit(touch), (editor.modeling.sceneHit(touch)?.distance ?? .infinity) > hit.distance else { return menu }
+        let action = UIAction(title: String(localized: "Adjust Picture")) { [weak self] _ in self?.adjust(hit.reference.id) }
+        return UIMenu(children: (menu?.children ?? []) + [action])
+    }
+
+    // MARK: Drawing
+
+    /// Adds all pictures to an image of the scene, and the handles of the one in hand.
+    func show(in frame: inout SceneFrame, size: CGSize) {
+        let camera = frame.camera, colors = frame.colors
+        for (reference, stand) in standing.sorted(by: { simd_distance($0.stand.middle, camera.position) > simd_distance($1.stand.middle, camera.position) }) {
+            let isAdjusted = reference.id == selection
+            if stand.faces(camera) || isAdjusted, let texture = texture(of: reference) {
+                frame.references.append(StandingPicture(
+                    stand: stand, texture: texture, opacity: Float(reference.opacity), hasHardPixels: picture(of: reference)?.hasHardPixels ?? false))
+            } else if !editor.hidesTools {
+                // Tells where it is without covering anything.
+                frame.overlay.outline(stand.corners, colors.label.opacity(0.2), width: 1.5)
+            }
+            if isAdjusted { drawHandles(of: stand, into: &frame, size: size) }
+        }
+    }
+
+    private func drawHandles(of stand: PictureStand, into frame: inout SceneFrame, size: CGSize) {
+        let camera = frame.camera, accent = frame.colors.accent, halo = frame.colors.halo
+        frame.overlay.path(stand.corners + stand.corners.prefix(1), accent, width: 2, halo: halo)
+        for corner in stand.corners { frame.overlay.knob(corner, .white, size: 13, halo: halo) }
+        guard let place = depthHandle(of: stand, camera) else { return }
+        let unit = camera.unitsPerPoint(at: place, in: size)
+        for way in [stand.normal, -stand.normal] {
+            frame.overlay.arrow(from: place + way * 8 * unit, to: place + way * 17 * unit, unit: unit, camera: camera, accent, width: 5, head: 14, halo: halo)
+        }
+        frame.overlay.knob(place, .white, size: 13, halo: halo)
+    }
+
+    /// Seen from the front, nobody can tell how far away a picture is, so there is nothing to take hold of.
+    private func depthHandle(of stand: PictureStand, _ camera: OrbitCamera) -> SIMD3<Float>? {
+        abs(dot(stand.normal, camera.directionToViewer(from: stand.handle))) < 0.97 ? stand.handle : nil
+    }
+
+    // MARK: Place on screen
+
+    /// The part of the window that a picture covers: its card, or what can be seen of it in the scene.
+    func outline(of reference: Reference) -> CGRect? {
+        guard let stand = reference.stand else { return frame(of: reference) }
+        let places = stand.corners.compactMap { editor.camera.project($0, in: editor.canvasFrame.size) }
+        guard places.count == 4 else { return nil }
+        let left = places.map(\.x).min()!, top = places.map(\.y).min()!
+        let area = CGRect(x: left, y: top, width: places.map(\.x).max()! - left, height: places.map(\.y).max()! - top)
+        return area.offsetBy(dx: editor.canvasFrame.minX, dy: editor.canvasFrame.minY).intersection(layout.area)
+    }
+}
+
+// MARK: Touches
+
+extension ReferenceController: CanvasController {
+    var editsOnlyWhereGrabbed: Bool { true }
+
+    /// Whoever taps the canvas is done with the picture.
+    func tap(_ touch: CanvasTouch) { _ = putAway() }
+
+    func canGrab(_ touch: CanvasTouch) -> Bool { handle(at: touch) != nil }
+
+    private func handle(at touch: CanvasTouch) -> PictureGrip.Handle? {
+        guard let stand = adjusted?.stand else { return nil }
+        func gap(_ place: SIMD3<Float>) -> CGFloat {
+            touch.camera.project(place, in: touch.size).map { hypot($0.x - touch.location.x, $0.y - touch.location.y) } ?? .infinity
+        }
+        var handles = stand.corners.enumerated().map { (handle: PictureGrip.Handle.corner($0.offset), gap: gap($0.element)) }
+        if let place = depthHandle(of: stand, touch.camera) {
+            let way = stand.normal * 22 * touch.camera.unitsPerPoint(at: place, in: touch.size)
+            handles.append((.depth, min(gap(place), gap(place + way), gap(place - way))))
+        }
+        if let closest = handles.min(by: { $0.gap < $1.gap }), closest.gap < 26 { return closest.handle }
+        return stand.hit(touch.ray) == nil ? nil : .picture
+    }
+
+    func beginStroke(_ touch: CanvasTouch) {
+        guard let (reference, stand) = adjusted, let handle = handle(at: touch) else { return }
+        let project = editor.project
+        grip = PictureGrip(
+            handle: handle, start: touch.ray, stand: stand, pixel: 1 / Float(project.pixelsPerUnit), tile: editor.modeling.tileLength,
+            exactWidth: exactWidth(of: reference), model: project.sceneBounds)
+    }
+
+    func moveStroke(_ touch: CanvasTouch) {
+        guard let grip, let id = selection else { return }
+        let stand = grip.moved(to: touch.ray, reach: 8 * touch.camera.unitsPerPoint(at: grip.stand.middle, in: touch.size))
+        update(id) { $0.stand = stand }
+        if case .corner = grip.handle { dragLabel = "\(editor.modeling.pixels(stand.size.x)) × \(editor.modeling.pixels(stand.size.y))" }
+    }
+
+    func endStroke() { (grip, dragLabel) = (nil, nil) }
+
+    func cancelStroke() {
+        if let grip, let id = selection { update(id) { $0.stand = grip.stand } }
+        endStroke()
+    }
+}

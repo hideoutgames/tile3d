@@ -20,7 +20,7 @@ final class RenderPipelines {
 
     // Tiles without holes hide what is behind them before it costs anything, as long as they do not blend.
     let tiles, cutouts, fadedTiles, fadedCutouts, glass, ghost: MTLRenderPipelineState
-    let setting, ground, grid: MTLRenderPipelineState
+    let setting, ground, grid, reference: MTLRenderPipelineState
     let triangles, lines, points: MTLRenderPipelineState
     let surface, surfaceCutouts, groundSurface, shadow, shadowCutouts, contact, contactCutouts: MTLRenderPipelineState
     let low, copies, occlusion, fineOcclusion, smooth, blur: MTLRenderPipelineState
@@ -81,6 +81,7 @@ final class RenderPipelines {
             setting = try pipeline("fullscreenVertex", "settingFragment", blends: false)
             ground = try pipeline("groundVertex", "groundFragment")
             grid = try pipeline("gridVertex", "gridFragment")
+            reference = try pipeline("referenceVertex", "referenceFragment")
             triangles = try pipeline("solidVertex", "solidFragment")
             lines = try pipeline("lineVertex", "lineFragment")
             points = try pipeline("pointVertex", "pointFragment")

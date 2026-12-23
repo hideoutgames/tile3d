@@ -8,6 +8,8 @@ struct Loupe: Equatable {
     var point: PixelPoint
     /// Nil over empty pixels.
     var color: RGBA?
+    /// The colors around the finger, row by row, when they come from a picture to build from instead of a sheet.
+    var picture: [RGBA]?
 }
 
 /// Choosing colors, and changing the palette.

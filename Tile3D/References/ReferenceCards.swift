@@ -1,0 +1,170 @@
+import SwiftUI
+
+/// The cards on the canvas. They lie below all tools and panels.
+struct ReferenceCards: View {
+    let editor: Editor
+    private var references: ReferenceController { editor.references }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let edges = geometry.safeAreaInsets, frame = geometry.frame(in: .global)
+            ZStack {
+                if references.isShown, references.layout.area.width > 0 {
+                    ForEach(references.cards) { card in
+                        let place = references.frame(of: card).offsetBy(dx: -frame.minX, dy: -frame.minY)
+                        CardView(references: references, card: card, picture: references.picture(of: card), isSelected: references.selection == card.id)
+                            .frame(width: place.width, height: place.height)
+                            .position(x: place.midX, y: place.midY)
+                            .zIndex(references.held?.id == card.id ? 1 : 0)
+                            .transition(.scale(scale: 0.9).combined(with: .opacity))
+                    }
+                }
+            }
+            .animation(.snappy(duration: 0.28), value: references.layout)
+            .animation(.snappy(duration: 0.25), value: references.isShown)
+            .onChange(of: Room(frame: frame, edges: edges), initial: true) { _, room in
+                references.layout.window = CGSize(width: frame.width + edges.leading + edges.trailing, height: frame.height + edges.top + edges.bottom)
+                references.layout.area = room.area
+            }
+        }
+    }
+
+    /// The part of the window without the bars of the system.
+    private struct Room: Equatable {
+        var frame: CGRect
+        var edges: EdgeInsets
+
+        var area: CGRect {
+            // In a narrow window the modes have a row of their own below the bar.
+            let top: CGFloat = PixelStage.isNarrow(frame.width) ? 66 : 8
+            return CGRect(
+                x: frame.minX + Metrics.margin, y: frame.minY + top, width: max(frame.width - 2 * Metrics.margin, 0), height: max(frame.height - top - Metrics.margin, 0))
+        }
+    }
+}
+
+// MARK: Controls
+
+/// What can be done with the picture in hand, right next to it.
+struct ReferenceControls: View {
+    let editor: Editor
+    @State private var size = CGSize(width: 360, height: 50)
+    private var references: ReferenceController { editor.references }
+
+    /// Nothing gets in the way while a finger moves the picture.
+    private var isMoving: Bool { references.held != nil || references.grip != nil }
+
+    var body: some View {
+        GeometryReader { geometry in
+            let origin = geometry.frame(in: .global).origin
+            if references.isShown, let picture = references[references.selection], let frame = references.outline(of: picture) {
+                let place = references.layout.bar(size, for: frame, around: references.bars).offsetBy(dx: -origin.x, dy: -origin.y)
+                ReferenceBar(references: references, picture: picture)
+                    .fixedSize()
+                    .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
+                    .position(x: place.midX, y: place.midY)
+                    .opacity(isMoving ? 0 : 1)
+                    .allowsHitTesting(!isMoving)
+                    .transition(.opacity)
+            }
+        }
+        .animation(.snappy(duration: 0.2), value: references.selection)
+        .animation(.easeOut(duration: 0.15), value: isMoving)
+        .modifier(ReferencePickers(references: references))
+        .onChange(of: editor.mode) { _ = references.putAway() }
+        .onChange(of: editor.hidesTools) { _ = references.putAway() }
+        // Whoever takes a tool or changes something goes on with the model.
+        .onChange(of: [editor.modeling.tool, editor.pixels.tool, editor.rigging.tool, editor.animation.tool] as [AnyHashable]) { _ = references.putAway() }
+        .onChange(of: editor.changeCount) { _ = references.putAway() }
+    }
+}
+
+private struct ReferenceBar: View {
+    let references: ReferenceController
+    let picture: Reference
+
+    private var opacity: Binding<Double> { Binding { picture.opacity } set: { value in references.update(picture.id) { $0.opacity = value } } }
+    private var isInScene: Binding<Bool> {
+        Binding { picture.stand != nil } set: { if $0 { references.placeInScene(picture.id) } else { references.takeOut(picture.id) } }
+    }
+
+    var body: some View {
+        HStack(spacing: 2) {
+            HStack(spacing: 10) {
+                Image(systemName: "circle.lefthalf.filled").font(.callout).foregroundStyle(.secondary).accessibilityHidden(true)
+                // A picture that nobody can see would be lost.
+                Slider(value: opacity, in: 0.15...1) { Text("Opacity") }.frame(width: 120)
+            }
+            .padding(.leading, 12)
+            .padding(.trailing, 10)
+            if references.canStand {
+                Toggle("In Scene", systemImage: "cube", isOn: isInScene).toggleStyle(WordToggleStyle())
+            }
+            Menu { ReferenceSources(references: references) } label: { BarSymbol(symbol: "plus") }
+                .accessibilityLabel("Add Picture")
+            Menu {
+                Menu("Replace", systemImage: "arrow.trianglehead.2.clockwise.rotate.90") { ReferenceSources(references: references, replaced: picture.id) }
+                Button("Remove", systemImage: "trash", role: .destructive) { references.question = .removal }
+            } label: { BarSymbol(symbol: "ellipsis") }
+                .accessibilityLabel("More")
+        }
+        .menuOrder(.fixed)
+        .buttonStyle(.plain)
+        .glassBar()
+        // It would run away from itself.
+        .transformPreference(CanvasCover.self) { $0 = CanvasCover.defaultValue }
+    }
+}
+
+/// A switch with a word, for things that a symbol alone does not explain.
+private struct WordToggleStyle: ToggleStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        let isOn = configuration.isOn
+        Button { configuration.isOn.toggle() } label: {
+            configuration.label
+                .font(.callout.weight(.medium))
+                .symbolVariant(isOn ? .fill : .none)
+                .foregroundStyle(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                .lineLimit(1)
+                .fixedSize()
+                .padding(.horizontal, 12)
+                .frame(height: 40)
+                .background { Capsule().fill(.primary.opacity(isOn ? 0.09 : 0)) }
+                .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+// MARK: Room
+
+/// Where tools and panels cover the canvas, in the window.
+struct CanvasCover: PreferenceKey {
+    struct Value: Equatable {
+        var panels: [CGRect] = []
+        /// These get longer and shorter all the time.
+        var bars: [CGRect] = []
+    }
+
+    static let defaultValue = Value()
+
+    static func reduce(value: inout Value, nextValue: () -> Value) {
+        let next = nextValue()
+        value.panels += next.panels
+        value.bars += next.bars
+    }
+}
+
+extension View {
+    /// Tells pictures on the canvas to stay clear of this view.
+    func coversCanvas(isBar: Bool = false) -> some View {
+        background {
+            GeometryReader { geometry in
+                let frame = geometry.frame(in: .global)
+                Color.clear.preference(key: CanvasCover.self, value: isBar ? .init(bars: [frame]) : .init(panels: [frame]))
+            }
+        }
+    }
+}

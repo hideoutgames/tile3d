@@ -26,6 +26,7 @@ struct LayersView: View {
                         LinearGradient(colors: [.black, .black.opacity(list.isAtEnd ? 1 : 0)], startPoint: .top, endPoint: .bottom).frame(height: 20)
                     }
                 }
+            ReferenceRows(references: editor.references)
         }
         .frame(minWidth: 220, idealWidth: Metrics.panelWidth, minHeight: 140, idealHeight: 400)
         .onChange(of: editor.project.activeObjectID) { list.open(editor.project.activeObjectID) }

@@ -1,0 +1,175 @@
+import AVFoundation
+import PhotosUI
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// The button in the bar at the top. The first time, it asks where a picture should come from. From then on it shows and hides all of them.
+struct ReferenceButton: View {
+    @Bindable var references: ReferenceController
+
+    var body: some View {
+        Group {
+            if references.all.isEmpty {
+                Menu { ReferenceSources(references: references) } label: { look(isOn: false) }
+            } else {
+                Menu { ReferenceSources(references: references) } label: { look(isOn: !references.isHidden) } primaryAction: {
+                    withAnimation(.snappy(duration: 0.22)) { references.isHidden.toggle() }
+                }
+            }
+        }
+        .menuOrder(.fixed)
+        .buttonStyle(.plain)
+        .accessibilityLabel("Pictures")
+        .accessibilityAddTraits(references.all.isEmpty || references.isHidden ? [] : .isSelected)
+    }
+
+    /// The same as the switches beside it.
+    private func look(isOn: Bool) -> some View {
+        Toggle("Pictures", systemImage: "photo", isOn: .constant(isOn)).toggleStyle(BarToggleStyle()).allowsHitTesting(false)
+    }
+}
+
+/// All places that a picture can come from, for a menu.
+struct ReferenceSources: View {
+    let references: ReferenceController
+    /// The picture that makes room for the new one.
+    var replaced: Reference.ID?
+
+    var body: some View {
+        Button("Photos", systemImage: "photo.on.rectangle") { ask(.photos) }
+        Button("Files", systemImage: "folder") { ask(.files) }
+        if CameraPicker.isAvailable { Button("Camera", systemImage: "camera") { ask(.camera) } }
+        PasteButton(supportedContentTypes: [.image]) { providers in
+            references.replaced = replaced
+            references.paste(providers)
+        }
+    }
+
+    private func ask(_ question: ReferenceController.Question) { (references.replaced, references.question) = (replaced, question) }
+}
+
+/// Everything that asks something about pictures, for a view that is always there.
+struct ReferencePickers: ViewModifier {
+    @Bindable var references: ReferenceController
+    @State private var photos: [PhotosPickerItem] = []
+
+    private func isAsking(_ question: ReferenceController.Question) -> Binding<Bool> {
+        Binding { references.question == question } set: { if !$0, references.question == question { references.question = nil } }
+    }
+
+    private var isReplacing: Bool { references.replaced != nil }
+
+    func body(content: Content) -> some View {
+        content
+            .photosPicker(
+                isPresented: isAsking(.photos), selection: $photos, maxSelectionCount: isReplacing ? 1 : nil, matching: .images, preferredItemEncoding: .current)
+            .onChange(of: photos) {
+                guard !photos.isEmpty else { return }
+                references.add(photos.map { photo in { try? await photo.loadTransferable(type: Data.self) } })
+                photos = []
+            }
+            .fileImporter(isPresented: isAsking(.files), allowedContentTypes: [.image], allowsMultipleSelection: !isReplacing) { result in
+                references.add(((try? result.get()) ?? []).map { url in { await url.contents() } })
+            }
+            .fullScreenCover(isPresented: isAsking(.camera)) {
+                CameraPicker { image in references.add([{ image.jpegData(compressionQuality: 0.95) }]) }.ignoresSafeArea()
+            }
+            .alert("The image can’t be opened.", isPresented: $references.failed) {}
+            .alert("Remove Picture?", isPresented: isAsking(.removal)) {
+                Button("Cancel", role: .cancel) {}
+                Button("Remove", role: .destructive) { references.removeSelected() }
+            } message: {
+                Text("This can’t be undone.")
+            }
+    }
+}
+
+private nonisolated extension URL {
+    /// Reads a file that somebody chose, without holding up the interface.
+    @concurrent func contents() async -> Data? {
+        let access = ScopedAccess(self)
+        defer { withExtendedLifetime(access) {} }
+        return try? Data(contentsOf: self)
+    }
+}
+
+extension ReferenceController {
+    /// Adds the pictures on the clipboard, if there are any.
+    func paste(_ providers: [NSItemProvider] = UIPasteboard.general.itemProviders) {
+        add(providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }.map { provider in
+            // The system only lets it be read for a moment, so that begins right away.
+            let (answers, answer) = AsyncStream.makeStream(of: Data?.self)
+            _ = provider.loadDataRepresentation(for: .image) { data, _ in
+                answer.yield(data)
+                answer.finish()
+            }
+            return { await answers.first { _ in true } ?? nil }
+        })
+    }
+}
+
+/// Takes a picture with the camera, such as one of a drawing on the desk.
+struct CameraPicker: UIViewControllerRepresentable {
+    let take: (UIImage) -> Void
+    @Environment(\.dismiss) private var dismiss
+
+    /// Somebody who has refused access would only see a black screen.
+    static var isAvailable: Bool {
+        UIImagePickerController.isSourceTypeAvailable(.camera) && ![.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .video))
+    }
+
+    final class Coordinator: NSObject, UIImagePickerControllerDelegate, UINavigationControllerDelegate {
+        let finish: (UIImage?) -> Void
+
+        init(finish: @escaping (UIImage?) -> Void) { self.finish = finish }
+
+        func imagePickerController(_ picker: UIImagePickerController, didFinishPickingMediaWithInfo info: [UIImagePickerController.InfoKey: Any]) {
+            finish(info[.originalImage] as? UIImage)
+        }
+
+        func imagePickerControllerDidCancel(_ picker: UIImagePickerController) { finish(nil) }
+    }
+
+    func makeCoordinator() -> Coordinator {
+        Coordinator { image in
+            if let image { take(image) }
+            dismiss()
+        }
+    }
+
+    func makeUIViewController(context: Context) -> UIImagePickerController {
+        let picker = UIImagePickerController()
+        picker.sourceType = .camera
+        picker.delegate = context.coordinator
+        return picker
+    }
+
+    func updateUIViewController(_ picker: UIImagePickerController, context: Context) {}
+}
+
+// MARK: Dropping
+
+/// A picture that is dragged over from another app.
+private nonisolated struct DroppedPicture: Transferable, Sendable {
+    var data: Data
+
+    static var transferRepresentation: some TransferRepresentation { DataRepresentation(importedContentType: .image) { DroppedPicture(data: $0) } }
+}
+
+extension View {
+    /// Pictures that are dropped on the canvas become cards.
+    func takesDroppedPictures(_ references: ReferenceController) -> some View { modifier(PictureDrop(references: references)) }
+}
+
+private struct PictureDrop: ViewModifier {
+    let references: ReferenceController
+    @State private var origin = CGPoint.zero
+
+    func body(content: Content) -> some View {
+        content
+            .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { origin = $0 }
+            .dropDestination(for: DroppedPicture.self, isEnabled: references.isShown || references.isHidden) { pictures, session in
+                references.add(pictures.map { picture in { picture.data } }, at: CGPoint(x: session.location.x + origin.x, y: session.location.y + origin.y))
+            }
+    }
+}

@@ -77,7 +77,7 @@ struct SidePanels: View {
     private func height(of kind: Kind) -> PanelLayout.Height {
         switch kind {
         case .layers:
-            let rows = editor.mode == .pixel ? editor.pixels.sheet?.layers.count ?? 1 : editor.project.layers.count + editor.project.objects.count
+            let rows = editor.mode == .pixel ? editor.pixels.sheet?.layers.count ?? 1 : editor.project.layers.count + editor.project.objects.count + editor.references.listed.count
             let ideal = editor.mode == .pixel ? CGFloat(rows) * 44 + 108 : CGFloat(rows) * 44 + 54
             return PanelLayout.Height(least: 170, ideal: min(max(ideal, 170), 420))
         case .library:

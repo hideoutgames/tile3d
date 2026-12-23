@@ -89,6 +89,8 @@ struct SceneFrame {
     var window: SceneWindow?
     /// Shows a finished picture in a part of the canvas.
     var picture: FramedPicture?
+    /// Pictures to build from, with the farthest one first.
+    var references: [StandingPicture] = []
     var colors: CanvasColors
 }
 

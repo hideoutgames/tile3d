@@ -224,7 +224,7 @@ extension PixelCanvasView {
     // MARK: Taps
 
     private func tap(at place: CGPoint) {
-        guard let sheet = controller.sheet else { return }
+        guard !editor.references.putAway(), let sheet = controller.sheet else { return }
         let point = pixel(at: place), tile = sheet.tile(at: point)
         if controller.swapSource != nil { return controller.swap(with: tile) }
         // Tapping another tile goes there.

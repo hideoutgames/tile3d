@@ -1,0 +1,60 @@
+import SwiftUI
+
+/// The pictures that stand in the scene, below its objects. Touches on the canvas go right through them, so this is one of the
+/// places where people take them in hand again.
+struct ReferenceRows: View {
+    static let height: CGFloat = 44
+    let references: ReferenceController
+
+    var body: some View {
+        if !references.listed.isEmpty {
+            VStack(spacing: 0) {
+                Divider().padding(.horizontal, 18)
+                ForEach(references.listed) { row($0) }
+            }
+            .padding(.bottom, 6)
+        }
+    }
+
+    private func row(_ reference: Reference) -> some View {
+        let isSelected = references.selection == reference.id, isShown = reference.isVisible && !references.isHidden
+        return HStack(spacing: 0) {
+            Button { references.adjust(reference.id) } label: {
+                HStack(spacing: 9) {
+                    Color.clear
+                        .frame(width: 32, height: 32)
+                        .overlay {
+                            if let picture = references.picture(of: reference) {
+                                Image(decorative: picture.image, scale: 1).resizable().interpolation(picture.hasHardPixels ? .none : .medium).scaledToFill()
+                            }
+                        }
+                        .background(.fill.tertiary)
+                        .clipShape(.rect(cornerRadius: 9))
+                        .opacity(isShown ? 1 : 0.4)
+                    Text("Picture")
+                        .font(.callout)
+                        .fontWeight(isSelected ? .semibold : .regular)
+                        .foregroundStyle(isShown ? .primary : .secondary)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .padding(.leading, 17)
+                .frame(height: Self.height)
+                .contentShape(.rect)
+            }
+            .accessibilityAddTraits(isSelected ? .isSelected : [])
+            Button { references.toggle(reference.id) } label: {
+                Image(systemName: isShown ? "eye" : "eye.slash")
+                    .font(.callout)
+                    .contentTransition(.symbolEffect(.replace))
+                    .foregroundStyle(isShown ? .secondary : .tertiary)
+                    .frame(width: 36, height: Self.height)
+                    .contentShape(.rect)
+            }
+            .accessibilityLabel(isShown ? "Hide" : "Show")
+        }
+        .buttonStyle(.plain)
+        .padding(.trailing, 4)
+        .background { RoundedRectangle(cornerRadius: 14).fill(isSelected ? AnyShapeStyle(.tint.opacity(0.16)) : AnyShapeStyle(.clear)).padding(.vertical, 1) }
+        .padding(.horizontal, 6)
+    }
+}

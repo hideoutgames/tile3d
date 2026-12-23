@@ -64,6 +64,7 @@ final class Editor {
     private(set) var rigging: RigController!
     private(set) var animation: AnimationController!
     private(set) var export: ExportController!
+    private(set) var references: ReferenceController!
     @ObservationIgnored private var openChange: Project?
 
     init(document: ProjectDocument) {
@@ -76,6 +77,7 @@ final class Editor {
         rigging = RigController(editor: self)
         animation = AnimationController(editor: self)
         export = ExportController(editor: self)
+        references = ReferenceController(editor: self)
         frameModel()
     }
 
@@ -183,6 +185,7 @@ final class Editor {
         pixels.validate()
         rigging.validate()
         animation.validate()
+        references.validate()
     }
 
     /// Changes the mesh of the active layer.
@@ -240,6 +243,7 @@ final class Editor {
             frame.overlay = SceneOverlay()
             frame.edgeOpacity = 0
         }
+        if !isPreview { references.show(in: &frame, size: size) }
         placing?.add(to: &frame)
         if movesOrbitPoint, !isPreview { addOrbitPoint(to: &frame, size: size) }
         return frame
