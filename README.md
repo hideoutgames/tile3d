@@ -31,6 +31,8 @@ Tiles can move. Water flows, fire flickers and grass sways: the Motion button sh
 
 ## Levels
 
+![The same small village as a map from above and in 3D](docs/Level.png)
+
 Choose a tile and draw the floor on the map, the way every map editor works. The card in the corner shows the level in 3D, and a tap on it changes places. All tools work on both sides.
 
 * Walls are drawn as a line, or all around a room, which gets its floor right away. A side and an upper side can have tiles of their own. Tiles that lie above each other on the sheet make a wall whose top and bottom stay in place, while the middle repeats.

@@ -29,6 +29,7 @@ extension LevelController {
     private func preview(at hit: LevelHit) -> Mesh? {
         guard let brush = brush(floor) else { return nil }
         let (stack, layer) = ground, map = stack.maps[layer]
+        if case .stand = tool, isMapInFront { return LevelFlatPictures.flat([(hit.cell, brush.picture)], on: hit.point.y + Float(LevelCell.highest) * 2, in: stack) }
         var piece = LevelMap(cell: map.cell, step: map.step, density: map.density)
         (piece.hasShades, piece.placement) = (false, map.placement)
         piece.elevation = Int(hit.point.y.rounded(.down))

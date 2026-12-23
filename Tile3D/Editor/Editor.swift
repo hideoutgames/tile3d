@@ -322,6 +322,7 @@ final class Editor {
             project: isolation.visible(mode == .pixel ? pixels.shownProject : project), camera: camera, plane: mode == .model ? modeling.plane : WorkPlane(),
             isLit: !isMap && (settings.isLit || night > 0), night: night, colors: colors.at(night: night))
         frame.light.castsShadows = settings.showsShadows
+        if isMap { levels.flatPictures.add(to: &frame.project) }
         frame.tileLength = activeSheet.map(project.tileLength) ?? 1
         frame.overlay.showsGrid = settings.showsGrid && !isPreview
         frame.showsVerticalGrid = settings.showsVerticalGrid

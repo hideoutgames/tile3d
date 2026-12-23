@@ -90,6 +90,7 @@ final class LevelController: CanvasController {
     var bottomInset: CGFloat { isNarrow ? barHeight + SteadyBar.spacing : 0 }
     /// Room for the card in the corner.
     var trailingInset: CGFloat { isMapInFront ? 0 : LevelStage.cornerSpace }
+    @ObservationIgnored var flatPictures = LevelFlatPictures()
     /// The lines on the map where one cell is higher than the next.
     @ObservationIgnored var contours: (key: LevelContour.Key, overlay: SceneOverlay)?
 

@@ -236,6 +236,30 @@ struct LevelTests {
         #expect(collision.floorBoxes.contains { $0.low == SIMD3(2, -3, 2) })
     }
 
+    /// From above, a tree is as thin as paper. Maps show it lying on its back.
+    @Test func mapsShowWhatStandsUp() throws {
+        var map = Self.floor(SIMD2(0, 0), SIMD2(5, 5)), pictures = LevelFlatPictures()
+        let tree = map.number(of: LevelPaint(sheet: Self.sheet, x: 0, y: 0, size: 16, width: 2, height: 3))
+        map[SIMD2(1, 4)].picture = tree
+        map[SIMD2(1, 4)].setHeight(2)
+        map[SIMD2(2, 5)].picture = tree
+        var layer = ModelLayer(name: "Ground")
+        layer.level = map
+        var project = Project(layers: [layer], sheets: [], palette: [])
+        pictures.add(to: &project)
+        let mesh = try #require(project.layers.last?.mesh)
+        #expect(project.layers.count == 2 && mesh.faces.count == 2)
+        let first = mesh.positions(of: 0), second = mesh.positions(of: 1)
+        #expect(first[0].x == 1 && first[0].z == 5 && first[2].x == 3 && first[2].z == 2)
+        // The one in front covers the other one, and both are above every wall.
+        #expect(second[0].y > first[0].y && first[0].y > 2 && mesh.normal(of: 0) == .up)
+        #expect(mesh.faces[0].uv(at: 3) == .zero && mesh.faces[0].uv(at: 1) == SIMD2(32, 48))
+        // Nothing is made again as long as nothing has changed.
+        var again = Project(layers: [layer], sheets: [], palette: [])
+        pictures.add(to: &again)
+        #expect(again.layers.last?.id == project.layers.last?.id && again.layers.last?.mesh.revision == mesh.revision)
+    }
+
     @Test func fingersFindWhatTheySee() throws {
         var map = Self.floor(SIMD2(0, 0), SIMD2(6, 6))
         for x in 0...6 { map[SIMD2(x, 3)].setHeight(3) }

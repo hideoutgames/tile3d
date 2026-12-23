@@ -122,6 +122,7 @@ A `ModelLayer` with a `level` belongs to a level. Its tiles are made from that g
 * `LevelStack.hit` follows a ray from cell to cell. Tools never look at tiles, so they also find empty ground.
 * When something else gives a single tile another texture, such as painting with a copy of its own, `takeTiles` finds out where that tile is in the grid and writes it down there.
 * `LevelController` has two cameras, and `CanvasStageView` shows both views. Pixel mode uses the same stage. A map slides and zooms where 3D turns, see `SceneCanvasView.Home`.
+* A map shows more than the tiles: `LevelFlatPictures` lays trees on their back, because they are as thin as paper from above, and `LevelContour` draws steps, doors, windows and ramps like a floor plan.
 * `LevelLift` holds cells that were taken out. What they cover comes back when they move on.
 * A model beside the level can be in hand while the level stays ready, so `LevelController.layer` is not always the active layer.
 
