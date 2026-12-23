@@ -18,7 +18,8 @@ extension ModelingController {
         frame.overlay.showsGrid = settings.showsGrid
         frame.edgeOpacity = settings.showsEdges ? 0.14 : 0
 
-        if tool == .select, let layer = editor.activeLayer, layer.isVisible {
+        // Nobody can take the points of a level in hand here.
+        if tool == .select, let layer = editor.activeLayer, layer.isVisible, !layer.isMade {
             if elementKind == .point || elementKind == .edge { frame.edgeOpacity = 0.4 }
             if takesParts { drawParts(of: layer.mesh, into: &frame) } else if !takesWhole { addSelection(of: layer.mesh, to: &frame) }
         }
