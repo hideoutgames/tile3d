@@ -52,7 +52,7 @@ nonisolated enum StarterScene: String, Starter {
 nonisolated enum StarterObject: String, Starter {
     case door, window, wall, stairs, fence, lamp, sign
     case tree, blossomTree, pine, bush, rock, mushroom, log, campfire, cloud
-    case crate, barrel, chest, pumpkin, table, stool, bookshelf, bed, pot
+    case crate, barrel, chest, pumpkin, table, chair, stool, bookshelf, bed, rug, pot, painting, fireplace, candle, lantern, cat
 
     var title: LocalizedStringResource {
         switch self {
@@ -77,10 +77,17 @@ nonisolated enum StarterObject: String, Starter {
         case .chest: "Chest"
         case .pumpkin: "Pumpkin"
         case .table: "Table"
+        case .chair: "Chair"
         case .stool: "Stool"
         case .bookshelf: "Bookshelf"
         case .bed: "Bed"
+        case .rug: "Rug"
         case .pot: "Plant"
+        case .painting: "Painting"
+        case .fireplace: "Fireplace"
+        case .candle: "Candle"
+        case .lantern: "Lantern"
+        case .cat: "Cat"
         }
     }
 }

@@ -12,19 +12,13 @@ enum Room {
     private static let doorPlace: Float = 15, windowPlace: Float = -30
 
     static func project() -> Project {
-        let cat = Piece.cat(), hearth = Piece.fireplace(), curtains = Piece.curtains(), box = Piece.flowerBox(), lantern = Piece.lantern(), doorway = Piece.doorway(wall: 5)
+        let curtains = Piece.curtains(), box = Piece.flowerBox(), lantern = Piece.lantern(), doorway = Piece.doorway(wall: 5, isGreen: true)
         // Things on the left wall are built facing the front, and then turned to one side of it.
         let isOutside = 3, isInside = 1
         var project = Scene.project("room", [
-            Thing("Cat", at: Point(12, 1, -6), [
-                .init("Body", cat.body), .init("Back", cat.back, hinge: Point(0, 3, -1)), .init("Head", cat.head, hinge: Point(3, 1, 2)),
-                .init("Ear", cat.ear, hinge: Point(7, 6, 3.5)), .init("Tail", cat.tail, hinge: Point(-7, 0, -3))
-            ]),
-            Thing("Fireplace", at: Point(20, 0, -39), [.init("Hearth", hearth.stones), .init("Mantel", hearth.mantel), .init("Chimney", hearth.chimney)]),
-            Thing("Fire", at: Point(20, 2, -40), [
-                .init("Logs", Piece.hearthLogs()), .init("Glow", Piece.glow()), .init("Flame 1", Piece.flame(Piece.flames[0]), at: Point(0, 1, -3)),
-                .init("Flame 2", Piece.flame(Piece.flames[1]), at: Point(1, 2, 0)), .init("Flame 3", Piece.flame(Piece.flames[2]), at: Point(-2, 2, 2))
-            ]),
+            Thing("Cat", at: Point(15, 1, -5), Piece.cat()),
+            Thing("Fireplace", at: Point(20, 0, -39), Piece.fireplaceParts()),
+            Thing("Fire", at: Point(20, 2, -40), Piece.fire()),
             Thing("Firewood", at: Point(43.5, 0, -41), Piece.firewood()),
             Thing("Bed", at: Point(-36, 0, -30), Piece.bed()),
             Thing("Bookshelf", at: Point(-11, 0, -half), Piece.bookshelf()),
@@ -33,10 +27,10 @@ enum Room {
             Thing("Table", at: Point(-8, 0, 35), Piece.table()),
             Thing("Runner", at: Point(-13, 15, 35), Piece.runner()),
             Thing("Chair", at: Point(13, 0, 35), quarters: 3, Piece.chair()),
-            candle("Candle", at: Point(-13, 16, 35)),
+            Thing("Candle", at: Point(-13, 16, 35), Piece.candle()),
             Thing("Book", at: Point(-1, 15, 36), quarters: 1, Piece.openBook()),
             Thing("Mug", at: Point(-4, 15, 28.5), Piece.mug()),
-            candle("Candle 2", at: Point(6, 24, -38)),
+            Thing("Candle 2", at: Point(6, 24, -38), Piece.candle()),
             Thing("Bouquet", at: Point(34, 24, -39), Piece.bouquet()),
             Thing("Painting", at: Point(20, 32, -41), Piece.painting()),
             Thing("Portrait", at: Point(-36, 25, -half), Piece.smallPainting()),
@@ -51,19 +45,16 @@ enum Room {
             Thing("Door", at: Point(-(half + outer) / 2, 0, doorPlace), quarters: isOutside, [.init("Frame", doorway.frame), .init("Door", doorway.door, hinge: Point(-7, 0, 0.5))]),
             Thing("Lantern", at: Point(-outer - 5, 31, 34), quarters: isOutside, [.init("Arm", lantern.arm), .init("Light", lantern.light, hinge: .zero)]),
             Thing("Hooks", at: Point(-half, 32, 35), quarters: isInside, Piece.hooks()),
-            Thing("Plant", at: Point(-36, 0, 37), Piece.pot()),
+            Thing("Plant", at: Point(-40, 0, 40), Piece.pot(isSlim: true)),
             Thing("Wool", at: Point(31, 1, 8), Piece.wool()),
             Thing("Doormat", at: Point(-41, 0, doorPlace), quarters: isInside, doormat()),
             Thing("Garden", [.init("Ground", garden()), .init("Ivy", ivy()), .init("Flowers", flowers())]),
             Thing("Room", [.init("Floor", floor()), .init("Walls", walls()), .init("Beams", beams())])
         ])
-        RoomMotion.add(to: &project)
+        for (thing, habit) in [("Cat", Habit.sleep), ("Fire", .burn()), ("Candle", .candle()), ("Candle 2", .candle(68)), ("Lantern", .sway), ("Curtains", .breeze)] {
+            project.teach(thing, habit, in: "room")
+        }
         return project
-    }
-
-    /// The flame is a part of its own, so that it can flicker.
-    private static func candle(_ name: String, at place: Point) -> Thing {
-        Thing(name, at: place, [.init("Candle", Piece.candle()), .init("Flame", Piece.flame(Piece.candleFlame), at: Point(0, 7, 0))])
     }
 
     private static func doormat() -> Sculptor {
@@ -119,7 +110,7 @@ enum Room {
             row > 0 ? plaster() : column == 0 ? .brace.mirrored() : column == 2 || column == 5 ? .brace : plaster()
         }
         part.wall(Point(half, low, -outer), right: -.right, width: 101, height: top - Int(low)) { column, row in
-            row > 0 ? ((column, row) == (3, 1) ? .brokenPlaster : plaster()) : column == 0 || column == 4 ? .brace.mirrored() : column == 3 ? .brace : plaster()
+            row > 0 ? (row == 1 && (2...3).contains(column) ? .bareBricks.moved((column - 2) * 16, 0) : plaster()) : column == 0 || column == 4 ? .brace.mirrored() : column == 3 ? .brace : plaster()
         }
         return part
     }
@@ -205,10 +196,18 @@ enum Room {
         var part = Sculptor()
         for (x, z, skin) in [
             (-59, -44, Tile.blueFlowers), (-59, -30, Tile.grass), (-59, -16, Tile.daisy), (-59, -3, Tile.tulip), (-59, 33, Tile.fern),
-            (-12, -59, Tile.daisy), (3, -59, Tile.sunflower), (-28, -59, Tile.tulip), (38, -59, Tile.blueFlowers), (-46, -60, Tile.grass)
+            (-12, -59, Tile.daisy), (-28, -59, Tile.tulip), (38, -59, Tile.blueFlowers), (-46, -60, Tile.grass)
         ] {
             part.plant(Point(Float(x), ground, Float(z)), skin, turned: x % 2 == 0)
         }
+        for (x, z) in [(Float(4), Float(-58)), (-3, -60)] { sunflower(&part, Point(x, ground, z)) }
         return part
+    }
+
+    /// Its leaves cross each other, but it has a single face, which looks away from the house.
+    private static func sunflower(_ part: inout Sculptor, _ foot: Point) {
+        let slant = simd_normalize(Point(1, 0, 1)), other = Point(-slant.x, 0, slant.z)
+        for right in [slant, other] { part.picture(foot - right * 8, right: right, up: .up, width: 16, height: 6, .sunflower.moved(0, 10)) }
+        part.picture(foot + Point(8, 5, -0.6), right: -.right, up: .up, width: 16, height: 11, .sunflower)
     }
 }

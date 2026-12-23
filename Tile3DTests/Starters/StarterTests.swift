@@ -27,11 +27,7 @@ struct StarterTests {
         }
     }
 
-    private func build(_ object: StarterObject) -> Project {
-        var project = Scene.project(object.rawValue, [Thing(String(localized: object.title), Piece.object(object))])
-        project.objects[0].origin = project.objects[0].foot ?? .zero
-        return project
-    }
+    private func build(_ object: StarterObject) -> Project { Piece.project(object) }
 
     // MARK: Checks
 
@@ -109,6 +105,7 @@ struct StarterTests {
     private func expectSame(_ saved: Project, _ built: Project, _ name: String) {
         #expect(saved.objects.map(\.name) == built.objects.map(\.name) && saved.objects.map(\.origin) == built.objects.map(\.origin), "\(name) has changed")
         #expect(saved.allLayers.map(\.mesh.faces) == built.allLayers.map(\.mesh.faces), "\(name) has changed")
+        #expect(saved.objects.map { $0.clips.map { $0.tracks.map(\.keys) } } == built.objects.map { $0.clips.map { $0.tracks.map(\.keys) } }, "\(name) moves differently")
     }
 
     // MARK: Pictures

@@ -72,6 +72,7 @@ extension Piece {
         part.box(SIMD3(-7, 1, 0), SIMD3(14, 9, 1)) { $0 == .front ? .landscape : nil }
         for y in [Float(-1), 10] { part.beam(SIMD3(-9, y, 0), SIMD3(18, 2, 2), without: [.back]) }
         for x in [Float(-9), 7] { part.beam(SIMD3(x, 1, 0), SIMD3(2, 9, 2), without: [.back, .top, .bottom]) }
+        part.wall(SIMD3(9, -1, 0), right: -.right, width: 18, height: 13) { _, _ in Art(Tile.planks) }
         return part
     }
 
