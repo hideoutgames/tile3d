@@ -152,6 +152,16 @@ struct ReferenceTests {
         }
     }
 
+    /// What people choose in Files, and what they get to hear when it is gone by then.
+    @Test func picturesComeFromFiles() async throws {
+        let editor = editor(), references = editor.references!, data = Self.quarters(30, 20).pngData
+        let file = URL.temporaryDirectory.appending(path: "\(UUID()).png"), missing = URL.temporaryDirectory.appending(path: "\(UUID()).png")
+        try data.write(to: file)
+        references.add([{ await file.contents() }, { await missing.contents() }])
+        while editor.problem == nil { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(references.all.map(\.picture) == [data] && references.waiting == 0)
+    }
+
     /// Encoding a shot from the camera takes long enough to notice.
     @Test func picturesAreReadInTheBackground() async throws {
         let editor = editor(), references = editor.references!, data = Self.quarters(8, 8).pngData

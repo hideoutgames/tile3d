@@ -77,6 +77,7 @@ final class CardCanvasView: UIView {
         let pinch = UIPinchGestureRecognizer(target: self, action: #selector(pinch))
         pinch.allowedTouchTypes = [UITouch.TouchType.indirectPointer.rawValue as NSNumber]
         addGestureRecognizer(pinch)
+        addInteraction(UIDropInteraction(delegate: references.drop))
     }
 
     @available(*, unavailable)

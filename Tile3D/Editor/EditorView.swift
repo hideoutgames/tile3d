@@ -33,7 +33,6 @@ struct EditorView: View {
                     SceneCanvas(editor: editor).placesDroppedObjects(editor).ignoresSafeArea().zIndex(1)
                 }
             }
-            .takesDroppedPictures(editor.references)
             if editor.mode == .export, editor.export.tab == .render { PictureFrame(export: editor.export) }
             ReferenceCards(editor: editor)
             if !editor.hidesTools {

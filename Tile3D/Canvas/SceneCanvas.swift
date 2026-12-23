@@ -104,6 +104,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
         accessibilityIdentifier = "canvas"
         accessibilityTraits = .allowsDirectInteraction
         addInteraction(editMenu)
+        addInteraction(UIDropInteraction(delegate: editor.references.drop))
         addPointerGestures()
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: SceneCanvasView, _) in view.setNeedsDisplay() }
     }

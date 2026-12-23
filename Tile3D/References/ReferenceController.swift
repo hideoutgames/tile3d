@@ -33,6 +33,9 @@ final class ReferenceController {
 
     enum Question { case photos, files, camera, removal }
 
+    /// Takes pictures from other apps, for every view that they can be dropped on.
+    @ObservationIgnored private(set) lazy var drop = PictureDrop(self)
+
     init(editor: Editor) { self.editor = editor }
 
     // MARK: Pictures
@@ -133,7 +136,7 @@ final class ReferenceController {
 
     private func insert(_ made: (reference: Reference, picture: ReferencePicture), around point: CGPoint?, isAlone: Bool) {
         var card = made.reference, place = layout.first(for: card, around: cards.map(frame(of:)))
-        if let point { place = layout.free(CGRect(x: point.x - place.width / 2, y: point.y - place.height / 2, width: place.width, height: place.height)) }
+        if let point { place = layout.free(CGRect(x: point.x - place.width / 2, y: point.y - place.height / 2, width: place.width, height: place.height), around: bars) }
         layout.put(&card, at: place)
         loaded[card.id] = Loaded(made.picture)
         withAnimation(.snappy(duration: 0.3)) {

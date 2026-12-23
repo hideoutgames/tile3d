@@ -111,7 +111,10 @@ struct ReferencePickers: ViewModifier {
                 photos = []
             }
             .fileImporter(isPresented: isAsking(.files), allowedContentTypes: [.image], allowsMultipleSelection: !isReplacing) { result in
-                references.add(((try? result.get()) ?? []).map { url in { await url.contents() } }, replacing: references.replaced)
+                switch result {
+                case .success(let files): references.add(files.map { file in { await file.contents() } }, replacing: references.replaced)
+                case .failure(let error): references.editor.problem = Editor.Problem(title: "The image can’t be opened.", error)
+                }
             }
             .fullScreenCover(isPresented: isAsking(.camera)) {
                 CameraPicker { image in references.add([{ image.jpegData(compressionQuality: 0.95) }], replacing: references.replaced) }.ignoresSafeArea()
@@ -125,7 +128,7 @@ struct ReferencePickers: ViewModifier {
     }
 }
 
-private nonisolated extension URL {
+nonisolated extension URL {
     /// Reads a file that somebody chose, without holding up the interface.
     @concurrent func contents() async -> Data? {
         let access = ScopedAccess(self)
@@ -193,27 +196,22 @@ struct CameraPicker: UIViewControllerRepresentable {
 
 // MARK: Dropping
 
-/// A picture that is dragged over from another app.
-private nonisolated struct DroppedPicture: Transferable, Sendable {
-    var data: Data
+/// Pictures that are dragged over from another app become cards where they are dropped.
+///
+/// The canvas itself takes them. A drop destination around it would never hear of them, because the one for models lies further inside.
+final class PictureDrop: NSObject, UIDropInteractionDelegate {
+    private unowned let references: ReferenceController
 
-    static var transferRepresentation: some TransferRepresentation { DataRepresentation(importedContentType: .image) { DroppedPicture(data: $0) } }
-}
+    init(_ references: ReferenceController) { self.references = references }
 
-extension View {
-    /// Pictures that are dropped on the canvas become cards.
-    func takesDroppedPictures(_ references: ReferenceController) -> some View { modifier(PictureDrop(references: references)) }
-}
+    func dropInteraction(_ interaction: UIDropInteraction, canHandle session: any UIDropSession) -> Bool {
+        references.isAllowed && session.hasItemsConforming(toTypeIdentifiers: [UTType.image.identifier])
+    }
 
-private struct PictureDrop: ViewModifier {
-    let references: ReferenceController
-    @State private var origin = CGPoint.zero
+    func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: any UIDropSession) -> UIDropProposal { UIDropProposal(operation: .copy) }
 
-    func body(content: Content) -> some View {
-        content
-            .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { origin = $0 }
-            .dropDestination(for: DroppedPicture.self, isEnabled: references.isAllowed) { pictures, session in
-                references.add(pictures.map { picture in { picture.data } }, at: CGPoint(x: session.location.x + origin.x, y: session.location.y + origin.y))
-            }
+    func dropInteraction(_ interaction: UIDropInteraction, performDrop session: any UIDropSession) {
+        guard let view = interaction.view else { return }
+        references.add(session.items.map(\.itemProvider), at: view.convert(session.location(in: view), to: nil))
     }
 }
