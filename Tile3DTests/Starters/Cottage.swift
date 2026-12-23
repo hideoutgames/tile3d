@@ -27,9 +27,8 @@ enum Cottage {
 
         let house = Point(6, 0, -26)
         var project = Scene.project("cottage", [
-            Thing("Cottage", at: house, [
-                .init("House", walls()), .init("Roof", roof()), .init("Porch", porch()), .init("Ivy", ivy())
-            ] + smoke()),
+            // People continue with the last part, which should not be one that moves.
+            Thing("Cottage", at: house, smoke().reversed() + [.init("Ivy", ivy()), .init("Porch", porch()), .init("Roof", roof()), .init("House", walls())]),
             Thing("Blossom Tree", at: Point(-65, 0, -34), [.init("Tree", Piece.tree(blossoms: true, trunk: 20, radius: 29, salt: 5)), .init("Petals", Piece.petals(25, count: 12, salt: 5))]),
             Thing("Apple Tree", at: Point(71, 0, -38), Piece.tree(trunk: 18, radius: 26, fruits: true, salt: 2)),
             Thing("Bush", at: Point(-38, 0, -58), Piece.bush(12, salt: 9)),

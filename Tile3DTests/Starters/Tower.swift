@@ -17,7 +17,8 @@ enum Tower {
         ])
         let place = Point(0, 0, -14), fire = Piece.campfire()
         var project = Scene.project("tower", [
-            Thing("Tower", at: place, [.init("Walls", walls()), .init("Gate", gate()), .init("Battlements", battlements()), .init("Roof", roof()), .init("Banner", banner())] + flag()),
+            // People continue with the last part, which should not be one that moves.
+            Thing("Tower", at: place, flag().reversed() + [.init("Banner", banner()), .init("Roof", roof()), .init("Battlements", battlements()), .init("Gate", gate()), .init("Walls", walls())]),
             Thing("Turret", at: place + Point(27, 0, -27), turret()),
             Thing("Ivy", at: place + Point(-24, 0, -10), ivy()),
             Thing("Campfire", at: Point(-45, 0, 38), [.init("Wood", fire.base), .init("Flames", fire.flames, hinge: Point(0, 3, 0))]),

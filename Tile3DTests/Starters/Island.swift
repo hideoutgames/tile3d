@@ -15,7 +15,7 @@ enum Island {
     static func project() -> Project {
         let left = Point(-38, grass - 1, -17), right = Point(0, grass - 1, -23)
         var project = Scene.project("island", [
-            Thing("Island", around: Point(-7, 0, -8), [.init("Sand", dunes()), .init("Grass", meadow()), .init("Plants", plants())]),
+            Thing("Island", around: Point(-7, 0, -8), [.init("Plants", plants()), .init("Grass", meadow()), .init("Sand", dunes())]),
             Thing("Palm", at: left, palm(lean: SIMD2(-13, 5), height: 54, salt: 1)),
             Thing("Palm 2", at: right, palm(lean: SIMD2(12, -5), height: 44, salt: 2)),
             Thing("Hammock", at: (left + right) / 2, hammock(from: (left - right) / 2, to: (right - left) / 2)),
