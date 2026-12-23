@@ -117,6 +117,13 @@ private enum Sample {
         return project
     }
 
+    /// The same tower, with a few pixels of its first sheet that shine at half their strength.
+    static func shining() -> Project {
+        var project = still()
+        project.sheets[0].setGlow(128, of: PixelMask(PixelRect(x: 4, y: 4, width: 8, height: 8)))
+        return project
+    }
+
     /// Its indices take up six bytes, so the binary data of the file needs padding.
     static func triangle() -> Project {
         var project = Project(layers: [ModelLayer(name: "Triangle")], sheets: [sheet()], palette: [])
@@ -554,6 +561,57 @@ struct GLBTests {
         #expect(["magFilter", "minFilter", "wrapS", "wrapT"].map { sampler.int($0) } == [9728, 9728, 33071, 33071])
     }
 
+    /// Engines multiply this picture with 1 and add it to everything else.
+    @Test func whatShinesIsEmissive() throws {
+        let project = Sample.shining(), sheet = project.sheets[0]
+        let file = try GLBReader(GLBExporter.data(for: project, name: "Test", options: ExportOptions()))
+        try file.validate()
+        let materials = file.list("materials"), shining = try #require(materials.first { $0["name"] as? String == "Blocks" })
+        #expect(shining.numbers("emissiveFactor") == [1, 1, 1])
+        #expect(shining.object("extensions").object("KHR_materials_emissive_strength")["emissiveStrength"] as? Double == 2)
+        #expect(file.json["extensionsUsed"] as? [String] == ["KHR_materials_emissive_strength"])
+        let texture = file.list("textures")[try #require(shining.object("emissiveTexture").int("index"))]
+        let picture = try #require(PixelImage(data: file.view(file.list("images")[texture.int("source")!].int("bufferView")!)))
+        #expect(picture.width == sheet.width && picture.height == sheet.height)
+        let color = sheet.composite[5, 6]
+        #expect(abs(Int(picture[5, 6].r) - Int(color.r) / 2) < 2 && abs(Int(picture[5, 6].b) - Int(color.b) / 2) < 2)
+        #expect(picture[3, 4] == .black && picture[12, 12] == .black && picture.pixels.allSatisfy { $0.a == 255 })
+        // The other sheet has no light, and neither do both have a second picture of their colors.
+        #expect(materials.count { $0["emissiveTexture"] != nil } == 1 && file.list("images").count == 3)
+    }
+
+    /// Collisions have a material without a picture, and light belongs to the model alone.
+    @Test func collisionsAreNotEmissive() throws {
+        var project = Sample.shining(), options = ExportOptions()
+        for naming in [CollisionNaming.godot, .plain] {
+            options.collisions = naming
+            #expect(project.hasCollisions || project.addCollision(.exact, to: project.activeObjectID) != nil)
+            let file = try GLBReader(GLBExporter.data(for: project, name: "Test", options: options)), materials = file.list("materials")
+            try file.validate()
+            #expect(materials.count { $0["emissiveTexture"] != nil } == 1 && materials.first { $0["emissiveTexture"] != nil }?["name"] as? String == "Blocks")
+            #expect(materials.filter { ($0["name"] as? String)?.hasPrefix("Collision") == true }.allSatisfy { $0["emissiveFactor"] == nil && $0["extensions"] == nil })
+        }
+        options.collisions = .unreal
+        let file = try FBXReader(FBXExporter.data(for: project, name: "Test", options: options))
+        #expect(file.connections.count { $0.property == "EmissiveColor" } == 1)
+    }
+
+    @Test func nothingElseChangesInFilesWithoutLight() throws {
+        func data(_ project: Project, isUnlit: Bool = false) throws -> Data {
+            var options = ExportOptions()
+            options.isUnlit = isUnlit
+            return try GLBExporter.data(for: project, name: "Test", options: options)
+        }
+        let plain = Sample.still()
+        var shining = plain
+        // Light on a tile that nobody sees on this model.
+        shining.sheets[0].setGlow(255, of: PixelMask(PixelRect(x: 2, y: 20, width: 4, height: 4)))
+        #expect(try data(shining) == data(plain))
+        // Without light from outside, everything shows its full color. The specification wants no other light then.
+        let unlit = try GLBReader(data({ var project = plain; project.sheets[0].setGlow(255, of: PixelMask(PixelRect(x: 2, y: 2, width: 4, height: 4))); return project }(), isUnlit: true))
+        #expect(unlit.list("materials").allSatisfy { $0["emissiveTexture"] == nil } && unlit.json["extensionsUsed"] as? [String] == ["KHR_materials_unlit"])
+    }
+
     @Test func heldClipsUseStepsAndKeysAreSparse() throws {
         let file = try GLBReader(GLBExporter.data(for: Sample.rigged(), name: "Test", options: ExportOptions()))
         let animations = file.list("animations")
@@ -898,6 +956,26 @@ struct FBXTests {
             // Readers look up the embedded picture by this name.
             #expect(videos[index]["RelativeFilename"]!.values[0].text == textures[index]["RelativeFilename"]!.values[0].text)
             #expect(file.property("WrapModeU", of: textures[index])?[0] == 1)
+        }
+    }
+
+    /// Unity and Unreal Engine look for a texture that is connected to this property. Unity also wants a factor above zero.
+    @Test func lightIsATextureOfItsOwn() throws {
+        let project = Sample.shining()
+        let file = try FBXReader(FBXExporter.data(for: project, name: "Test", options: ExportOptions()))
+        let connection = try #require(file.connections.first { $0.property == "EmissiveColor" })
+        #expect(file.connections.count { $0.property == "EmissiveColor" } == 1)
+        let material = try #require(file.objects.first { $0.values[0].integer == connection.parent }), texture = try #require(file.objects.first { $0.values[0].integer == connection.child })
+        #expect(material.name == "Material" && file.name(of: material) == "Blocks" && texture.name == "Texture")
+        #expect(file.property("EmissiveColor", of: material) == [1, 1, 1] && file.property("EmissiveFactor", of: material) == [1])
+        let video = try #require(file.objects.first { object in object.name == "Video" && file.connections.contains { $0.child == object.values[0].integer && $0.parent == connection.child } })
+        #expect(PixelImage(data: video["Content"]!.values[0].data)?.pixels == project.sheets[0].emission?.pixels)
+        #expect(video["RelativeFilename"]!.values[0].text == texture["RelativeFilename"]!.values[0].text)
+        #expect(Set(file.objects.filter { $0.name == "Video" }.map { $0["RelativeFilename"]!.values[0].text }).count == 3)
+        // Sheets without light stay the way they were.
+        let plain = try FBXReader(FBXExporter.data(for: Sample.still(), name: "Test", options: ExportOptions()))
+        for material in plain.objects.filter({ $0.name == "Material" }) {
+            #expect(plain.property("EmissiveColor", of: material) == [0, 0, 0] && plain.property("EmissiveFactor", of: material) == nil)
         }
     }
 

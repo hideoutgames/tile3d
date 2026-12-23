@@ -50,10 +50,11 @@ struct PictureFrame: View {
     }
 
     private func area(in size: CGSize, insets: EdgeInsets) -> CGRect {
-        let margin: CGFloat = 28, compass: CGFloat = 96, panel = export.panelArea
+        let margin: CGFloat = 28, panel = export.panelArea
         let top = max(panel.minY, insets.top) + 6, bottom = size.height - max(insets.bottom, margin)
         let space = CGRect(x: margin, y: top, width: size.width - margin * 2, height: bottom - top)
-        let corner = CGRect(x: size.width - compass, y: size.height - compass, width: compass, height: compass)
+        let edges = CGRect(x: 0, y: 0, width: size.width - insets.trailing - Metrics.margin, height: size.height - insets.bottom - Metrics.margin)
+        let corner = CompassPlace.place(in: edges, beside: panel)
         return PicturePlace.largest(aspect: export.plan.aspect, in: space, around: [panel, corner] + export.sidePanels, gap: 20)
     }
 }

@@ -22,12 +22,16 @@ nonisolated enum BoneSide: String, Sendable {
 
     /// The same name for the other side, or nil when the name has no side.
     ///
-    /// Also knows other common ways to write a side, such as `_l`.
+    /// Also knows other common ways to write a side, such as `_l`, `LeftArm` or `Bip L Arm`.
     static func swapped(_ name: String) -> String? {
         let pairs = [(".L", ".R"), ("_L", "_R"), (".l", ".r"), ("_l", "_r")]
         for (left, right) in pairs {
             if name.hasSuffix(left) { return name.dropLast(2) + right }
             if name.hasSuffix(right) { return name.dropLast(2) + left }
+        }
+        for (left, right) in [("Left", "Right"), ("left", "right"), ("_L_", "_R_"), ("_l_", "_r_"), (" L ", " R ")] {
+            if name.contains(left) { return name.replacing(left, with: right, maxReplacements: 1) }
+            if name.contains(right) { return name.replacing(right, with: left, maxReplacements: 1) }
         }
         return nil
     }

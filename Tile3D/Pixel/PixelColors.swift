@@ -18,6 +18,7 @@ extension PixelController {
 
     func pick(at point: PixelPoint, sheet id: UUID, location: CGPoint) {
         guard let sheet = editor.project.sheet(id) else { return }
+        if playsPictures { playsPictures = false }
         let found = sheet.bounds.contains(point.x, point.y) ? sheet.composite[point.x, point.y] : .clear
         loupe = Loupe(location: location, sheet: id, point: point, color: found.a > 0 ? found : nil)
     }

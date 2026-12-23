@@ -197,6 +197,19 @@ struct FoldingPanel<Content: View, Swatch: View>: View {
     private func fold(_ folds: Bool) { withAnimation(.snappy(duration: 0.3)) { settings.foldsPanels = folds } }
 }
 
+/// As tall as its content wants to be, but never taller than the room there is. A scroll view in it only scrolls when it has to.
+struct FittingHeight: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(ProposedViewSize(width: proposal.width, height: nil)) }
+        let wanted = CGSize(width: sizes.map(\.width).max() ?? 0, height: sizes.map(\.height).max() ?? 0)
+        return CGSize(width: wanted.width, height: min(wanted.height, proposal.height ?? .infinity))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for subview in subviews { subview.place(at: bounds.origin, proposal: ProposedViewSize(bounds.size)) }
+    }
+}
+
 /// A choice between a few things, drawn as one piece of glass.
 ///
 /// A segmented control has a container of its own, which looks doubled inside glass.

@@ -40,6 +40,10 @@ struct MeshUniforms {
     float tileSize;
     /// Whether the sheet has pixels that let light through.
     int hasGlass;
+    /// Whether the sheet has pixels that shine by themselves.
+    int hasGlow;
+    /// How far away the picture is that a moving tile shows, in pixels of the sheet.
+    float2 shift;
 };
 
 static float3 place(uint id, constant MeshUniforms &mesh, const device Point *points, const device float4x4 *joints,
@@ -170,8 +174,8 @@ vertex MeshVaryings meshVertex(uint id [[vertex_id]],
     out.position.z -= mesh.depthBias * uniforms.depthUnit;
     out.seen = seen(uniforms.view, at);
     out.normal = half3(length_squared(normal) > 0 ? normalize(normal) : float3(0, 1, 0));
-    out.uv = corner.uv;
-    out.area = corner.area;
+    out.uv = corner.uv + mesh.shift;
+    out.area = corner.area + mesh.shift.xyxy;
     out.tint = half3(corner.tint.rgb) / 255;
     // Corners go around from the lower left. The third side of a triangle runs back to where it began.
     constexpr float2 grid[4] = { {0, 0}, {1, 0}, {1, 1}, {0, 1} };
@@ -210,12 +214,24 @@ static half quickShadow(float3 place, float3 normal, constant Light &light, dept
     return half(mix(1.0, sum / 9, 0.92 * light.shadowStrength));
 }
 
-static half3 shaded(half3 color, half3 normal, bool front, half2 open, constant Uniforms &uniforms, constant MeshUniforms &mesh) {
+static half3 shaded(half3 color, half3 normal, bool front, half2 open, half3 lamps, constant Uniforms &uniforms, constant MeshUniforms &mesh) {
+    if (uniforms.night > 0) {
+        // Nobody sees much color in the dark, except where a lamp brings it back.
+        half bright = max(lamps.r, lamps.g);
+        color = mix(color, dot(color, half3(0.3h, 0.59h, 0.11h)), half(uniforms.night) * 0.4h * (1 - bright / (bright + 0.06h)));
+    }
     // Light that bounces between bright surfaces keeps their corners colorful.
     half3 bounced = ((open.x * (2.0404h * color - 0.3324h) - (4.7951h * color - 0.6417h)) * open.x + (2.7552h * color + 0.6903h)) * open.x;
-    half3 light = daylight(normal, uniforms.light, 0.5h * (open.x + max(half3(open.x), bounced)), open.y);
+    half3 light = daylight(normal, uniforms.light, 0.5h * (open.x + max(half3(open.x), bounced)), open.y, half(uniforms.night), lamps);
     if (!front) light *= 1 - half(mesh.backShade);
     return color * withTones(light, uniforms.tones);
+}
+
+/// Pixels that shine keep the color that they were painted with, however dark it is around them.
+static half3 shining(half3 color, MeshVaryings in, half alpha, constant MeshUniforms &mesh, texture2d<half> glowSheet) {
+    if (mesh.hasGlow == 0) return color;
+    half4 glow = sampleTile(glowSheet, in.uv, in.area, mesh.tileSize) / max(alpha, 0.004h);
+    return min(color * (1 - saturate(glow.a)) + glow.rgb * in.tint, 1.0h);
 }
 
 static half3 withEdges(half3 color, float4 sides, constant MeshUniforms &mesh, float scale) {
@@ -228,14 +244,19 @@ static half3 withEdges(half3 color, float4 sides, constant MeshUniforms &mesh, f
 
 /// The color of a tile in the light, without its holes.
 static half3 tileColor(MeshVaryings in, half4 texel, bool front, constant Uniforms &uniforms, constant MeshUniforms &mesh, constant View &view,
-                       texture2d<half> occlusionMap, texture2d<float> distanceMap, texture2d<uint> facingMap) {
+                       texture2d<half> occlusionMap, texture2d<float> distanceMap, texture2d<uint> facingMap, texture2d<half> glowSheet,
+                       texture2d<half> lampMap) {
     float3 across = dfdx(in.seen), down = dfdy(in.seen);
     half3 color = texel.rgb / max(texel.a, 0.004h) * in.tint;
     if (mesh.weightJoint >= 0) color = heat(in.weight) * (0.75h + 0.25h * dot(color, half3(0.3h, 0.59h, 0.11h)));
     if (uniforms.lighting > 0) {
         half2 open = 1;
-        if (mesh.isGrounded > 0) open = readOcclusion(in.position.xy, in.seen, across, down, false, uniforms, view, occlusionMap, distanceMap, facingMap);
-        color = shaded(color, front ? in.normal : -in.normal, front, open, uniforms, mesh);
+        half3 lamps = 0;
+        if (mesh.isGrounded > 0) open = readOcclusion(in.position.xy, in.seen, across, down, false, uniforms, view, occlusionMap, distanceMap, facingMap, lampMap, lamps);
+        color = shaded(color, front ? in.normal : -in.normal, front, open, lamps, uniforms, mesh);
+        color = shining(color, in, texel.a, mesh, glowSheet);
+        // Hides the steps between tones that are almost the same, which show in the light of a lamp. Too little to change a painted color.
+        if (uniforms.hasLamps > 0) color += (half(spread(uint2(in.position.xy))) - 0.5h) / 255;
     }
     return withEdges(color, in.sides, mesh, uniforms.lineScale);
 }
@@ -249,9 +270,11 @@ fragment half4 tileFragment(MeshVaryings in [[stage_in]],
                             texture2d<half> sheet [[texture(0)]],
                             texture2d<half> occlusionMap [[texture(2)]],
                             texture2d<float> distanceMap [[texture(3)]],
-                            texture2d<uint> facingMap [[texture(4)]]) {
+                            texture2d<uint> facingMap [[texture(4)]],
+                            texture2d<half> glowSheet [[texture(6)]],
+                            texture2d<half> lampMap [[texture(7)]]) {
     half4 texel = sampleTile(sheet, in.uv, in.area, mesh.tileSize);
-    return half4(tileColor(in, texel, front, uniforms, mesh, occlusionView, occlusionMap, distanceMap, facingMap), 1) * half(mesh.opacity);
+    return half4(tileColor(in, texel, front, uniforms, mesh, occlusionView, occlusionMap, distanceMap, facingMap, glowSheet, lampMap), 1) * half(mesh.opacity);
 }
 
 struct CutoutFragment {
@@ -273,9 +296,11 @@ fragment CutoutFragment cutoutFragment(MeshVaryings in [[stage_in]],
                                        texture2d<half> sheet [[texture(0)]],
                                        texture2d<half> occlusionMap [[texture(2)]],
                                        texture2d<float> distanceMap [[texture(3)]],
-                                       texture2d<uint> facingMap [[texture(4)]]) {
+                                       texture2d<uint> facingMap [[texture(4)]],
+                                       texture2d<half> glowSheet [[texture(6)]],
+                                       texture2d<half> lampMap [[texture(7)]]) {
     half4 texel = sampleTile(sheet, in.uv, in.area, mesh.tileSize);
-    half3 color = tileColor(in, texel, front, uniforms, mesh, occlusionView, occlusionMap, distanceMap, facingMap);
+    half3 color = tileColor(in, texel, front, uniforms, mesh, occlusionView, occlusionMap, distanceMap, facingMap, glowSheet, lampMap);
     if (texel.a < 0.125h) discard_fragment();
     return { half4(color, 1) * half(mesh.opacity), coverage(texel.a) };
 }
@@ -286,13 +311,22 @@ fragment half4 glassFragment(MeshVaryings in [[stage_in]],
                              constant Uniforms &uniforms [[buffer(1)]],
                              constant MeshUniforms &mesh [[buffer(2)]],
                              texture2d<half> sheet [[texture(0)]],
-                             depth2d<float> shadowMap [[texture(1)]]) {
+                             depth2d<float> shadowMap [[texture(1)]],
+                             texture2d<half> glowSheet [[texture(6)]],
+                             texture2d<half> lampMap [[texture(7)]]) {
     half4 texel = sampleTile(sheet, in.uv, in.area, mesh.tileSize);
     half3 color = texel.rgb / max(texel.a, 0.004h) * in.tint, normal = front ? in.normal : -in.normal;
     if (uniforms.lighting > 0) {
         float3 place = uniforms.view.camera[3].xyz + fromCamera(uniforms.view, in.seen);
         half sun = mesh.isGrounded > 0 ? quickShadow(place, float3(normal), uniforms.light, shadowMap) : 1;
-        color = shaded(color, normal, front, half2(1, sun), uniforms, mesh);
+        half3 lamps = 0;
+        if (uniforms.hasLamps > 0 && mesh.isGrounded > 0) {
+            // The map only knows solid surfaces. What is behind the glass gets about as much light as the glass itself.
+            constexpr sampler smooth(filter::linear, address::clamp_to_edge, coord::pixel);
+            lamps = lampMap.sample(smooth, uniforms.occlusionArea.xy + in.position.xy * uniforms.occlusionArea.zw).rgb;
+        }
+        color = shaded(color, normal, front, half2(1, sun), lamps, uniforms, mesh);
+        color = shining(color, in, texel.a, mesh, glowSheet);
     }
     color = withEdges(color, in.sides, mesh, uniforms.lineScale);
     if (texel.a < 0.004h) discard_fragment();
@@ -350,7 +384,7 @@ vertex CutoutVaryings cutoutVertex(uint id [[vertex_id]],
                                    const device Influences *influences [[buffer(4)]],
                                    const device Corner *corners [[buffer(5)]]) {
     float3 at = place(id, mesh, points, joints, influences);
-    return { matrix * float4(at, 1), at, corners[id].uv, corners[id].area };
+    return { matrix * float4(at, 1), at, corners[id].uv + mesh.shift, corners[id].area + mesh.shift.xyxy };
 }
 
 static half4 texelAt(texture2d<half> sheet, float2 uv, float4 area) {
@@ -393,4 +427,53 @@ fragment half4 contactFragment(SurfaceVaryings in [[stage_in]], constant float2 
 fragment half4 contactCutoutFragment(CutoutVaryings in [[stage_in]], constant float2 &ground [[buffer(0)]], texture2d<half> sheet [[texture(0)]]) {
     if (texelAt(sheet, in.uv, in.area).a < 0.5h) discard_fragment();
     return closeness(in.place.y, ground);
+}
+
+// MARK: Light of its own
+
+struct GlowVaryings {
+    float4 position [[position]];
+    float2 uv;
+    half3 tint;
+    float4 area [[flat]];
+};
+
+vertex GlowVaryings glowVertex(uint id [[vertex_id]],
+                               const device Point *points [[buffer(0)]],
+                               constant float4x4 &matrix [[buffer(1)]],
+                               constant MeshUniforms &mesh [[buffer(2)]],
+                               const device float4x4 *joints [[buffer(3)]],
+                               const device Influences *influences [[buffer(4)]],
+                               const device Corner *corners [[buffer(5)]]) {
+    Corner corner = corners[id];
+    return { matrix * float4(place(id, mesh, points, joints, influences), 1), corner.uv + mesh.shift, half3(corner.tint.rgb) / 255, corner.area + mesh.shift.xyxy };
+}
+
+/// How much light a tile gives off. It adds up in linear light, unlike colors on screen.
+static half4 emitted(GlowVaryings in, constant MeshUniforms &mesh, texture2d<half> glowSheet) {
+    if (mesh.hasGlow == 0) return half4(0, 0, 0, 1);
+    half3 light = pow(sampleTile(glowSheet, in.uv, in.area, mesh.tileSize).rgb * in.tint, 2.2h);
+    // People paint a lamp almost white where it is brightest. Its light is more colorful than that.
+    half most = max(light.r, max(light.g, light.b));
+    return half4(most * pow(light / max(most, 1e-4h), 1.5h) * half(mesh.opacity), 1);
+}
+
+/// Everything that does not shine is black here, and still hides what is behind it.
+fragment half4 glowFragment(GlowVaryings in [[stage_in]], constant MeshUniforms &mesh [[buffer(2)]], texture2d<half> glowSheet [[texture(6)]]) {
+    return emitted(in, mesh, glowSheet);
+}
+
+fragment half4 glowCutoutFragment(GlowVaryings in [[stage_in]], constant MeshUniforms &mesh [[buffer(2)]], texture2d<half> sheet [[texture(0)]],
+                                  texture2d<half> glowSheet [[texture(6)]]) {
+    half4 light = emitted(in, mesh, glowSheet);
+    if (sampleTile(sheet, in.uv, in.area, mesh.tileSize).a < 0.5h) discard_fragment();
+    return light;
+}
+
+/// Glass that shines adds to whatever is behind it.
+fragment half4 glowGlassFragment(GlowVaryings in [[stage_in]], constant MeshUniforms &mesh [[buffer(2)]], texture2d<half> sheet [[texture(0)]],
+                                 texture2d<half> glowSheet [[texture(6)]]) {
+    half4 light = emitted(in, mesh, glowSheet);
+    if (mesh.hasGlow == 0 || mesh.hasGlass == 0 || sampleTile(sheet, in.uv, in.area, mesh.tileSize).a >= 0.5h) discard_fragment();
+    return light;
 }

@@ -33,6 +33,7 @@ struct SettingsView: View {
                     Toggle("Tile Edges", isOn: $settings.showsEdges)
                     Toggle("Light", isOn: $settings.isLit)
                     Toggle("Shadows", isOn: $settings.showsShadows)
+                    Toggle("Night", isOn: $settings.showsNight)
                 }
                 Section("Objects") {
                     Toggle("Repeat Movement When Duplicating", isOn: $settings.repeatsMovement)

@@ -56,6 +56,8 @@ final class AnimationController: CanvasController {
     var isPlaying = false
     var dragLabel: String?
     var isExpanded = false { didSet { fitScene() } }
+    /// Whether the controls of the timeline take up two rows, because the window is small.
+    var stacksControls = false { didSet { if stacksControls != oldValue { fitScene() } } }
 
     /// Writes a key whenever a pose changes.
     var isAutoKeyOn = stored("autoKey", true) { didSet { Self.store("autoKey", isAutoKeyOn) } }
@@ -204,7 +206,7 @@ final class AnimationController: CanvasController {
 
     // MARK: Selection
 
-    var bottomInset: CGFloat { TimelinePanel.height(isExpanded: isExpanded) + 12 }
+    var bottomInset: CGFloat { TimelinePanel.height(isExpanded: isExpanded, isStacked: stacksControls) + 12 }
 
     /// Keeps the model in the free part of the canvas above the timeline.
     func fitScene() {

@@ -11,6 +11,7 @@ final class PixelOverlay {
     private let markBack = CAShapeLayer()
     private let markFront = CAShapeLayer()
     private let used = CAShapeLayer()
+    private let moving = CAShapeLayer()
     private let swapLayer = CAShapeLayer()
     private let selectionBack = CAShapeLayer()
     private let selectionFront = CAShapeLayer()
@@ -40,7 +41,7 @@ final class PixelOverlay {
         canvas.accessibilityLabel = String(localized: "Tile Sheet")
         canvas.accessibilityTraits = .allowsDirectInteraction
         view.addSubview(canvas)
-        for layer in [used, swapLayer, mirrorBack, mirrorFront, selectionBack, selectionFront, lasso, hover, handles, mirrorArrows, mirrorKnobs] {
+        for layer in [used, moving, swapLayer, mirrorBack, mirrorFront, selectionBack, selectionFront, lasso, hover, handles, mirrorArrows, mirrorKnobs] {
             // Everything follows the fingers directly, so nothing may animate on its own.
             layer.actions = Dictionary(uniqueKeysWithValues: ["path", "hidden", "lineWidth", "fillColor", "strokeColor", "bounds", "position"].map { ($0, NSNull()) })
             layer.fillColor = nil
@@ -75,6 +76,8 @@ final class PixelOverlay {
         handles.lineWidth = 2
         lasso.lineWidth = 2
         swapLayer.lineWidth = 3
+        MovingTileMark.style(moving)
+        moving.shadowRadius = 1.2
         for (x, y, symbol, name) in [(-1, 0, "chevron.left", "Tile to the Left"), (1, 0, "chevron.right", "Tile to the Right"), (0, -1, "chevron.up", "Tile Above"), (0, 1, "chevron.down", "Tile Below")] as [(Int, Int, String, LocalizedStringResource)] {
             var configuration = UIButton.Configuration.glass()
             configuration.image = UIImage(systemName: symbol, withConfiguration: UIImage.SymbolConfiguration(pointSize: 15, weight: .semibold))
@@ -100,6 +103,8 @@ final class PixelOverlay {
         guard corner == nil else { return }
 
         showUsedTiles(controller.showsUsedTiles ? sheet : nil, in: view)
+        // The strip below shows the pictures of the tile in focus.
+        moving.path = view.focus == nil && !sheet.moving.isEmpty ? MovingTileMark.path(sheet.moving.map { view.rect($0.area) }) : nil
 
         swapLayer.isHidden = controller.swapSource == nil
         if let tile = controller.swapSource {
@@ -215,11 +220,11 @@ final class PixelOverlay {
         used.isHidden = sheet == nil
         guard let sheet else { return }
         let project = view.editor.project
-        let key = project.allLayers.map { AnyHashable($0.mesh.revision) } + [sheet.id, sheet.tileSize, sheet.width, sheet.height]
+        let key = project.allLayers.map { AnyHashable($0.mesh.revision) } + [sheet.id, sheet.tileSize, sheet.width, sheet.height] + sheet.moving.map { AnyHashable($0.areas) }
         if usedTiles?.key != key { usedTiles = (key, project.usedTiles(of: sheet)) }
         let path = CGMutablePath(), side = min(CGFloat(sheet.tileSize) * view.scale * 0.3, 14)
         for tile in usedTiles?.tiles ?? [] {
-            let frame = view.rect(sheet.area(ofTile: tile))
+            let frame = view.rect(sheet.area(ofTile: tile).moved(x: -view.wayHome.x, y: -view.wayHome.y))
             guard frame.intersects(view.bounds) else { continue }
             path.addLines(between: [CGPoint(x: frame.minX, y: frame.minY), CGPoint(x: frame.minX + side, y: frame.minY), CGPoint(x: frame.minX, y: frame.minY + side)])
             path.closeSubpath()
@@ -263,12 +268,13 @@ final class PixelOverlay {
     private func placeSteps(_ sheet: Sheet, in view: PixelCanvasView) {
         // A selection has its own handles in the same places.
         let controller = view.controller, isBusy = view.touch.action != .idle || controller.selection != nil
-        let frame = view.focus.map { view.rect(sheet.area(ofTile: $0)) } ?? .zero, area = view.clearArea.insetBy(dx: -34, dy: -34)
+        let frame = view.focus.map { view.rect(sheet.workArea(ofTile: $0)) } ?? .zero, area = view.clearArea.insetBy(dx: -34, dy: -34)
         for (x, y, button) in steps {
             let place = CGPoint(
                 x: x == 0 ? frame.midX : x < 0 ? frame.minX - 34 : frame.maxX + 34,
                 y: y == 0 ? frame.midY : y < 0 ? frame.minY - 34 : frame.maxY + 34)
-            let isShown = controller.canStep(x: x, y: y) && !isBusy && area.contains(place)
+            let isCovered = controller.sidePanel?.insetBy(dx: -22, dy: -22).contains(place) ?? false
+            let isShown = controller.canStep(x: x, y: y) && !isBusy && area.contains(place) && !isCovered
             if button.isHidden == isShown { button.isHidden = !isShown }
             button.center = place
         }

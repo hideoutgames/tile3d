@@ -51,6 +51,18 @@ struct SpeedTests {
             try measure("turning without light") { $0.camera.yaw += 0.03 }
             frame.isLit = true
             frame.light.castsShadows = true
+            // Some of the tiles flow, first painted from edge to edge and then with holes, which let their shadows change as well.
+            for (what, hole) in [("the next picture of moving tiles", false), ("the next picture of moving tiles with holes", true)] {
+                let still = frame.project, sheet = still.sheets[0].id, size = still.sheets[0].tileSize
+                if hole { frame.project.sheets[0].layers[0].image[size + 2, size + 2] = .clear }
+                frame.project.animate(PixelRect(x: size, y: size, width: size, height: size), onSheet: 0, with: .flow)
+                var picture = 0
+                try measure(what, detail: .full) { frame in
+                    picture = (picture + 1) % 8
+                    frame.pictures[sheet] = [picture]
+                }
+                (frame.project, frame.pictures) = (still, [:])
+            }
             for (what, detail) in [("moving a point", ImageDetail(isFine: false)), ("moving a point with small shadow maps", ImageDetail(shadowSize: 1024, isFine: false))] {
                 try measure(what, detail: detail) { frame in
                     frame.project.layers[0].mesh.updateVertices([0]) { $1.position.y += 0.01 }

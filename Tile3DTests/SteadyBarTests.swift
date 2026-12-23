@@ -19,4 +19,15 @@ struct SteadyBarTests {
     @Test func otherwiseTheRowIsInTheMiddle() {
         #expect(SteadyBar.start(of: [100, 100], steady: nil, in: 412) == 100)
     }
+
+    /// Small windows get more rows. The steady part stays at the bottom, and what stood before it goes above.
+    @Test func rowsBreakWhereTheWindowEnds() {
+        let widths: [CGFloat] = [180, 192, 52, 200]
+        #expect(SteadyBar.rows(of: widths, steady: 1, in: 660) == [[0, 1, 2, 3]])
+        #expect(SteadyBar.rows(of: widths, steady: 1, in: 480) == [[1, 2, 3], [0]])
+        #expect(SteadyBar.rows(of: widths, steady: 1, in: 400) == [[1, 2], [0, 3]])
+        #expect(SteadyBar.rows(of: widths, steady: 1, in: 350) == [[1, 2], [3], [0]])
+        #expect(SteadyBar.rows(of: widths, steady: nil, in: 400) == [[0, 1], [2, 3]])
+        #expect(SteadyBar.rows(of: [500], steady: nil, in: 400) == [[0]] && SteadyBar.rows(of: [], steady: nil, in: 400) == [[]])
+    }
 }

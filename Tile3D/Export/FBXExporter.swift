@@ -11,6 +11,7 @@ nonisolated enum FBXExporter {
     static func data(for project: Project, name: String, options: ExportOptions) throws -> Data {
         var options = options
         options.scale *= centimetresPerUnit
+        options.isUnlit = false
         let scene = try ExportScene(project, options: options, rotation: .euler)
         var file = FBXFile()
         let materials = file.addMaterials(of: scene)
@@ -65,7 +66,7 @@ private nonisolated struct FBXFile {
         return scene.materials.map { material in
             let video = videos[material.image], isOpaque = material.alpha == .opaque
             let white = FBXNode.Value.double(1), black = FBXNode.Value.double(0)
-            let tint = isOpaque ? black : white
+            let tint = isOpaque ? black : white, light = material.glow == nil ? black : white
             let id = add("Material", name: material.name, kind: "Material", [
                 FBXNode("Version", .int32(102)),
                 FBXNode("ShadingModel", .string("phong")),
@@ -74,7 +75,8 @@ private nonisolated struct FBXFile {
                     .property("DiffuseColor", "Color", "", "A", white, white, white),
                     .animatable("DiffuseFactor", 1),
                     .property("AmbientColor", "Color", "", "A", black, black, black),
-                    .property("EmissiveColor", "Color", "", "A", black, black, black),
+                    .property("EmissiveColor", "Color", "", "A", light, light, light)
+                ] + (material.glow == nil ? [] : [.animatable("EmissiveFactor", 1)]) + [
                     .property("SpecularColor", "Color", "", "A", black, black, black),
                     .animatable("SpecularFactor", 0),
                     .animatable("Shininess", 0),
@@ -86,30 +88,38 @@ private nonisolated struct FBXFile {
                     .animatable("Opacity", 1)
                 ])
             ])
-            let texture = add("Texture", name: material.name, kind: "Texture", [
-                FBXNode("Type", .string("TextureVideoClip")),
-                FBXNode("Version", .int32(202)),
-                FBXNode("TextureName", .string("\(material.name)\0\u{1}Texture")),
-                FBXNode("Media", .string("\(scene.images[material.image].name)\0\u{1}Video")),
-                FBXNode("FileName", .string(video.fileName)),
-                FBXNode("RelativeFilename", .string(video.fileName)),
-                FBXNode("ModelUVTranslation", .double(0), .double(0)),
-                FBXNode("ModelUVScaling", .double(1), .double(1)),
-                FBXNode("Texture_Alpha_Source", .string(isOpaque ? "None" : "Alpha_Black")),
-                FBXNode("Cropping", .int32(0), .int32(0), .int32(0), .int32(0)),
-                .properties([
-                    .text("UVSet", Self.uvSet),
-                    .property("UseMaterial", "bool", "", "", .int32(1)),
-                    // 1 keeps the pixels at the edge of the sheet from repeating.
-                    .choice("WrapModeU", 1),
-                    .choice("WrapModeV", 1)
-                ])
-            ])
-            connect(video.id, to: texture)
+            let texture = addTexture(material.name, picture: scene.images[material.image].name, video: video, isOpaque: isOpaque)
             connect(texture, to: id, property: "DiffuseColor")
             if !isOpaque { connect(texture, to: id, property: "TransparentColor") }
+            if let glow = material.glow {
+                connect(addTexture("\(material.name) Glow", picture: scene.images[glow].name, video: videos[glow], isOpaque: true), to: id, property: "EmissiveColor")
+            }
             return id
         }
+    }
+
+    private mutating func addTexture(_ name: String, picture: String, video: (id: Int64, fileName: String), isOpaque: Bool) -> Int64 {
+        let texture = add("Texture", name: name, kind: "Texture", [
+            FBXNode("Type", .string("TextureVideoClip")),
+            FBXNode("Version", .int32(202)),
+            FBXNode("TextureName", .string("\(name)\0\u{1}Texture")),
+            FBXNode("Media", .string("\(picture)\0\u{1}Video")),
+            FBXNode("FileName", .string(video.fileName)),
+            FBXNode("RelativeFilename", .string(video.fileName)),
+            FBXNode("ModelUVTranslation", .double(0), .double(0)),
+            FBXNode("ModelUVScaling", .double(1), .double(1)),
+            FBXNode("Texture_Alpha_Source", .string(isOpaque ? "None" : "Alpha_Black")),
+            FBXNode("Cropping", .int32(0), .int32(0), .int32(0), .int32(0)),
+            .properties([
+                .text("UVSet", Self.uvSet),
+                .property("UseMaterial", "bool", "", "", .int32(1)),
+                // 1 keeps the pixels at the edge of the sheet from repeating.
+                .choice("WrapModeU", 1),
+                .choice("WrapModeV", 1)
+            ])
+        ])
+        connect(video.id, to: texture)
+        return texture
     }
 
     private static let uvSet = "UVMap"
@@ -121,7 +131,7 @@ private nonisolated struct FBXFile {
 
     // MARK: Models
 
-    private mutating func addModel(_ name: String, type: String, translation: SIMD3<Float>) -> Int64 {
+    private mutating func addModel(_ name: String, type: String, translation: SIMD3<Float>, kind: String? = nil) -> Int64 {
         add("Model", name: name, kind: "Model", type: type, [
             FBXNode("Version", .int32(232)),
             .properties([
@@ -131,7 +141,7 @@ private nonisolated struct FBXFile {
                 Self.transform("Lcl Translation", SIMD3<Double>(translation)),
                 Self.transform("Lcl Rotation", .zero),
                 Self.transform("Lcl Scaling", .one)
-            ]),
+            ] + (kind.map { [.property("Kind", "KString", "", "U", .string($0))] } ?? [])),
             FBXNode("MultiLayer", .int32(0)),
             FBXNode("MultiTake", .int32(0)),
             FBXNode("Shading", .bool(true)),
@@ -147,7 +157,7 @@ private nonisolated struct FBXFile {
     mutating func addParts(of scene: ExportScene, materials: [Int64], joints: [Int64]) -> [Int64] {
         var models: [Int64] = []
         for (index, part) in scene.parts.enumerated() {
-            let model = addModel(part.name, type: part.mesh == nil ? "Null" : "Mesh", translation: scene.offset(ofPart: index))
+            let model = addModel(part.name, type: part.mesh == nil ? "Null" : "Mesh", translation: scene.offset(ofPart: index), kind: part.isObject ? "object" : nil)
             connect(model, to: part.parent.map { models[$0] } ?? Self.sceneID)
             models.append(model)
             guard let mesh = part.mesh else {

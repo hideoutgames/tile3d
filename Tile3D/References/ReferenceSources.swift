@@ -109,7 +109,7 @@ private struct PasteControl: UIViewRepresentable {
         configuration.cornerStyle = .fixed
         configuration.cornerRadius = 16
         // It would show without the transparency of other fills.
-        configuration.baseBackgroundColor = .systemGray5
+        configuration.baseBackgroundColor = UIColor { UIColor(white: $0.userInterfaceStyle == .dark ? 0.24 : 0.91, alpha: 1) }
         configuration.baseForegroundColor = .label
         let control = UIPasteControl(configuration: configuration)
         control.target = context.coordinator

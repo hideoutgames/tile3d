@@ -17,7 +17,7 @@ enum CutScope: String, CaseIterable, Codable {
 }
 
 enum ShadeStyle: String, CaseIterable, Codable {
-    case shadow, light, color
+    case shadow, light, color, glow
 }
 
 enum ModelTool: Hashable, Codable {
@@ -83,6 +83,7 @@ enum ModelTool: Hashable, Codable {
         case .shade(.shadow): "Shadow"
         case .shade(.light): "Light"
         case .shade(.color): "Tint"
+        case .shade(.glow): "Glow"
         case .clear(.tile): "Erase"
         case .clear(.area): "Erase Area"
         case .clear: "Erase Connected"
@@ -107,6 +108,7 @@ enum ModelTool: Hashable, Codable {
         case .shade(.shadow): "circle.lefthalf.filled"
         case .shade(.light): "sun.max"
         case .shade(.color): "paintpalette"
+        case .shade(.glow): "lightbulb"
         case .clear(.tile): "eraser"
         case .clear(.area): "eraser.line.dashed"
         case .clear: "trash"

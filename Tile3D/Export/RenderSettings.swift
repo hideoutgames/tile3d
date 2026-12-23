@@ -145,6 +145,28 @@ nonisolated struct RenderSettings: Codable, Equatable, Sendable {
     var topColor = RGBA(r: 190, g: 220, b: 255, a: 255)
     var bottomColor = RGBA(r: 250, g: 240, b: 225, a: 255)
 
+    /// The colors of the background for the other time of day. Nobody wants a bright sky behind a dark house.
+    private struct Backdrop: Codable, Equatable {
+        var plain = RGBA(r: 24, g: 28, b: 48, a: 255)
+        var top = RGBA(r: 9, g: 14, b: 38, a: 255)
+        var bottom = RGBA(r: 45, g: 60, b: 104, a: 255)
+    }
+
+    /// Nil by day. Settings from before there were nights have neither.
+    private var backdropByDay: Backdrop?
+    private var backdropAtNight: Backdrop?
+
+    /// Shows the model at night. Both times of day keep a background of their own.
+    var isNight: Bool {
+        get { backdropByDay != nil }
+        set {
+            guard newValue != isNight else { return }
+            let current = Backdrop(plain: plainColor, top: topColor, bottom: bottomColor), other = newValue ? backdropAtNight ?? Backdrop() : backdropByDay!
+            (plainColor, topColor, bottomColor) = (other.plain, other.top, other.bottom)
+            if newValue { backdropByDay = current } else { (backdropAtNight, backdropByDay) = (current, nil) }
+        }
+    }
+
     var shape = PictureShape.square
     var pictureSide = 2048
     var videoSide = 1080

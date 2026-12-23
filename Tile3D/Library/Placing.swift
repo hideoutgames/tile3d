@@ -90,7 +90,9 @@ extension Editor {
             // The empty object that a new project starts with makes room, and leaves its name to others.
             let unused = project.isUntouched ? project.activeObjectID : nil
             if unused != nil { project.objects[0].name = "" }
+            let folders = project.adoptFolders(of: model)
             for var object in project.adoptObjects(of: model) where !object.isEmpty {
+                object.folder = object.folder.flatMap { folders[$0] }
                 // A model with several objects keeps their names.
                 object.name = project.freeObjectName(like: model.objects.count == 1 ? name : object.name)
                 object.transform(by: move)
@@ -246,6 +248,14 @@ nonisolated extension Project {
 
     /// Whether this is a new project in which nothing has happened yet.
     var isUntouched: Bool { objects.count == 1 && isSceneEmpty && !hasCollisions && objects[0].name == String(localized: "Object 1") }
+
+    /// Adds the folders of another project that something to see is in. Returns what has become of each.
+    mutating func adoptFolders(of other: Project) -> [UUID: UUID] {
+        let used = other.folders.filter { folder in other.objects(inFolder: folder.id).contains { id in other.objects.contains { $0.id == id && !$0.isEmpty } } }
+        let ids = Dictionary(uniqueKeysWithValues: used.map { ($0.id, UUID()) })
+        for folder in used { folders.append(SceneFolder(id: ids[folder.id]!, name: freeFolderName(like: folder.name), parent: folder.parent.flatMap { ids[$0] })) }
+        return ids
+    }
 
     /// The objects of another project with ids of their own, sheets of this project and pixels of the same size. They still have to be added.
     mutating func adoptObjects(of other: Project) -> [SceneObject] {

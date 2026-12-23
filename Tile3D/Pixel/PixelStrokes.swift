@@ -5,6 +5,7 @@ enum PixelAction {
     case none
     case freehand(PixelStroke)
     case fill
+    case glow(GlowTouch)
     case shape(PixelShape, start: PixelPoint, end: PixelPoint, drawn: PixelRect)
     case gradient(start: PixelPoint, mask: PixelMask)
     case marquee(start: PixelPoint, hadSelection: Bool)
@@ -37,16 +38,19 @@ extension PixelController {
     /// Where a stroke that starts at a point may draw.
     func region(from point: PixelPoint) -> PixelRegion {
         guard let sheet else { return PixelRegion(area: PixelRect(x: 0, y: 0, width: 0, height: 0)) }
-        if let focus { return PixelRegion(area: sheet.area(ofTile: focus), mask: selection, wraps: isRepeating) }
+        if let focus { return PixelRegion(area: sheet.workArea(ofTile: focus), mask: selection, wraps: isRepeating) }
         let area = staysInTile ? symmetry.widened(sheet.area(ofTile: sheet.tile(at: point))).intersection(sheet.bounds) : sheet.bounds
         return PixelRegion(area: area, mask: selection)
     }
 
-    func begin(at point: PixelPoint, pressure: Float = 1) {
+    func begin(at point: PixelPoint, pressure: Float = 1, isTap: Bool = false) {
+        // Nobody can hit a pixel that moves, so the first touch only stops it.
+        if playsPictures { return playsPictures = false }
         let tool = drawingTool
         // Colors that are being adjusted have to be kept or dropped first.
         guard adjustment == nil, let image = layer?.image, let sheet else { return }
         if tool.selects { return beginSelecting(at: point) }
+        if tool == .glow { return beginGlowing(at: point, isTap: isTap) }
         guard checkLayer(layer) else { return }
         let region = region(from: point)
         if let place = region.place(point.x, point.y) {
@@ -85,6 +89,7 @@ extension PixelController {
             stroke.add(point, to: &live!.sheets[place.sheet].layers[place.layer].image)
             action = .freehand(stroke)
         case .fill: fill(at: point)
+        case .glow(let touch): moveGlowing(touch, to: point, pressure: pressure)
         case .shape: drawShape(to: point, isRegular: isRegular)
         case .gradient(let start, let mask): drawGradient(from: start, to: point, in: mask)
         case .marquee, .lasso, .move, .scale: continueSelecting(to: point, isRegular: isRegular)
@@ -99,6 +104,7 @@ extension PixelController {
         switch action {
         case .none: return
         case .marquee, .lasso, .move, .scale: endSelecting()
+        case .glow(let touch): endGlowing(touch)
         default: if commit(), drawingTool.usesColor { noteUse(of: color) }
         }
     }
@@ -185,6 +191,6 @@ extension PixelController {
     var editedArea: PixelMask? {
         guard let sheet else { return nil }
         if let selection { return selection.intersection(sheet.bounds) }
-        return PixelMask(paintsOnModel ? sheet.bounds : focus.map(sheet.area(ofTile:)) ?? sheet.bounds)
+        return PixelMask(paintsOnModel ? sheet.bounds : focus.map(sheet.workArea(ofTile:)) ?? sheet.bounds)
     }
 }

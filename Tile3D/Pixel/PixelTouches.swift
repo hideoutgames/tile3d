@@ -218,8 +218,11 @@ extension PixelCanvasView {
     private func isElsewhere(_ point: CGPoint) -> Bool {
         guard let sheet = controller.sheet, let focus, !controller.isRepeating, !canGrabSelection(at: point) else { return false }
         let pixel = pixel(at: point)
-        return !sheet.area(ofTile: focus).contains(pixel.x, pixel.y)
+        return !sheet.workArea(ofTile: focus).contains(pixel.x, pixel.y)
     }
+
+    /// The pixel that people see somewhere. Around a picture of a moving tile, that is not the one next to it on the sheet.
+    private func shownPixel(at point: CGPoint) -> PixelPoint { isElsewhere(point) ? pixel(at: point).moved(by: wayHome) : pixel(at: point) }
 
     // MARK: Taps
 
@@ -228,12 +231,12 @@ extension PixelCanvasView {
         let point = pixel(at: place), tile = sheet.tile(at: point)
         if controller.swapSource != nil { return controller.swap(with: tile) }
         // Tapping another tile goes there.
-        if isElsewhere(place) { return controller.focus(on: tile) }
+        if isElsewhere(place) { return controller.focus(on: sheet.tile(at: shownPixel(at: place))) }
         if controller.tool == .move {
             guard sheet.contains(tile: tile) else { return }
             controller.lastTile = tile
         } else {
-            controller.begin(at: point)
+            controller.begin(at: point, isTap: true)
             guard isTileSmall(sheet), sheet.contains(tile: tile) else { return controller.end() }
         }
         touch.tapLocation = place
@@ -270,7 +273,7 @@ extension PixelCanvasView {
 
     /// Resting a finger picks the color below it.
     private func startHoldTimer() {
-        guard controller.tool != .move, !controller.tool.selects, controller.swapSource == nil else { return }
+        guard controller.tool != .move, controller.tool != .glow, !controller.tool.selects, controller.swapSource == nil else { return }
         touch.holdTimer = Task { [weak self] in
             try? await Task.sleep(for: Self.holdDelay)
             guard !Task.isCancelled, let self, touch.action == .waiting else { return }
@@ -282,7 +285,7 @@ extension PixelCanvasView {
 
     private func pick(at place: CGPoint) {
         guard let sheet = controller.sheet else { return }
-        let found = pixel(at: place)
+        let found = shownPixel(at: place)
         // Repeated tiles show pixels of the one in focus.
         let point = controller.isRepeating ? controller.region(from: found).place(found.x, found.y) ?? found : found
         controller.pick(at: point, sheet: sheet.id, location: convert(place, to: nil))
@@ -371,7 +374,7 @@ extension PixelCanvasView: UIDropInteractionDelegate {
         guard isOnSheet(session), let provider = session.items.first?.itemProvider, let sheet = controller.sheet else {
             return editor.references.add(session.items.map(\.itemProvider), at: window)
         }
-        let tile = sheet.tile(at: pixel(at: place)), size = PixelSize(width: sheet.width, height: sheet.height)
+        let tile = sheet.tile(at: shownPixel(at: place)), size = PixelSize(width: sheet.width, height: sheet.height)
         _ = provider.loadDataRepresentation(for: .image) { [weak editor] data, _ in
             let fits = data.flatMap(Reference.size).map { $0.width <= size.width && $0.height <= size.height } ?? false, image = fits ? data.flatMap(PixelImage.init(data:)) : nil
             Task { @MainActor [weak editor] in
