@@ -1,4 +1,4 @@
-![An island, a cottage and a tower, floating between clouds](docs/Banner.png)
+![A castle out of stone tiles, by day and with lit windows at night](docs/Castle.png)
 
 # Tile3D
 
@@ -32,13 +32,11 @@ It gets dark while the tool is in use, and the view options have a switch for th
 
 ## Starting
 
-![The templates Cottage, Tower, Island, Room and Hero](docs/Templates.png)
-
-A new project starts empty with a palette of plain colors, with one of these templates, with a template of your own, or with a picture of tiles from Photos or Files. The size of the tiles and the gaps between them are recognized.
+A new project starts empty, with a palette of plain colors, with stone tiles by Kenney, or with your own picture of tiles from Photos or Files. The size of the tiles and the gaps between them are recognized. The app brings no models of its own, and every project can become a template to start from.
 
 The list of the scene shows folders, objects, the layers of each object, and the parts of a layer that stand on their own. Folders keep objects or layers together, and Focus lets the camera circle anything in the list. On the canvas, every tap on the same thing goes one level deeper: the object, the layer, the part.
 
-The scenes consist of separate objects, so they can be taken apart. Copied objects can be pasted into other projects.
+Copied objects can be pasted into other projects.
 
 Linked copies always look the same: change one tree, and all of them change. The object brush paints with whole objects, from the scene or the library, and turns and scales every copy a little, which makes a forest out of one tree.
 
@@ -90,8 +88,6 @@ Open `Tile3D.xcodeproj` in Xcode 27 or later and run it on an iPad or simulator 
 The code is here to be read. All rights are reserved, see [LICENSE](LICENSE). Whatever you make with the app is yours.
 
 ## Credits
-
-The tile set and the templates were made for Tile3D.
 
 The palettes PICO-8 by Lexaloffle, Sweetie 16 by GrafxKid, Endesga 32 and Endesga 64 by ENDESGA, DawnBringer 32 by DawnBringer, Resurrect 64 by Kerrie Lake, AAP-64 by Adigun A. Polack and Apollo by AdamCYounis are shared by their authors on [Lospec](https://lospec.com/palette-list).
 

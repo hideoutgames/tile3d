@@ -22,7 +22,7 @@ Tile3D is a SwiftUI app for iPad with a Metal canvas.
 
 `RootView` shows the main menu and opens a project on top of it. The menu has two tabs, and both are a `HomePage`, with the same cards, menus, search and selection. What differs is the `ProjectStore` behind it. The one for projects knows those in the folder of the app, and bookmarks to those from elsewhere. An open project is a `ProjectSession`, which ties an `Editor` to a `ProjectFile`. That is a `UIDocument`, which saves by itself. When a file cannot be saved, the session stays alive and asks people what to do, even after they left the project. Versions that another device has saved at the same time become projects of their own. Every project keeps a picture of itself for the menu and the Files app. It is drawn when the project closes, or by the store when it is missing.
 
-`HomeLayout` and `PickerLayout` work out all sizes for a window of any shape, so tests can check them without one. The tabs share one canvas for the sky. It moves to the tab that is on screen and keeps its last image on the way. `SkyScene` places worlds and clouds in space so that they appear at a point and in a size on the screen. The renderer of the canvas draws them, and the clips of their objects play. Nothing is drawn while a project covers the menu.
+`HomeLayout` and `PickerLayout` work out all sizes for a window of any shape, so tests can check them without one. The sky is a gradient with a few pictures of clouds, which the system moves without waking the app, and `SkyScroll` lets them follow the cards. No view is made again while people scroll, and no model is read for the menu. `MenuSpeedTests` measures all of that.
 
 ## Library and templates
 
@@ -34,7 +34,7 @@ Tile3D is a SwiftUI app for iPad with a Metal canvas.
 
 `TileGrid` finds out how large the tiles in a picture are, and how far apart.
 
-The templates that come with the app, and the clouds in the main menu, are built by code in `Tile3DTests/Starters` and saved as `.starter` files. `StarterTests` checks that both agree, writes the files again, and draws pictures of everything, clips included. The comment at its top tells how. `Sculptor` builds the meshes and counts in pixels of the sheet. Its `face` cuts a flat piece of any shape and direction along the borders of the tiles, so every pixel is a square of the same size, which the tests check as well. `Land` and `Underside` make floating ground, `Piece` holds what several scenes share, and a `Thing` becomes an object of a scene.
+The app comes without models. `BuiltInSheet` has the plain colors and Kenney's stones. The scenes in `Tile3DTests/Samples` only exist for tests. They are built by code in `Tile3DTests/Starters` and saved as `.starter` files. `StarterTests` checks that both agree, writes the files again, and draws pictures of everything, clips included. The comment at its top tells how. `Castle` is the model in the README, and `ReadmePictures` draws it. `Sculptor` builds the meshes and counts in pixels of the sheet. Its `face` cuts a flat piece of any shape and direction along the borders of the tiles, so every pixel is a square of the same size, which the tests check as well. `Land` and `Underside` make floating ground, `Piece` holds what several scenes share, and a `Thing` becomes an object of a scene.
 
 ## Editor
 
