@@ -92,6 +92,7 @@ struct LevelPictures {
             frame.isLit = name != "above"
             frame.light.castsShadows = frame.isLit
             frame.overlay.showsGrid = true
+            if name == "above" { frame.overlay.still.append(LevelContour.lines(of: project.objects[0].levelStack([0, 1]), frame.colors)) }
             try Look.save(Look.canvas(frame), "level-\(name)")
         }
         let project = Self.village(shades: false)
