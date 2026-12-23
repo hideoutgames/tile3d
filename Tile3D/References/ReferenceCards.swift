@@ -128,9 +128,6 @@ private struct ReferenceBar: View {
     /// In a very narrow window there is no room for words.
     private var isNarrow: Bool { references.layout.area.width < 480 }
     private var opacity: Binding<Double> { Binding { picture.opacity } set: { value in references.update(picture.id) { $0.opacity = value } } }
-    private var isInScene: Binding<Bool> {
-        Binding { picture.stand != nil } set: { if $0 { references.placeInScene(picture.id) } else { references.takeOut(picture.id) } }
-    }
 
     var body: some View {
         HStack(spacing: 2) {
@@ -142,7 +139,9 @@ private struct ReferenceBar: View {
             .padding(.leading, 12)
             .padding(.trailing, 10)
             if references.canStand {
-                Toggle("In Scene", systemImage: "cube", isOn: isInScene).toggleStyle(WordToggleStyle(hidesWord: isNarrow))
+                SceneSwitch(isOn: picture.stand != nil, hidesWord: isNarrow) {
+                    if picture.stand == nil { references.placeInScene(picture.id) } else { references.takeOut(picture.id) }
+                }
             }
             Menu { ReferenceSources(references: references) } label: { BarSymbol(symbol: "plus") }
                 .accessibilityLabel("Add Picture")
@@ -173,26 +172,29 @@ private struct ReferenceBar: View {
     }
 }
 
-/// A switch with a word, for things that a symbol alone does not explain.
-private struct WordToggleStyle: ToggleStyle {
+/// Takes a card into the scene and back. This has a word, because a symbol alone does not explain it.
+private struct SceneSwitch: View {
+    let isOn: Bool
     let hidesWord: Bool
+    let action: () -> Void
 
-    func makeBody(configuration: Configuration) -> some View {
-        let isOn = configuration.isOn
-        Button { configuration.isOn.toggle() } label: {
-            ZStack { if hidesWord { configuration.label.labelStyle(.iconOnly) } else { configuration.label } }
-                .font(.callout.weight(.medium))
-                .symbolVariant(isOn ? .fill : .none)
-                .foregroundStyle(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-                .lineLimit(1)
-                .fixedSize()
-                .padding(.horizontal, 12)
-                .frame(height: 40)
-                .background { Capsule().fill(.primary.opacity(isOn ? 0.09 : 0)) }
-                .contentShape(.capsule)
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 7) {
+                Image(systemName: "cube").symbolVariant(isOn ? .fill : .none)
+                if !hidesWord { Text("In Scene") }
+            }
+            .font(.callout.weight(.medium))
+            .foregroundStyle(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 12)
+            .frame(height: 40)
+            .background { Capsule().fill(.primary.opacity(isOn ? 0.09 : 0)) }
+            .contentShape(.capsule)
         }
-        .buttonStyle(.plain)
         .hoverEffect(.highlight)
+        .accessibilityLabel("In Scene")
         .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }

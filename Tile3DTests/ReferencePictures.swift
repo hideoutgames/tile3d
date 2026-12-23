@@ -53,7 +53,7 @@ struct ReferencePictures {
         }
     }
     @Test func first() async throws {
-        try await ViewPicture.save("references-first", size: CGSize(width: 340, height: 160), FirstReference(references: try await editor(nil, []).references))
+        try await ViewPicture.save("references-first", size: CGSize(width: 340, height: 160), FirstReference(references: try await editor(nil, []).references) { _ in })
     }
     @Test func dark() async throws { try await save("references-dark", cards(.animate, selects: true), size: portrait, style: .dark) }
 

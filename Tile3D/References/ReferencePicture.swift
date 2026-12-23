@@ -113,6 +113,8 @@ private nonisolated struct PictureFile {
     let width: Int
     let height: Int
     private let isUpright: Bool
+    /// Whether a photo tells where it was taken. Whoever shares a project does not think of that.
+    let tellsPlace: Bool
     /// Nobody has a camera like that, and unpacking it could take all the memory there is.
     private static let mostPixels = 200_000_000
 
@@ -123,7 +125,7 @@ private nonisolated struct PictureFile {
               let width = properties[kCGImagePropertyPixelWidth] as? Int, let height = properties[kCGImagePropertyPixelHeight] as? Int, width > 0, height > 0,
               width <= Self.mostPixels / height else { return nil }
         let orientation = properties[kCGImagePropertyOrientation] as? UInt32 ?? 1
-        isUpright = orientation == 1
+        (isUpright, tellsPlace) = (orientation == 1, properties[kCGImagePropertyGPSDictionary] != nil)
         (self.width, self.height) = orientation > 4 ? (height, width) : (width, height)
     }
 
@@ -146,10 +148,10 @@ nonisolated extension Reference {
     /// How large the picture in a file is, without unpacking it.
     static func size(of data: Data) -> PixelSize? { PictureFile(data).map { PixelSize(width: $0.width, height: $0.height) } }
 
-    /// Reads a picture in any format. Small ones stay exactly as they are, and large ones get smaller.
+    /// Reads a picture in any format. Small ones stay exactly as they are, unless they tell where they were taken. Large ones get smaller.
     @concurrent static func make(from data: Data) async -> (reference: Reference, picture: ReferencePicture)? {
         guard let file = PictureFile(data), let picture = ReferencePicture(file) else { return nil }
-        guard max(file.width, file.height) > longest else { return (Reference(width: picture.width, height: picture.height, picture: data), picture) }
+        if max(file.width, file.height) <= longest, !file.tellsPlace { return (Reference(width: picture.width, height: picture.height, picture: data), picture) }
         let type = file.isExact || picture.hasHoles ? UTType.png : .jpeg, small = NSMutableData()
         guard let target = CGImageDestinationCreateWithData(small, type.identifier as CFString, 1, nil) else { return nil }
         CGImageDestinationAddImage(target, picture.image, [kCGImageDestinationLossyCompressionQuality: 0.9] as CFDictionary)

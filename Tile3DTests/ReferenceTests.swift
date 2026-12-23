@@ -23,9 +23,11 @@ struct ReferenceTests {
         return image
     }
 
-    private static func encoded(_ image: PixelImage, _ type: UTType, orientation: Int = 1) throws -> Data {
+    private static func encoded(_ image: PixelImage, _ type: UTType, orientation: Int = 1, place: [CFString: Any]? = nil) throws -> Data {
         let data = NSMutableData(), target = try #require(CGImageDestinationCreateWithData(data, type.identifier as CFString, 1, nil))
-        CGImageDestinationAddImage(target, image.cgImage, [kCGImagePropertyOrientation: orientation, kCGImageDestinationLossyCompressionQuality: 0.95] as CFDictionary)
+        var properties: [CFString: Any] = [kCGImagePropertyOrientation: orientation, kCGImageDestinationLossyCompressionQuality: 0.95]
+        properties[kCGImagePropertyGPSDictionary] = place
+        CGImageDestinationAddImage(target, image.cgImage, properties as CFDictionary)
         #expect(CGImageDestinationFinalize(target))
         return data as Data
     }
@@ -127,6 +129,45 @@ struct ReferenceTests {
             change(&other)
             #expect(other != reference)
         }
+    }
+
+    /// Projects are shared, and nobody thinks of what a photo tells besides its picture.
+    @Test(arguments: [UTType.jpeg, .png, .heic]) func photosDoNotTellWhereTheyWereTaken(type: UTType) async throws {
+        func properties(_ data: Data) throws -> [CFString: Any] {
+            let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+            return try #require(CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any])
+        }
+        let place: [CFString: Any] = [kCGImagePropertyGPSLatitude: 59.91, kCGImagePropertyGPSLatitudeRef: "N", kCGImagePropertyGPSLongitude: 10.75, kCGImagePropertyGPSLongitudeRef: "E"]
+        let photo = try Self.encoded(Self.quarters(64, 48), type, orientation: 6, place: place)
+        try #require(properties(photo)[kCGImagePropertyGPSDictionary] != nil)
+        let (reference, picture) = try #require(await Reference.make(from: photo))
+        #expect(try properties(reference.picture)[kCGImagePropertyGPSDictionary] == nil)
+        #expect(reference.width == 48 && reference.height == 64)
+        // It still looks the same.
+        let saved = try #require(await ReferencePicture.open(reference.picture))
+        #expect(saved.width == 48 && saved.height == 64)
+        for (x, y) in [(10.0, 14.0), (38, 14), (10, 50), (38, 50)] {
+            let (now, before) = (saved.colors(around: x, y, step: 1, count: 1)[0], picture.colors(around: x, y, step: 1, count: 1)[0])
+            #expect(type == .png ? now == before : isClose(now, before))
+        }
+    }
+
+    /// Encoding a shot from the camera takes long enough to notice.
+    @Test func picturesAreReadInTheBackground() async throws {
+        let editor = editor(), references = editor.references!, data = Self.quarters(8, 8).pngData
+        references.add([{ pthread_main_np() == 0 ? data : nil }])
+        while references.all.isEmpty, editor.problem == nil { try await Task.sleep(for: .milliseconds(2)) }
+        #expect(references.all.count == 1)
+    }
+
+    /// Somebody has thought better of replacing a picture, and later adds another one.
+    @Test func onlyTheNextPictureReplacesAnother() async throws {
+        let editor = editor(), references = editor.references!, first = try await add(Self.quarters(8, 8), to: editor)
+        references.ask(.photos, replacing: first.id)
+        #expect(references.question == .photos && references.replaced == first.id)
+        references.question = nil
+        references.ask(.files)
+        #expect(references.question == .files && references.replaced == nil)
     }
 
     /// Nothing about a picture is a step for undo, so nobody else notes that there is something to save.

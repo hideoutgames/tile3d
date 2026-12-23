@@ -100,8 +100,11 @@ final class ReferenceController {
 
     // MARK: Adding
 
-    /// Finds out what is behind the answer of a picker, a drop or the clipboard, which may take a while.
-    typealias Source = @Sendable () async -> Data?
+    /// Finds out what is behind the answer of a picker, a drop or the clipboard, which may take a while and never holds up the interface.
+    typealias Source = @concurrent @Sendable () async -> Data?
+
+    /// Lets people choose a picture, or shoot one.
+    func ask(_ question: Question, replacing id: Reference.ID? = nil) { (replaced, self.question) = (id, question) }
 
     /// Adds pictures as cards, around a point of the window or where there is room. The first one can take the place of another picture.
     func add(_ sources: [Source], at point: CGPoint? = nil, replacing replaced: Reference.ID? = nil) {

@@ -7,6 +7,8 @@ import UniformTypeIdentifiers
 struct ReferenceSwitch: View {
     let references: ReferenceController
     @State private var isAsking = false
+    /// Opens as soon as the popover is gone, because there is only room for one of them.
+    @State private var next: ReferenceController.Question?
 
     private var isOn: Binding<Bool> {
         Binding { references.all.isEmpty ? isAsking : !references.isHidden } set: { isOn in
@@ -16,36 +18,41 @@ struct ReferenceSwitch: View {
 
     var body: some View {
         Toggle("Pictures", systemImage: "photo", isOn: isOn)
-            .popover(isPresented: $isAsking) { FirstReference(references: references) }
+            .popover(isPresented: $isAsking) {
+                FirstReference(references: references) { (next, isAsking) = ($0, false) }
+                    .onDisappear {
+                        if let next { references.ask(next) }
+                        next = nil
+                    }
+            }
     }
 }
 
 /// Asks for the first picture. The bar at the top has no room for menus, so this looks like the options beside it.
 struct FirstReference: View {
     let references: ReferenceController
-    @State private var question: ReferenceController.Question?
-    @Environment(\.dismiss) private var dismiss
+    /// Closes the popover, and opens what somebody has chosen.
+    let go: (ReferenceController.Question?) -> Void
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text("Reference Picture").font(.headline)
             HStack(spacing: 10) {
-                tile("Photos", "photo.on.rectangle") { question = .photos }
-                tile("Files", "folder") { question = .files }
-                if CameraPicker.isAvailable { tile("Camera", "camera") { question = .camera } }
-                tile("Paste", "doc.on.clipboard") { references.paste() }.disabled(!UIPasteboard.general.hasImages)
+                tile("Photos", "photo.on.rectangle") { go(.photos) }
+                tile("Files", "folder") { go(.files) }
+                if CameraPicker.isAvailable { tile("Camera", "camera") { go(.camera) } }
+                tile("Paste", "doc.on.clipboard") {
+                    references.paste()
+                    go(nil)
+                }
+                .disabled(!UIPasteboard.general.hasImages)
             }
         }
         .padding(20)
-        // One thing can only open when the other is gone.
-        .onDisappear { references.question = question }
     }
 
     private func tile(_ title: LocalizedStringKey, _ symbol: String, action: @escaping () -> Void) -> some View {
-        Button {
-            action()
-            dismiss()
-        } label: { TileLabel(title: title, symbol: symbol) }
+        Button(action: action) { TileLabel(title: title, symbol: symbol) }
             .buttonStyle(.plain)
             .hoverEffect(.highlight)
     }
@@ -76,13 +83,11 @@ struct ReferenceSources: View {
     var replaced: Reference.ID?
 
     var body: some View {
-        Button("Photos", systemImage: "photo.on.rectangle") { ask(.photos) }
-        Button("Files", systemImage: "folder") { ask(.files) }
-        if CameraPicker.isAvailable { Button("Camera", systemImage: "camera") { ask(.camera) } }
+        Button("Photos", systemImage: "photo.on.rectangle") { references.ask(.photos, replacing: replaced) }
+        Button("Files", systemImage: "folder") { references.ask(.files, replacing: replaced) }
+        if CameraPicker.isAvailable { Button("Camera", systemImage: "camera") { references.ask(.camera, replacing: replaced) } }
         PasteButton(supportedContentTypes: [.image]) { references.add($0, replacing: replaced) }
     }
-
-    private func ask(_ question: ReferenceController.Question) { (references.replaced, references.question) = (replaced, question) }
 }
 
 /// Everything that asks something about pictures, for a view that is always there.

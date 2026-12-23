@@ -273,6 +273,11 @@ final class CardCanvasView: UIView {
         recognizer.scale = 1
     }
 
+    override var accessibilityFrame: CGRect {
+        get { UIAccessibility.convertToScreenCoordinates(area, in: self) }
+        set {}
+    }
+
     override func accessibilityActivate() -> Bool {
         references.tapCard(card.id)
         return true

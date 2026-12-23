@@ -3,16 +3,25 @@ import SwiftUI
 /// The pictures that stand in the scene, below its objects. Touches on the canvas go right through them, so this is one of the
 /// places where people take them in hand again.
 struct ReferenceRows: View {
-    static let height: CGFloat = 44
+    private static let height: CGFloat = 44
+    private static let edge: CGFloat = 6
     let references: ReferenceController
+
+    /// The objects above need most of the room. Half a row more shows that there are others.
+    private static func room(for count: Int) -> CGFloat { (count > 3 ? 3.5 : CGFloat(count)) * height + edge }
+    static func height(for count: Int) -> CGFloat { count == 0 ? 0 : room(for: count) + 1 }
 
     var body: some View {
         if !references.listed.isEmpty {
             VStack(spacing: 0) {
                 Divider().padding(.horizontal, 18)
-                ForEach(references.listed) { row($0) }
+                ScrollView {
+                    VStack(spacing: 0) { ForEach(references.listed) { row($0) } }.padding(.bottom, Self.edge)
+                }
+                .scrollIndicators(.hidden)
+                .scrollBounceBehavior(.basedOnSize)
+                .frame(maxHeight: Self.room(for: references.listed.count))
             }
-            .padding(.bottom, 6)
         }
     }
 
