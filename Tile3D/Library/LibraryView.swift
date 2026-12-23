@@ -297,12 +297,12 @@ private struct ShelfMenu: ViewModifier {
                 Button("Cancel", role: .cancel) {}
                 Button("Rename") {
                     let name = name
-                    Task { do { try await shelf.rename(item, to: name) } catch { failure = "It can’t be renamed." } }
+                    Task { do { try await shelf.rename(item, to: name) } catch { failure = "“\(item.name)” can’t be renamed." } }
                 }
             }
             .alert("Delete “\(item.name)”?", isPresented: $isDeleting) {
                 Button("Cancel", role: .cancel) {}
-                Button("Delete", role: .destructive) { do { try shelf.delete(item) } catch { failure = "It can’t be deleted." } }
+                Button("Delete", role: .destructive) { do { try shelf.delete(item) } catch { failure = "“\(item.name)” can’t be deleted." } }
             }
             .alert(failure ?? "", isPresented: Binding { failure != nil } set: { if !$0 { failure = nil } }) {}
     }

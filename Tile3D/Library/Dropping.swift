@@ -7,6 +7,18 @@ nonisolated final class TemporaryFolder: Sendable {
 
     init() { try? FileManager.default.createDirectory(at: url, withIntermediateDirectories: true) }
 
+    /// Moves a file into the folder, next to others that may have the same name.
+    func take(_ file: URL) throws -> URL {
+        var room = url
+        if FileManager.default.fileExists(atPath: room.appending(path: file.lastPathComponent).path(percentEncoded: false)) {
+            room = url.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+            try FileManager.default.createDirectory(at: room, withIntermediateDirectories: true)
+        }
+        try FileManager.default.moveItem(at: file, to: room.appending(path: file.lastPathComponent))
+        // It may be a folder itself.
+        return room.appending(path: file.lastPathComponent, directoryHint: .checkFileSystem)
+    }
+
     deinit { try? FileManager.default.removeItem(at: url) }
 }
 
@@ -37,23 +49,29 @@ struct ModelDrop: DropDelegate {
         isTargeted.wrappedValue = false
         let folder = TemporaryFolder(), use = receive(info.location)
         // The files can only be asked for right now. They arrive later.
-        let files = info.itemProviders(for: [.item]).map { provider in Task.immediate { await Self.file(from: provider, into: folder) } }
+        let files = info.itemProviders(for: [.item]).map { provider in
+            (name: provider.suggestedName ?? "", task: Task.immediate { try await Self.file(from: provider, into: folder) })
+        }
         Task {
-            var urls: [URL] = []
-            for file in files { if let url = await file.value { urls.append(url) } }
+            var urls: [URL] = [], failures: [LibraryImport.Failure] = []
+            for (name, task) in files {
+                do { urls.append(try await task.value) } catch { failures.append(LibraryImport.Failure(file: name, reason: error.localizedDescription)) }
+            }
+            LibraryImport.shared.report(failures)
             use(urls, folder)
         }
         return true
     }
 
-    private static func file(from provider: NSItemProvider, into folder: TemporaryFolder) async -> URL? {
-        guard let type = provider.registeredContentTypes.first else { return nil }
-        return await withCheckedContinuation { answer in
-            _ = provider.loadFileRepresentation(for: type) { @Sendable file, _, _ in
+    private static func file(from provider: NSItemProvider, into folder: TemporaryFolder) async throws -> URL {
+        guard let type = provider.registeredContentTypes.first else { throw ImportError.unreadable }
+        return try await withCheckedThrowingContinuation { answer in
+            _ = provider.loadFileRepresentation(for: type) { @Sendable file, _, error in
                 // What the system hands over is gone as soon as this ends.
-                let place = file.map { folder.url.appending(path: $0.lastPathComponent) }
-                guard let file, let place, (try? FileManager.default.moveItem(at: file, to: place)) != nil else { return answer.resume(returning: nil) }
-                answer.resume(returning: place)
+                answer.resume(with: Result {
+                    guard let file else { throw error ?? ImportError.unreadable }
+                    return try folder.take(file)
+                })
             }
         }
     }

@@ -31,7 +31,7 @@ struct LibraryImportTests {
         importer.add(files("Tree 10.glb", "Crate.obj", "Tree 9.glb", "Barrel.fbx"))
         #expect(importer.isRunning)
         try await finish(importer)
-        #expect(importer.total == 4 && importer.done == 4 && importer.report == nil)
+        #expect(importer.total == 4 && importer.done == 4 && importer.reports.isEmpty)
         #expect(library.items.map(\.name) == ["Barrel", "Crate", "Tree 9", "Tree 10"])
         #expect(importer.arrival == library.items.first?.id)
         #expect(library.items.allSatisfy { FileManager.default.fileExists(atPath: $0.url.appending(path: ProjectPackage.previewFile).path(percentEncoded: false)) })
@@ -94,7 +94,7 @@ struct LibraryImportTests {
         let count = library.items.count
         #expect(count >= 3 && count < 60)
         try await Task.sleep(for: .milliseconds(200))
-        #expect(library.items.count == count && importer.report == nil)
+        #expect(library.items.count == count && importer.reports.isEmpty)
         // The next one starts from the beginning.
         importer.add(files("Tree.glb"))
         try await finish(importer)
@@ -123,6 +123,49 @@ struct LibraryImportTests {
         #expect(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
     }
 
+    /// Somebody may hand over their whole library.
+    @Test func foldersWithObjectsOfTheApp() async throws {
+        let theirs = TemporaryFolder(), shelf = ProjectStore(folder: theirs.url.appending(path: "Library", directoryHint: .isDirectory))
+        for name in ["Lamp", "Crate"] { try await shelf.save(SamplePiece.crate.project, name: name) }
+        let importer = importer()
+        importer.add([theirs.url] + files("Tree.glb"))
+        try await finish(importer)
+        #expect(library.items.map(\.name) == ["Crate", "Lamp", "Tree"] && importer.reports.isEmpty)
+    }
+
+    /// A folder for dropped files is gone when nobody needs it any more, and has room for files with the same name.
+    @Test func droppedFilesDoNotStay() async throws {
+        var folder: TemporaryFolder? = TemporaryFolder(), files: [URL] = []
+        for number in 1...2 {
+            let file = URL.temporaryDirectory.appending(path: "Drop \(UUID().uuidString)").appending(path: "Tree.glb")
+            try FileManager.default.createDirectory(at: file.deletingLastPathComponent(), withIntermediateDirectories: true)
+            try Data([UInt8(number)]).write(to: file)
+            files.append(try #require(try folder?.take(file)))
+        }
+        #expect(Set(files).count == 2 && files.allSatisfy { $0.lastPathComponent == "Tree.glb" })
+        #expect(try files.map { try Data(contentsOf: $0) } == [Data([1]), Data([2])])
+        let importer = importer(slow: true), place = try #require(folder?.url)
+        importer.add(files, in: folder)
+        folder = nil
+        #expect(FileManager.default.fileExists(atPath: place.path(percentEncoded: false)))
+        try await finish(importer)
+        #expect(library.items.map(\.name) == ["Tree", "Tree 2"])
+        #expect(!FileManager.default.fileExists(atPath: place.path(percentEncoded: false)))
+    }
+
+    /// Cards that come in while the folder is being read do not get lost.
+    @Test func readingTheFolderMeanwhileDoesNoHarm() async throws {
+        let importer = importer()
+        importer.add((100..<160).map { URL(filePath: "/kit/\($0).glb") })
+        var counts = [0]
+        while importer.isRunning {
+            await library.reload()
+            #expect(library.items.count >= counts.last!)
+            counts.append(library.items.count)
+        }
+        #expect(library.items.map(\.name) == (100..<160).map(String.init))
+    }
+
     /// The folder of a kit has the same models as GLB, FBX and OBJ.
     @Test func kitsBringEveryModelOnce() {
         let kit = ["GLB format/chair.glb", "GLB format/table.glb", "FBX format/Chair.fbx", "FBX format/lamp.fbx", "OBJ format/chair.obj", "OBJ format/lamp.obj", "A/model.glb", "B/model.glb"]
@@ -147,7 +190,7 @@ struct LibraryImportTests {
         let importer = importer()
         #expect(await importer.save(SamplePiece.tree.project, name: "Tree"))
         let tree = try #require(library.items.first)
-        #expect(importer.arrival == tree.id && importer.report == nil)
+        #expect(importer.arrival == tree.id && importer.reports.isEmpty)
         while library.picture(of: tree) == nil { try await Task.sleep(for: .milliseconds(10)) }
         #expect(library.picture(of: tree)?.size.width == 512)
         // A file is in the way of the folder.

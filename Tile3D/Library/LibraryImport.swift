@@ -6,9 +6,8 @@ import Observation
 final class LibraryImport {
     static let shared = LibraryImport(into: Shelf.objects)
 
-    /// What people have to know when something did not work. It waits until somebody can see it.
-    struct Report: Identifiable, Equatable {
-        let id = UUID()
+    /// What people have to know when something did not work.
+    struct Report: Equatable {
         var title: String
         var message = ""
     }
@@ -26,7 +25,8 @@ final class LibraryImport {
     private(set) var done = 0
     /// What people want to see: the first object of an import, or one that they have just saved.
     private(set) var arrival: ProjectItem.ID?
-    private(set) var report: Report?
+    /// They wait until somebody can see them.
+    private(set) var reports: [Report] = []
 
     typealias Finder = @Sendable ([URL]) async -> [ModelSource]
     typealias Reader = @Sendable (ModelSource) async throws -> ImportedModel
@@ -121,10 +121,19 @@ final class LibraryImport {
 
     /// Everything that is in some files and folders, in the order of the names.
     private func sources(in urls: [URL]) async -> [ModelSource] {
-        // Objects of this app are ready already.
-        let objects = urls.filter { $0.pathExtension == "tile3d" }, others = urls.filter { $0.pathExtension != "tile3d" }
+        let others = urls.filter { $0.pathExtension != "tile3d" }
         let found = others.isEmpty ? [] : await find(others).withoutOtherFormats(besides: urls)
-        return (found + objects.map { ModelSource(file: $0, access: [ScopedAccess($0)]) }).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        return await (found + Self.objects(in: urls)).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    }
+
+    /// Objects of this app that somebody has shared, on their own or in folders. They are ready already.
+    @concurrent private nonisolated static func objects(in urls: [URL]) async -> [ModelSource] {
+        urls.flatMap { url -> [ModelSource] in
+            let access = ScopedAccess(url)
+            guard url.pathExtension != "tile3d" else { return [ModelSource(file: url, access: [access])] }
+            guard let files = FileManager.default.enumerator(at: url, includingPropertiesForKeys: nil, options: [.skipsHiddenFiles, .skipsPackageDescendants]) else { return [] }
+            return files.compactMap { $0 as? URL }.filter { $0.pathExtension == "tile3d" }.map { ModelSource(file: $0, access: [access]) }
+        }
     }
 
     private static func model(from source: ModelSource, read: Reader) async throws -> ImportedModel {
@@ -147,7 +156,7 @@ final class LibraryImport {
 
     private func end() {
         deliver()
-        if !failures.isEmpty { report = Report(failures) }
+        report(failures)
         (isRunning, isSlow, access) = (false, false, [])
     }
 
@@ -161,7 +170,7 @@ final class LibraryImport {
                 failures.append(Failure(file: source.file.lastPathComponent, reason: error.localizedDescription))
             }
         }
-        if !failures.isEmpty { report = Report(failures) }
+        report(failures)
         return models
     }
 
@@ -169,7 +178,9 @@ final class LibraryImport {
 
     // MARK: Reports
 
-    func report(_ title: String, _ error: any Error) { report = Report(title: title, message: error.localizedDescription) }
+    func report(_ title: String, _ error: any Error) { reports.append(Report(title: title, message: error.localizedDescription)) }
+
+    func report(_ failures: [Failure]) { if !failures.isEmpty { reports.append(Report(failures)) } }
 
     /// Saves an object in the background, and reports when that is not possible.
     func save(_ project: Project, name: String) async -> Bool {
@@ -182,11 +193,8 @@ final class LibraryImport {
         }
     }
 
-    /// Hands the report to whoever shows it, once.
-    func takeReport() -> Report? {
-        defer { report = nil }
-        return report
-    }
+    /// Hands the next report to whoever shows it.
+    func takeReport() -> Report? { reports.isEmpty ? nil : reports.removeFirst() }
 }
 
 extension LibraryImport.Report {
@@ -213,7 +221,7 @@ nonisolated extension [ModelSource] {
     func withoutOtherFormats(besides chosen: [URL]) -> [ModelSource] {
         let formats = ["glb", "gltf", "fbx", "usdz", "usdc", "usda", "usd", "vox", "obj", "ply", "stl"]
         func rank(_ source: ModelSource) -> Int { formats.firstIndex(of: source.file.pathExtension.lowercased()) ?? formats.count }
-        let hand = Set(chosen), best = Dictionary(grouping: self) { $0.name.lowercased() }.mapValues { $0.map(rank).min() ?? 0 }
-        return filter { hand.contains($0.file) || rank($0) == best[$0.name.lowercased()] }
+        let hand = Set(chosen.map(\.standardizedFileURL)), best = Dictionary(grouping: self) { $0.name.lowercased() }.mapValues { $0.map(rank).min() ?? 0 }
+        return filter { hand.contains($0.file.standardizedFileURL) || rank($0) == best[$0.name.lowercased()] }
     }
 }

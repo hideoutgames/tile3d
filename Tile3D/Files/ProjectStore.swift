@@ -18,7 +18,12 @@ final class ProjectStore {
     static let shared = ProjectStore(folder: .documentsDirectory, defaults: .standard)
 
     /// The one changed last comes first.
-    private(set) var items: [ProjectItem] = [] { didSet { itemsByName = nil } }
+    private(set) var items: [ProjectItem] = [] {
+        didSet {
+            itemsByName = nil
+            revision += 1
+        }
+    }
 
     @ObservationIgnored let folder: URL
     /// Where projects from elsewhere are remembered. Nil when there are none.
@@ -27,6 +32,7 @@ final class ProjectStore {
     @ObservationIgnored private var pictures: [String: Picture] = [:]
     @ObservationIgnored private var pictureUses = 0
     @ObservationIgnored private var itemsByName: [ProjectItem]?
+    @ObservationIgnored private var revision = 0
 
     /// `pictureSize` is how many pixels the pictures on the cards need.
     init(folder: URL, defaults: UserDefaults? = nil, pictureSize: CGFloat = 512) {
@@ -45,8 +51,10 @@ final class ProjectStore {
 
     /// Looks for projects that came, went or changed outside the app.
     func reload() async {
-        let bookmarks = self.bookmarks
+        let bookmarks = self.bookmarks, revision = revision
         let (found, valid) = await Self.scan(folder, bookmarks)
+        // Something has come in or gone meanwhile, so what was found is out of date.
+        guard revision == self.revision else { return await reload() }
         if valid != bookmarks { self.bookmarks = valid }
         if found != items { items = found }
     }

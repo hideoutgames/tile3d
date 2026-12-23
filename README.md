@@ -24,7 +24,13 @@ A new project starts empty with a palette of plain colors, with one of these tem
 
 The scenes consist of separate objects, so they can be taken apart. Copied objects can be pasted into other projects.
 
-The library keeps objects that you save, for use in all of your projects. Tap one to place it, or pull it out to where it belongs.
+## Library
+
+The library keeps objects for use in all of your projects. It has a tab in the main menu, and a panel in Model mode.
+
+* Save objects from your projects, or import 3D files from other apps. Several files and whole folders can be imported at once. They can also be dropped onto the library, dropped right into a scene, or opened with Tile3D from Files and other apps.
+* In the panel, tap an object to place it, or pull it out to where it belongs.
+* In the main menu, tap an object to look at it from all sides and to change it. Its menu starts a project with a copy of it.
 
 ## Touch
 

@@ -4,7 +4,7 @@ import SwiftUI
 struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
     let tab: HomeTab
     let store: ProjectStore
-    let sky: SkyState
+    let sky: SharedSky
     let namespace: Namespace.ID
     let open: (ProjectItem) -> Void
     /// Makes a template of a project, or a project out of an object.
@@ -34,7 +34,7 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
     @State private var showsSettings = false
 
     init(
-        _ tab: HomeTab, _ store: ProjectStore, sky: SkyState, namespace: Namespace.ID, failure: Binding<LocalizedStringKey?>, importer: LibraryImport? = nil,
+        _ tab: HomeTab, _ store: ProjectStore, sky: SharedSky, namespace: Namespace.ID, failure: Binding<LocalizedStringKey?>, importer: LibraryImport? = nil,
         open: @escaping (ProjectItem) -> Void, reuse: @escaping (ProjectItem) -> Void,
         @ViewBuilder tools: () -> Tools, @ViewBuilder action: () -> Action, @ViewBuilder note: () -> Note,
         @ViewBuilder starters: @escaping (CGFloat, CGFloat) -> Starters
@@ -48,6 +48,8 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
     }
 
     private var isEmpty: Bool { store.items.isEmpty }
+    /// Whether there is enough to search.
+    private var hasSearch: Bool { store.items.count > 8 }
 
     private var items: [ProjectItem] {
         let words = search.split(separator: " "), all = store.items(in: order)
@@ -62,7 +64,7 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background {
                 // Behind the layout and not a part of it, or its height would change the size that it is made for.
-                HomeSky(state: sky, layout: layout, isEmpty: isEmpty, scroll: scroll).ignoresSafeArea()
+                HomeSky(shared: sky, layout: layout, isEmpty: isEmpty, scroll: scroll).ignoresSafeArea()
             }
             .animation(.smooth(duration: 0.4), value: isEmpty)
             .onGeometryChange(for: HomeLayout.self) { [tab] in HomeLayout(tab, $0) } action: { next in
@@ -180,7 +182,11 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
             .padding(.bottom, 10)
             .animation(.snappy(duration: 0.3), value: isSelecting)
         }
-        .modifier(HomeSearch(text: $search, isShown: store.items.count > 8))
+        .background {
+            // On a view of its own, so that the cards stay the way they are when it comes or goes.
+            if hasSearch { Color.clear.searchable(text: $search, placement: .toolbar) }
+        }
+        .onChange(of: hasSearch) { if !hasSearch { search = "" } }
         .transition(.opacity)
     }
 
@@ -255,15 +261,15 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
 
     private func rename(_ item: ProjectItem) {
         let name = name
-        Task { do { try await store.rename(item, to: name) } catch { failure = tab == .library ? "The object can’t be renamed." : "The project can’t be renamed." } }
+        Task { do { try await store.rename(item, to: name) } catch { failure = "“\(item.name)” can’t be renamed." } }
     }
 
     private func duplicate(_ item: ProjectItem) {
-        do { try store.duplicate(item) } catch { failure = tab == .library ? "The object can’t be duplicated." : "The project can’t be duplicated." }
+        do { try store.duplicate(item) } catch { failure = "“\(item.name)” can’t be duplicated." }
     }
 
     private func delete(_ item: ProjectItem) {
-        do { try store.delete(item) } catch { failure = tab == .library ? "The object can’t be deleted." : "The project can’t be deleted." }
+        do { try store.delete(item) } catch { failure = "“\(item.name)” can’t be deleted." }
     }
 }
 
@@ -278,14 +284,14 @@ private final class HomeScroll {
 }
 
 private struct HomeSky: View {
-    let state: SkyState
+    let shared: SharedSky
     let layout: HomeLayout
     let isEmpty: Bool
     let scroll: HomeScroll
 
     var body: some View {
         SkyView(
-            state: state, sky: layout.sky(isEmpty: isEmpty, scene: isEmpty ? .cottage : state.world), height: layout.skyHeight(isEmpty: isEmpty),
+            shared: shared, sky: layout.sky(isEmpty: isEmpty, scene: isEmpty ? .cottage : shared.world), height: layout.skyHeight(isEmpty: isEmpty),
             glow: min(layout.size.width * 0.75, 620), scroll: isEmpty ? 0 : scroll.offset, isTurnable: isEmpty)
     }
 }
@@ -391,9 +397,7 @@ private struct SelectionBar: View {
             Group {
                 BarButton(title: "Duplicate", symbol: "plus.square.on.square") {
                     // Every copy goes to the front, so the copies keep the order of the originals.
-                    do { for item in items.reversed() { try store.duplicate(item) } } catch {
-                        failed(tab == .library ? "The objects can’t be duplicated." : "The projects can’t be duplicated.")
-                    }
+                    do { for item in items.reversed() { try store.duplicate(item) } } catch { failed("Not everything can be duplicated.") }
                     done()
                 }
                 ShareLink(items: items.map(\.url)) { BarSymbol(symbol: "square.and.arrow.up") }
@@ -408,7 +412,7 @@ private struct SelectionBar: View {
         .alert(question, isPresented: $isDeleting) {
             Button("Cancel", role: .cancel) {}
             Button("Delete", role: .destructive) {
-                do { try store.delete(items) } catch { failed(tab == .library ? "The objects can’t be deleted." : "The projects can’t be deleted.") }
+                do { try store.delete(items) } catch { failed("Not everything can be deleted.") }
                 done()
             }
         }
@@ -417,16 +421,6 @@ private struct SelectionBar: View {
     private var question: LocalizedStringKey {
         if tab == .library { return items.count == 1 ? "Delete 1 Object?" : "Delete \(items.count) Objects?" }
         return items.count == 1 ? "Delete 1 Project?" : "Delete \(items.count) Projects?"
-    }
-}
-
-/// A search field in the bar, once there is enough to search.
-private struct HomeSearch: ViewModifier {
-    @Binding var text: String
-    let isShown: Bool
-
-    func body(content: Content) -> some View {
-        if isShown { content.searchable(text: $text, placement: .toolbar) } else { content }
     }
 }
 

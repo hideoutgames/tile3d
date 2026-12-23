@@ -26,7 +26,7 @@ nonisolated struct Sky: Equatable {
 
 /// The sky behind the main menu. It is drawn by the canvas renderer, so its worlds look the way they do while people build.
 struct SkyView: View {
-    let state: SkyState
+    let shared: SharedSky
     let sky: Sky
     /// How much of the screen the worlds and clouds use, from the top.
     let height: CGFloat
@@ -45,7 +45,7 @@ struct SkyView: View {
         ZStack(alignment: .top) {
             colors[0]
             SkyCanvas(
-                state: state, sky: sky, color: colors[0], isDark: scheme == .dark, scroll: scroll, isTurnable: isTurnable, isStill: reduceMotion, isResting: isCovered || phase != .active)
+                shared: shared, sky: sky, color: colors[0], isDark: scheme == .dark, scroll: scroll, isTurnable: isTurnable, isStill: reduceMotion, isResting: isCovered || phase != .active)
                 .frame(height: height)
             // Lighter toward the horizon, where it also softens the end of the canvas.
             LinearGradient(colors: [colors[1].opacity(0), colors[1]], startPoint: .top, endPoint: .bottom)
@@ -60,43 +60,21 @@ struct SkyView: View {
     }
 }
 
-/// What the skies of all tabs have in common, so that nothing jumps on the way from one to another.
-final class SkyState {
-    let scene = SkyScene()
+/// What the tabs of the main menu have in common. There is only one canvas. It moves to the tab that is on screen and keeps its last
+/// image on the way, so nothing flashes or jumps.
+final class SharedSky {
+    fileprivate lazy var canvas = SkyCanvasView()
     /// The world above the cards changes from day to day.
-    let world = StarterScene.today
-    private(set) lazy var renderer = Renderer()
-    private var lastTime = CACurrentMediaTime()
-    /// Seconds that things have moved for. They stand still while nothing is drawn, so nothing jumps afterward.
-    private(set) var time = 0.0
-    private(set) var turn: Float = 0
-    private var spin: Float = 0
+    let world: StarterScene
 
-    /// Goes on from the last image.
-    func move() {
-        let now = CACurrentMediaTime(), step = Float(min(now - lastTime, 0.1))
-        lastTime = now
-        // A push from a finger fades until the world turns at its own pace again.
-        spin *= pow(0.12, step)
-        turn += (0.11 + spin) * step
-        time += Double(step)
-    }
-
-    func push(by angle: Float, spin: Float) {
-        turn += angle
-        self.spin = spin
-    }
-}
-
-private extension StarterScene {
-    static var today: StarterScene {
+    init() {
         let worlds: [StarterScene] = [.cottage, .island, .tower]
-        return worlds[(Calendar.current.ordinality(of: .day, in: .era, for: .now) ?? 0) % worlds.count]
+        world = worlds[(Calendar.current.ordinality(of: .day, in: .era, for: .now) ?? 0) % worlds.count]
     }
 }
 
 private struct SkyCanvas: UIViewRepresentable {
-    let state: SkyState
+    let shared: SharedSky
     let sky: Sky
     let color: Color
     let isDark: Bool
@@ -107,17 +85,50 @@ private struct SkyCanvas: UIViewRepresentable {
     /// Nobody looks right now.
     let isResting: Bool
 
-    func makeUIView(context: Context) -> SkyCanvasView { SkyCanvasView(state) }
+    func makeUIView(context: Context) -> SkyPlace { SkyPlace(shared) }
 
-    func updateUIView(_ view: SkyCanvasView, context: Context) {
-        view.sky = sky
-        view.color = UIColor(color).components(view.traitCollection)
-        view.scroll = scroll
-        view.isStill = isStill
-        view.isResting = isResting
-        view.isUserInteractionEnabled = isTurnable
-        state.scene.isDark = isDark
-        view.refresh()
+    func updateUIView(_ place: SkyPlace, context: Context) {
+        place.isUserInteractionEnabled = isTurnable
+        place.arrange = { view in
+            view.sky = sky
+            view.color = UIColor(color).components(view.traitCollection)
+            view.scroll = scroll
+            view.isStill = isStill
+            view.isResting = isResting
+            view.scene.isDark = isDark
+            view.refresh()
+        }
+    }
+}
+
+/// Where a tab shows the canvas, as soon as it is on screen itself.
+private final class SkyPlace: UIView {
+    private let shared: SharedSky
+    var arrange: ((SkyCanvasView) -> Void)? { didSet { show() } }
+
+    init(_ shared: SharedSky) {
+        self.shared = shared
+        super.init(frame: .zero)
+    }
+
+    @available(*, unavailable)
+    required init(coder: NSCoder) { fatalError() }
+
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        show()
+    }
+
+    override func layoutSubviews() {
+        super.layoutSubviews()
+        show()
+    }
+
+    private func show() {
+        guard window != nil, let arrange else { return }
+        if shared.canvas.superview !== self { addSubview(shared.canvas) }
+        shared.canvas.frame = bounds
+        arrange(shared.canvas)
     }
 }
 
@@ -127,15 +138,23 @@ private final class SkyCanvasView: MTKView, MTKViewDelegate {
     var scroll: CGFloat = 0
     var isStill = false
     var isResting = false
-    private let state: SkyState
+    let scene = SkyScene()
 
-    init(_ state: SkyState) {
-        self.state = state
-        super.init(frame: .zero, device: state.renderer?.device)
+    private let renderer = Renderer()
+    private var lastTime = CACurrentMediaTime()
+    /// Seconds that things have moved for. They stand still while nothing is drawn, so nothing jumps afterward.
+    private var time = 0.0
+    private var turn: Float = 0
+    private var spin: Float = 0
+
+    init() {
+        super.init(frame: .zero, device: renderer?.device)
         delegate = self
         colorPixelFormat = Renderer.colorFormat
         (layer as? CAMetalLayer)?.colorspace = CGColorSpace(name: CGColorSpace.sRGB)
         preferredFramesPerSecond = 60
+        // The last image is not stretched when the next tab has more sky.
+        contentMode = .topLeft
         addGestureRecognizer(UIPanGestureRecognizer(target: self, action: #selector(pan)))
     }
 
@@ -159,7 +178,8 @@ private final class SkyCanvasView: MTKView, MTKViewDelegate {
     @objc private func pan(_ recognizer: UIPanGestureRecognizer) {
         let moved = Float(recognizer.translation(in: self).x)
         recognizer.setTranslation(.zero, in: self)
-        state.push(by: moved * 0.008, spin: recognizer.state == .ended ? Float(recognizer.velocity(in: self).x) * 0.008 : 0)
+        turn += moved * 0.008
+        spin = recognizer.state == .ended ? Float(recognizer.velocity(in: self).x) * 0.008 : 0
         if isPaused { setNeedsDisplay() }
     }
 
@@ -167,11 +187,18 @@ private final class SkyCanvasView: MTKView, MTKViewDelegate {
 
     func draw(in view: MTKView) {
         guard bounds.width > 0, bounds.height > 0 else { return }
-        if !isStill { state.move() }
+        let now = CACurrentMediaTime(), step = Float(min(now - lastTime, 0.1))
+        lastTime = now
+        if !isStill {
+            // A push from a finger fades until the world turns at its own pace again.
+            spin *= pow(0.12, step)
+            turn += (0.11 + spin) * step
+            time += Double(step)
+        }
         var colors = CanvasColors(traitCollection)
         (colors.background, colors.sky, colors.ground) = (color, color, color)
-        let frame = state.scene.frame(of: sky, size: bounds.size, time: state.time, turn: state.turn, scroll: scroll, colors: colors)
-        state.renderer?.draw(frame, detail: isStill ? .full : ImageDetail(isFine: false), in: self)
+        let frame = scene.frame(of: sky, size: bounds.size, time: time, turn: turn, scroll: scroll, colors: colors)
+        renderer?.draw(frame, detail: isStill ? .full : ImageDetail(isFine: false), in: self)
     }
 }
 

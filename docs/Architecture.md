@@ -16,13 +16,17 @@ Tile3D is a SwiftUI app for iPad with a Metal canvas.
 
 ## Main menu
 
-`RootView` shows the main menu and opens a project on top of it. `ProjectStore` knows all projects: those in the folder of the app, and bookmarks to those from elsewhere. An open one is a `ProjectSession`, which ties an `Editor` to a `ProjectFile`. That is a `UIDocument`, which saves by itself. Every project keeps a picture of itself for the menu and the Files app. It is drawn when the project closes, or by the store when it is missing.
+`RootView` shows the main menu and opens a project on top of it. The menu has two tabs, and both are a `HomePage`, with the same cards, menus, search and selection. What differs is the `ProjectStore` behind it. The one for projects knows those in the folder of the app, and bookmarks to those from elsewhere. An open project is a `ProjectSession`, which ties an `Editor` to a `ProjectFile`. That is a `UIDocument`, which saves by itself. Every project keeps a picture of itself for the menu and the Files app. It is drawn when the project closes, or by the store when it is missing.
 
-`HomeLayout` and `PickerLayout` work out all sizes for a window of any shape, so tests can check them without one. `SkyScene` places worlds and clouds in space so that they appear at a point and in a size on the screen. The renderer of the canvas draws them, and the clips of their objects play. Nothing is drawn while a project covers the menu.
+`HomeLayout` and `PickerLayout` work out all sizes for a window of any shape, so tests can check them without one. The tabs share one canvas for the sky. It moves to the tab that is on screen and keeps its last image on the way. `SkyScene` places worlds and clouds in space so that they appear at a point and in a size on the screen. The renderer of the canvas draws them, and the clips of their objects play. Nothing is drawn while a project covers the menu.
 
 ## Library and templates
 
-`Shelf` is a folder of saved projects. There is one for templates and one for the library, and both are visible in the Files app. The library is empty until people save objects of their own. Whatever comes from there becomes an object of its own. `adoptObjects` gives it the pixel density of the project and uses sheets again that are there already. Pasting goes the same way. `Placing.swift` decides where things land: on whatever a ray meets first, or at a free place close to where people look.
+`Shelf` has a `ProjectStore` for the templates and one for the library. Both are folders that are visible in the Files app, and what is in them are normal projects, so an object of the library opens in the editor like any other. The library is empty until people save or import something. Whatever comes from there becomes an object of its own. `adoptObjects` gives it the pixel density of the project and uses sheets again that are there already. Pasting goes the same way. `Placing.swift` decides where things land: on whatever a ray meets first, or at a free place close to where people look.
+
+`LibraryImport` brings 3D files into the library. It belongs to no window, so it goes on while people open a project or go to another tab. A few files are read at the same time, but the objects arrive in the order of their names. Their dates put each one right behind the one before, so no card moves again once it is there. `ModelImport` is what reads the files. Whatever does not work ends up in a `Report`, which waits until the window is in front and nothing else is on top of it.
+
+`ModelDrop` takes files that are dragged over from other apps, together with their textures. Drags without a model are left to others.
 
 `TileGrid` finds out how large the tiles in a picture are, and how far apart.
 

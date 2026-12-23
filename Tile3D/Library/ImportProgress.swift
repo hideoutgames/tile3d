@@ -57,31 +57,60 @@ struct ImportNote: View {
 }
 
 extension View {
-    /// Tells people what did not work in the library, as soon as nothing covers this view and nobody is in the middle of something.
-    func showsLibraryReports(isCovered: Bool = false, isBusy: @escaping () -> Bool = { false }) -> some View {
-        modifier(LibraryReports(isCovered: isCovered, isBusy: isBusy))
-    }
+    /// Tells people what did not work in the library, as soon as they look at this view and are not in the middle of something.
+    func showsLibraryReports(isBusy: @escaping () -> Bool = { false }) -> some View { modifier(LibraryReports(isBusy: isBusy)) }
 }
 
 private struct LibraryReports: ViewModifier {
-    let isCovered: Bool
     let isBusy: () -> Bool
     private let importer = LibraryImport.shared
+    @State private var place = PlaceOnScreen()
     @State private var report: LibraryImport.Report?
     @State private var isShown = false
 
     func body(content: Content) -> some View {
         content
-            .task(id: isCovered ? nil : importer.report?.id) {
-                guard !isCovered, importer.report != nil else { return }
-                while isBusy() { guard (try? await Task.sleep(for: .milliseconds(300))) != nil else { return } }
-                report = importer.takeReport()
-                isShown = report != nil
+            .background { PlaceFinder(place: place) }
+            .task(id: isShown ? 0 : importer.reports.count) {
+                // The app may have several windows, and most of them are hidden. Something else may be on top of this one, too.
+                while !isShown, !importer.reports.isEmpty {
+                    if place.isInFront, !isBusy() {
+                        report = importer.takeReport()
+                        isShown = true
+                    } else {
+                        guard (try? await Task.sleep(for: .milliseconds(300))) != nil else { return }
+                    }
+                }
             }
             .alert(report?.title ?? "", isPresented: $isShown) {} message: {
                 if let report, !report.message.isEmpty { Text(report.message) }
             }
     }
+}
+
+/// Knows whether people see a view right now.
+private final class PlaceOnScreen {
+    fileprivate weak var view: UIView?
+
+    /// Whether the window is in use, and no sheet, alert or other screen lies on top of the view.
+    var isInFront: Bool {
+        guard let view, view.window?.windowScene?.activationState == .foregroundActive else { return false }
+        let controller = sequence(first: view as UIResponder, next: \.next).lazy.compactMap { $0 as? UIViewController }.first
+        return controller?.presentedViewController == nil
+    }
+}
+
+private struct PlaceFinder: UIViewRepresentable {
+    let place: PlaceOnScreen
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        place.view = view
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {}
 }
 
 extension View {

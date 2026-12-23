@@ -81,9 +81,16 @@ extension Editor {
     /// Places 3D files right in the scene, in one step. The first one goes to where the ray leads, and the others next to it.
     func place(_ files: [URL], in folder: TemporaryFolder, along ray: Ray) {
         Task {
+            let patience = Task {
+                try await Task.sleep(for: .milliseconds(400))
+                notice = Notice(text: "Importing", symbol: "square.and.arrow.down")
+            }
             let models = await LibraryImport.shared.models(in: files)
+            patience.cancel()
             withExtendedLifetime(folder) {}
             guard !models.isEmpty else { return }
+            // Nothing gets mixed up with what somebody is drawing right now.
+            while canvasFingers > 0 { try? await Task.sleep(for: .milliseconds(100)) }
             beginChange()
             var view = camera
             for (index, model) in models.enumerated() {

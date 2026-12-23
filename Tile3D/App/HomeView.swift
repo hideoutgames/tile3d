@@ -11,7 +11,8 @@ struct HomeView: View {
     var importer = LibraryImport.shared
 
     @State private var tab = HomeTab.last
-    @State private var sky = SkyState()
+    @State private var sky = SharedSky()
+    @AppStorage("library.order") private var libraryOrder = ProjectOrder.date
     /// What the template chooser starts with, while it is open.
     @State private var choice: Choice?
     @State private var isOpeningFile = false
@@ -22,7 +23,6 @@ struct HomeView: View {
     @State private var created: ProjectItem?
     @State private var failure: LocalizedStringKey?
     @State private var notice: LocalizedStringKey?
-    @Environment(\.isCovered) private var isCovered
 
     var body: some View {
         TabView(selection: $tab) {
@@ -32,8 +32,10 @@ struct HomeView: View {
         .sheet(item: $choice, onDismiss: openCreated) { TemplatePicker(picture: $0.picture, choose: create) }
         .onOpenURL { if $0.isPicture || ModelImport.isModel($0) { receive($0) } }
         .alert(failure ?? "", isPresented: Binding { failure != nil } set: { if !$0 { failure = nil } }) {}
-        .showsLibraryReports(isCovered: isCovered || choice != nil || failure != nil)
+        .showsLibraryReports()
         .onChange(of: tab) { HomeTab.last = tab }
+        // The library opens with its pictures in place.
+        .task { for item in library.items(in: libraryOrder).prefix(40) { _ = library.picture(of: item) } }
     }
 
     // MARK: Projects
@@ -106,8 +108,12 @@ struct HomeView: View {
     private func start(with object: ProjectItem) {
         do {
             let item = try store.duplicate(object)
-            tab = .projects
-            open(item)
+            Task {
+                // The menu closes first, while the card that it belongs to is still there.
+                try? await Task.sleep(for: .milliseconds(300))
+                tab = .projects
+                open(item)
+            }
         } catch {
             failure = "The project can’t be created."
         }
@@ -120,7 +126,9 @@ struct HomeView: View {
             start(with: url)
         } else if ModelImport.isModel(url) {
             tab = .library
-            importer.add([url])
+            // Copies that other apps have sent, for example with AirDrop, would stay in their folder forever.
+            let folder = TemporaryFolder()
+            if url.path(percentEncoded: false).contains("/Documents/Inbox/"), let file = try? folder.take(url) { importer.add([file], in: folder) } else { importer.add([url]) }
         } else {
             openFile(url)
         }
