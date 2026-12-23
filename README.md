@@ -16,6 +16,8 @@ Tiles, blocks and shapes take their texture from a tile sheet and snap to its pi
 
 In Model and Pixel, a mirror repeats everything on the other side: left and right, front and back, up and down, or any of them together. It shows where it stands, and a handle moves it.
 
+When points move, their tiles either stretch the texture or show more or less of it, like a window that is made larger. The button Texture switches between Stretch and Clip.
+
 ## Starting
 
 ![The templates Cottage, Tower, Island, Room and Hero](docs/Templates.png)

@@ -69,6 +69,7 @@ Older iPads have to fill many pixels with a small graphics chip, so a few rules 
 * Both sides have to stay exact counterparts, because the next change finds twins by the places of their corners. Whoever has to choose between equals, such as where to divide a tile, goes by `Mirror.rank`, which is the same on every side.
 * Quads are always split from their first to their third corner. `chooseDiagonals` turns the corners so that a bent tile looks best, which makes the canvas and every export agree.
 * Parts are tiles that share no point with any others (`Mesh.pieces`). They have no identity of their own, and taking one selects its tiles, see `takesParts`. After a change, only the points that were touched are joined with what they meet, and parts that were moved as a whole stay apart.
+* Moved points stretch the texture, or clip it when people prefer that. `Mesh.clipTextures` folds the changed tile onto the plane of the old one and reads the texture there, but never beyond the tiles of the sheet that it showed before.
 * Selections belong to a version of the mesh. That is how undo brings them back.
 
 ## Pixels

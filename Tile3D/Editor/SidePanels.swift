@@ -10,6 +10,8 @@ struct SidePanels: View {
     /// The panel with the text field that somebody types into.
     @State private var typing: Kind?
     @State private var anchor = PanelAnchor()
+    /// How many rows the list of the scene has. Only the list knows what is folded.
+    @State private var sceneRows = 0
 
     private enum Kind { case layers, library }
 
@@ -67,7 +69,7 @@ struct SidePanels: View {
         switch kind {
         case .layers:
             ToolPanel(close: { settings.showsLayers = false }) {
-                if editor.mode == .pixel { PixelLayersView(editor: editor) } else { LayersView(editor: editor) }
+                if editor.mode == .pixel { PixelLayersView(editor: editor) } else { LayersView(editor: editor, count: $sceneRows) }
             }
         case .library:
             ToolPanel(close: { settings.showsLibrary = false }) { LibraryView(editor: editor) }
@@ -77,7 +79,7 @@ struct SidePanels: View {
     private func height(of kind: Kind) -> PanelLayout.Height {
         switch kind {
         case .layers:
-            let rows = editor.mode == .pixel ? editor.pixels.sheet?.layers.count ?? 1 : editor.project.layers.count + editor.project.objects.count
+            let rows = editor.mode == .pixel ? editor.pixels.sheet?.layers.count ?? 1 : sceneRows
             let ideal = editor.mode == .pixel ? CGFloat(rows) * 44 + 108 : CGFloat(rows) * 44 + 54
             return PanelLayout.Height(least: 170, ideal: min(max(ideal, 170), 420))
         case .library:
