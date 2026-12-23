@@ -56,8 +56,11 @@ extension NSItemProvider {
 
     /// The data of a picture. The system only lets it be read for a moment, so that begins right away, and whoever needs it can wait.
     var picture: ReferenceController.Source {
+        // Some apps offer a kind of their own first, which nobody else can read.
+        let readable = Set(CGImageSourceCopyTypeIdentifiers() as? [String] ?? [])
+        let kind = registeredTypeIdentifiers.first(where: readable.contains) ?? UTType.image.identifier
         let (answers, answer) = AsyncStream.makeStream(of: Data?.self)
-        _ = loadDataRepresentation(for: .image) { data, _ in
+        _ = loadDataRepresentation(forTypeIdentifier: kind) { data, _ in
             answer.yield(data)
             answer.finish()
         }
