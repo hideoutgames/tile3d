@@ -21,7 +21,7 @@ struct StarterTests {
         switch scene {
         case .cottage: Cottage.project()
         case .tower: Tower.project()
-        case .island: Scene.island()
+        case .island: Island.project()
         case .room: Room.project()
         case .hero: Hero.project()
         }
@@ -35,11 +35,6 @@ struct StarterTests {
 
     // MARK: Checks
 
-    /// Every pixel is a square of the same size. These are not done yet.
-    private static let uneven: Set<String> = [
-        "island Boat", "island Island", "island Palm", "island Palm 2"
-    ]
-
     @Test(arguments: StarterScene.allCases) func sceneIsClean(_ scene: StarterScene) throws { try check(build(scene), scene.rawValue) }
 
     @Test(arguments: StarterObject.allCases) func objectIsClean(_ object: StarterObject) throws { try check(build(object), object.rawValue) }
@@ -52,9 +47,10 @@ struct StarterTests {
             #expect(origin.x >= bounds.min.x && origin.x <= bounds.max.x && origin.z >= bounds.min.z && origin.z <= bounds.max.z, "\(name) \(object.name) stands beside itself")
         }
         #expect(project.allLayers.reduce(0) { $0 + $1.mesh.faces.count } < 2500, "\(name) has too many tiles for an iPad")
-        for object in project.objects where !Self.uneven.contains("\(name) \(object.name)") {
+        for object in project.objects {
             for layer in object.layers {
                 let uneven = layer.mesh.faces.indices.filter { !PixelShape(layer.mesh, $0).isSquare }
+                // Every pixel is a square of the same size.
                 #expect(uneven.isEmpty, "\(uneven.count) of \(layer.mesh.faces.count) tiles have pixels that are not square: \(name), \(object.name), \(layer.name)")
             }
         }

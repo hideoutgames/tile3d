@@ -22,7 +22,7 @@ enum Cottage {
         var water = Sculptor()
         for (x, z, turned) in [(-70, 34, true), (-64, 41, false), (-73, 23, false)] { water.plant(Point(Float(x), -3, Float(z)), Tile.reeds, turned: turned) }
         for (x, z, dx, dy) in [(-49, 33, 0, 0), (-57, 23, 9, 6), (-42, 24, 10, 0)] {
-            water.face(Sculptor.flat(Point(Float(x), Pond.level + 0.4, Float(z)), SIMD2(dx == 0 ? 8 : 6, dx == 0 ? 8 : 6)), Skin(7, 20, dx, dy))
+            water.face(Sculptor.flat(Point(Float(x), Pond.level + 0.4, Float(z)), SIMD2(dx == 0 ? 8 : 6, dx == 0 ? 8 : 6)), Tile.lily.at(dx, dy))
         }
 
         let house = Point(6, 0, -26)
@@ -65,7 +65,7 @@ enum Cottage {
             var part = Sculptor()
             for (place, share) in [(Point(0, 0, 0), Float(1)), (Point(0.55, 0.42, 0.3), 0.72), (Point(-0.5, 0.3, -0.35), 0.62)] {
                 let side = (size(t) * share).rounded(), corner = (place * size(t) - side / 2).rounded(.toNearestOrAwayFromZero)
-                part.box(corner, Point(repeating: side)) { _ in Skin(6, 19, 3, 3) }
+                part.box(corner, Point(repeating: side)) { _ in Tile.smoke.at(3, 3) }
             }
             return .init("Smoke \(index + 1)", part, at: way(t))
         }
@@ -143,9 +143,9 @@ enum Cottage {
     private static func beam(_ part: inout Sculptor, from a: Point, to b: Point, out: Point, wide: Float, deep: Float) {
         let along = simd_normalize(b - a), side = cross(out, along) * wide, front = out * deep, wood = Tile.board
         part.face([a + front, b + front, b + side + front, a + side + front], wood, along: along)
-        part.face([a + side + front, b + side + front, b + side, a + side], Skin(5, 4, 0, 0), along: along)
-        part.face([b + front, b, b + side, b + side + front], Skin(5, 0, 6, 6))
-        part.face([a, a + front, a + side + front, a + side], Skin(5, 0, 6, 6))
+        part.face([a + side + front, b + side + front, b + side, a + side], Tile.planks, along: along)
+        part.face([b + front, b, b + side, b + side + front], Tile.logEnd.at(6, 6))
+        part.face([a, a + front, a + side + front, a + side], Tile.logEnd.at(6, 6))
     }
 
     private static func roof() -> Sculptor {
@@ -170,11 +170,11 @@ enum Cottage {
                 }
                 for z in [end, -end] {
                     let board = [at(part_, z, thick), at(low, z, thick), at(low, z), at(part_, z)]
-                    part.face((z > 0) ? board : [board[1], board[0], board[3], board[2]], Skin(5, 3, 0, 1), along: slope * (z > 0 ? 1 : -1))
+                    part.face((z > 0) ? board : [board[1], board[0], board[3], board[2]], Tile.plankEdge.at(0, 1), along: slope * (z > 0 ? 1 : -1))
                 }
                 run += long
             }
-            part.face([at(2, end, thick), at(2, -end, thick), at(2, -end), at(2, end)], Skin(5, 3, 0, 1))
+            part.face([at(2, end, thick), at(2, -end, thick), at(2, -end), at(2, end)], Tile.plankEdge.at(0, 1))
             let wall = Point((half.x + 1) * side, line[2].y + (line[2].x - half.x - 1) * (line[1].y - line[2].y) / (line[2].x - line[1].x) - thick, 0), eave = at(2, 0, thick)
             part.face([wall + Point(0, 0, 24 * side), wall - Point(0, 0, 24 * side), eave - Point(0, 0, 24 * side), eave + Point(0, 0, 24 * side)], Tile.darkPlanks, grid: wall + Point(0, 0, 24 * side))
         }
@@ -182,9 +182,9 @@ enum Cottage {
         let ridge = line[0].y - 1, long: Float = 34
         for side in [Float(1), -1] {
             part.face([Point(1.5 * side, ridge, long * side), Point(1.5 * side, ridge, -long * side), Point(1.5 * side, ridge + 2, -long * side), Point(1.5 * side, ridge + 2, long * side)], Tile.board)
-            part.face([Point(-1.5, ridge, long * side), Point(1.5, ridge, long * side), Point(1.5, ridge + 2, long * side), Point(-1.5, ridge + 2, long * side)].turnedOver(side < 0), Skin(5, 0, 6, 6))
+            part.face([Point(-1.5, ridge, long * side), Point(1.5, ridge, long * side), Point(1.5, ridge + 2, long * side), Point(-1.5, ridge + 2, long * side)].turnedOver(side < 0), Tile.logEnd.at(6, 6))
         }
-        part.face([Point(-1.5, ridge + 2, long), Point(1.5, ridge + 2, long), Point(1.5, ridge + 2, -long), Point(-1.5, ridge + 2, -long)], Skin(5, 3, 0, 0), along: Point(0, 0, 1))
+        part.face([Point(-1.5, ridge + 2, long), Point(1.5, ridge + 2, long), Point(1.5, ridge + 2, -long), Point(-1.5, ridge + 2, -long)], Tile.plankEdge, along: Point(0, 0, 1))
         chimney(&part)
         return part
     }
@@ -200,18 +200,18 @@ enum Cottage {
         let inner = [onRoof(low.x + size.x, low.z + size.z), onRoof(low.x + size.x, low.z), onRoof(low.x, low.z), onRoof(low.x, low.z + size.z)]
         for side in 0..<4 {
             let next = (side + 1) % 4
-            part.face([outer[side], outer[next], inner[next], inner[side]], Skin(3, 9, 0, 4), along: outer[next] - outer[side])
+            part.face([outer[side], outer[next], inner[next], inner[side]], Tile.iron.at(0, 4), along: outer[next] - outer[side])
         }
         let edge = (onRoof(low.x + size.x, 0).y - 6 + (top - onRoof(low.x + size.x, 0).y + 6).rounded(.down))
         part.box(Point(low.x - 1, edge, low.z - 1), Point(size.x + 2, 3, size.z + 2)) { $0 == .top ? nil : Tile.stoneCap }
         part.rim(from: SIMD2(low.x - 1, low.z - 1), to: SIMD2(low.x + size.x + 1, low.z + size.z + 1), y: edge + 3, inset: 3, x: 48, line: 48)
-        part.box(Point(low.x + 2, edge + 1, low.z + 2), Point(size.x - 4, 0, size.z - 4)) { $0 == .top ? Skin(5, 23, 5, 5) : nil }
+        part.box(Point(low.x + 2, edge + 1, low.z + 2), Point(size.x - 4, 0, size.z - 4)) { $0 == .top ? Tile.boulderShade.at(5, 5) : nil }
         for side in [BlockSide.front, .right, .back, .left] {
             // The inside of the opening
             let (right, up) = Sculptor.axes(side), out = cross(right, up), wide = abs(out.x) > 0.5 ? size.z - 4 : size.x - 4
             let far = (abs(out.x) > 0.5 ? size.x : size.z) / 2 - 2, middle = Point(low.x + size.x / 2, edge + 1, low.z + size.z / 2)
             let start = middle + out * far + right * wide / 2
-            part.face([start, start - right * wide, start - right * wide + up * 2, start + up * 2], Skin(5, 23, 2, 2))
+            part.face([start, start - right * wide, start - right * wide + up * 2, start + up * 2], Tile.boulderShade.at(2, 2))
         }
     }
 
@@ -223,7 +223,7 @@ enum Cottage {
         for step in 0..<2 {
             part.box(Point(door - 11, 0, wall + reach + Float(step) * 5), Point(22, 4 - Float(step) * 2, 5)) { $0 == .bottom || $0 == .back ? nil : Tile.stoneCap }
         }
-        part.face(Sculptor.flat(Point(door, floor + 0.3, wall + 8), SIMD2(14, 10)), Skin(4, 19, 1, 3))
+        part.face(Sculptor.flat(Point(door, floor + 0.3, wall + 8), SIMD2(14, 10)), Tile.mat.at(1, 3))
         for x in [door - 22, door + 19] {
             part.box(Point(x, floor, wall + reach - 4), Point(3, 29, 3)) { $0 == .top || $0 == .bottom ? nil : Tile.post }
             part.box(Point(x, floor, wall), Point(3, 34, 2)) { $0 == .top || $0 == .bottom || $0 == .back ? nil : Tile.post }
@@ -237,13 +237,13 @@ enum Cottage {
         let slope = simd_normalize(at(0, low) - at(0, high))
         part.face([at(0, low), at(wide, low), at(wide, high), at(0, high)], grid: at(0, high) - slope * 8) { column, row in Tile.roof(column == 0 ? 0 : column == 2 ? 2 : 1, row == 0 ? 1 : 2) }
         part.face([at(wide, low, 2), at(0, low, 2), at(0, high, 2), at(wide, high, 2)], Tile.darkPlanks, grid: at(0, high, 2))
-        part.face([at(0, low, 2), at(wide, low, 2), at(wide, low), at(0, low)], Skin(5, 3, 0, 1))
+        part.face([at(0, low, 2), at(wide, low, 2), at(wide, low), at(0, low)], Tile.plankEdge.at(0, 1))
         for (x, isRight) in [(Float(0), false), (wide, true)] {
             let board = [at(x, low, 2), at(x, high, 2), at(x, high), at(x, low)]
-            part.face(isRight ? board : [board[1], board[0], board[3], board[2]], Skin(5, 3, 0, 1), along: slope * (isRight ? -1 : 1))
+            part.face(isRight ? board : [board[1], board[0], board[3], board[2]], Tile.plankEdge.at(0, 1), along: slope * (isRight ? -1 : 1))
         }
         // Flowers in a pot next to the door
-        part.taper(Point(door + 15, floor, wall + 4), bottom: SIMD2(4, 4), top: SIMD2(6, 6), height: 5, skin: Skin(4, 4, 2, 1), cap: Tile.dirt)
+        part.taper(Point(door + 15, floor, wall + 4), bottom: SIMD2(4, 4), top: SIMD2(6, 6), height: 5, skin: Tile.brick.at(2, 1), cap: Tile.dirt)
         part.plant(Point(door + 15, floor + 4, wall + 4), Tile.tulip, turned: true)
         return part
     }
@@ -271,7 +271,7 @@ enum Cottage {
         part.face(Sculptor.flat(Point(0, 0.4, 0), SIMD2(36, 32)), Tile.dirt, grid: Point(-18, 0, -16))
         for row in 0..<3 {
             let z = Float(row) * 11 - 14.5
-            part.box(Point(-17, 0, z), Point(34, 3, 7)) { $0 == .bottom ? nil : $0 == .top ? Skin(0, 19, 0, 1) : Skin(0, 19, 0, 8) }
+            part.box(Point(-17, 0, z), Point(34, 3, 7)) { $0 == .bottom ? nil : $0 == .top ? Tile.soil.at(0, 1) : Tile.soil.at(0, 8) }
         }
         return part
     }
@@ -281,12 +281,12 @@ enum Cottage {
         for index in 0..<3 {
             part.plant(Point(Float(index) * 11.5 - 11.5, 3, -11), Tile.tomatoes, turned: index % 2 == 0)
             part.plant(Point(Float(index) * 11 - 11, 3, 0.5), Tile.carrots, turned: index % 2 == 1)
-            part.box(Point(Float(index) * 11 - 12.5, 3, -1), Point(3, 2, 3)) { $0 == .bottom ? nil : Skin(6, 18, 7, 2) }
+            part.box(Point(Float(index) * 11 - 12.5, 3, -1), Point(3, 2, 3)) { $0 == .bottom ? nil : Tile.rope.at(7, 2) }
         }
         for index in 0..<4 {
             // A head of cabbage between its outer leaves
             let place = Point(Float(index) * 9 - 13.5, 3, 11.5)
-            part.face(Sculptor.flat(place + Point(0, 0.8 + Float(index % 2) * 0.3, 0), SIMD2(10, 10)), Skin(1, 19, 3, 2))
+            part.face(Sculptor.flat(place + Point(0, 0.8 + Float(index % 2) * 0.3, 0), SIMD2(10, 10)), Tile.cabbage.at(3, 2))
             part.tip(Sculptor.ring(6, 3.6, y: 0.6, at: place, turn: Float(index) * 0.3), place + Point(0, 4.4, 0), Tile.leafTop)
         }
         return part
@@ -317,7 +317,7 @@ enum Cottage {
         run(SIMD2(-18, -20), SIMD2(19, -20), isAcross: true, out: -1)
         run(SIMD2(-20, 5), SIMD2(-20, 18), isAcross: false, out: -1)
         for (x, z) in [(Float(-21), Float(18)), (19, 18), (19, -21), (-21, -21)] {
-            part.box(Point(x, 0, z), Point(3, 14, 3)) { $0 == .bottom ? nil : $0 == .top ? Skin(5, 0, 6, 6) : Tile.post }
+            part.box(Point(x, 0, z), Point(3, 14, 3)) { $0 == .bottom ? nil : $0 == .top ? Tile.logEnd.at(6, 6) : Tile.post }
         }
         return part
     }
@@ -325,7 +325,7 @@ enum Cottage {
     /// Stands a little open.
     private static func gate() -> Sculptor {
         var part = Sculptor(), door = Sculptor()
-        for z in [Float(-12), 9] { part.box(Point(-1, 0, z), Point(3, 17, 3)) { $0 == .bottom ? nil : $0 == .top ? Skin(5, 0, 6, 6) : Tile.post } }
+        for z in [Float(-12), 9] { part.box(Point(-1, 0, z), Point(3, 17, 3)) { $0 == .bottom ? nil : $0 == .top ? Tile.logEnd.at(6, 6) : Tile.post } }
         for y in [Float(3), 9] { door.box(Point(0, y, 0), Point(1, 2, 17)) { $0 == .bottom ? nil : Tile.board } }
         for index in 0..<4 { door.box(Point(-1, 1, Float(index) * 4 + 1), Point(1, 12 - Float((index + 1) / 2 % 2), 3)) { $0 == .bottom || $0 == .right ? nil : Tile.post } }
         part.add(door.rotated(-0.6), at: Point(0, 0, -9))
@@ -341,10 +341,10 @@ enum Cottage {
             let near = Sculptor.upright(6, 3.6, at: Point(x, y + 3.2, long / 2)), far = Sculptor.upright(6, 3.6, at: Point(x, y + 3.2, -long / 2))
             for side in 0..<6 {
                 let next = (side + 1) % 6
-                part.face([near[side], far[side], far[next], near[next]], Skin(5, 1, side * 2, 0), along: Point(0, 0, -1))
+                part.face([near[side], far[side], far[next], near[next]], Tile.bark.at(side * 2, 0), along: Point(0, 0, -1))
             }
             // The other end faces the wall.
-            part.face(far.reversed(), Skin(5, 0, 4, 4))
+            part.face(far.reversed(), Tile.logEnd.at(4, 4))
         }
         for x in [Float(-12), 11] { part.box(Point(x, 0, -1), Point(2, 13, 2)) { $0 == .bottom ? nil : Tile.post } }
         return part
