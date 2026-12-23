@@ -229,6 +229,18 @@ struct SidePanelTests {
                 #expect(editor.panels.allSatisfy { $0.maxX > 1180 }, "\(mode)")
                 #expect(editor.settledCamera.offset.x == 0, "\(mode)")
             }
+            // Somebody turns the iPad while the panel of the tiles is still on its way out.
+            for wait in [0, 30, 120, 250] {
+                editor.mode = .model
+                window.frame.size = CGSize(width: 1210, height: 834)
+                try await Task.sleep(for: .milliseconds(450))
+                #expect(editor.panels.count == 2)
+                editor.mode = .animate
+                try await Task.sleep(for: .milliseconds(wait))
+                window.frame.size = CGSize(width: 834, height: 1210)
+                try await Task.sleep(for: .milliseconds(450))
+                #expect(editor.panels.count == 1 && editor.panels[0].minY < 200, "\(wait) \(editor.panels)")
+            }
         }
     }
 }

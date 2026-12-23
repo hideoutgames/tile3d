@@ -19,7 +19,7 @@ struct ModelingView: View {
         }
     }
 
-    private var showsTiles: Bool { modeling.tool.usesBrush || modeling.editsTexture }
+    private var showsTiles: Bool { modeling.showsTiles }
     private var isNarrow: Bool { size.width < 1000 }
     /// How tall the sheet may get. It leaves enough room for the scene panel below it, which would cover the model otherwise.
     private var sheetHeight: CGFloat {

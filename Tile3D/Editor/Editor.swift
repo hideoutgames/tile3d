@@ -204,6 +204,15 @@ final class Editor {
 
     // MARK: Canvas
 
+    /// Whether the mode has a panel of its own at the trailing edge, as far as the current tool needs one.
+    var hasModePanel: Bool {
+        switch mode {
+        case .model: modeling.showsTiles
+        case .pixel, .rig, .export: true
+        case .animate: false
+        }
+    }
+
     var canvasController: (any CanvasController)? {
         switch mode {
         case .model: modeling

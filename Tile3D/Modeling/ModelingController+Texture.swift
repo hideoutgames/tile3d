@@ -2,6 +2,9 @@ import SwiftUI
 import simd
 
 extension ModelingController {
+    /// Whether the panel with the tiles is of use at the moment.
+    var showsTiles: Bool { tool.usesBrush || editsTexture }
+
     /// Selected tiles show their place on the sheet, where it can be moved.
     var editsTexture: Bool { tool == .select && !selection.faces.isEmpty }
 

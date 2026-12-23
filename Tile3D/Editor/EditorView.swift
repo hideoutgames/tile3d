@@ -35,9 +35,10 @@ struct EditorView: View {
                         .padding(.horizontal, Metrics.margin)
                         .padding(.bottom, Metrics.margin)
                         .padding(.top, isNarrow ? 66 : 8)
-                        .onPreferenceChange(ModePanelFrame.self) { frame in MainActor.assumeIsolated { modePanel = frame } }
+                        // Several changes may happen before the next image, and `onPreferenceChange` would miss the last one.
+                        .backgroundPreferenceValue(ModePanelFrame.self) { frame in Color.clear.task(id: frame) { modePanel = frame } }
                     if !showsFlatSheet { CanvasNavigator(editor: editor).padding(Metrics.margin) }
-                    SidePanels(editor: editor, modePanel: modePanel)
+                    SidePanels(editor: editor, modePanel: editor.hasModePanel ? modePanel : nil)
                         .padding(.horizontal, Metrics.margin)
                         .padding(.top, isNarrow ? 66 : 8)
                         .padding(.bottom, panelsBottom)
