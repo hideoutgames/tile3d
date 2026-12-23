@@ -301,6 +301,32 @@ struct LevelControllerTests {
         #expect(cell(3, 1).isEmpty && cell(3, 2).isEmpty && levels.selection.isEmpty)
     }
 
+    @Test func arrowsMoveCellsOnTheModel() throws {
+        floor()
+        showModel()
+        levels.tool = .select
+        tap(3.5, 3.5)
+        tap(4.5, 3.5)
+        // Even from so low that the arrow is in front of the sky.
+        editor.camera = OrbitCamera(target: SIMD3(4, 0, 3), yaw: 0, pitch: 0.12, distance: 12)
+        let gizmo = try #require(levels.gizmo), unit = editor.camera.unitsPerPoint(at: gizmo.center, in: size)
+        func pull(_ axis: SIMD3<Float>, by length: Float) {
+            let start = gizmo.center + axis * 70 * unit
+            func place(_ point: SIMD3<Float>) -> CanvasTouch { touch(point.x, point.z, y: point.y) }
+            #expect(levels.canGrab(place(start)))
+            levels.beginStroke(place(start))
+            levels.moveStroke(place(start + axis * length))
+            levels.endStroke()
+            editor.endMoment()
+        }
+        pull(.up, by: 2)
+        #expect(cell(3, 3).height == 2 && cell(4, 3).height == 2 && cell(5, 3).height == 0 && cell(3, 3).side != 0)
+        editor.undo()
+        #expect(cell(3, 3).height == 0 && levels.selection.count == 2)
+        pull(.right, by: 2)
+        #expect(cell(3, 3).isEmpty && cell(4, 3).isEmpty && cell(5, 3).exists && levels.selection == [SIMD2(5, 3), SIMD2(6, 3)])
+    }
+
     @Test func fourTurnsChangeNothing() {
         floor(4.5, 3.5)
         levels.tool = .slope(isStairs: true)

@@ -14,8 +14,10 @@ final class LevelController: CanvasController {
         didSet {
             guard tool != oldValue else { return }
             hovered = nil
-            if tool != .select { (held, _) = (nil, clearSelection()) }
-            if tool.isMark, let layer, layer.level?.isSolid == true { needsCollision = true }
+            if tool != .select {
+                held = nil
+                clearSelection()
+            }
             showChoice()
         }
     }
@@ -90,8 +92,6 @@ final class LevelController: CanvasController {
     var trailingInset: CGFloat { isMapInFront ? 0 : LevelStage.cornerSpace }
     /// The lines on the map where one cell is higher than the next.
     @ObservationIgnored var contours: (key: LevelContour.Key, overlay: SceneOverlay)?
-    /// Marks need a collision to say something about.
-    @ObservationIgnored var needsCollision = false
 
     init(editor: Editor) { self.editor = editor }
 

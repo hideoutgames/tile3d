@@ -164,12 +164,16 @@ extension LevelController {
     }
 
     private func beginMoving(_ handle: Gizmo.Handle?, _ touch: CanvasTouch) {
-        guard let layer, let map = layer.level, let hit = hit(touch), let gizmo = gizmo ?? Optional(Gizmo(mode: .move, center: .zero)) else { return }
+        guard let layer, let map = layer.level else { return }
         guard layer.isMovable else { return editor.notice = Editor.Notice(text: "Layer Is Locked", symbol: "lock") }
+        // An arrow can be in front of the sky, where no cell is.
+        let hit = handle == nil ? hit(touch) : nil
+        guard handle != nil || hit != nil else { return }
         var lift = lift ?? LevelLift(selection, of: map)
         lift.wall = brush(wall)?.picture
         editor.beginChange()
-        stroke = .move(MoveStroke(handle: handle, ray: touch.ray, gizmo: gizmo, cell: hit.cell, height: hit.point.y, lift: lift))
+        stroke = .move(MoveStroke(
+            handle: handle, ray: touch.ray, gizmo: gizmo ?? Gizmo(mode: .move, center: .zero), cell: hit?.cell ?? .zero, height: hit?.point.y ?? 0, lift: lift))
     }
 
     func moveSelecting(_ touch: CanvasTouch) {
@@ -282,8 +286,9 @@ extension LevelController {
 
     func selectConnected() {
         guard let map = layer?.level else { return }
-        selection = selection.reduce(into: selection) { if !$0.contains($1) || map[$1].exists { $0.formUnion(map.region(.connected, around: $1)) } }
-        lift = nil
+        var found: Set<SIMD2<Int>> = []
+        for place in selection where !found.contains(place) { found.formUnion(map.region(.connected, around: place)) }
+        (selection, lift) = (selection.union(found), nil)
     }
 
     func selectSameTile() {
@@ -392,7 +397,8 @@ extension LevelController {
             hold(first.id)
             return models
         }
-        (held, _) = (nil, clearSelection())
+        held = nil
+        clearSelection()
         editor.activateLayer(layer.id)
         frameMap()
         if let bounds = first.bounds { editor.withCameraAnimation { $0.frame(bounds) } }
