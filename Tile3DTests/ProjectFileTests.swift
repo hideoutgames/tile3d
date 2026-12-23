@@ -84,6 +84,16 @@ struct ProjectFileTests {
         #expect(FileManager.default.fileExists(atPath: item.url.appending(path: ProjectPackage.previewFile).path(percentEncoded: false)))
     }
 
+    /// The app once came with whole scenes and a sheet for them. Projects that began with one bring everything along that they need.
+    @Test(arguments: StarterScene.allCases) func scenesOfOlderVersionsStillLookTheSame(_ scene: StarterScene) async throws {
+        let project = try #require(scene.open()), item = try store.create(project, name: scene.rawValue)
+        #expect(project.sheets.allSatisfy { !$0.composite.pixels.allSatisfy { $0.a == 0 } })
+        let loaded = try await ProjectPackage.load(item.url)
+        #expect(loaded.sheets.map(\.id) == project.sheets.map(\.id) && loaded.sheets.map(\.composite.pixels) == project.sheets.map(\.composite.pixels))
+        #expect(loaded.palette == project.palette && loaded.allLayers.map(\.mesh.faces) == project.allLayers.map(\.mesh.faces))
+        #expect(Renderer.thumbnail(of: loaded, size: 256)?.pixels == Renderer.thumbnail(of: project, size: 256)?.pixels)
+    }
+
     @Test func projectsWithoutASavedPictureGetOne() async throws {
         let item = try store.create(#require(StarterScene.tower.open()), name: "Old Tower")
         let empty = try store.create(.tileSet(), name: "Empty")

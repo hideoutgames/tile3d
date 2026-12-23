@@ -125,6 +125,45 @@ struct SpeedTests {
         }
     }
 
+    private struct Menu: View {
+        let library: ProjectStore
+        @Namespace private var namespace
+
+        var body: some View {
+            HomeView(namespace: namespace, open: { _ in }, openFile: { _ in }, store: library, library: library, importer: LibraryImport(into: library))
+        }
+    }
+
+    /// The library with a whole kit in it.
+    @Test func libraryOnScreen() async throws {
+        let window = try #require(window), before = window.rootViewController, defaults = UserDefaults.standard, tab = defaults.string(forKey: "home.tab")
+        let folder = TemporaryFolder(), first = ProjectStore(folder: folder.url)
+        defer {
+            window.rootViewController = before
+            defaults.set(tab, forKey: "home.tab")
+        }
+        for piece in SamplePiece.allCases { try await first.save(piece.project, name: piece.rawValue) }
+        for number in 0..<300 { try FileManager.default.copyItem(at: first.items[number % first.items.count].url, to: folder.url.appending(path: "Object \(number).tile3d")) }
+        defaults.set("library", forKey: "home.tab")
+        for order in [ProjectOrder.date, .name] {
+            defaults.set(order.rawValue, forKey: "library.order")
+            let start = ContinuousClock.now, library = ProjectStore(folder: folder.url, pictureSize: 320), read = ContinuousClock.now
+            window.rootViewController = UIHostingController(rootView: Menu(library: library))
+            window.layoutIfNeeded()
+            report("300 objects by \(order.rawValue): reading \(number((read - start) / .milliseconds(1))) ms, first image \(number((ContinuousClock.now - read) / .milliseconds(1))) ms")
+            try await Task.sleep(for: .seconds(1))
+            func scrollView(in view: UIView) -> UIScrollView? { (view as? UIScrollView).flatMap { $0.contentSize.height > 2000 ? $0 : nil } ?? view.subviews.lazy.compactMap(scrollView).first }
+            let list = try #require(scrollView(in: window))
+            await measure("300 objects by \(order.rawValue), resting") {}
+            await measure("300 objects by \(order.rawValue), scrolling") { list.contentOffset.y = min(list.contentOffset.y + 30, list.contentSize.height - 900) }
+            await measure("300 objects by \(order.rawValue), scrolling back") { list.contentOffset.y = max(list.contentOffset.y - 30, 0) }
+            var info = task_vm_info_data_t(), count = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / MemoryLayout<natural_t>.size)
+            _ = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(count)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &count) } }
+            report("memory \(info.phys_footprint / 1_048_576) MB")
+        }
+        defaults.removeObject(forKey: "library.order")
+    }
+
     /// Changes something before every image for two seconds, and counts how many images make it to the screen in time.
     private func measure(_ name: String, _ change: @escaping () -> Void) async {
         let presented = Presented()

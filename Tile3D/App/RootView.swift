@@ -13,7 +13,7 @@ struct RootView: View {
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        HomeView(namespace: namespace, open: open, openFile: { open(ProjectStore.shared.add($0)) })
+        HomeView(namespace: namespace, open: open, openFile: { open(Shelf.item(at: $0)) })
             .environment(\.isCovered, session != nil)
             .modifier(unsavedAlert(isActive: session == nil))
             .fullScreenCover(item: $session) { session in
@@ -27,16 +27,23 @@ struct RootView: View {
             .onChange(of: session) { old, _ in if let old { leave(old) } }
             .onOpenURL { url in
                 close()
-                // The main menu turns pictures into new projects.
-                if !url.isPicture { open(ProjectStore.shared.add(url)) }
+                // The main menu turns pictures into new projects, and takes 3D files into the library.
+                if !url.isPicture, !ModelImport.isModel(url) { open(Shelf.item(at: url)) }
             }
             .alert("The project can’t be opened.", isPresented: $failed) {}
             .task {
                 await ProjectStore.shared.reload()
-                if session == nil, let last, let item = ProjectStore.shared.items.first(where: { $0.id == last }) { open(item) }
+                if session == nil, let last, let item = (ProjectStore.shared.items + Shelf.objects.items).first(where: { $0.id == last }) { open(item) }
             }
             .onChange(of: phase) {
-                Task { if phase == .active { await ProjectStore.shared.reload() } else { await session?.save() } }
+                Task {
+                    if phase == .active {
+                        await ProjectStore.shared.reload()
+                        await Shelf.objects.reload()
+                    } else {
+                        await session?.save()
+                    }
+                }
             }
             .preferredColorScheme(CanvasSettings.shared.appearance.scheme)
     }
@@ -47,7 +54,7 @@ struct RootView: View {
         Task {
             let file = ProjectFile(item.url)
             if await file.openProject() {
-                session = ProjectSession(file: file, item: item)
+                session = ProjectSession(file: file, item: item, store: Shelf.store(of: item))
                 last = item.id
             } else {
                 failed = true

@@ -44,7 +44,13 @@ Linked copies always look the same: change one tree, and all of them change. The
 
 A collision is a layer of an object that games bump into and that no picture ever shows. The app makes one that follows the model with a few simple shapes, or you begin with an empty one. Every shape in it can be moved, cut and pulled like anything else, new ones come from the same tools, and each layer has an outline in its own color. Exported models bring them along, named the way Godot and Unreal Engine expect it.
 
-The library keeps objects that you save, for use in all of your projects. Tap one to place it, or pull it out to where it belongs.
+## Library
+
+The library keeps objects for use in all of your projects. It has a tab in the main menu, and a panel in Model mode.
+
+* Save objects from your projects, or import 3D files from other apps. Several files and whole folders can be imported at once. They can also be dropped onto the library, dropped right into a scene, or opened with Tile3D from Files and other apps.
+* In the panel, tap an object to place it, pull it out to where it belongs, or paint with it.
+* In the main menu, tap an object to look at it from all sides and to change it. Its menu starts a project with a copy of it.
 
 Models from other apps become objects like any other: GLB, glTF, FBX, OBJ, USDZ, STL, PLY and VOX files, alone or as a folder with everything that belongs to them. They stand upright in a sensible size and bring their textures, colors, lights, bones, motions and collisions along. Triangles that were a quad once are one again, textures that repeat are cut into tiles, and groups become folders, so all of it can be edited and painted as if it had been made here. A scene that was exported from here comes back with all of its objects. Only USDZ files leave their bones and motions behind.
 

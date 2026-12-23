@@ -1,76 +1,74 @@
-import Observation
-import SwiftUI
+import Foundation
 
-/// Something saved for later use, stored as a normal project file.
-struct ShelfItem: Identifiable, Hashable {
-    var name: String
-    var url: URL
-    var modified: Date
-
-    var id: URL { url }
+/// Folders with projects that the app offers for reuse. They are visible in Files, so that things can be shared.
+enum Shelf {
+    static let templates = ProjectStore(folder: .documentsDirectory.appending(path: "Templates", directoryHint: .isDirectory))
+    /// The library. It may hold hundreds of objects, and their cards are small.
+    static let objects = ProjectStore(folder: .documentsDirectory.appending(path: "Library", directoryHint: .isDirectory), pictureSize: 320)
 }
 
-/// A folder of saved projects that the app offers for reuse. The folder is visible in Files, so items can be shared.
-@Observable
-final class Shelf {
-    static let templates = Shelf(folder: .documentsDirectory.appending(path: "Templates", directoryHint: .isDirectory))
-    static let objects = Shelf(folder: .documentsDirectory.appending(path: "Library", directoryHint: .isDirectory))
-
-    private(set) var items: [ShelfItem] = []
-    private let folder: URL
-    @ObservationIgnored private var previews: [URL: (date: Date, image: UIImage)] = [:]
-
-    init(folder: URL) {
-        self.folder = folder
-        reload()
+extension Shelf {
+    /// What was opened from Files: an object of the library, or a project, which is easy to find again from then on.
+    static func item(at url: URL) -> ProjectItem {
+        let id = ProjectItem(url: url, modified: .now).id
+        return objects.items.first { $0.id == id } ?? ProjectStore.shared.add(url)
     }
 
-    func reload() {
-        let keys: Set<URLResourceKey> = [.contentModificationDateKey]
-        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: Array(keys))) ?? []
-        items = files.filter { $0.pathExtension == "tile3d" }.map { url in
-            let date = (try? url.resourceValues(forKeys: keys).contentModificationDate) ?? .distantPast
-            return ShelfItem(name: url.deletingPathExtension().lastPathComponent, url: url, modified: date)
-        }
-        .sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+    /// Where something has to be renamed, copied and looked up again: the library for its objects, and the main menu for everything else.
+    static func store(of item: ProjectItem) -> ProjectStore { objects.items.contains { $0.id == item.id } ? objects : .shared }
+}
+
+/// How the cards of projects and objects are sorted.
+enum ProjectOrder: String {
+    case date, name
+}
+
+/// A project that is ready on disk, with a picture of itself, and only needs its place in a folder.
+nonisolated struct PackedProject: Sendable {
+    let name: String
+    let file: URL
+
+    /// Takes a project that came from somewhere else. It is new here, whatever its age.
+    init(name: String, file: URL) {
+        (self.name, self.file) = (name, file)
+        ProjectStore.setModificationDate(.now, of: file)
     }
 
-    func save(_ project: Project, name: String) throws {
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let wrapper = try ProjectPackage.write(project, preview: Renderer.thumbnail(of: project))
-        try wrapper.write(to: freeURL(for: name), options: .atomic, originalContentsURL: nil)
-        reload()
+    /// The project counts as changed at that time, which decides about its place in the list.
+    @MainActor init(_ project: Project, name: String, date: Date = .now) async throws {
+        self.name = name
+        file = try await Self.write(project, preview: project.isSceneEmpty ? nil : Renderer.picture(of: project), date: date)
     }
 
-    func open(_ item: ShelfItem) throws -> Project { try ProjectPackage.read(FileWrapper(url: item.url)) }
-
-    func rename(_ item: ShelfItem, to name: String) {
-        guard !name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, name != item.name else { return }
-        try? FileManager.default.moveItem(at: item.url, to: freeURL(for: name))
-        reload()
-    }
-
-    func delete(_ item: ShelfItem) {
-        try? FileManager.default.removeItem(at: item.url)
-        reload()
-    }
-
-    func preview(of item: ShelfItem) -> UIImage? {
-        if let cached = previews[item.url], cached.date == item.modified { return cached.image }
-        guard let image = UIImage(contentsOfFile: item.url.appending(path: ProjectPackage.previewFile).path(percentEncoded: false)) else { return nil }
-        previews[item.url] = (item.modified, image)
-        return image
-    }
-
-    /// A file name that is not taken yet.
-    private func freeURL(for name: String) -> URL {
-        let clean = name.trimmingCharacters(in: .whitespacesAndNewlines).replacing("/", with: "-").replacing(":", with: "-")
-        let base = clean.isEmpty ? String(localized: "Untitled") : clean
-        var url = folder.appending(path: "\(base).tile3d", directoryHint: .isDirectory), number = 2
-        while FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) {
-            url = folder.appending(path: "\(base) \(number).tile3d", directoryHint: .isDirectory)
-            number += 1
-        }
+    @concurrent private static func write(_ project: Project, preview: PixelImage?, date: Date) async throws -> URL {
+        let url = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).tile3d", directoryHint: .isDirectory)
+        try ProjectPackage.write(project, preview: preview).write(to: url, originalContentsURL: nil)
+        ProjectStore.setModificationDate(date, of: url)
         return url
+    }
+}
+
+extension ProjectStore {
+    /// Adds a project with a picture of itself. Everything that takes time happens in the background.
+    @discardableResult
+    func save(_ project: Project, name: String) async throws -> ProjectItem {
+        try add([await PackedProject(project, name: name)])[0]
+    }
+
+    /// Moves finished projects to their places.
+    @discardableResult
+    func add(_ projects: [PackedProject]) throws -> [ProjectItem] {
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        var places: [URL] = [], problem: (any Error)?
+        for project in projects {
+            let place = freeURL(for: project.name)
+            do {
+                try FileManager.default.moveItem(at: project.file, to: place)
+                places.append(place)
+            } catch { problem = error }
+        }
+        let items = insert(places)
+        if let problem { throw problem }
+        return items
     }
 }

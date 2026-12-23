@@ -12,7 +12,7 @@ struct ModelCard<Content: View>: View {
                 .overlay { content }
                 .aspectRatio(shape, contentMode: .fit)
                 .clipShape(.rect(cornerRadius: 22))
-                .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(.primary.opacity(0.06)) }
+                .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(Backdrop.edge) }
             title.font(.subheadline).lineLimit(1).foregroundStyle(.primary)
         }
         .contentShape(.rect(cornerRadius: 22))
@@ -27,35 +27,13 @@ struct Backdrop: View {
         LinearGradient(colors: Self.colors(scheme), startPoint: .top, endPoint: .bottom)
     }
 
+    /// The line around a card. Styles such as `.primary` change on glass, and turn black when a menu lifts the card.
+    static let edge = Color(uiColor: .label).opacity(0.06)
+
     static func colors(_ scheme: ColorScheme) -> [Color] {
         scheme == .dark
             ? [Color(red: 0.16, green: 0.19, blue: 0.33), Color(red: 0.09, green: 0.10, blue: 0.19)]
             : [Color(red: 0.74, green: 0.87, blue: 0.97), Color(red: 0.93, green: 0.96, blue: 0.98)]
-    }
-}
-
-/// A picture of a model that appears as soon as it is drawn.
-struct ModelPictureView: View {
-    let key: String
-    let project: () -> Project?
-    @State private var image: UIImage?
-
-    var body: some View {
-        ZStack {
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .padding(2)
-                    .transition(.opacity)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: key) {
-            let next = await ModelPicture.image(key, project: project)
-            withAnimation(.easeOut(duration: 0.2)) { image = next }
-        }
-        .accessibilityHidden(true)
     }
 }
 

@@ -65,7 +65,9 @@ extension Editor {
 private struct StampGallery: View {
     let editor: Editor
     @Bindable var modeling: ModelingController
-    @State private var shelf = Shelf.objects
+    private let shelf = Shelf.objects
+    /// The same as in the main menu, where it can be changed.
+    @AppStorage("library.order") private var order = ProjectOrder.date
 
     /// Linked copies all look the same, so one of them is enough.
     private var objects: [ObjectStamp.Source] {
@@ -77,7 +79,7 @@ private struct StampGallery: View {
     }
 
     var body: some View {
-        let scene = objects, library = shelf.items.map { ObjectStamp.Source.library($0.name) }
+        let scene = objects, library = shelf.items(in: order).map { ObjectStamp.Source.library($0.name) }
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("Paint with").font(.headline).accessibilityAddTraits(.isHeader)
@@ -105,7 +107,7 @@ private struct StampGallery: View {
         }
         .padding(16)
         .frame(width: 344)
-        .onAppear { shelf.reload() }
+        .task { await shelf.reload() }
     }
 
     private func section(_ title: LocalizedStringKey, _ sources: [ObjectStamp.Source]) -> some View {
@@ -148,19 +150,22 @@ private struct StampPicture: View {
 
     private var key: [AnyHashable] { [source] + (object?.layers.flatMap { [$0.mesh.revision, $0.isVisible] as [AnyHashable] } ?? []) }
 
+    /// Files have one already.
+    private var savedImage: UIImage? {
+        guard case .library(let name) = source, let item = Shelf.objects.item(named: name) else { return nil }
+        return Shelf.objects.picture(of: item)
+    }
+
     var body: some View {
         ZStack {
-            if let image { Image(uiImage: image).resizable().scaledToFit() }
+            if let image = image ?? savedImage { Image(uiImage: image).resizable().scaledToFit() }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .task(id: key) {
-            switch source {
-            case .object(let id):
-                if image != nil { try? await Task.sleep(for: .milliseconds(400)) } else { await Task.yield() }
-                guard !Task.isCancelled, let piece = editor.project.piece(id) else { return }
-                image = ModelPicture.draw(piece, size: 144)
-            case .library(let name): image = Shelf.objects.items.first { $0.name == name }.flatMap(Shelf.objects.preview)
-            }
+            guard case .object(let id) = source else { return }
+            if image != nil { try? await Task.sleep(for: .milliseconds(400)) } else { await Task.yield() }
+            guard !Task.isCancelled, let piece = editor.project.piece(id), let picture = await Renderer.picture(of: piece, size: 144) else { return }
+            image = UIImage(cgImage: picture.cgImage)
         }
         .accessibilityHidden(true)
     }
