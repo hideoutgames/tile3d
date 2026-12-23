@@ -95,7 +95,7 @@ private struct HeightStepper: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            BarButton(title: "Back", symbol: "minus") { move(-1) }
+            BarButton(title: "Move Back", symbol: "minus") { move(-1) }
             HStack(spacing: 5) {
                 Image(systemName: symbol).foregroundStyle(.secondary)
                 Text(height, format: .number.precision(.fractionLength(0...2))).monospacedDigit()
@@ -105,7 +105,7 @@ private struct HeightStepper: View {
             .accessibilityElement()
             .accessibilityLabel("Grid Height")
             .accessibilityValue(Text(height, format: .number.precision(.fractionLength(0...2))))
-            BarButton(title: "Forward", symbol: "plus") { move(1) }
+            BarButton(title: "Move Forward", symbol: "plus") { move(1) }
         }
         .buttonRepeatBehavior(.enabled)
         .glassBar()
