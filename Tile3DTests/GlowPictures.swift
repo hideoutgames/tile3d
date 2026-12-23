@@ -71,6 +71,44 @@ extension Look {
     }
 }
 
+extension Look {
+    /// The corner of a cellar with two torches. Their fire flickers, and gives off light when it is `lit`.
+    static func torches(lit: Bool) -> Project {
+        var project = Project.tileSet()
+        project.layers = [ModelLayer(name: "Cellar")]
+        let sheet = project.sheets[0].id, fire = Waterside.fire
+        func block(_ corner: SIMD3<Float>, _ column: Int, _ row: Int, size: SIMD3<Float> = SIMD3(1, 1, 1)) {
+            var part = Mesh()
+            part.addBlock(at: .zero, size: 1, uv: { _ in tile(column, row) }, sheet: sheet)
+            part.updateVertices(part.vertices.indices) { $1.position = $1.position * size + corner }
+            project.layers[0].mesh.append(part)
+        }
+        for x in -4..<3 { for z in -3..<4 { block(SIMD3(Float(x), -1, Float(z)), 4, 0) } }
+        for y in 0..<3 {
+            for x in -4..<3 { block(SIMD3(Float(x), Float(y), -4), 4, 0) }
+            for z in -4..<4 where !(z == 1 && y < 2) { block(SIMD3(-5, Float(y), Float(z)), 4, 0) }
+        }
+        block(SIMD3(1, 0, -3), 2, 2)
+        block(SIMD3(-4, 0, 2.5), 2, 2)
+        for place in [SIMD3<Float>(-1, 0, -1.5), SIMD3(-3.2, 0, 0.4)] {
+            block(place - SIMD3(0.09, 0, 0.09), 4, 6, size: SIMD3(0.18, 1.1, 0.18))
+            for (dx, dz) in [(Float(0.4), Float(0.4)), (0.4, -0.4)] {
+                let low = place + SIMD3(0, 1.05, 0)
+                project.layers[0].mesh.setFace(
+                    [low + SIMD3(-dx, 0, -dz), low + SIMD3(dx, 0, dz), low + SIMD3(dx, 0.95, dz), low + SIMD3(-dx, 0.95, -dz)], uv: Waterside.uv(fire), sheet: sheet)
+            }
+        }
+        if lit {
+            let colors = project.sheets[0].composite
+            project.sheets[0].updateGlow { glow in
+                for y in fire.y..<fire.maxY { for x in fire.x..<fire.maxX where colors[x, y].a > 0 { glow[x, y] = .glow(255) } }
+            }
+        }
+        project.animate(fire, onSheet: 0, with: .flicker)
+        return project
+    }
+}
+
 @MainActor
 @Suite(.enabled(if: Look.folder != nil), .serialized)
 struct GlowPictures {
@@ -118,8 +156,26 @@ struct GlowPictures {
     /// Projects to open in the simulator: the cottage with everything dark, and the same with its lights on.
     @Test func projects() throws {
         let cottage = try scene(.cottage)
-        for (name, project) in [("Glow Cottage", cottage), ("Glow Cottage Lit", Look.lit(cottage)), ("Glow Room", Look.lit(try scene(.room))), ("Glow Lava", Look.lit(Look.lava()))] {
+        for (name, project) in [("Glow Cottage", cottage), ("Glow Cottage Lit", Look.lit(cottage)), ("Glow Room", Look.lit(try scene(.room))), ("Glow Lava", Look.lit(Look.lava())), ("Glow Torch", Look.torches(lit: false))] {
             try ProjectPackage.write(project).write(to: #require(Look.folder).appending(path: "\(name).tile3d"), options: .atomic, originalContentsURL: nil)
+        }
+    }
+
+    /// Fire that flickers and shines: some moments on the canvas, and in the pictures of a GIF.
+    @Test func torches() throws {
+        let project = Look.torches(lit: true), camera = camera(project, yaw: 0.6, pitch: 0.42, closer: 1.55), sheet = project.sheets[0].id
+        for picture in [0, 2, 5] {
+            var frame = Look.frame(project, camera)
+            frame.colors = CanvasColors(UITraitCollection(userInterfaceStyle: .light)).at(night: 1)
+            (frame.night, frame.pictures) = (1, [sheet: [picture]])
+            try Look.save(Look.canvas(frame), "glow-torch-\(picture)")
+        }
+        var close = camera
+        (close.target, close.distance) = (SIMD3(-1, 1.3, -1.5), 3.2)
+        for picture in [1, 4] {
+            var frame = Look.frame(project, close)
+            (frame.night, frame.pictures) = (1, [sheet: [picture]])
+            try Look.save(try #require(Renderer.pictures?.picture(of: frame, width: 600, height: 600, background: RGBA(r: 24, g: 28, b: 48, a: 255))), "glow-torch-close-\(picture)")
         }
     }
 
