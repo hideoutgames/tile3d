@@ -10,6 +10,12 @@ nonisolated extension ModelLayer {
         pivot = pivot.map(matrix.transform(point:))
         folder = folder.map { LayerFolder(middle: $0.middle.map(matrix.transform(point:))) }
         mesh.transform(by: matrix)
+        moveLevel(by: matrix)
+    }
+
+    /// The grid of a level goes wherever its tiles go.
+    mutating func moveLevel(by matrix: simd_float4x4) {
+        if let place = level?.placement.matrix { level?.placement = SceneObject.Movement(matrix * place) }
     }
 
     /// Tells the layer that everything around it was moved as well. What a copy did in between then goes on at the new place.

@@ -47,6 +47,8 @@ nonisolated struct ProjectMemory: Sendable {
             for layer in past.objects[object].layers.indices {
                 let old = past.objects[object].layers[layer]
                 project.objects[object].layers[layer].mesh = Mesh()
+                // A level only takes a moment to make again.
+                if old.isMade { continue }
                 if shapes[old.id]?.revision != old.mesh.revision { meshes[old.id] = MeshMemory(old.mesh, comparedTo: shapes[old.id] ?? Mesh()) }
             }
         }
@@ -79,6 +81,7 @@ nonisolated struct ProjectMemory: Sendable {
                 result.objects[object].layers[layer].mesh = meshes[id]?.restored(from: current) ?? current
             }
         }
+        result.restoreLevels(from: present)
         let known = present.picturesByLayer
         for sheet in result.sheets.indices {
             let blank = PixelImage(width: result.sheets[sheet].width, height: result.sheets[sheet].height)

@@ -78,6 +78,12 @@ nonisolated struct Project: Sendable {
         let sizes = Dictionary(uniqueKeysWithValues: sheets.map { ($0.id, Float($0.tileSize)) })
         for object in objects.indices {
             for layer in objects[object].layers.indices where layerIDs.contains(objects[object].layers[layer].id) {
+                objects[object].layers[layer].level?.updatePaints { paint in
+                    guard paint.sheet != new, old == nil || paint.sheet == old, let size = sizes[paint.sheet] else { return }
+                    paint.move(to: new, tileSize: target.tileSize, from: Int(size))
+                    let area = paint.area, low = SIMD2(Float(area.x), Float(area.y)), shift = target.shift(for: (low, low + SIMD2(Float(area.width), Float(area.height))))
+                    (paint.x, paint.y) = (paint.x + Int(shift.x), paint.y + Int(shift.y))
+                }
                 objects[object].layers[layer].mesh.edit { _, faces in
                     for face in faces.indices {
                         let current = faces[face].sheet
@@ -192,6 +198,9 @@ nonisolated struct ModelLayer: Codable, Identifiable, Sendable {
     /// Set for shapes that only exist for a game, and never in a picture.
     var collision: Collision?
 
+    /// Set for a part of a level. Its tiles are made from this.
+    var level: LevelMap?
+
     /// Set for layers that only keep others together, which follow it. They have no tiles.
     var folder: LayerFolder?
     var isFolder: Bool { folder != nil }
@@ -199,7 +208,7 @@ nonisolated struct ModelLayer: Codable, Identifiable, Sendable {
     /// Whether the layer can be moved as a whole.
     var isMovable: Bool { isVisible && !isLocked }
     /// Whether tools can change its tiles.
-    var isEditable: Bool { isMovable && !isFolder }
+    var isEditable: Bool { isMovable && !isFolder && !isMade }
 
     var pivotPoint: SIMD3<Float> {
         if let pivot { return pivot }

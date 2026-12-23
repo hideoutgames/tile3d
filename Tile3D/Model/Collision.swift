@@ -7,6 +7,8 @@ nonisolated struct Collision: Codable, Equatable, Sendable {
     enum Hue: String, Codable, CaseIterable, Sendable { case green, blue, purple, pink, orange, yellow }
 
     var hue = Hue.green
+    /// Whether it is made from the level that it belongs to, whenever that changes. Nil for all others.
+    var followsLevel: Bool?
 }
 
 nonisolated extension ModelLayer {

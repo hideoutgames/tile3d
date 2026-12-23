@@ -33,6 +33,8 @@ extension Editor {
 
     /// The tiles of every part of a layer that stands on its own.
     func parts(of layer: ModelLayer) -> [[Int]] {
+        // Nobody can take a level apart.
+        if layer.isMade { return [] }
         if let known = knownParts[layer.id], known.revision == layer.mesh.revision { return known.parts }
         // In the middle of a drag nobody looks at the list, and large layers have a lot to count.
         if projectBeforeChange.activeObjectID == project.activeObjectID, modeling.isDrawing, let known = knownParts[layer.id] { return known.parts }

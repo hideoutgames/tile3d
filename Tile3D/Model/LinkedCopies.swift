@@ -45,6 +45,7 @@ nonisolated extension SceneObject {
             if let twin, before[layer.id] == layer.mesh.revision {
                 // Turning thousands of points takes time, and these are where they belong already.
                 next.layers[index].mesh = twin.mesh
+                next.layers[index].moveLevel(by: way)
                 next.layers[index].pivot = layer.pivot.map(way.transform(point:)) ?? (isAnimated ? twin.pivot : nil)
             } else {
                 next.layers[index].transform(by: way, isAnimated: isAnimated)

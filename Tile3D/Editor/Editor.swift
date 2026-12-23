@@ -75,6 +75,7 @@ final class Editor {
     private(set) var references: ReferenceController!
     private(set) var lights: LightController!
     @ObservationIgnored private var openChange: Project?
+    @ObservationIgnored private let levelMesher = LevelMesher()
     /// The project before the first change of this moment. A tap may change several things, and all of them are one step.
     @ObservationIgnored private var momentStart: Project?
 
@@ -110,6 +111,7 @@ final class Editor {
         var next = before
         body(&next)
         next.updatePictures(since: before)
+        next.updateLevels(since: before, using: levelMesher, withCollisions: openChange == nil)
         next.followLinks(since: before)
         // In the middle of a drag nobody turns a folder.
         if openChange == nil, next.hasLayerFolders { next.settleFolders() }
@@ -124,6 +126,7 @@ final class Editor {
     func endChange() {
         guard let before = openChange else { return }
         openChange = nil
+        document.project.updateLevels(since: before, using: levelMesher)
         if document.project.hasLayerFolders { document.project.settleFolders() }
         registerUndo(before)
     }

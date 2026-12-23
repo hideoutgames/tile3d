@@ -131,6 +131,9 @@ nonisolated extension Project {
 
     mutating func mergeLayer(_ id: UUID, into target: UUID) {
         guard let from = layerIndex(id), let to = layerIndex(target), from != to else { return }
+        // Whatever is put together by hand is no level any more.
+        layers[to].level = nil
+        layers[to].collision?.followsLevel = nil
         layers[to].mesh.append(layers[from].mesh)
         layers[to].mesh.weld(keepsPartsApart: layers[to].isCollision)
         for index in layers.indices where layers[index].parent == id { layers[index].parent = target }

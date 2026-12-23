@@ -1,0 +1,148 @@
+import Foundation
+import simd
+
+/// Where a finger meets a level.
+nonisolated struct LevelHit: Equatable, Sendable {
+    enum Part: Equatable, Sendable {
+        /// The ground, or the empty grid where nothing is yet.
+        case ground
+        /// The upper side of something raised.
+        case top
+        /// One step of a wall, counted from where its cell begins.
+        case side(LevelSide, Int)
+        /// The underside of an opening.
+        case under
+    }
+
+    var cell: SIMD2<Int>
+    var part: Part
+    /// The topmost layer with something at this place, or nil on the empty grid.
+    var layer: Int?
+    /// In cells and steps.
+    var point: SIMD3<Float>
+    /// As a multiple of the length of the ray.
+    var distance: Float
+
+    /// The cell in front of a wall, or the one that was touched.
+    var front: SIMD2<Int> { if case .side(let side, _) = part { cell &+ side.way } else { cell } }
+}
+
+nonisolated extension LevelStack {
+    /// Into the grid, where cells and steps are 1.
+    var toGrid: simd_float4x4 {
+        simd_float4x4(scale: SIMD3(1 / cellLength, 1 / stepLength, 1 / cellLength)) * maps[0].placement.matrix.inverse
+    }
+
+    var fromGrid: simd_float4x4 { maps[0].placement.matrix * simd_float4x4(scale: SIMD3(cellLength, stepLength, cellLength)) }
+
+    /// The first thing that a ray in the scene meets. Where the level has nothing, that is the grid at a height in steps.
+    func hit(_ ray: Ray, grid: Int = 0) -> LevelHit? {
+        let matrix = toGrid
+        let start = matrix.transform(point: ray.origin), way = matrix.transform(direction: ray.direction)
+        let bounds = maps.compactMap(\.bounds)
+        var low = SIMD2<Int>(repeating: .max), high = SIMD2<Int>(repeating: .min)
+        for bound in bounds { (low, high) = (pointwiseMin(low, bound.low), pointwiseMax(high, bound.high)) }
+        var result: LevelHit?
+        if !bounds.isEmpty, let hit = trace(start, way, low: low, high: high &+ 1) { result = hit }
+        // The empty grid.
+        if abs(way.y) > 1e-6 {
+            let distance = (Float(grid) - start.y) / way.y
+            if distance > 0, distance < result?.distance ?? .infinity {
+                let point = start + way * distance, cell = SIMD2<Int>(SIMD2(point.x, point.z).rounded(.down))
+                if abs(point.x) < Float(LevelMap.limit), abs(point.z) < Float(LevelMap.limit), top(at: cell) == nil {
+                    result = LevelHit(cell: cell, part: .ground, layer: nil, point: point, distance: distance)
+                }
+            }
+        }
+        return result
+    }
+
+    /// Goes from cell to cell along the ray.
+    private func trace(_ start: SIMD3<Float>, _ way: SIMD3<Float>, low: SIMD2<Int>, high: SIMD2<Int>) -> LevelHit? {
+        let origin = SIMD2(start.x, start.z), step = SIMD2(way.x, way.z)
+        // Only the part of the ray that is over the level.
+        var near: Float = 0, far = Float.infinity, entered: LevelSide?
+        for axis in 0..<2 {
+            if abs(step[axis]) < 1e-7 {
+                guard origin[axis] >= Float(low[axis]), origin[axis] < Float(high[axis]) else { return nil }
+            } else {
+                let a = (Float(low[axis]) - origin[axis]) / step[axis], b = (Float(high[axis]) - origin[axis]) / step[axis]
+                if min(a, b) > near { (near, entered) = (min(a, b), axis == 0 ? (step.x > 0 ? .west : .east) : (step.y > 0 ? .north : .south)) }
+                far = min(far, max(a, b))
+            }
+        }
+        guard near < far else { return nil }
+        if !far.isFinite { far = near + 1e6 }
+        let entry = origin + step * (near + 1e-5 * max(1, abs(near)))
+        var cell = SIMD2<Int>(entry.rounded(.down)), time = near
+        cell = pointwiseMin(pointwiseMax(cell, low), high &- 1)
+        for _ in 0..<4 * LevelMap.limit {
+            // Where the ray leaves this cell.
+            var next = far, side: LevelSide?
+            for axis in 0..<2 where abs(step[axis]) > 1e-7 {
+                let border = Float(cell[axis] + (step[axis] > 0 ? 1 : 0)), at = (border - origin[axis]) / step[axis]
+                if at < next { (next, side) = (at, axis == 0 ? (step.x > 0 ? .east : .west) : (step.y > 0 ? .south : .north)) }
+            }
+            if let hit = hit(in: cell, start, way, from: time, to: max(next, time), entered: entered) { return hit }
+            guard let side, next < far else { return nil }
+            cell = cell &+ side.way
+            guard cell.x >= low.x, cell.y >= low.y, cell.x < high.x, cell.y < high.y else { return nil }
+            (time, entered) = (next, side.opposite)
+        }
+        return nil
+    }
+
+    /// What a ray meets while it is over one cell.
+    private func hit(in cell: SIMD2<Int>, _ start: SIMD3<Float>, _ way: SIMD3<Float>, from: Float, to: Float, entered: LevelSide?) -> LevelHit? {
+        var column = Column(), best: LevelHit?
+        func offer(_ part: LevelHit.Part, _ layer: Int, _ distance: Float) {
+            guard distance >= from - 1e-4, distance <= to + 1e-4 else { return }
+            // Of two that lie on each other, the upper layer is the one that can be seen.
+            guard distance <= (best?.distance ?? .infinity) + 1e-4 else { return }
+            best = LevelHit(cell: cell, part: part, layer: layer, point: start + way * distance, distance: distance)
+        }
+        func crossing(_ height: Float) -> Float? { abs(way.y) < 1e-7 ? nil : (height - start.y) / way.y }
+        for (layer, map) in maps.enumerated() {
+            let own = map[cell], base = column.add(own, elevation: map.elevation)
+            guard own.exists else { continue }
+            let ground = base.height - own.depth
+            // The wall of a pit belongs to the ground beside it.
+            if entered != nil, way.y < 0, start.y + way.y * from < Float(ground) - 1e-3 { offer(.ground, layer, from) }
+            if own.floor != 0, own.solid & 1 == 0, own.solid != 0 || own.slope == nil {
+                if own.height == 0, let slope = base.slope {
+                    if let distance = hit(slope, on: Float(base.height), cell, start, way, from, to) { offer(.ground, layer, distance) }
+                } else if let distance = crossing(Float(ground)) {
+                    offer(.ground, layer, distance)
+                }
+            }
+            for run in own.runs {
+                if let entered {
+                    // A wall that the ray comes to from the cell before.
+                    let step = Int((start.y + way.y * from - Float(base.height)).rounded(.down))
+                    if run.contains(step) { offer(.side(entered, step), layer, from) }
+                }
+                if way.y < 0, run.upperBound < own.height || own.slope == nil, let distance = crossing(Float(base.height + run.upperBound)) { offer(.top, layer, distance) }
+                if way.y > 0, let distance = crossing(Float(base.height + run.lowerBound)), run.lowerBound > 0 { offer(.under, layer, distance) }
+            }
+            if let slope = own.slope {
+                let level = Float(base.height + own.height)
+                if let distance = hit(slope, on: level, cell, start, way, from, to) { offer(own.solid == 0 ? .ground : .top, layer, distance) }
+            }
+        }
+        return best
+    }
+
+    /// Where a ray meets something that rises. Stairs count as a ramp here, because nobody can tell the difference with a finger.
+    private func hit(_ slope: LevelSlope, on level: Float, _ cell: SIMD2<Int>, _ start: SIMD3<Float>, _ way: SIMD3<Float>, _ from: Float, _ to: Float) -> Float? {
+        var ramp = slope
+        ramp.isStairs = false
+        func gap(_ time: Float) -> Float {
+            let point = start + way * time
+            return point.y - level - ramp.height(at: SIMD2(point.x - Float(cell.x), point.z - Float(cell.y)))
+        }
+        let first = gap(from), last = gap(to)
+        // Coming from the side below the slope means that the ray meets its wall.
+        if first <= 0 { return first > -1 && last < 0 ? from : nil }
+        return last <= 0 ? from + (to - from) * first / (first - last) : nil
+    }
+}
