@@ -394,23 +394,44 @@ extension Renderer {
     /// A small picture of a whole project, or of its first sheet when there is no model yet. Objects that move are shown
     /// the way their first animation starts.
     static func thumbnail(of project: Project, size: Int = 512) -> PixelImage? {
+        guard let camera = camera(for: project, size: size) else { return project.sheets.first.map(\.composite) }
+        return pictures?.picture(of: thumbnailFrame(of: project, camera), width: size, height: size)
+    }
+
+    /// The same picture, drawn without holding up the interface.
+    static func picture(of project: Project, size: Int = 512) async -> PixelImage? {
+        guard let camera = await findCamera(for: project, size: size) else { return project.sheets.first.map(\.composite) }
+        guard let texture = try? await pictures?.texture(of: thumbnailFrame(of: project, camera), style: PictureStyle(), width: size, height: size) else { return nil }
+        return await pixels(of: texture)
+    }
+
+    @concurrent private nonisolated static func pixels(of texture: sending any MTLTexture) async -> PixelImage { image(from: texture) }
+    @concurrent private nonisolated static func findCamera(for project: Project, size: Int) async -> OrbitCamera? { camera(for: project, size: size) }
+
+    private nonisolated static func start(of object: SceneObject) -> (TrackTarget) -> Pose {
+        guard let clip = object.clips.first else { return { _ in .rest } }
+        return { clip.pose(of: $0, at: 0) }
+    }
+
+    /// Nil when there is no model yet.
+    private nonisolated static func camera(for project: Project, size: Int) -> OrbitCamera? {
         let solid = project.withoutHaze
-        guard let bounds = solid.sceneBounds else { return project.sheets.first.map(\.composite) }
-        let start: Project.ObjectPose = { object in
-            guard let clip = object.clips.first else { return { _ in .rest } }
-            return { clip.pose(of: $0, at: 0) }
-        }
+        guard let bounds = solid.sceneBounds else { return nil }
         var camera = OrbitCamera()
         let square = CGSize(width: size, height: size), margin = CGFloat(size) * 0.09
         camera.fit(
             solid.outerPoints(at: [start]), around: (bounds.min + bounds.max) / 2, into: CGRect(origin: .zero, size: square).insetBy(dx: margin, dy: margin), of: square)
+        return camera
+    }
+
+    private static func thumbnailFrame(of project: Project, _ camera: OrbitCamera) -> SceneFrame {
         var frame = SceneFrame(project: project, camera: camera, plane: WorkPlane(), colors: CanvasColors(.current))
         for object in project.objects where !object.clips.isEmpty {
-            if object.id == project.activeObjectID { frame.apply(start(object)) } else { frame.objectPoses[object.id] = start(object) }
+            if object.id == project.activeObjectID { frame.apply(start(of: object)) } else { frame.objectPoses[object.id] = start(of: object) }
         }
         // The edge of a small picture would cut the shadow off.
         frame.light.shadesGround = false
-        return pictures?.picture(of: frame, width: size, height: size)
+        return frame
     }
 }
 

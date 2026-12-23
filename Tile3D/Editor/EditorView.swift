@@ -22,6 +22,8 @@ struct EditorView: View {
 
     /// Without room for everything in one row, the modes get a row of their own.
     private var isNarrow: Bool { width < 1000 }
+    /// The system leaves the switches out of its bar when they do not fit. They stand beside the modes then, which fold into a menu.
+    private var isSmall: Bool { width < 600 }
 
     var body: some View {
         ZStack {
@@ -35,6 +37,7 @@ struct EditorView: View {
                 }
             }
             if editor.mode == .export, editor.export.tab == .render { PictureFrame(export: editor.export) }
+            ReferenceCards(editor: editor)
             if !editor.hidesTools {
                 Group {
                     modeView
@@ -46,20 +49,38 @@ struct EditorView: View {
                     if !showsFlatSheet { CanvasNavigator(editor: editor, panel: editor.hasModePanel ? modePanel : nil).padding(Metrics.margin) }
                     SidePanels(editor: editor, modePanel: editor.hasModePanel ? modePanel : nil)
                         .padding(.horizontal, Metrics.margin)
-                        .padding(.top, isNarrow ? 66 : 8)
+                        .padding(.top, (isNarrow ? 66 : 8) + editor.panelInset)
                         .padding(.bottom, panelsBottom)
-                    if editor.mode == .model { CanvasTips(editor: editor).padding(.bottom, 84).frame(maxHeight: .infinity, alignment: .bottom) }
+                    TopBars(editor: editor)
+                        .padding(.top, isNarrow ? 66 : 8)
+                        .offset(x: editor.noteShift)
+                        .frame(maxHeight: .infinity, alignment: .top)
+                    if editor.mode == .model { CanvasTips(editor: editor).padding(.bottom, tipsBottom).frame(maxHeight: .infinity, alignment: .bottom) }
                 }
+                .animation(.snappy(duration: 0.25), value: editor.panelInset)
                 .transition(.opacity)
             }
+            ReferenceControls(editor: editor)
+        }
+        .backgroundPreferenceValue(CanvasCover.self) { cover in
+            Color.clear.task(id: cover) { (editor.references.layout.covers, editor.references.bars) = (cover.panels, cover.bars) }
         }
         .overlay(alignment: .top) {
-            if isNarrow, !editor.hidesTools { modePicker.padding(.top, 8) }
+            if isSmall, !editor.hidesTools {
+                HStack {
+                    modeMenu
+                    Spacer()
+                    panelSwitches(height: 50)
+                }
+                .padding([.top, .horizontal], 8)
+            } else if isNarrow, !editor.hidesTools {
+                modePicker.padding(.top, 8)
+            }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background { KeyboardGuard { editor.keyboardEdge = $0 } }
         .background { NightLook(isDark: editor.isInTheDark) }
-        .overlay(alignment: .top) { CanvasLabel(editor: editor).padding(.top, isNarrow ? 70 : 12).offset(x: editor.noteShift) }
+        .overlay(alignment: .top) { CanvasLabel(editor: editor).padding(.top, (isNarrow ? 70 : 12) + editor.topInset) }
         .toolbar { toolbar }
         .toolbarRole(.editor)
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
@@ -79,9 +100,8 @@ struct EditorView: View {
             Button("Cancel", role: .cancel) {}
             Button("Save") { saveTemplate() }
         }
-        .alert(
-            Text(editor.problem?.title ?? ""), isPresented: Binding { editor.problem != nil } set: { if !$0 { editor.problem = nil } }, presenting: editor.problem
-        ) { _ in } message: { Text($0.message) }
+        .showsLibraryReports { editor.canvasFingers > 0 }
+        .tells(Bindable(editor).problem)
         .pencilPalette(editor: editor)
         .focusedSceneValue(\.editor, editor)
         .onPencilDoubleTap { _ in
@@ -93,11 +113,14 @@ struct EditorView: View {
     private func setToolsHidden(_ isHidden: Bool) { withAnimation(.snappy(duration: 0.3)) { editor.hidesTools = isHidden } }
 
     private func saveTemplate() {
-        do {
-            try Shelf.templates.save(editor.project, name: templateName)
-            editor.notice = Editor.Notice(text: "Saved", symbol: "checkmark")
-        } catch {
-            editor.problem = Editor.Problem(title: "The template can’t be saved.", error)
+        let project = editor.project, name = templateName
+        Task {
+            do {
+                try await Shelf.templates.save(project, name: name)
+                editor.notice = Editor.Notice(text: "Saved", symbol: "checkmark")
+            } catch {
+                editor.problem = Editor.Problem(title: "The template can’t be saved.", error)
+            }
         }
     }
 
@@ -105,6 +128,9 @@ struct EditorView: View {
     private var panelsBottom: CGFloat {
         editor.mode == .pixel ? PixelStage.cornerSize.height + Metrics.margin + 12 : 116 + (editor.canvasController?.bottomInset ?? 0)
     }
+
+    /// Tips stay above the bar, and above the compass as well when the window is so small that they would reach it.
+    private var tipsBottom: CGFloat { editor.modeling.barHeight + 34 + (editor.modeling.bottomInset > 0 && width < 500 ? 96 : 0) }
 
     private var showsFlatSheet: Bool { editor.mode == .pixel && !editor.pixels.paintsOnModel }
 
@@ -124,8 +150,31 @@ struct EditorView: View {
             selection: Bindable(editor).mode, height: isNarrow ? 50 : 44)
     }
 
+    private var modeMenu: some View {
+        Menu {
+            Picker("Mode", selection: Bindable(editor).mode) {
+                ForEach(EditorMode.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(editor.mode.title).foregroundStyle(.tint)
+                Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            .font(.callout.weight(.medium))
+            .padding(.leading, 18)
+            .padding(.trailing, 14)
+            .frame(height: 50)
+            .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .coversCanvas()
+        .accessibilityLabel("Mode")
+        .accessibilityValue(Text(editor.mode.title))
+    }
+
     /// The system fills the switches in its own bar with solid circles. These look like the mode picker beside them.
-    private var panelSwitches: some View {
+    private func panelSwitches(height: CGFloat = 44) -> some View {
         HStack(spacing: 2) {
             Toggle(editor.mode == .pixel ? "Layers" : "Scene", systemImage: "square.3.layers.3d", isOn: $settings.showsLayers)
             if editor.mode == .model {
@@ -138,10 +187,11 @@ struct EditorView: View {
                 Toggle("Collisions", systemImage: "cube.transparent", isOn: $settings.showsCollisions)
                     .onChange(of: settings.showsCollisions) { if !settings.showsCollisions { editor.leaveCollision() } }
             }
+            if editor.references.isAllowed { ReferenceSwitch(references: editor.references) }
             Toggle("View", systemImage: "slider.horizontal.3", isOn: $showsOptions)
-                .popover(isPresented: $showsOptions) { ViewOptions(editor: editor) { setToolsHidden(true) } }
+                .popover(isPresented: $showsOptions, arrowEdge: .top) { ViewOptions(editor: editor) { setToolsHidden(true) }.presentationCompactAdaptation(.popover) }
         }
-        .toggleStyle(BarToggleStyle())
+        .toggleStyle(BarToggleStyle(height: height))
         .padding(.horizontal, 5)
         .glassEffect(.regular.interactive(), in: .capsule)
     }
@@ -173,9 +223,11 @@ struct EditorView: View {
         ToolbarItemGroup(placement: .topBarTrailing) {
             UndoButtons(editor: editor)
         }
-        ToolbarSpacer(.fixed, placement: .topBarTrailing)
-        ToolbarItem(placement: .topBarTrailing) { panelSwitches }
-            .sharedBackgroundVisibility(.hidden)
+        if !isSmall {
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            ToolbarItem(placement: .topBarTrailing) { panelSwitches() }
+                .sharedBackgroundVisibility(.hidden)
+        }
     }
 }
 
@@ -194,15 +246,22 @@ private struct UndoButtons: View {
 private struct CanvasLabel: View {
     let editor: Editor
 
-    private var dragLabel: String? { editor.mode == .pixel ? editor.pixels.dragLabel : editor.canvasController?.dragLabel }
+    private var dragLabel: String? { editor.references.dragLabel ?? (editor.mode == .pixel ? editor.pixels.dragLabel : editor.canvasController?.dragLabel) }
     private var isShown: Bool { dragLabel != nil || editor.notice != nil }
 
     var body: some View {
         ZStack {
             if let dragLabel {
-                label { Text(dragLabel).monospacedDigit() }
+                label { Text(dragLabel).monospacedDigit() }.offset(x: editor.noteShift)
             } else if let notice = editor.notice {
-                label { Label { Text(notice.text) } icon: { Image(systemName: notice.symbol) } }
+                let text = Label { Text(notice.text) } icon: { Image(systemName: notice.symbol) }
+                // A long one gets a second line.
+                ViewThatFits(in: .horizontal) {
+                    label { text.fixedSize() }.offset(x: editor.noteShift)
+                    label { text }.offset(x: editor.longNote.shift)
+                }
+                .frame(maxWidth: editor.longNote.width)
+                .padding(.top, editor.noteInset)
             }
         }
         .animation(.easeOut(duration: 0.18), value: isShown)
@@ -210,7 +269,7 @@ private struct CanvasLabel: View {
         .task(id: editor.notice?.id) {
             guard let notice = editor.notice else { return }
             AccessibilityNotification.Announcement(String(localized: notice.text)).post()
-            try? await Task.sleep(for: .seconds(1.1))
+            try? await Task.sleep(for: .seconds(notice.seconds))
             if editor.notice?.id == notice.id { editor.notice = nil }
         }
     }
@@ -219,8 +278,9 @@ private struct CanvasLabel: View {
         content()
             .font(.callout.weight(.medium))
             .padding(.horizontal, 16)
-            .frame(height: 38)
-            .glassEffect()
+            .padding(.vertical, 8)
+            .frame(minHeight: 38)
+            .glassEffect(in: .rect(cornerRadius: 19))
             .transition(.opacity)
     }
 }

@@ -227,7 +227,7 @@ extension PixelCanvasView {
     // MARK: Taps
 
     private func tap(at place: CGPoint) {
-        guard let sheet = controller.sheet else { return }
+        guard !editor.references.putAway(), let sheet = controller.sheet else { return }
         let point = pixel(at: place), tile = sheet.tile(at: point)
         if controller.swapSource != nil { return controller.swap(with: tile) }
         // Tapping another tile goes there.
@@ -356,24 +356,35 @@ extension PixelCanvasView {
 
 // MARK: Dropping pictures
 
-/// Pictures dragged in from other apps land where they are dropped, ready to be moved.
+/// Pictures dragged in from other apps land on the sheet where they are dropped, ready to be moved. Beside the sheet, or when they
+/// are larger than all of it, they are something to look at while drawing.
 extension PixelCanvasView: UIDropInteractionDelegate {
     func dropInteraction(_ interaction: UIDropInteraction, canHandle session: any UIDropSession) -> Bool {
-        session.hasItemsConforming(toTypeIdentifiers: [UTType.image.identifier])
+        cornerScale == nil && session.hasItemsConforming(toTypeIdentifiers: [UTType.image.identifier])
+    }
+
+    private func isOnSheet(_ session: any UIDropSession) -> Bool {
+        let pixel = shownPixel(at: session.location(in: self))
+        return controller.sheet?.bounds.contains(pixel.x, pixel.y) ?? false
     }
 
     func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: any UIDropSession) -> UIDropProposal {
-        UIDropProposal(operation: controller.isDrawable && canEdit ? .copy : .forbidden)
+        UIDropProposal(operation: isOnSheet(session) && !(controller.isDrawable && canEdit) ? .forbidden : .copy)
     }
 
     func dropInteraction(_ interaction: UIDropInteraction, performDrop session: any UIDropSession) {
-        guard let provider = session.items.first?.itemProvider, let sheet = controller.sheet else { return }
-        let tile = sheet.tile(at: shownPixel(at: session.location(in: self)))
-        _ = provider.loadDataRepresentation(for: .image) { [weak self] data, _ in
-            guard let image = data.flatMap(PixelImage.init(data:)) else { return }
-            Task { @MainActor [weak self] in
-                guard let self, let sheet = controller.sheet else { return }
-                controller.place(image, on: sheet.contains(tile: tile) ? tile : nil)
+        let place = session.location(in: self), window = convert(place, to: nil)
+        guard isOnSheet(session), let provider = session.items.first?.itemProvider, let sheet = controller.sheet else {
+            return editor.references.add(session.items.map(\.itemProvider), at: window)
+        }
+        let tile = sheet.tile(at: shownPixel(at: place)), size = PixelSize(width: sheet.width, height: sheet.height)
+        _ = provider.loadDataRepresentation(for: .image) { [weak editor] data, _ in
+            let fits = data.flatMap(Reference.size).map { $0.width <= size.width && $0.height <= size.height } ?? false, image = fits ? data.flatMap(PixelImage.init(data:)) : nil
+            Task { @MainActor [weak editor] in
+                guard let editor else { return }
+                guard let image else { return editor.references.add([{ data }], at: window) }
+                guard let sheet = editor.pixels.sheet else { return }
+                editor.pixels.place(image, on: sheet.contains(tile: tile) ? tile : nil)
             }
         }
     }

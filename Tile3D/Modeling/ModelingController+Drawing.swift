@@ -129,7 +129,7 @@ extension ModelingController {
         drawingPlane.lastPlace = point
         let tiles = TileStroke(
             style: style, plane: plane, camera: touch.camera, origin: placement(of: point, on: plane, touch.camera), offset: point - met,
-            builder: MeshBuilder(mesh))
+            builder: builder(on: mesh))
         moveTiles(tiles, touch)
     }
 
@@ -175,7 +175,18 @@ extension ModelingController {
         if tiles.style == .free { tiles.builder = builder }
         stroke = .tiles(tiles)
         guard !cells.isEmpty else { return }
+        show(builder)
+    }
+
+    /// Adds to a version of the layer in hand. New tiles never care about hidden ones, and take the place of those that were just there.
+    func builder(on mesh: Mesh) -> MeshBuilder {
+        MeshBuilder(mesh, hiding: editor.activeLayer.map { editor.isolation.hiddenTiles(of: $0.id, mesh) } ?? [])
+    }
+
+    /// Shows what has been built so far. All of that can be seen, whatever is hidden.
+    func show(_ builder: MeshBuilder) {
         let mesh = builder.mesh
+        editor.isolation.tell(builder.hiddenFaces, about: mesh)
         editor.changeMesh { $0 = mesh }
     }
 
@@ -220,7 +231,7 @@ extension ModelingController {
         // A drag goes on in the layer of cells that the first block started, along the surface that was touched.
         let middle = (SIMD3<Float>(footing.cell) + 0.5) * tileLength
         let plane = WorkPlane(facing: footing.side.direction, through: middle)
-        addBlocks([footing.cell], to: BlockStroke(plane: plane, first: footing.cell, last: footing.cell, builder: MeshBuilder(mesh)))
+        addBlocks([footing.cell], to: BlockStroke(plane: plane, first: footing.cell, last: footing.cell, builder: builder(on: mesh)))
     }
 
     func moveBlocks(_ blocks: BlockStroke, _ touch: CanvasTouch) {
@@ -235,8 +246,7 @@ extension ModelingController {
         guard !new.isEmpty, let sheet = editor.activeSheet else { return stroke = .blocks(blocks) }
         for cell in new { addBlock(cell, shown: cell &- blocks.first, sheet: sheet, to: &blocks.builder) }
         stroke = .blocks(blocks)
-        let mesh = blocks.builder.mesh
-        editor.changeMesh { $0 = mesh }
+        show(blocks.builder)
     }
 
     private func addBlock(_ cell: SIMD3<Int>, shown: SIMD3<Int>, sheet: Sheet, to builder: inout MeshBuilder) {

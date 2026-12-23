@@ -1,11 +1,12 @@
 import Foundation
+@testable import Tile3D
 
-/// A model that comes with the app. It is saved without the pictures of its sheets, which are part of the app too.
+/// A sample model. It is saved without the pictures of its sheets, which lie next to it.
 nonisolated enum StarterFile {
     static let pathExtension = "starter"
 
     static func open(_ name: String) -> Project? {
-        guard let url = Bundle.main.url(forResource: name, withExtension: pathExtension) else { return nil }
+        guard let url = Bundle.samples.url(forResource: name, withExtension: pathExtension) else { return nil }
         return (try? Data(contentsOf: url)).flatMap { try? read($0) }
     }
 
@@ -22,7 +23,7 @@ nonisolated enum StarterFile {
     }
 }
 
-/// Whole models to start from.
+/// Whole models that tests can work with.
 nonisolated enum StarterScene: String, CaseIterable, Identifiable, Sendable {
     case cottage, tower, island, room, hero
 

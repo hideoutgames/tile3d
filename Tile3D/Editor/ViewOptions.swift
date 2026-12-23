@@ -30,7 +30,7 @@ struct ViewOptions: View {
                 row(isLast: true) { Toggle("Joystick", isOn: $settings.showsJoystick) }
             }
             HStack(spacing: 10) {
-                action("Show All", symbol: "arrow.up.left.and.down.right.magnifyingglass") { editor.focus() }
+                action("Zoom to Fit", symbol: "arrow.up.left.and.down.right.magnifyingglass") { editor.focus() }
                 action("Hide Tools", symbol: "eye.slash") {
                     dismiss()
                     hideTools()

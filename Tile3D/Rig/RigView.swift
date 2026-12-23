@@ -29,6 +29,7 @@ struct RigView: View {
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
             GlassEffectContainer { bottomBar }
+                .makesWay(for: editor.references)
                 .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { bar = $0 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }

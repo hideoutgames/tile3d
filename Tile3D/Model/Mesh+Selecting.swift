@@ -16,10 +16,11 @@ nonisolated struct EdgeTable: Sendable {
 
     private let entries: [Entry]
 
-    init(_ mesh: Mesh) {
+    /// Some faces can be left out, as if they were not there.
+    init(_ mesh: Mesh, without excluded: Set<Int> = []) {
         var entries: [Entry] = []
         entries.reserveCapacity(mesh.faces.count * 4)
-        for (index, face) in mesh.faces.enumerated() {
+        for (index, face) in mesh.faces.enumerated() where excluded.isEmpty || !excluded.contains(index) {
             let count = face.count
             for corner in 0..<count {
                 let key = Self.key(UInt64(face.corners[corner]), UInt64(face.corners[(corner + 1) % count]))

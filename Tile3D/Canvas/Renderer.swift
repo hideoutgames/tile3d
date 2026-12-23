@@ -428,7 +428,10 @@ final class Renderer {
 
         for part in scene.parts where part.uniforms.opacity >= 1 { drawSolid(part, scene, lineScale: lineScale, on: encoder) }
         encoder.setDepthStencilState(pipelines.depthRead)
-        if !isPicture { drawSetting(scene, on: encoder) }
+        if !isPicture {
+            drawSetting(scene, on: encoder)
+            drawReferences(frame.references, on: encoder)
+        }
         for part in scene.parts where part.uniforms.opacity < 1 { drawSolid(part, scene, lineScale: lineScale, on: encoder) }
         encoder.setDepthStencilState(pipelines.depthRead)
         if frame.overlay.showsGrid { drawPlanes(frame, on: encoder) }

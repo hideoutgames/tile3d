@@ -435,6 +435,21 @@ import UIKit
         #expect(simple.faces.count <= 14 && EdgeTable(simple).borders.isEmpty && abs(volume(simple) - 30) < 1e-3)
     }
 
+    /// Whoever comes back to a project works on what can be seen.
+    @Test func hiddenOnesAreNotInHandLater() {
+        let settings = CanvasSettings.shared, shows = settings.showsCollisions, editor = editor()
+        defer { settings.showsCollisions = shows }
+        editor.inOneStep { editor.addCollision(to: editor.project.activeObjectID) }
+        let memory = editor.toolMemory
+        #expect(editor.activeLayer?.isCollision == true)
+        for isShown in [true, false] {
+            settings.showsCollisions = isShown
+            let later = Editor(document: ProjectDocument(project: editor.project))
+            later.toolMemory = memory
+            #expect(later.activeLayer?.isCollision == isShown)
+        }
+    }
+
     @Test func hidingThemPutsThemOutOfReach() {
         let editor = editor()
         editor.inOneStep { editor.addCollision(.exact, to: editor.project.activeObjectID) }

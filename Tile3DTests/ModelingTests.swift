@@ -128,9 +128,17 @@ import UIKit
 
     // MARK: Shapes
 
-    @Test func theFirstTapPutsABoxOnTheFloor() {
+    /// Every project opens with the tool for selecting, so that nobody changes anything by looking around.
+    @Test func theFirstTapChangesNothing() {
+        #expect(modeling.tool == .select && modeling.shape == .solid(.box))
         tap(SIMD3(1.5, 0, 1.5))
-        #expect(mesh.faces.count == 6)
+        #expect(mesh.faces.isEmpty && modeling.draft == nil && !editor.canUndo)
+    }
+
+    @Test func aTapPutsABoxOnTheFloor() throws {
+        modeling.tool = modeling.shape
+        tap(SIMD3(1.5, 0, 1.5))
+        try #require(mesh.faces.count == 6)
         #expect(mesh.bounds!.min == SIMD3(1, 0, 1))
         #expect(modeling.draft != nil)
         #expect(modeling.solidHandles(editor.camera).count == 3)

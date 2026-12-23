@@ -5,6 +5,7 @@ import SwiftUI
 struct AddSheetView: View {
     let editor: Editor
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
     @State private var name = String(localized: "Tiles")
     @State private var grid: SheetGrid
     @State private var columns = 8
@@ -30,7 +31,11 @@ struct AddSheetView: View {
                 HStack(spacing: 10) {
                     PhotosPicker(selection: $photo, matching: .images, preferredItemEncoding: .current) { SourceLabel(title: "Photos", symbol: "photo.on.rectangle") }
                     Button { isImportingFile = true } label: { SourceLabel(title: "Files", symbol: "folder") }
-                    Button(action: paste) { SourceLabel(title: "Paste", symbol: "doc.on.clipboard") }
+                    PasteControl(look: .capsule, paste: paste)
+                        .id(colorScheme)
+                        .frame(height: 48)
+                        .opacity(PasteControl.hasPicture ? 1 : 0.35)
+                        .allowsHitTesting(PasteControl.hasPicture)
                     if image != nil { Button { image = nil } label: { SourceLabel(title: "Blank", symbol: "square.dashed") } }
                 }
                 .buttonStyle(.plain)
@@ -83,7 +88,10 @@ struct AddSheetView: View {
         .presentationDetents([.large])
     }
 
-    private func paste() { use(UIPasteboard.general.data(forPasteboardType: "public.png") ?? UIPasteboard.general.image?.pngData(), name: nil) }
+    private func paste(_ providers: [NSItemProvider]) {
+        guard let picture = providers.first(where: \.isPicture)?.picture else { return failed = true }
+        Task { use(await picture(), name: nil) }
+    }
 
     private func use(_ data: Data?, name: String?) {
         guard let image = data.flatMap(PixelImage.init(data:)), max(image.width, image.height) <= Project.largestSheet else { return failed = true }

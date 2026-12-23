@@ -56,15 +56,22 @@ final class Editor {
     }
     /// How far notes at the top move away from the middle, because panels are in their way.
     private(set) var noteShift: CGFloat = 0
+    /// Whether there is no room beside the panels, so that they have to make room themselves.
+    private(set) var isTight = false
+    /// The room for a note with several lines.
+    private(set) var longNote: (width: CGFloat, shift: CGFloat) = (480, 0)
     @ObservationIgnored private let opened = ContinuousClock.now
 
     /// The mirror for modeling and for painting on the model.
     private(set) var mirror: ModelMirror!
+    /// What is hidden while people work on a part of the model.
+    private(set) var isolation: Isolation!
     private(set) var modeling: ModelingController!
     private(set) var pixels: PixelController!
     private(set) var rigging: RigController!
     private(set) var animation: AnimationController!
     private(set) var export: ExportController!
+    private(set) var references: ReferenceController!
     @ObservationIgnored private var openChange: Project?
     /// The project before the first change of this moment. A tap may change several things, and all of them are one step.
     @ObservationIgnored private var momentStart: Project?
@@ -74,11 +81,13 @@ final class Editor {
         activeLayerID = document.project.topLayer?.id
         activeSheetID = document.project.mostUsedSheet
         mirror = ModelMirror(editor: self)
+        isolation = Isolation(editor: self)
         modeling = ModelingController(editor: self)
         pixels = PixelController(editor: self)
         rigging = RigController(editor: self)
         animation = AnimationController(editor: self)
         export = ExportController(editor: self)
+        references = ReferenceController(editor: self)
         refreshUndoState()
         frameModel()
     }
@@ -102,6 +111,7 @@ final class Editor {
         // In the middle of a drag nobody turns a folder.
         if openChange == nil, next.hasLayerFolders { next.settleFolders() }
         document.project = next
+        isolation.follow()
         if openChange == nil { registerUndo(before) }
     }
 
@@ -177,6 +187,8 @@ final class Editor {
         let id = UUID()
         var text: LocalizedStringResource
         var symbol: String
+        /// How long people need to read it.
+        var seconds = 1.1
     }
 
     var notice: Notice?
@@ -229,12 +241,14 @@ final class Editor {
 
     /// Drops references to things that no longer exist.
     func validate() {
+        isolation.validate()
         if project.layerIndex(activeLayerID) == nil { activeLayerID = project.topLayer?.id }
         if project.sheetIndex(activeSheetID) == nil { activeSheetID = project.sheets.first?.id }
         modeling.validate()
         pixels.validate()
         rigging.validate()
         animation.validate()
+        references.validate()
     }
 
     /// Changes the mesh of the active layer.
@@ -286,7 +300,7 @@ final class Editor {
     func sceneFrame(camera: OrbitCamera, colors: CanvasColors, size: CGSize, isPreview: Bool, night: Float? = nil) -> SceneFrame {
         let settings = CanvasSettings.shared, night = night ?? (isNight ? 1 : 0)
         var frame = SceneFrame(
-            project: mode == .pixel ? pixels.shownProject : project, camera: camera, plane: mode == .model ? modeling.plane : WorkPlane(),
+            project: isolation.visible(mode == .pixel ? pixels.shownProject : project), camera: camera, plane: mode == .model ? modeling.plane : WorkPlane(),
             isLit: settings.isLit || night > 0, night: night, colors: colors.at(night: night))
         frame.light.castsShadows = settings.showsShadows
         frame.tileLength = activeSheet.map(project.tileLength) ?? 1
@@ -299,6 +313,7 @@ final class Editor {
             frame.edgeOpacity = 0
         }
         if !isPreview, !hidesTools { addCollisions(to: &frame) }
+        if !isPreview { references.show(in: &frame, size: size) }
         placing?.add(to: &frame)
         // Whatever is being placed has brought its own sheets by now.
         if movesTiles { frame.showPictures(at: CACurrentMediaTime()) }
@@ -313,7 +328,7 @@ final class Editor {
     /// Fits the camera to the selection, or to the whole model.
     func focus() {
         if mode == .pixel, !pixels.paintsOnModel { return pixels.showAll() }
-        withCameraAnimation { $0.frame(modeling.selectionBounds ?? project.sceneBounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2))) }
+        withCameraAnimation { $0.frame(modeling.selectionBounds ?? visibleProject.sceneBounds ?? references.bounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2))) }
     }
 
     /// Moves the camera to an object, or to a layer with everything attached to it, and circles that from then on.
@@ -334,7 +349,9 @@ final class Editor {
     /// gallery covers the canvas from below as well, and Export has a frame for its pictures.
     private func moveAside() {
         guard canvasFrame.width > 0 else { return }
-        noteShift = PanelLayout.noteShift(for: panels, in: canvasFrame.size)
+        isTight = !PanelLayout.hasRoom(beside: panels, moved: panelInset)
+        noteShift = isTight ? 0 : PanelLayout.noteShift(for: panels, in: canvasFrame.size)
+        longNote = PanelLayout.longNote(for: panels, in: canvasFrame.size)
         let aside = mode == .pixel ? 0 : PanelLayout.aside(for: panels, in: canvasFrame.size)
         guard mode != .export, mode != .rig, settledCamera.offset != SIMD2(aside, 0) else { return }
         func move(_ camera: inout OrbitCamera) { (camera.offset, camera.coveredWidth) = (SIMD2(aside, 0), abs(aside)) }
@@ -454,9 +471,9 @@ final class CanvasSettings {
     /// New tiles land on whole cells instead of snapping steps.
     var placesOnCells = CanvasSettings.stored("canvas.cells", true) { didSet { store("canvas.cells", placesOnCells) } }
 
-    /// A duplicate is moved the way the object before it was moved.
     /// Whether a tile whose points are moved shows more or less of its picture, instead of stretching it.
     var clipsTexture = CanvasSettings.stored("modeling.clipsTexture", false) { didSet { store("modeling.clipsTexture", clipsTexture) } }
+    /// A duplicate is moved the way the object before it was moved.
     var repeatsMovement = CanvasSettings.stored("objects.repeatsMovement", true) { didSet { store("objects.repeatsMovement", repeatsMovement) } }
     /// Panels that stay open next to the work.
     var showsLayers = CanvasSettings.stored("panel.layers", true) { didSet { store("panel.layers", showsLayers) } }

@@ -2,13 +2,12 @@ import Foundation
 
 /// Sheets that come with the app and can be added to any project.
 nonisolated enum BuiltInSheet: String, CaseIterable, Identifiable, Sendable {
-    case tiles, colors, stone, sand, marble, rock
+    case colors, stone, sand, marble, rock
 
     var id: Self { self }
 
     var title: LocalizedStringResource {
         switch self {
-        case .tiles: "Tiles"
         case .colors: "Colors"
         case .stone: "Stone"
         case .sand: "Sand"
@@ -20,11 +19,6 @@ nonisolated enum BuiltInSheet: String, CaseIterable, Identifiable, Sendable {
     /// The last four have the same layout, so swapping them shows the same tiles in another material.
     func open() -> Sheet? {
         switch self {
-        case .tiles:
-            var sheet = Sheet.tileSet
-            sheet.id = UUID()
-            sheet.updateBitmaps { $0.id = UUID() }
-            return sheet
         case .colors:
             return .starter(palette: Palette.standard)
         default:
@@ -35,6 +29,16 @@ nonisolated enum BuiltInSheet: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
+nonisolated extension Project {
+    /// An empty model with a sheet of tiles and its colors. One tile is one unit long.
+    static func starter(_ sheet: Sheet) -> Project {
+        let colors = sheet.composite.dominantColors(limit: 64)
+        var project = Project(layers: [ModelLayer(name: String(localized: "Layer 1"))], sheets: [sheet], palette: colors.isEmpty ? Palette.standard : colors)
+        project.pixelsPerUnit = sheet.tileSize
+        return project
+    }
+}
+
 extension Editor {
     /// Gives a palette to build with. It takes the place of colors that nothing uses yet, or becomes a sheet of its own.
     func use(_ palette: BuiltInPalette) {
@@ -42,7 +46,7 @@ extension Editor {
         if let known = project.sheet(like: sheet) { return showSheet(known.id) }
         let used = project.usedSheets, plain = Set(BuiltInPalette.all.map { Sheet.starter(palette: $0.colors).composite.pixels })
         // Colors that somebody has chosen for painting stay.
-        let isUntouched = BuiltInPalette.all.contains { $0.colors == project.palette } || project.palette == Palette.tileSet
+        let isUntouched = BuiltInPalette.all.contains { $0.colors == project.palette }
         let old = activeSheet.flatMap { used.contains($0.id) || !plain.contains($0.composite.pixels) ? nil : project.sheetIndex($0.id) }
         change { project in
             if isUntouched { project.palette = palette.colors }

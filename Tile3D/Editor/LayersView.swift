@@ -30,6 +30,7 @@ struct LayersView: View {
                         LinearGradient(colors: [.black, .black.opacity(list.isAtEnd ? 1 : 0)], startPoint: .top, endPoint: .bottom).frame(height: 20)
                     }
                 }
+            ReferenceRows(references: editor.references, rowsAbove: rows.count)
         }
         .frame(minWidth: 220, idealWidth: Metrics.panelWidth, minHeight: 140, idealHeight: 400)
         .onChange(of: rows.count, initial: true) { count = rows.count }
@@ -271,7 +272,10 @@ struct OutlineCell: View {
             name()
             options()
             if let toggle {
-                button(isVisible ? "Hide" : "Show", isVisible ? "eye" : "eye.slash", size: .callout, width: 36, action: toggle)
+                button(isVisible ? "Hide" : "Show", isVisible ? "eye" : "eye.slash", size: .callout, width: 36) {
+                    if !isVisible { editor.isolation.show(row.item) }
+                    toggle()
+                }
                     .foregroundStyle(isVisible ? .secondary : .tertiary)
             } else {
                 Color.clear.frame(width: 36, height: 1)

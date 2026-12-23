@@ -6,8 +6,8 @@ import simd
 /// It is saved next to the project, so that work goes on where it stopped. It is no part of the model, and undo knows
 /// nothing about it.
 struct ToolMemory: Codable, Equatable {
+    /// Which tool was in hand is not part of it, because every project opens with the one for selecting.
     struct Modeling: Codable, Equatable {
-        var tool: ModelTool
         /// Newest first. Each one stands for its group in the palette.
         var latest: [ModelTool]
         var shape: ModelTool
@@ -68,6 +68,8 @@ struct ToolMemory: Codable, Equatable {
     var layer: UUID?
     /// The place that is sharp in pictures, when somebody has chosen one.
     var focus: SIMD3<Float>?
+    /// Pictures to build from are out of sight. Nil in most projects, and in all that were saved before there were any.
+    var hidesReferences: Bool?
 }
 
 extension Editor {
@@ -75,18 +77,21 @@ extension Editor {
         get {
             ToolMemory(
                 modeling: modeling.memory, pixels: pixels.memory, rigging: rigging.memory, poseTool: animation.tool, mirror: mirror.memory,
-                sheet: activeSheet?.id, layer: activeLayer?.id, focus: export.focus)
+                sheet: activeSheet?.id, layer: activeLayer?.id, focus: export.focus, hidesReferences: references.isHidden ? true : nil)
         }
         set {
             // Whatever is gone by now is left out.
             if project.sheetIndex(newValue.sheet) != nil { activeSheetID = newValue.sheet }
             if project.layerIndex(newValue.layer) != nil { activeLayerID = newValue.layer }
+            // Collisions may have been hidden meanwhile, in another project.
+            if !CanvasSettings.shared.showsCollisions { leaveCollision() }
             modeling.memory = newValue.modeling
             pixels.memory = newValue.pixels
             rigging.memory = newValue.rigging
             if animation.tools.contains(newValue.poseTool) { animation.tool = newValue.poseTool }
             mirror.memory = newValue.mirror
             export.focus = newValue.focus
+            references.isHidden = newValue.hidesReferences ?? false
         }
     }
 }
@@ -95,13 +100,13 @@ extension ModelingController {
     fileprivate var memory: ToolMemory.Modeling {
         get {
             ToolMemory.Modeling(
-                tool: tool, latest: latestTools, shape: shape, solids: solidOptions, direction: drawingPlane.direction == .surface ? .automatic : drawingPlane.direction,
+                latest: latestTools, shape: shape, solids: solidOptions, direction: drawingPlane.direction == .surface ? .automatic : drawingPlane.direction,
                 brush: brush, recentTiles: recentTiles, elementKind: elementKind, selectsThrough: selectsThrough, shadeStrength: shadeStrength, shadeColor: shadeColor, stamp: stamp)
         }
         set {
             // The last shape is the one that the palette offers.
             tool = newValue.shape
-            tool = newValue.tool
+            tool = .select
             (latestTools, solidOptions) = (newValue.latest, newValue.solids)
             if newValue.direction != .automatic { choose(newValue.direction) }
             if let sheet = editor.activeSheet, newValue.brush.area.maxX <= sheet.columns, newValue.brush.area.maxY <= sheet.rows { brush = newValue.brush }

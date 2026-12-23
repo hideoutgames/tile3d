@@ -218,7 +218,8 @@ final class ModelMirror {
     }
 
     private func shape() -> Shape {
-        let object = editor.project.activeObject, layers = object.layers.filter { $0.isVisible && !$0.mesh.isEmpty }
+        // It stands where the whole object needs it, and is as large as what can be seen.
+        let object = editor.project.activeObject, layers = editor.visibleProject.activeObject.layers.filter { $0.isVisible && !$0.mesh.isEmpty }
         let key = layers.map(\.mesh.revision), mirror = mirror(of: object), tile = halfTile * 2
         if let knownShape, knownShape.key == key, knownShape.mirror == mirror { return knownShape }
         var low = mirror.place - tile * 2, high = mirror.place + tile * 2

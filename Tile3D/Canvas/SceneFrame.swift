@@ -97,6 +97,8 @@ struct SceneFrame {
     var depth: PictureDepth?
     /// The air of a finished picture, which comes from its depth.
     var fog: SceneFog?
+    /// Pictures to build from, with the farthest one first.
+    var references: [StandingPicture] = []
     var colors: CanvasColors
 }
 

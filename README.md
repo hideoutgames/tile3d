@@ -1,4 +1,4 @@
-![An island, a cottage and a tower, floating between clouds](docs/Banner.png)
+![A castle out of stone tiles, by day and with lit windows at night](docs/Castle.png)
 
 # Tile3D
 
@@ -18,6 +18,10 @@ In Model and Pixel, a mirror repeats everything on the other side: left and righ
 
 When points move, their tiles either stretch the texture or show more or less of it, like a window that is made larger. The button Texture switches between Stretch and Clip.
 
+Isolate hides everything but the selection, which makes it easy to work on places that something else covers. Show All at the top of the canvas, or Escape on a keyboard, brings everything back. It is only a way of looking, so nothing of it is saved or exported, and Pixel keeps it for painting on the model.
+
+Merge Overlapping makes one part out of several that touch. It joins points that lie on top of each other and removes tiles that are there twice or hidden between two parts. How far apart the points may be can be changed right after it.
+
 Tiles can move. Water flows, fire flickers and grass sways: the Motion button shows the chosen tile in every ready made motion, and one tap lets all of these tiles in the model do the same. Tiles that lie side by side on a sheet can play in turn, and Pixel mode has a strip for drawing the pictures by hand. Videos, GIFs, sprites and GLB files keep the motion.
 
 ## Light
@@ -34,21 +38,31 @@ Blur makes a scene look like a tiny model on a table. The model is sharp where p
 
 ## Starting
 
-![The templates Cottage, Tower, Island, Room and Hero](docs/Templates.png)
-
-A new project starts empty with a palette of plain colors, with one of these templates, with a template of your own, or with a picture of tiles from Photos or Files. The size of the tiles and the gaps between them are recognized.
+A new project starts empty, with a palette of plain colors, with stone tiles by Kenney, or with your own picture of tiles from Photos or Files. The size of the tiles and the gaps between them are recognized. The app brings no models of its own, and every project can become a template to start from.
 
 The list of the scene shows folders, objects, the layers of each object, and the parts of a layer that stand on their own. Folders keep objects or layers together, and Focus lets the camera circle anything in the list. On the canvas, every tap on the same thing goes one level deeper: the object, the layer, the part.
 
-The scenes consist of separate objects, so they can be taken apart. Copied objects can be pasted into other projects.
+Copied objects can be pasted into other projects.
 
 Linked copies always look the same: change one tree, and all of them change. The object brush paints with whole objects, from the scene or the library, and turns and scales every copy a little, which makes a forest out of one tree.
 
 A collision is a layer of an object that games bump into and that no picture ever shows. The app makes one that follows the model with a few simple shapes, or you begin with an empty one. Every shape in it can be moved, cut and pulled like anything else, new ones come from the same tools, and each layer has an outline in its own color. Exported models bring them along, named the way Godot and Unreal Engine expect it.
 
-The library keeps objects that you save, for use in all of your projects. Tap one to place it, or pull it out to where it belongs.
+## Library
+
+The library keeps objects for use in all of your projects. It has a tab in the main menu, and a panel in Model mode.
+
+* Save objects from your projects, or import 3D files from other apps. Several files and whole folders can be imported at once. They can also be dropped onto the library, dropped right into a scene, or opened with Tile3D from Files and other apps.
+* In the panel, tap an object to place it, pull it out to where it belongs, or paint with it.
+* In the main menu, tap an object to look at it from all sides and to change it. Its menu starts a project with a copy of it.
 
 Models from other apps become objects like any other: GLB, glTF, FBX, OBJ, USDZ, STL, PLY and VOX files, alone or as a folder with everything that belongs to them. They stand upright in a sensible size and bring their textures, colors, lights, bones, motions and collisions along. Triangles that were a quad once are one again, textures that repeat are cut into tiles, and groups become folders, so all of it can be edited and painted as if it had been made here. A scene that was exported from here comes back with all of its objects. Only USDZ files leave their bones and motions behind.
+
+## Pictures to build from
+
+Sketches, photos and sprites can stay in sight while you build, in every mode. They come from Photos, Files, the camera or the clipboard, or are dropped on the canvas. One finger moves a picture, two make it larger or smaller, and a tap shows what else can be done with it.
+
+For tracing, a picture stands in the scene behind the model, seen exactly from the front, the side or above. In Pixel mode, a finger that rests on a picture takes a color from it.
 
 ## Touch
 
@@ -69,6 +83,8 @@ With Draw with Finger turned on, one finger draws, and two fingers turn and zoom
 
 Projects are `.tile3d` packages that save automatically, together with every step that led to them. Undo still works after a project was closed. They are kept in the Tile3D folder in the Files app, together with templates and library objects. Projects from other places, such as iCloud Drive, stay where they are.
 
+Pictures to build from are saved with the project, but they never show in anything that you export.
+
 ## Building
 
 Open `Tile3D.xcodeproj` in Xcode 27 or later and run it on an iPad or simulator with iPadOS 27. [docs/Architecture.md](docs/Architecture.md) explains how the code is organized.
@@ -78,8 +94,6 @@ Open `Tile3D.xcodeproj` in Xcode 27 or later and run it on an iPad or simulator 
 The code is here to be read. All rights are reserved, see [LICENSE](LICENSE). Whatever you make with the app is yours.
 
 ## Credits
-
-The tile set and the templates were made for Tile3D.
 
 The palettes PICO-8 by Lexaloffle, Sweetie 16 by GrafxKid, Endesga 32 and Endesga 64 by ENDESGA, DawnBringer 32 by DawnBringer, Resurrect 64 by Kerrie Lake, AAP-64 by Adigun A. Polack and Apollo by AdamCYounis are shared by their authors on [Lospec](https://lospec.com/palette-list).
 

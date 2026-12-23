@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 import simd
 
 // MARK: Saving
@@ -20,12 +19,14 @@ extension Editor {
 
     private func save(_ piece: Project?, name: String) {
         guard let piece else { return }
-        do {
+        Task {
             // Numbers only make sense in the scene.
-            try Shelf.objects.save(piece, name: name.replacing(/\s\d+$/, with: ""))
-            notice = Notice(text: "Saved", symbol: "checkmark")
-        } catch {
-            problem = Problem(title: "The object can’t be saved.", error)
+            do {
+                try await LibraryImport.shared.save(piece, name: name.replacing(/\s\d+$/, with: ""))
+                notice = Notice(text: "Saved", symbol: "checkmark")
+            } catch {
+                problem = Problem(title: "The object can’t be saved.", error)
+            }
         }
     }
 }
@@ -73,7 +74,7 @@ extension Editor {
     /// Places a model where people look, or as close to it as there is room.
     func place(_ model: Project, name: String) {
         guard let piece = PlacedObject(model, pixelsPerUnit: project.pixelsPerUnit) else { return }
-        place(model, name: name, by: project.freeOffset(for: piece, near: camera, cell: cell))
+        place(model, name: name, by: visibleProject.freeOffset(for: piece, near: camera, cell: cell))
     }
 
     /// Places a model on whatever the ray meets first: on top of something, in front of a wall, or on the ground.
@@ -82,9 +83,47 @@ extension Editor {
         place(model, name: name, by: offset(of: piece, along: ray))
     }
 
+    /// Places 3D files right in the scene, in one step. The first one goes to where the ray leads, and the others next to it. Whole kits
+    /// go into the library, where people can take what they need.
+    func place(_ files: [URL], in folder: TemporaryFolder, along ray: Ray) {
+        Task {
+            let patience = Task {
+                try await Task.sleep(for: .milliseconds(400))
+                notice = Notice(text: "Importing", symbol: "square.and.arrow.down")
+            }
+            let models = await LibraryImport.shared.models(in: files, limit: 12)
+            patience.cancel()
+            guard let models else {
+                CanvasSettings.shared.showsLibrary = true
+                return LibraryImport.shared.add(files, in: folder)
+            }
+            withExtendedLifetime(folder) {}
+            guard !models.isEmpty else { return }
+            // Nothing gets mixed up with what somebody is drawing right now.
+            while canvasFingers > 0 { try? await Task.sleep(for: .milliseconds(100)) }
+            beginChange()
+            var view = camera, placed: Set<UUID> = []
+            for (index, model) in models.enumerated() {
+                guard let piece = PlacedObject(model.project, pixelsPerUnit: project.pixelsPerUnit) else { continue }
+                let offset = index == 0 ? offset(of: piece, along: ray) : project.freeOffset(for: piece, near: view, cell: cell)
+                if index == 0 { view.target = (piece.low + piece.high) / 2 + offset }
+                placed.formUnion(place(model.project, name: model.name, by: offset))
+            }
+            endChange()
+            modeling.select(objects: placed)
+            tellAbout(models.lazy.compactMap(\.note).first)
+        }
+    }
+
+    /// Tells what is missing from a model that came in.
+    func tellAbout(_ note: String?) {
+        if let note { notice = Notice(text: "\(note)", symbol: "photo.badge.exclamationmark", seconds: LibraryImport.noteTime) }
+    }
+
     /// Adds a model to the scene as an object of its own and continues with it.
-    private func place(_ model: Project, name: String, by offset: SIMD3<Float>) {
-        let move = simd_float4x4(translation: offset)
+    @discardableResult
+    private func place(_ model: Project, name: String, by offset: SIMD3<Float>) -> Set<UUID> {
+        let move = simd_float4x4(translation: offset), isFirst = project.isSceneEmpty
         var placed: Set<UUID> = []
         change { project in
             // The empty object that a new project starts with makes room, and leaves its name to others.
@@ -105,7 +144,9 @@ extension Editor {
         mode = .model
         activeLayerID = project.topLayer?.id
         modeling.select(objects: placed)
-        if let bounds = project.bounds, !isInView(bounds) { focus() }
+        // Models of other apps come in all sizes. The first one is seen as a whole, and later ones leave the view alone where they can.
+        if let bounds = project.bounds, !isInView(bounds, whole: isFirst) { focus() }
+        return placed
     }
 
     /// The size of the cells that things from the library stand on, or 0 for anywhere.
@@ -113,14 +154,17 @@ extension Editor {
 
     /// How far a model has to move to stand where a ray leads.
     fileprivate func offset(of piece: PlacedObject, along ray: Ray) -> SIMD3<Float> {
-        let spot = project.landing(of: piece, along: ray, within: camera.distance * 2.5) ?? SIMD3(camera.target.x, 0, camera.target.z)
+        let spot = visibleProject.landing(of: piece, along: ray, within: camera.distance * 2.5) ?? SIMD3(camera.target.x, 0, camera.target.z)
         return piece.offset(to: spot, cell: cell, pixel: 1 / Float(project.pixelsPerUnit))
     }
 
-    private func isInView(_ bounds: (min: SIMD3<Float>, max: SIMD3<Float>)) -> Bool {
-        let size = CGSize(width: 1000, height: 1000), middle = (bounds.min + bounds.max) / 2
-        guard let place = camera.project(middle, in: size) else { return false }
-        return CGRect(origin: .zero, size: size).insetBy(dx: 120, dy: 120).contains(place)
+    /// Whether people see the middle of something, or all of it.
+    private func isInView(_ bounds: (min: SIMD3<Float>, max: SIMD3<Float>), whole: Bool) -> Bool {
+        let size = CGSize(width: 1000, height: 1000), edge: CGFloat = whole ? 0 : 120
+        let corners = (0..<8).map { SIMD3($0 & 1 == 0 ? bounds.min.x : bounds.max.x, $0 & 2 == 0 ? bounds.min.y : bounds.max.y, $0 & 4 == 0 ? bounds.min.z : bounds.max.z) }
+        return (whole ? corners : [(bounds.min + bounds.max) / 2]).allSatisfy { point in
+            camera.project(point, in: size).map(CGRect(origin: .zero, size: size).insetBy(dx: edge, dy: edge).contains) ?? false
+        }
     }
 }
 
@@ -326,25 +370,13 @@ extension Editor {
     }
 }
 
-/// A model that is dragged over from Files.
-private nonisolated struct DroppedModel: Transferable, Sendable {
-    var name: String
-    var project: Project
-
-    static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(importedContentType: .tile3DProject) { received in
-            DroppedModel(name: received.file.deletingPathExtension().lastPathComponent, project: try ProjectPackage.read(FileWrapper(url: received.file)))
-        }
-    }
-}
-
 extension View {
-    /// Lets objects from the library and models from Files be dropped into the scene below.
+    /// Lets objects from the library and 3D files from other apps be dropped into the scene below.
     func placesDroppedObjects(_ editor: Editor) -> some View {
         onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { editor.canvasFrame = $0 }
-            .dropDestination(for: DroppedModel.self) { models, session in
-                let ray = editor.camera.ray(through: session.location, in: editor.canvasFrame.size)
-                for model in models { editor.place(model.project, name: model.name, along: ray) }
-            }
+            .onDrop(of: ModelDrop.types, delegate: ModelDrop { point in
+                let ray = editor.camera.ray(through: point, in: editor.canvasFrame.size)
+                return { files, folder in editor.place(files, in: folder, along: ray) }
+            })
     }
 }
