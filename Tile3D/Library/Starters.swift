@@ -25,6 +25,16 @@ enum Starter: CaseIterable {
         case .image: "From Image"
         }
     }
+
+    /// What a tap begins with. Nil when people have to choose something first.
+    var project: Project? {
+        switch self {
+        case .empty: .starter().withFirstCube()
+        // This tile is a single block with a border, so that the cube looks built.
+        case .stone: BuiltInSheet.stone.open().map { .starter($0).withFirstCube(of: PixelPoint(x: 0, y: 2)) }
+        case .image: nil
+        }
+    }
 }
 
 /// Begins a project with a tap, or asks where the picture is first.
@@ -35,16 +45,14 @@ struct StarterButton<Label: View>: View {
     @ViewBuilder let label: Label
 
     var body: some View {
-        switch starter {
-        case .empty: button { .starter() }
-        case .stone: button { BuiltInSheet.stone.open().map(Project.starter) ?? .starter() }
-        case .image: ImageMenu(use: use) { label }.buttonStyle(CardButtonStyle())
+        Group {
+            if starter == .image {
+                ImageMenu(use: use) { label }
+            } else {
+                Button { if let project = starter.project { start(NewProject(project: project, name: String(localized: "Untitled"))) } } label: { label }
+            }
         }
-    }
-
-    private func button(_ project: @escaping () -> Project) -> some View {
-        Button { start(NewProject(project: project(), name: String(localized: "Untitled"))) } label: { label }
-            .buttonStyle(CardButtonStyle())
+        .buttonStyle(CardButtonStyle())
     }
 }
 

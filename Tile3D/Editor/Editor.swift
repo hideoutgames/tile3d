@@ -79,7 +79,7 @@ final class Editor {
     init(document: ProjectDocument) {
         self.document = document
         activeLayerID = document.project.topLayer?.id
-        activeSheetID = document.project.mostUsedSheet
+        activeSheetID = document.project.mostUsedSheet()
         mirror = ModelMirror(editor: self)
         isolation = Isolation(editor: self)
         modeling = ModelingController(editor: self)
@@ -322,7 +322,9 @@ final class Editor {
     }
 
     func frameModel() {
-        camera.frame(project.sceneBounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2)))
+        let bounds = project.sceneBounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2))
+        // A new project is there to be built in, so the cube that it begins with has a lot of room around it.
+        camera.frame(bounds, space: project.firstCubeTile == nil ? 1.25 : 2.2)
     }
 
     /// Fits the camera to the selection, or to the whole model.

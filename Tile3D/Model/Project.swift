@@ -108,10 +108,10 @@ nonisolated struct Project: Sendable {
 
     func layerIDs(ofObjects ids: Set<UUID>) -> Set<UUID> { Set(objects.filter { ids.contains($0.id) }.flatMap { $0.layers.map(\.id) }) }
 
-    /// The sheet that most of the model shows, or the first one.
-    var mostUsedSheet: UUID? {
+    /// The sheet that most of the model shows, or most of some layers, or the first one.
+    func mostUsedSheet(ofLayers ids: Set<UUID>? = nil) -> UUID? {
         var counts: [UUID: Int] = [:]
-        for layer in allLayers where !layer.isCollision {
+        for layer in allLayers where !layer.isCollision && ids?.contains(layer.id) != false {
             for face in layer.mesh.faces { counts[face.sheet, default: 0] += 1 }
         }
         return sheets.max { counts[$0.id, default: 0] < counts[$1.id, default: 0] }.flatMap { counts[$0.id] == nil ? nil : $0.id } ?? sheets.first?.id

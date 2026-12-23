@@ -103,7 +103,7 @@ extension Editor {
             while canvasFingers > 0 { try? await Task.sleep(for: .milliseconds(100)) }
             beginChange()
             var view = camera, placed: Set<UUID> = []
-            let isFirst = project.isSceneEmpty
+            let isFirst = project.isSceneEmpty || project.firstCubeTile != nil
             for (index, model) in models.enumerated() {
                 guard let piece = PlacedObject(model.project, pixelsPerUnit: project.pixelsPerUnit) else { continue }
                 let offset = if let ray, index == 0 { offset(of: piece, along: ray) } else { project.freeOffset(for: piece, near: view, cell: cell) }
@@ -115,7 +115,7 @@ extension Editor {
             // Whoever starts with a model from elsewhere wants to see it up close, and its texture instead of the sheet of an empty project.
             if isFirst, !placed.isEmpty {
                 focus()
-                showSheet(project.mostUsedSheet)
+                showSheet(project.mostUsedSheet(ofLayers: project.layerIDs(ofObjects: placed)))
             }
             tellAbout(models.lazy.compactMap(\.note).first)
         }

@@ -22,8 +22,8 @@ nonisolated struct SheetPicture: Hashable, Sendable {
         return SheetPicture(name: name, image: image, grid: TileGrid(recognizing: image))
     }
 
-    /// An empty model that uses the picture as its sheet.
-    func project() -> Project { .starter(Sheet(name: name.isEmpty ? String(localized: "Tiles") : name, image: grid.pack(image), tileSize: grid.tileSize)) }
+    /// A new project that uses the picture as its sheet.
+    func project() -> Project { .starter(Sheet(name: name.isEmpty ? String(localized: "Tiles") : name, image: grid.pack(image), tileSize: grid.tileSize)).withFirstCube() }
 }
 
 /// Shows how a picture will be cut into tiles, before a model is made with it.

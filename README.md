@@ -40,7 +40,7 @@ Blur makes a scene look like a tiny model on a table. The model is sharp where p
 
 ## Starting
 
-A new project starts empty, with a palette of plain colors, with stone tiles by Kenney, or with your own picture of tiles from Photos or Files. The size of the tiles and the gaps between them are recognized. The app brings no models of its own, and every project can become a template to start from.
+A new project starts with a cube in the middle. It comes with a palette of plain colors, with stone tiles by Kenney, or with your own picture of tiles from Photos or Files. The size of the tiles and the gaps between them are recognized. The app brings no models of its own, and every project can become a template to start from.
 
 The list of the scene shows folders, objects, the layers of each object, and the parts of a layer that stand on their own. Folders keep objects or layers together, and Focus lets the camera circle anything in the list. On the canvas, every tap on the same thing goes one level deeper: the object, the layer, the part.
 
