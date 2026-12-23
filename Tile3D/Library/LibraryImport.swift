@@ -43,7 +43,8 @@ final class LibraryImport {
     @ObservationIgnored private var waiting: [ModelSource] = []
     @ObservationIgnored private var working: [(source: ModelSource, task: Task<PackedProject, any Error>)] = []
     @ObservationIgnored private var finished: [PackedProject] = []
-    /// When the next object counts as changed. Everything lines up behind the first one, so no card moves again once it is there.
+    /// When the next object counts as changed. Each one is a little older than the one before, so they line up behind the first one, and
+    /// no card moves again once it is there.
     @ObservationIgnored private var date = Date.now
     @ObservationIgnored private var failures: [Failure] = []
 
@@ -95,10 +96,11 @@ final class LibraryImport {
             }
             while working.count < Self.width, !waiting.isEmpty {
                 let source = waiting.removeFirst()
-                working.append((source, Task { [read] in
+                working.append((source, Task { [read, date] in
                     let model = try await Self.model(from: source, read: read)
-                    return try await PackedProject(model.project, name: model.name)
+                    return try await PackedProject(model.project, name: model.name, date: date)
                 }))
+                date.addTimeInterval(-0.00001)
             }
             if let (source, task) = working.first {
                 let result = await task.result
@@ -145,9 +147,8 @@ final class LibraryImport {
     private func deliver() {
         guard !finished.isEmpty else { return }
         do {
-            let items = try library.add(finished, at: date)
+            let items = try library.add(finished)
             arrival = arrival ?? items.first?.id
-            date = date.addingTimeInterval(-ProjectStore.dateStep * Double(items.count))
         } catch {
             failures += finished.filter { FileManager.default.fileExists(atPath: $0.file.path(percentEncoded: false)) }.map { Failure(file: $0.name, reason: error.localizedDescription) }
         }

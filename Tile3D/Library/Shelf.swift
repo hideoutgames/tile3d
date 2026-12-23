@@ -27,14 +27,16 @@ nonisolated struct PackedProject: Sendable {
 
     init(name: String, file: URL) { (self.name, self.file) = (name, file) }
 
-    @MainActor init(_ project: Project, name: String) async throws {
+    /// The project counts as changed at that time, which decides about its place in the list.
+    @MainActor init(_ project: Project, name: String, date: Date = .now) async throws {
         self.name = name
-        file = try await Self.write(project, preview: project.isSceneEmpty ? nil : Renderer.picture(of: project))
+        file = try await Self.write(project, preview: project.isSceneEmpty ? nil : Renderer.picture(of: project), date: date)
     }
 
-    @concurrent private static func write(_ project: Project, preview: PixelImage?) async throws -> URL {
+    @concurrent private static func write(_ project: Project, preview: PixelImage?, date: Date) async throws -> URL {
         let url = URL.temporaryDirectory.appending(path: "\(UUID().uuidString).tile3d", directoryHint: .isDirectory)
         try ProjectPackage.write(project, preview: preview).write(to: url, originalContentsURL: nil)
+        ProjectStore.setModificationDate(date, of: url)
         return url
     }
 }
@@ -46,9 +48,9 @@ extension ProjectStore {
         try add([await PackedProject(project, name: name)])[0]
     }
 
-    /// Moves finished projects to their places, and lists them in their order as if they had changed at that time.
+    /// Moves finished projects to their places.
     @discardableResult
-    func add(_ projects: [PackedProject], at date: Date = .now) throws -> [ProjectItem] {
+    func add(_ projects: [PackedProject]) throws -> [ProjectItem] {
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         var places: [URL] = [], problem: (any Error)?
         for project in projects {
@@ -58,7 +60,7 @@ extension ProjectStore {
                 places.append(place)
             } catch { problem = error }
         }
-        let items = insert(places, at: date)
+        let items = insert(places)
         if let problem { throw problem }
         return items
     }

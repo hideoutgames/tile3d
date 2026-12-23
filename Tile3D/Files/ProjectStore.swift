@@ -83,6 +83,12 @@ final class ProjectStore {
             .compactMap { try? $0.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate }.max()
     }
 
+    nonisolated static func setModificationDate(_ date: Date, of url: URL) {
+        for file in [url, url.appending(path: ProjectPackage.projectFile)] {
+            try? FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: file.path(percentEncoded: false))
+        }
+    }
+
     private nonisolated static func sorted(_ items: [ProjectItem]) -> [ProjectItem] { items.sorted { $0.modified > $1.modified } }
 
     // MARK: Changes
@@ -91,7 +97,7 @@ final class ProjectStore {
     func create(_ project: Project, name: String, preview: PixelImage? = nil) throws -> ProjectItem {
         let url = freeURL(for: name)
         try ProjectPackage.write(project, preview: preview).write(to: url, options: .atomic, originalContentsURL: nil)
-        let item = insert([url])[0]
+        let item = insert(url)
         if let preview { show(UIImage(cgImage: preview.cgImage), for: item) }
         return item
     }
@@ -133,7 +139,9 @@ final class ProjectStore {
         defer { withExtendedLifetime(access) {} }
         let url = freeURL(for: item.name)
         try FileManager.default.copyItem(at: item.url, to: url)
-        return insert([url])[0]
+        // It would be as old as its original otherwise, and go back to it.
+        Self.setModificationDate(.now, of: url)
+        return insert(url)
     }
 
     /// Deletes projects of the app. Those from elsewhere only leave the list.
@@ -171,22 +179,14 @@ final class ProjectStore {
         return item
     }
 
-    /// How far apart the dates of projects are that come in together, for the order in the list.
-    static let dateStep = 0.00001
-
-    /// Takes projects in that are in the folder already. They count as changed at that time, the first one last, so it is the first one
-    /// in the list. Copies would be as old as their originals otherwise, and go back to them.
-    func insert(_ urls: [URL], at date: Date = .now) -> [ProjectItem] {
-        let new = urls.enumerated().map { index, url in
-            let date = date.addingTimeInterval(-Self.dateStep * Double(index))
-            for file in [url, url.appending(path: ProjectPackage.projectFile)] {
-                try? FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: file.path(percentEncoded: false))
-            }
-            return ProjectItem(url: url, modified: Self.modificationDate(of: url) ?? date)
-        }
+    /// Takes projects in that are in the folder already.
+    func insert(_ urls: [URL]) -> [ProjectItem] {
+        let new = urls.map { ProjectItem(url: $0, modified: Self.modificationDate(of: $0) ?? .now) }
         items = Self.sorted(new + items)
         return new
     }
+
+    private func insert(_ url: URL) -> ProjectItem { insert([url])[0] }
 
     // MARK: Names
 
