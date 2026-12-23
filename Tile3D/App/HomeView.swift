@@ -11,7 +11,6 @@ struct HomeView: View {
     var importer = LibraryImport.shared
 
     @State private var tab = HomeTab.last
-    @State private var sky = SharedSky()
     @AppStorage("home.order") private var projectOrder = ProjectOrder.date
     @AppStorage("library.order") private var libraryOrder = ProjectOrder.date
     /// What the template chooser starts with, while it is open.
@@ -36,7 +35,7 @@ struct HomeView: View {
         .showsLibraryReports()
         .onChange(of: tab) { HomeTab.last = tab }
         // Both tabs open with their pictures in place.
-        .task {
+        .task(priority: .low) {
             for item in library.items(in: libraryOrder).prefix(40) { _ = library.picture(of: item) }
             for item in store.items(in: projectOrder).prefix(12) { _ = store.picture(of: item) }
         }
@@ -45,7 +44,7 @@ struct HomeView: View {
     // MARK: Projects
 
     private var projectsTab: some View {
-        HomePage(.projects, store, sky: sky, namespace: namespace, failure: $failure, open: open, reuse: saveTemplate) {
+        HomePage(.projects, store, namespace: namespace, failure: $failure, open: open, reuse: saveTemplate) {
             Button("Open", systemImage: "folder") { isOpeningFile = true }.keyboardShortcut("o")
         } action: {
             HomeButton(title: "New Project", symbol: "plus") { choice = Choice() }.keyboardShortcut("n")
@@ -61,8 +60,8 @@ struct HomeView: View {
                 }
             }
             .animation(.snappy(duration: 0.3), value: notice == nil)
-        } starters: { size, margin in
-            StarterRow(size: size, margin: margin, start: start)
+        } starters: { size, spacing in
+            StarterRow(size: size, spacing: spacing, start: start) { choice = Choice(picture: $0) }
         }
         .dropsModels(isTargeted: $isTargeted) { files, folder in
             // Projects stay here, and everything else goes to where it can be used.
@@ -95,7 +94,7 @@ struct HomeView: View {
     // MARK: Library
 
     private var libraryTab: some View {
-        HomePage(.library, library, sky: sky, namespace: namespace, failure: $failure, importer: importer, open: open, reuse: start) {
+        HomePage(.library, library, namespace: namespace, failure: $failure, importer: importer, open: open, reuse: start) {
         } action: {
             HomeButton(title: "Import", symbol: "square.and.arrow.down") { isImporting = true }.keyboardShortcut("i")
         } note: {
@@ -216,41 +215,25 @@ private struct HomeButton: View {
     }
 }
 
-/// Models that open a copy of themselves with one tap, after an empty one.
+/// Everything that a project can begin with, one tap away.
 private struct StarterRow: View {
     let size: CGFloat
-    let margin: CGFloat
+    let spacing: CGFloat
     let start: (NewProject) -> Void
+    let use: (SheetPicture) -> Void
 
     var body: some View {
-        ScrollView(.horizontal) {
-            LazyHStack(alignment: .top, spacing: size * 0.13) {
-                card("Empty") { EmptyFloor().padding(size * 0.1) } start: {
-                    start(NewProject(project: .starter(), name: String(localized: "Untitled")))
-                }
-                ForEach(StarterScene.allCases) { scene in
-                    card(scene.title) { ModelPictureView(key: scene.pictureKey) { scene.open() } } start: {
-                        guard let project = scene.open() else { return }
-                        start(NewProject(project: project, name: String(localized: scene.title), picture: ModelPicture.known(scene.pictureKey)))
+        HStack(alignment: .top, spacing: spacing) {
+            ForEach(Starter.allCases, id: \.self) { starter in
+                StarterButton(starter: starter, start: start, use: use) {
+                    VStack(spacing: 10) {
+                        SkyCard(radius: size * 0.16) { StarterPicture(starter: starter).padding(size * 0.14) }.frame(width: size, height: size)
+                        Text(starter.title).font(.subheadline.weight(.medium)).lineLimit(1).foregroundStyle(.primary)
                     }
+                    .contentShape(.rect(cornerRadius: size * 0.16))
                 }
             }
-            .padding(.horizontal, margin)
         }
-        .scrollIndicators(.hidden)
-        .scrollClipDisabled()
-    }
-
-    private func card(_ title: LocalizedStringResource, @ViewBuilder picture: () -> some View, start: @escaping () -> Void) -> some View {
-        Button(action: start) {
-            VStack(spacing: 8) {
-                SkyCard(radius: size * 0.16) { picture() }.frame(width: size, height: size)
-                Text(title).font(.subheadline.weight(.medium)).lineLimit(1)
-            }
-            .contentShape(.rect(cornerRadius: size * 0.16))
-        }
-        .buttonStyle(CardButtonStyle())
-        .accessibilityLabel(Text(title))
     }
 }
 

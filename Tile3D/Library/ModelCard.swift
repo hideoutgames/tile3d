@@ -37,31 +37,6 @@ struct Backdrop: View {
     }
 }
 
-/// A picture of a model that appears as soon as it is drawn.
-struct ModelPictureView: View {
-    let key: String
-    let project: () -> Project?
-    @State private var image: UIImage?
-
-    var body: some View {
-        ZStack {
-            if let image {
-                Image(uiImage: image)
-                    .resizable()
-                    .aspectRatio(contentMode: .fit)
-                    .padding(2)
-                    .transition(.opacity)
-            }
-        }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .task(id: key) {
-            let next = await ModelPicture.image(key, project: project)
-            withAnimation(.easeOut(duration: 0.2)) { image = next }
-        }
-        .accessibilityHidden(true)
-    }
-}
-
 /// Lets a card sink in a little under the finger.
 struct CardButtonStyle: ButtonStyle {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

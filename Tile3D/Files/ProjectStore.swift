@@ -3,13 +3,19 @@ import UIKit
 
 /// A project that can be opened.
 nonisolated struct ProjectItem: Identifiable, Hashable, Sendable {
-    var url: URL
-    var modified: Date
+    let url: URL
+    let modified: Date
     /// Lives outside the folder of the app, for example in iCloud Drive.
-    var isElsewhere = false
+    let isElsewhere: Bool
+    /// Lists of hundreds ask for these again and again, and working them out takes a while.
+    let id: String
+    let name: String
 
-    var id: String { url.standardizedFileURL.path(percentEncoded: false) }
-    var name: String { url.deletingPathExtension().lastPathComponent }
+    init(url: URL, modified: Date, isElsewhere: Bool = false) {
+        (self.url, self.modified, self.isElsewhere) = (url, modified, isElsewhere)
+        id = url.standardizedFileURL.path(percentEncoded: false)
+        name = url.deletingPathExtension().lastPathComponent
+    }
 }
 
 /// One of several versions of a file. The system only has them for files in iCloud.

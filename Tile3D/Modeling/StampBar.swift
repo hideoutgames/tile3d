@@ -164,8 +164,8 @@ private struct StampPicture: View {
         .task(id: key) {
             guard case .object(let id) = source else { return }
             if image != nil { try? await Task.sleep(for: .milliseconds(400)) } else { await Task.yield() }
-            guard !Task.isCancelled, let piece = editor.project.piece(id) else { return }
-            image = ModelPicture.draw(piece, size: 144)
+            guard !Task.isCancelled, let piece = editor.project.piece(id), let picture = await Renderer.picture(of: piece, size: 144) else { return }
+            image = UIImage(cgImage: picture.cgImage)
         }
         .accessibilityHidden(true)
     }

@@ -25,6 +25,8 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
     /// The file on disk has no picture for the main menu yet.
     @MainActor private var needsPicture = false
     @MainActor private var isLeaving = false
+    /// Drawn ahead when a project closes, because the main menu comes back at the same time and must not wait for it.
+    @MainActor private var picture: PixelImage?
     private let access: ScopedAccess
     private let lastError = Mutex<(any Error)?>(nil)
     /// Counts how often the system came as far as writing, whether that worked or not.
@@ -54,6 +56,9 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
     /// Saves what is left to save, with a new picture, and lets go of the file. When it cannot be saved, the project stays open, so
     /// that nothing is lost.
     @MainActor func closeProject() async -> Bool {
+        let project = document.project
+        if hasUnsavedChanges || needsPicture || hasNewSurroundings, !project.isSceneEmpty { picture = await Renderer.picture(of: project) }
+        defer { picture = nil }
         guard await saveNow() else { return false }
         return await letGo()
     }
@@ -167,7 +172,7 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
             if let tools = currentTools?() { document.tools = tools }
             savedReferences = document.references
             return SavedProject(
-                project: project, preview: isLeaving && !project.isSceneEmpty ? Renderer.thumbnail(of: project) : nil, tools: try? JSONEncoder().encode(document.tools),
+                project: project, preview: isLeaving && !project.isSceneEmpty ? picture ?? Renderer.thumbnail(of: project) : nil, tools: try? JSONEncoder().encode(document.tools),
                 references: savedReferences, history: currentHistory?() ?? document.history)
         }
     }

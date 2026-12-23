@@ -4,7 +4,6 @@ import SwiftUI
 struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
     let tab: HomeTab
     let store: ProjectStore
-    let sky: SharedSky
     let namespace: Namespace.ID
     let open: (ProjectItem) -> Void
     /// Makes a template of a project, or a project out of an object.
@@ -17,12 +16,12 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
     @ViewBuilder let action: Action
     /// Floats above the button for a while.
     @ViewBuilder let note: Note
-    /// Something to begin with, for a tab that is empty or nearly empty, in the size of its cards.
+    /// Something to begin with, for a tab that is empty or nearly empty, with the size of its cards and the space between them.
     @ViewBuilder let starters: (CGFloat, CGFloat) -> Starters
 
     @AppStorage private var order: ProjectOrder
     @State private var layout: HomeLayout
-    @State private var scroll = HomeScroll()
+    @State private var scroll = SkyScroll()
     @State private var search = ""
     @State private var isSelecting = false
     @State private var selection: Set<ProjectItem.ID> = []
@@ -37,12 +36,12 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
-        _ tab: HomeTab, _ store: ProjectStore, sky: SharedSky, namespace: Namespace.ID, failure: Binding<LocalizedStringKey?>, importer: LibraryImport? = nil,
+        _ tab: HomeTab, _ store: ProjectStore, namespace: Namespace.ID, failure: Binding<LocalizedStringKey?>, importer: LibraryImport? = nil,
         open: @escaping (ProjectItem) -> Void, reuse: @escaping (ProjectItem) -> Void,
         @ViewBuilder tools: () -> Tools, @ViewBuilder action: () -> Action, @ViewBuilder note: () -> Note,
         @ViewBuilder starters: @escaping (CGFloat, CGFloat) -> Starters
     ) {
-        (self.tab, self.store, self.sky, self.namespace, self.importer) = (tab, store, sky, namespace, importer)
+        (self.tab, self.store, self.namespace, self.importer) = (tab, store, namespace, importer)
         (self.open, self.reuse, self.starters) = (open, reuse, starters)
         (self.tools, self.action, self.note) = (tools(), action(), note())
         _failure = failure
@@ -67,7 +66,9 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .background {
                 // Behind the layout and not a part of it, or its height would change the size that it is made for.
-                HomeSky(shared: sky, layout: layout, isEmpty: isEmpty, scroll: scroll).ignoresSafeArea()
+                SkyView(
+                    clouds: layout.clouds(isEmpty: isEmpty), horizon: layout.horizon(isEmpty: isEmpty), glow: min(layout.size.width * 0.75, 620), scroll: scroll)
+                    .ignoresSafeArea()
             }
             .animation(isOnScreen ? .smooth(duration: 0.4) : nil, value: isEmpty)
             .onGeometryChange(for: HomeLayout.self) { [tab] in HomeLayout(tab, $0) } action: { next in
@@ -91,35 +92,36 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
             Button("Cancel", role: .cancel) {}
             Button("Delete", role: .destructive) { delete(item) }
         }
-        .onChange(of: isEmpty) { if isEmpty { endSelecting() } }
+        .onChange(of: isEmpty) {
+            guard isEmpty else { return }
+            endSelecting()
+            scroll.offset = 0
+        }
         .onAppear { isOnScreen = true }
         .onDisappear { isOnScreen = false }
     }
 
     // MARK: Empty
 
-    /// The name and the way to start, with the world next to them or above them, and things to start from below.
+    /// The name and the way to start in the middle of the sky, and things to start with below.
     private var welcome: some View {
-        let side: HorizontalAlignment = layout.isWide ? .leading : .center
-        return VStack(alignment: side, spacing: layout.welcomeSpacing) {
-            VStack(alignment: side, spacing: 4) {
+        VStack(spacing: layout.welcomeSpacing) {
+            VStack(spacing: 4) {
                 title(size: layout.welcomeTitleSize)
-                    .frame(maxWidth: layout.welcomeTitleWidth, alignment: layout.isWide ? .leading : .center)
                 if tab == .library {
                     Text("Keep 3D models here to use them in any project.")
                         .font(layout.isCompact ? .body : .title3)
                         .foregroundStyle(.secondary)
-                        .multilineTextAlignment(layout.isWide ? .leading : .center)
-                        .frame(maxWidth: layout.welcomeTextWidth, alignment: layout.isWide ? .leading : .center)
+                        .multilineTextAlignment(.center)
                 }
             }
-            action.overlay(alignment: layout.isWide ? .topLeading : .top) { note.fixedSize().offset(y: 76) }
+            action.overlay(alignment: .top) { note.fixedSize().offset(y: 76) }
         }
+        .padding(.horizontal, layout.margin)
         .padding(.top, layout.welcomeTop)
-        .padding(.leading, layout.isWide ? layout.margin * 2 : 0)
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: layout.isWide ? .topLeading : .top)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         .overlay(alignment: .bottom) {
-            starters(layout.starterSize, layout.margin).frame(height: layout.starterRowHeight, alignment: .top)
+            starters(layout.starterSize, layout.starterSpacing).frame(height: layout.starterRowHeight, alignment: .top)
         }
         .ignoresSafeArea()
         .transition(.opacity)
@@ -141,7 +143,6 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
                 VStack(alignment: .leading, spacing: 0) {
                     title(size: layout.titleSize)
                         .id(tab)
-                        .frame(maxWidth: layout.titleWidth, alignment: .leading)
                         .frame(height: layout.headerHeight, alignment: .bottomLeading)
                         .padding(.bottom, layout.isCompact ? 16 : 26)
                     // A few projects leave room for the starters below them. Many fill the width.
@@ -158,8 +159,7 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
                             .accessibilityAddTraits(.isHeader)
                             .padding(.top, 38)
                             .padding(.bottom, 14)
-                        starters(layout.isCompact ? 96 : 118, layout.margin)
-                            .padding(.horizontal, -layout.margin)
+                        starters(layout.isCompact ? 96 : 118, layout.starterSpacing)
                     }
                 }
                 .padding(.horizontal, layout.margin)
@@ -286,25 +286,6 @@ private extension HomeTab {
     var title: LocalizedStringKey { self == .library ? "Library" : "Tile3D" }
 }
 
-/// How far the cards are scrolled. Only the sky looks at it, so nothing else has to be made again in every image.
-@Observable
-private final class HomeScroll {
-    var offset: CGFloat = 0
-}
-
-private struct HomeSky: View {
-    let shared: SharedSky
-    let layout: HomeLayout
-    let isEmpty: Bool
-    let scroll: HomeScroll
-
-    var body: some View {
-        SkyView(
-            shared: shared, sky: layout.sky(isEmpty: isEmpty, scene: isEmpty ? .cottage : shared.world), height: layout.skyHeight(isEmpty: isEmpty),
-            glow: min(layout.size.width * 0.75, 620), scroll: isEmpty ? 0 : scroll.offset, isTurnable: isEmpty)
-    }
-}
-
 // MARK: Pieces
 
 /// A clear pane in front of the sky.
@@ -316,9 +297,10 @@ struct SkyCard<Content: View>: View {
     var body: some View {
         RoundedRectangle(cornerRadius: radius)
             .fill(.white.opacity(scheme == .dark ? 0.08 : 0.66))
-            .overlay { content }
             .overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(.white.opacity(scheme == .dark ? 0.1 : 0.9)) }
+            // Only of the pane. With the picture on it, the system would have to find out its outline again for every image.
             .shadow(color: .black.opacity(scheme == .dark ? 0.3 : 0.07), radius: 16, y: 7)
+            .overlay { content }
     }
 }
 
@@ -382,7 +364,8 @@ private struct HomeCard: View {
                     .padding(tab == .library ? 9 : 12)
             }
         }
-        .matchedTransitionSource(id: item.id, in: namespace) { $0.clipShape(.rect(cornerRadius: layout.cardRadius)) }
+        // Without a shape for its corners, because the system would cut them off all the time and not only on the way.
+        .matchedTransitionSource(id: item.id, in: namespace)
     }
 }
 
