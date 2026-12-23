@@ -351,10 +351,11 @@ private struct RenderOptions: View {
                 }
                 Slider(value: $export.render.fog, in: 0...1) { Text("Fog") }.frame(width: takesColor ? width - 44 : width)
                 if takesColor {
-                    ColorWell("Fog", color: Binding { plan.fogColor } set: { export.render.fogColor = $0 })
-                        .frame(width: 36)
-                        .opacity(showsColor ? 1 : 0)
-                        .disabled(!showsColor)
+                    // A color well that was disabled once never opens again, so there is none until it is of use.
+                    ZStack {
+                        if showsColor { ColorWell("Fog", color: Binding { plan.fogColor } set: { export.render.fogColor = $0 }).transition(.opacity) }
+                    }
+                    .frame(width: 36)
                 }
             }
             .animation(.snappy(duration: 0.2), value: [showsColor, export.render.fogColor == nil])
