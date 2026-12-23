@@ -1,43 +1,47 @@
-![A cottage, a tropical island and a tower, floating between clouds](docs/Banner.png)
+![An island, a cottage and a tower, floating between clouds](docs/Banner.png)
 
 # Tile3D
 
-A 3D modeler for iPad that builds low poly pixel art models out of tiles.
+A 3D modeler for iPad that builds low poly pixel art out of tiles.
 
-Every project starts with a sheet of tiles, or with one of your own. Place tiles and blocks on a grid, pull them into shape, paint on them, and bring the result to life with bones and animations. Finished models go to other programs as GLB or FBX files, or become pictures with a transparent background.
+Tiles, blocks and shapes take their texture from a tile sheet and snap to its pixels. Pull them into form, paint on them, and move them with bones and keyframes. A scene holds any number of objects, each with its own layers, skeleton and clips.
 
 ## Modes
 
-* **Model** places tiles and blocks from a tile sheet, and edits tiles, edges and points. Movements snap to the pixels of the sheet.
-* **Pixel** draws tile sheets, with layers, a palette and a live view of the model. It can also paint right on the model.
-* **Rig** adds bones and paints weights. Models work without a rig.
-* **Animate** poses the model and sets keyframes on a timeline.
-* **Export** writes GLB and FBX files for Blender, Godot, Unity, Unreal Engine and Haptic, and renders pictures, videos, GIFs and sprite sheets.
+* **Model** places tiles, blocks and shapes such as planes, stairs and spheres. It edits points, edges, tiles, whole layers and whole objects.
+* **Pixel** draws tile sheets, with layers and a palette, next to a live view of the model. It also paints right on the model.
+* **Rig** fits a skeleton into people, animals and birds, or adds single bones. Models work without a rig.
+* **Animate** poses bones and layers and sets keys on a timeline. Motions such as walking or jumping are ready to use for rigged models.
+* **Export** writes a whole scene or single objects as GLB or FBX, with settings for Blender, Godot, Unity, Unreal Engine and Haptic. It also renders pictures, videos, GIFs and sprite sheets.
 
 ## Starting
 
-New projects begin empty, with one of the finished models, with a template you saved, or with a picture of tiles from Photos or Files. The size of the tiles and the gaps between them are recognized.
+![The templates Cottage, Tower, Island, Room and Hero](docs/Templates.png)
 
-The library holds doors, trees, crates and other small objects for any model, next to the ones you save yourself. Tap an object to place it, or pull it out to where it belongs.
+A new project starts empty, with one of these templates, with a template of your own, or with a picture of tiles from Photos or Files. The size of the tiles and the gaps between them are recognized.
+
+The scenes consist of separate objects, so they can be taken apart. Copied objects can be pasted into other projects.
+
+The library holds doors, trees, crates and other things for any model, next to the ones you save yourself. Tap one to place it, or pull it out to where it belongs.
 
 ## Touch
 
 | Gesture | Result |
 | --- | --- |
 | Tap | Place, select or paint |
-| Drag | Turn the camera |
+| Drag | Turn the view |
 | Press, then drag | Draw several tiles, or select an area |
 | Drag with Apple Pencil | Draw or edit |
 | Pinch | Zoom |
-| Drag with three fingers | Move the camera |
+| Drag with three fingers | Move the view |
 | Tap with two or three fingers | Undo or redo |
-| Press on a tile | Pick its texture, or draw on its plane |
+| Press | Show what can be done there |
 
-A joystick for moving the camera can be turned on in the view options.
+With Draw with Finger turned on, one finger draws, and two fingers turn and zoom. A joystick can move the view as well. Both are in the settings.
 
 ## Files
 
-Projects are `.tile3d` packages that save automatically. They are kept in the Tile3D folder in the Files app, together with templates and library objects, and can be shared like any other file.
+Projects are `.tile3d` packages that save automatically. They are kept in the Tile3D folder in the Files app, together with templates and library objects. Projects from other places, such as iCloud Drive, stay where they are.
 
 ## Building
 
@@ -45,6 +49,6 @@ Open `Tile3D.xcodeproj` in Xcode 27 or later and run it on an iPad or simulator 
 
 ## Credits
 
-The tile set, the starter models and the library objects were made for Tile3D.
+The tile set, the templates and the library objects were made for Tile3D.
 
-The Blocks template uses [Pixel Platformer Blocks](https://kenney.nl/assets/pixel-platformer-blocks) by Kenney, released under CC0.
+The sheets Stone, Sand, Marble and Rock are [Pixel Platformer Blocks](https://kenney.nl/assets/pixel-platformer-blocks) by Kenney, released under CC0.

@@ -58,7 +58,7 @@ extension Sculptor {
         let edges = corners.indices.map { corners[($0 + 1) % corners.count] - corners[$0] }.filter { simd_length($0) > 1 }
         let along = ([nil] + edges).first { size($0).max() <= 16 } ?? edges.min { size($0).x * size($0).y < size($1).x * size($1).y }
         let room = simd_max(16 - size(along ?? nil), .zero), middle = (corners.reduce(.zero, +) / Float(corners.count)).rounded(.toNearestOrAwayFromZero)
-        face(corners, Skin(tile.column, tile.row, Int(Dice.at(middle, 0...Int(room.x), salt: 5)), Int(Dice.at(middle, 0...Int(room.y), salt: 6))), along: along ?? nil)
+        face(corners, tile.at(Int(Dice.at(middle, 0...Int(room.x), salt: 5)), Int(Dice.at(middle, 0...Int(room.y), salt: 6))), along: along ?? nil)
     }
 
     /// Level ground of any outline, seen from above. Every tile belongs to one grid.
@@ -149,6 +149,29 @@ extension Sculptor {
     static func flat(_ middle: Point, _ size: SIMD2<Float>) -> [Point] {
         let x = size.x / 2, z = size.y / 2
         return [middle + Point(-x, 0, z), middle + Point(x, 0, z), middle + Point(x, 0, -z), middle + Point(-x, 0, -z)]
+    }
+
+    /// A straight piece of wood from the middle of one end to the middle of the other. Its grain runs along the way.
+    mutating func timber(from a: Point, to b: Point, wide: Float, thick: Float, up: Point = Point(0, 1, 0), _ grain: Skin = Tile.board, end: Skin = Tile.logEnd.at(6, 6), without open: Set<BlockSide> = []) {
+        let along = simd_normalize(b - a), side = simd_normalize(cross(along, up)) * wide / 2, high = simd_normalize(cross(side, along)) * thick / 2
+        for place in BlockSide.allCases where !open.contains(place) {
+            switch place {
+            case .front: face([a + side - high, b + side - high, b + side + high, a + side + high], grain, along: along)
+            case .back: face([b - side - high, a - side - high, a - side + high, b - side + high], grain, along: -along)
+            case .top: face([a + side + high, b + side + high, b - side + high, a - side + high], grain, along: along)
+            case .bottom: face([a - side - high, b - side - high, b + side - high, a + side - high], grain, along: along)
+            case .right: face([b + side - high, b - side - high, b - side + high, b + side + high], end)
+            case .left: face([a - side - high, a + side - high, a + side + high, a - side + high], end)
+            }
+        }
+    }
+
+    /// Two crossed ribbons that look like a rope from every side.
+    mutating func rope(_ way: [Point], wide: Float = 2) {
+        for (a, b) in zip(way, way.dropFirst()) {
+            let along = simd_normalize(b - a), side = simd_normalize(cross(along, Point(0, 1, 0))) * wide / 2
+            for wide in [side, cross(side, along)] { face([a - wide, b - wide, b + wide, a + wide], Tile.rope, along: along) }
+        }
     }
 
     /// The part of an outline on one side of a line.

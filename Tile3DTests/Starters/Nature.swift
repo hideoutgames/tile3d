@@ -8,8 +8,8 @@ extension Piece {
         var inside: [Skin]
         var groups: [Skin]
 
-        static let leaves = Cover(inside: [Tile.leafShade, Tile.leaf, Tile.leafTop], groups: [Skin(2, 16), Skin(1, 16), Skin(0, 16)])
-        static let blossoms = Cover(inside: [Tile.blossomShade, Tile.blossom, Tile.blossomTop], groups: [Skin(5, 16), Skin(4, 16), Skin(3, 16)])
+        static let leaves = Cover(inside: [Tile.leafShade, Tile.leaf, Tile.leafTop], groups: Tile.leafGroups)
+        static let blossoms = Cover(inside: [Tile.blossomShade, Tile.blossom, Tile.blossomTop], groups: Tile.blossomGroups)
     }
 
     /// A round part of a crown.
@@ -64,7 +64,7 @@ extension Piece {
                 let away = turn.act(simd_normalize(level - up * dot(level, up))), along = cross(away, up)
                 let corner = place - along * 4 - away * 1.8, kind = dice.roll(0...3)
                 part.face([corner, corner + along * 8, corner + along * 8 + away * 7, corner + away * 7],
-                          Skin(cover.groups[tone(place, out, own)].column, 16, kind % 2 * 8, kind / 2 * 8), along: along)
+                          cover.groups[tone(place, out, own)].at(kind % 2 * 8, kind / 2 * 8), along: along)
             }
         }
         return part
@@ -105,7 +105,7 @@ extension Piece {
             let way = SIMD3(cos(turn), 0, sin(turn)), height = middle + radius * [-0.12, 0.26, -0.2, 0.1, -0.05, 0.3][index]
             let far = stride(from: radius * 1.3, to: 0, by: -0.5).first { far in clumps.contains { $0.distance(way * far + SIMD3(0, height, 0)) < 1 } } ?? radius
             let place = (way * (far - 2) + SIMD3(0, height, 0)).rounded(.toNearestOrAwayFromZero)
-            part.box(place - SIMD3(1, 1, 1), SIMD3(3, 3, 3)) { $0 == .top ? Skin(6, 18, 11, 2) : $0 == .bottom ? nil : Skin(6, 18, 12, 4) }
+            part.box(place - SIMD3(1, 1, 1), SIMD3(3, 3, 3)) { $0 == .top ? Tile.rope.at(11, 2) : $0 == .bottom ? nil : Tile.rope.at(12, 4) }
         }
         return part
     }
@@ -143,7 +143,7 @@ extension Piece {
             part.tip(low, SIMD3(0, y + 2.5, 0), Tile.leafShade)
             for side in 0..<sides {
                 let a = low[side], b = low[(side + 1) % sides], way = simd_normalize(simd_normalize((a + b) * SIMD3(1, 0, 1)) * 0.55 - SIMD3(0, 1, 0)) * 4.7
-                part.face([a + way, b + way, b, a], Skin(6, 16, dice.roll(0...3), tone * 5))
+                part.face([a + way, b + way, b, a], Tile.needles.at(dice.roll(0...3), tone * 5))
             }
             y += rise * 0.72
         }
@@ -195,24 +195,24 @@ extension Piece {
             for side in 0..<sides {
                 // The grain runs along the trunk, so the picture lies on its side.
                 let next = (side + 1) % sides
-                part.face([a[side], a[next], b[next], b[side]], Skin(5, 1, side * 5 % 11, 0), along: a[next] - a[side])
+                part.face([a[side], a[next], b[next], b[side]], Tile.bark.at(side * 5 % 11, 0), along: a[next] - a[side])
             }
         }
         // The rings of the wood have their middle in the middle of the tile.
         let inset = Int((8 - radius).rounded())
-        for (x, order) in [(start, false), (-start, true)] { part.face(order ? ring(x).reversed() : ring(x), Skin(5, 0, inset, inset)) }
+        for (x, order) in [(start, false), (-start, true)] { part.face(order ? ring(x).reversed() : ring(x), Tile.logEnd.at(inset, inset)) }
         return part
     }
 
     static func mushroom(_ size: Float = 11) -> Sculptor {
         var part = Sculptor()
         let stem = size * 0.17, high = (size * 0.42).rounded()
-        part.band(Sculptor.ring(6, stem * 1.2, y: 0), Sculptor.ring(6, stem, y: high + 1)) { _ in Skin(3, 12, 5, 11) }
+        part.band(Sculptor.ring(6, stem * 1.2, y: 0), Sculptor.ring(6, stem, y: high + 1)) { _ in Tile.mushroom.at(5, 11) }
         let low = Sculptor.ring(8, size * 0.5, y: high), middle = Sculptor.ring(8, size * 0.4, y: high + size * 0.22), top = SIMD3<Float>(0, high + size * 0.38, 0)
-        part.band(low, middle) { Skin(3, 12, 2 + $0 * 3 % 6, 5) }
+        part.band(low, middle) { Tile.mushroom.at(2 + $0 * 3 % 6, 5) }
         for side in 0..<8 {
-            part.face([middle[side], middle[(side + 1) % 8], top], Skin(3, 12, 2 + side * 5 % 6, 3))
-            part.face([low[(side + 1) % 8], low[side], SIMD3(0, high - 0.5, 0)], Skin(1, 7, side, 4))
+            part.face([middle[side], middle[(side + 1) % 8], top], Tile.mushroom.at(2 + side * 5 % 6, 3))
+            part.face([low[(side + 1) % 8], low[side], SIMD3(0, high - 0.5, 0)], Tile.plaster(1, 1).at(side, 4))
         }
         return part
     }
