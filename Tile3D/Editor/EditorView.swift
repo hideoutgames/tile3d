@@ -80,7 +80,7 @@ struct EditorView: View {
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background { KeyboardGuard { editor.keyboardEdge = $0 } }
         .background { NightLook(isDark: editor.isInTheDark) }
-        .overlay(alignment: .top) { CanvasLabel(editor: editor).padding(.top, (isNarrow ? 70 : 12) + editor.topInset).offset(x: editor.noteShift) }
+        .overlay(alignment: .top) { CanvasLabel(editor: editor).padding(.top, (isNarrow ? 70 : 12) + editor.topInset) }
         .toolbar { toolbar }
         .toolbarRole(.editor)
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
@@ -252,9 +252,16 @@ private struct CanvasLabel: View {
     var body: some View {
         ZStack {
             if let dragLabel {
-                label { Text(dragLabel).monospacedDigit() }
+                label { Text(dragLabel).monospacedDigit() }.offset(x: editor.noteShift)
             } else if let notice = editor.notice {
-                label { Label { Text(notice.text) } icon: { Image(systemName: notice.symbol) } }.padding(.top, editor.noteInset)
+                let text = Label { Text(notice.text) } icon: { Image(systemName: notice.symbol) }
+                // A long one gets a second line.
+                ViewThatFits(in: .horizontal) {
+                    label { text.fixedSize() }.offset(x: editor.noteShift)
+                    label { text }.offset(x: editor.longNote.shift)
+                }
+                .frame(maxWidth: editor.longNote.width)
+                .padding(.top, editor.noteInset)
             }
         }
         .animation(.easeOut(duration: 0.18), value: isShown)
@@ -262,7 +269,7 @@ private struct CanvasLabel: View {
         .task(id: editor.notice?.id) {
             guard let notice = editor.notice else { return }
             AccessibilityNotification.Announcement(String(localized: notice.text)).post()
-            try? await Task.sleep(for: .seconds(1.1))
+            try? await Task.sleep(for: .seconds(notice.seconds))
             if editor.notice?.id == notice.id { editor.notice = nil }
         }
     }
@@ -271,8 +278,9 @@ private struct CanvasLabel: View {
         content()
             .font(.callout.weight(.medium))
             .padding(.horizontal, 16)
-            .frame(height: 38)
-            .glassEffect()
+            .padding(.vertical, 8)
+            .frame(minHeight: 38)
+            .glassEffect(in: .rect(cornerRadius: 19))
             .transition(.opacity)
     }
 }

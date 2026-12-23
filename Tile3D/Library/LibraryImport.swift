@@ -25,6 +25,8 @@ final class LibraryImport {
     private(set) var done = 0
     /// What people want to see: the first object of an import, or one that they have just saved.
     private(set) var arrival: ProjectItem.ID?
+    /// What people should know about a model that did come in, such as that its texture is missing. It is there for a while after an import.
+    private(set) var note: String?
     /// They wait until somebody can see them.
     private(set) var reports: [Report] = []
 
@@ -41,12 +43,14 @@ final class LibraryImport {
     /// What keeps the files readable until the end.
     @ObservationIgnored private var access: [AnyObject] = []
     @ObservationIgnored private var waiting: [ModelSource] = []
-    @ObservationIgnored private var working: [(source: ModelSource, task: Task<PackedProject, any Error>)] = []
+    @ObservationIgnored private var working: [(source: ModelSource, task: Task<(project: PackedProject, note: String?), any Error>)] = []
     @ObservationIgnored private var finished: [PackedProject] = []
     /// When the next object counts as changed. Each one is a little older than the one before, so they line up behind the first one, and
     /// no card moves again once it is there.
     @ObservationIgnored private var date = Date.now
     @ObservationIgnored private var failures: [Failure] = []
+    /// The first thing that is missing. What helps against it helps against all others.
+    @ObservationIgnored private var firstNote: String?
 
     /// How many files are read at the same time.
     private static let width = min(max(ProcessInfo.processInfo.activeProcessorCount / 2, 1), 4)
@@ -65,6 +69,7 @@ final class LibraryImport {
         guard !isRunning else { return }
         run += 1
         (isRunning, isSlow, total, done, arrival, failures, date) = (true, false, 0, 0, nil, [], .now)
+        (note, firstNote) = (nil, nil)
         Task { [run] in await work(run) }
         Task { [run] in
             try? await Task.sleep(for: .milliseconds(500))
@@ -103,7 +108,7 @@ final class LibraryImport {
                 let source = waiting.removeFirst()
                 working.append((source, Task { [read, date] in
                     let model = try await Self.model(from: source, read: read)
-                    return try await PackedProject(model.project, name: model.name, date: date)
+                    return (try await PackedProject(model.project, name: model.name, date: date), model.note)
                 }))
                 date.addTimeInterval(-0.00001)
             }
@@ -113,7 +118,9 @@ final class LibraryImport {
                 working.removeFirst()
                 done += 1
                 switch result {
-                case .success(let project): finished.append(project)
+                case .success(let model):
+                    finished.append(model.project)
+                    firstNote = firstNote ?? model.note
                 case .failure(let error): failures.append(Failure(file: source.file.lastPathComponent, reason: error.localizedDescription))
                 }
             }
@@ -129,7 +136,7 @@ final class LibraryImport {
     /// Everything that is in some files and folders, in the order of the names.
     private func sources(in urls: [URL]) async -> [ModelSource] {
         let others = urls.filter { $0.pathExtension != "tile3d" }
-        let found = others.isEmpty ? [] : await find(others).withoutOtherFormats(besides: urls)
+        let found = others.isEmpty ? [] : await find(others)
         return await (found + Self.objects(in: urls)).sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
@@ -163,8 +170,16 @@ final class LibraryImport {
     private func end() {
         deliver()
         report(failures)
-        (isRunning, isSlow, access) = (false, false, [])
+        (isRunning, isSlow, access, note) = (false, false, [], firstNote)
+        guard note != nil else { return }
+        Task { [run] in
+            try? await Task.sleep(for: .seconds(Self.noteTime))
+            if run == self.run { note = nil }
+        }
     }
+
+    /// How long people need to read a note.
+    static let noteTime = 7.0
 
     /// Saves an object in the background, and shows people where it is.
     func save(_ project: Project, name: String) async throws { arrival = try await library.save(project, name: name).id }
@@ -211,16 +226,5 @@ extension LibraryImport.Report {
             return "\(reason)\n\(files.formatted(.list(type: .and)))"
         }
         self.init(title: String(localized: "\(failures.count) files can’t be imported."), message: groups.joined(separator: "\n\n"))
-    }
-}
-
-nonisolated extension [ModelSource] {
-    /// Kits often bring every model in several formats, each in a folder of its own. One of each is enough, in the format that
-    /// keeps the most. Files that somebody has chosen by hand always stay.
-    func withoutOtherFormats(besides chosen: [URL]) -> [ModelSource] {
-        let formats = ["glb", "gltf", "fbx", "usdz", "usdc", "usda", "usd", "vox", "obj", "ply", "stl"]
-        func rank(_ source: ModelSource) -> Int { formats.firstIndex(of: source.file.pathExtension.lowercased()) ?? formats.count }
-        let hand = Set(chosen.map(\.standardizedFileURL)), best = Dictionary(grouping: self) { $0.name.lowercased() }.mapValues { $0.map(rank).min() ?? 0 }
-        return filter { hand.contains($0.file.standardizedFileURL) || rank($0) == best[$0.name.lowercased()] }
     }
 }

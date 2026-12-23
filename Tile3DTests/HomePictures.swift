@@ -64,6 +64,28 @@ struct HomePictures {
         try await save("library-many-dark", .library, nothing, many, windows: ["wide", "tall"], style: .dark)
     }
 
+    /// The ways to begin a project, in the small sheet that they get as long as there are no templates.
+    @Test func chooser() async throws {
+        for (name, style) in [("light", UIUserInterfaceStyle.light), ("dark", .dark)] {
+            try await ViewPicture.save("chooser-\(name)", size: CGSize(width: 660, height: 340), style: style, wait: .seconds(1), TemplatePicker { _ in })
+        }
+        try await ViewPicture.save("chooser-narrow", size: CGSize(width: 375, height: 300), wait: .seconds(1), TemplatePicker { _ in })
+    }
+
+    /// What people read over the canvas when something came in: a word, or two lines about a texture that is missing.
+    @Test func notes() async throws {
+        let showsLibrary = CanvasSettings.shared.showsLibrary
+        defer { CanvasSettings.shared.showsLibrary = showsLibrary }
+        CanvasSettings.shared.showsLibrary = true
+        for window in ["wide", "tall", "narrow"] {
+            for isLong in [false, true] {
+                let editor = Editor(document: ProjectDocument(project: .starter()))
+                if isLong { editor.tellAbout(ImportedModel(name: "", project: .starter(), missing: ["colormap.png"]).note) } else { editor.notice = Editor.Notice(text: "Saved", symbol: "checkmark", seconds: 7) }
+                try await ViewPicture.save("note-\(isLong ? "long" : "short")-\(window)", size: Self.windows[window]!, wait: .seconds(1), NavigationStack { EditorView(editor: editor, share: URL.temporaryDirectory) {} })
+            }
+        }
+    }
+
     /// The panel in the editor, with and without anything in it, and while something comes in.
     @Test func panel() async throws {
         func save(_ name: String, _ library: ProjectStore, _ project: Project, height: CGFloat = 330, importing: Bool = false, style: UIUserInterfaceStyle = .light) async throws {

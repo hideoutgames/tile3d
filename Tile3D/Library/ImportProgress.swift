@@ -30,7 +30,7 @@ struct ImportRing: View {
     }
 }
 
-/// The ring with numbers, for the main menu.
+/// The ring with numbers for the main menu, and afterward what people should know about the models.
 struct ImportNote: View {
     let importer: LibraryImport
 
@@ -50,9 +50,20 @@ struct ImportNote: View {
                 .frame(height: 44)
                 .glassEffect(.regular, in: .capsule)
                 .transition(.opacity.combined(with: .offset(y: 8)))
+            } else if let note = importer.note {
+                Label(note, systemImage: "photo.badge.exclamationmark")
+                    .font(.callout.weight(.medium))
+                    .padding(.horizontal, 18)
+                    .padding(.vertical, 10)
+                    .frame(maxWidth: 440)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .glassEffect(.regular, in: .rect(cornerRadius: 22))
+                    .transition(.opacity.combined(with: .offset(y: 8)))
             }
         }
         .animation(.snappy(duration: 0.3), value: importer.isSlow)
+        .animation(.snappy(duration: 0.3), value: importer.note)
+        .onChange(of: importer.note) { if let note = importer.note { AccessibilityNotification.Announcement(note).post() } }
     }
 }
 

@@ -111,13 +111,19 @@ extension Editor {
             }
             endChange()
             modeling.select(objects: placed)
+            tellAbout(models.lazy.compactMap(\.note).first)
         }
+    }
+
+    /// Tells what is missing from a model that came in.
+    func tellAbout(_ note: String?) {
+        if let note { notice = Notice(text: "\(note)", symbol: "photo.badge.exclamationmark", seconds: LibraryImport.noteTime) }
     }
 
     /// Adds a model to the scene as an object of its own and continues with it.
     @discardableResult
     private func place(_ model: Project, name: String, by offset: SIMD3<Float>) -> Set<UUID> {
-        let move = simd_float4x4(translation: offset)
+        let move = simd_float4x4(translation: offset), isFirst = project.isSceneEmpty
         var placed: Set<UUID> = []
         change { project in
             // The empty object that a new project starts with makes room, and leaves its name to others.
@@ -138,7 +144,8 @@ extension Editor {
         mode = .model
         activeLayerID = project.topLayer?.id
         modeling.select(objects: placed)
-        if let bounds = project.bounds, !isInView(bounds) { focus() }
+        // Models of other apps come in all sizes. The first one is seen as a whole, and later ones leave the view alone where they can.
+        if let bounds = project.bounds, !isInView(bounds, whole: isFirst) { focus() }
         return placed
     }
 
@@ -151,10 +158,13 @@ extension Editor {
         return piece.offset(to: spot, cell: cell, pixel: 1 / Float(project.pixelsPerUnit))
     }
 
-    private func isInView(_ bounds: (min: SIMD3<Float>, max: SIMD3<Float>)) -> Bool {
-        let size = CGSize(width: 1000, height: 1000), middle = (bounds.min + bounds.max) / 2
-        guard let place = camera.project(middle, in: size) else { return false }
-        return CGRect(origin: .zero, size: size).insetBy(dx: 120, dy: 120).contains(place)
+    /// Whether people see the middle of something, or all of it.
+    private func isInView(_ bounds: (min: SIMD3<Float>, max: SIMD3<Float>), whole: Bool) -> Bool {
+        let size = CGSize(width: 1000, height: 1000), edge: CGFloat = whole ? 0 : 120
+        let corners = (0..<8).map { SIMD3($0 & 1 == 0 ? bounds.min.x : bounds.max.x, $0 & 2 == 0 ? bounds.min.y : bounds.max.y, $0 & 4 == 0 ? bounds.min.z : bounds.max.z) }
+        return (whole ? corners : [(bounds.min + bounds.max) / 2]).allSatisfy { point in
+            camera.project(point, in: size).map(CGRect(origin: .zero, size: size).insetBy(dx: edge, dy: edge).contains) ?? false
+        }
     }
 }
 

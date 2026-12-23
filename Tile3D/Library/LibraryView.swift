@@ -59,6 +59,7 @@ struct LibraryView: View {
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .overlay { pulledPicture }
         .task { await shelf.reload() }
+        .onChange(of: importer.note) { editor.tellAbout(importer.note) }
         .fileImporter(isPresented: $isImporting, allowedContentTypes: ModelDrop.choices, allowsMultipleSelection: true, onCompletion: importer.add)
     }
 

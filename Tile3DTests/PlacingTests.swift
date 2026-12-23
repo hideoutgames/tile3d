@@ -169,6 +169,24 @@ struct PlacingTests {
         #expect(crate.min.y > -0.5 && crate.max.y < land)
     }
 
+    @MainActor @Test func theFirstModelIsSeenAsAWhole() throws {
+        let editor = Editor(document: ProjectDocument(project: .starter())), view = CGSize(width: 1000, height: 1000), start = editor.settledCamera
+        editor.place(SamplePiece.crate.project, name: "Crate")
+        // There is no need to come closer to something small.
+        #expect(editor.settledCamera.distance == start.distance && editor.settledCamera.target == start.target)
+        editor.undo()
+        editor.place(try #require(StarterScene.tower.open()), name: "Tower")
+        let bounds = try #require(editor.project.bounds), camera = editor.settledCamera
+        #expect(camera.distance > start.distance)
+        for corner in [bounds.min, bounds.max, SIMD3(bounds.min.x, bounds.max.y, bounds.max.z), SIMD3(bounds.max.x, bounds.min.y, bounds.min.z)] {
+            let place = try #require(camera.project(corner, in: view))
+            #expect(CGRect(origin: .zero, size: view).contains(place))
+        }
+        // Whatever comes later stands beside it, and the view stays.
+        editor.place(SamplePiece.crate.project, name: "Crate")
+        #expect(editor.settledCamera.distance == camera.distance)
+    }
+
     @MainActor @Test func anEmptyObjectWithANameStays() throws {
         var project = Project.tileSet()
         project.objects[0].name = "Castle"

@@ -115,7 +115,7 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
                         .multilineTextAlignment(.center)
                 }
             }
-            action.overlay(alignment: .top) { note.fixedSize().offset(y: 76) }
+            action.overlay(alignment: .top) { note.frame(width: min(layout.size.width - layout.margin * 2, 440)).offset(y: 76) }
         }
         .padding(.horizontal, layout.margin)
         .padding(.top, layout.welcomeTop)

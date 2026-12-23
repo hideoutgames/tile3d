@@ -166,13 +166,20 @@ struct LibraryImportTests {
         #expect(library.items.map(\.name) == (100..<160).map(String.init))
     }
 
-    /// The folder of a kit has the same models as GLB, FBX and OBJ.
-    @Test func kitsBringEveryModelOnce() {
-        let kit = ["GLB format/chair.glb", "GLB format/table.glb", "FBX format/Chair.fbx", "FBX format/lamp.fbx", "OBJ format/chair.obj", "OBJ format/lamp.obj", "A/model.glb", "B/model.glb"]
-        let sources = kit.map { ModelSource(file: URL(filePath: "/kit/\($0)")) }
-        #expect(sources.withoutOtherFormats(besides: [URL(filePath: "/kit")]).map { $0.file.lastPathComponent } == ["chair.glb", "table.glb", "lamp.fbx", "model.glb", "model.glb"])
-        // Whoever chooses both by hand gets both.
-        #expect(sources.withoutOtherFormats(besides: [sources[0].file, sources[4].file]).map { $0.file.lastPathComponent }.contains("chair.obj"))
+    /// Kits often keep one texture beside all models. Whoever chooses only the models hears about it, once.
+    @Test func missingTexturesAreTold() async throws {
+        let importer = LibraryImport(into: library, find: { $0.map { ModelSource(file: $0) } }, read: { source in
+            ImportedModel(name: source.name, project: .starter(), missing: source.name == "Tree" ? [] : ["colormap.png"])
+        })
+        importer.add(files("Tree.glb"))
+        try await finish(importer)
+        #expect(importer.note == nil && importer.reports.isEmpty)
+        importer.add(files("Barrel.glb", "Crate.glb"))
+        try await finish(importer)
+        #expect(library.items.count == 3 && importer.reports.isEmpty && importer.note?.contains("colormap.png") == true)
+        importer.add(files("Tree.glb"))
+        #expect(importer.note == nil)
+        try await finish(importer)
     }
 
     /// Whatever can be imported can also be opened from Files and from other apps.

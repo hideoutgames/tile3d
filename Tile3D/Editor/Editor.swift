@@ -58,6 +58,8 @@ final class Editor {
     private(set) var noteShift: CGFloat = 0
     /// Whether there is no room beside the panels, so that they have to make room themselves.
     private(set) var isTight = false
+    /// The room for a note with several lines.
+    private(set) var longNote: (width: CGFloat, shift: CGFloat) = (480, 0)
     @ObservationIgnored private let opened = ContinuousClock.now
 
     /// The mirror for modeling and for painting on the model.
@@ -185,6 +187,8 @@ final class Editor {
         let id = UUID()
         var text: LocalizedStringResource
         var symbol: String
+        /// How long people need to read it.
+        var seconds = 1.1
     }
 
     var notice: Notice?
@@ -347,6 +351,7 @@ final class Editor {
         guard canvasFrame.width > 0 else { return }
         isTight = !PanelLayout.hasRoom(beside: panels, moved: panelInset)
         noteShift = isTight ? 0 : PanelLayout.noteShift(for: panels, in: canvasFrame.size)
+        longNote = PanelLayout.longNote(for: panels, in: canvasFrame.size)
         let aside = mode == .pixel ? 0 : PanelLayout.aside(for: panels, in: canvasFrame.size)
         guard mode != .export, mode != .rig, settledCamera.offset != SIMD2(aside, 0) else { return }
         func move(_ camera: inout OrbitCamera) { (camera.offset, camera.coveredWidth) = (SIMD2(aside, 0), abs(aside)) }

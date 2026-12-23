@@ -247,6 +247,15 @@ nonisolated struct PanelLayout {
     /// Whether a note fits beside the panels. `moved` is how far they have made room for others already.
     static func hasRoom(beside panels: [CGRect], moved: CGFloat) -> Bool { panels.allSatisfy { $0.minX >= 240 || $0.minY - moved >= reach } }
 
+    /// The room beside the panels for a note with several lines. It gets narrower before it touches one. In a small window it stays in the
+    /// middle, and lies on top of the panels for its short time.
+    static func longNote(for panels: [CGRect], in size: CGSize) -> (width: CGFloat, shift: CGFloat) {
+        let edge = panels.filter { $0.minY < reach }.map(\.minX).min() ?? size.width, margin: CGFloat = 12
+        guard edge > 240 + margin * 2 else { return (min(size.width - margin * 2, 480), 0) }
+        let width = min(edge - margin * 2, 480)
+        return (width, min(edge - margin - width / 2 - size.width / 2, 0))
+    }
+
     /// Moves a panel up, and makes it shorter when it has to be, so that the keyboard does not cover it.
     static func lifted(_ frame: CGRect, above edge: CGFloat?) -> CGRect {
         guard let edge, frame.maxY > edge else { return frame }
