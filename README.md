@@ -27,6 +27,8 @@ Merge Overlapping makes one part out of several that touch. It joins points that
 
 Flat pictures can become solid. The first shape in the gallery is the chosen tile itself, cut out along its pixels and as many pixels thick as you like, which suits swords, signs, fences and flowers. The sides show the pixels along the edge. Make Solid does the same with tiles that are selected in the model, Make 3D with a tile or a few selected pixels in Pixel, and Import in the menu of the scene list with picture files, which stand in the scene as solid objects right away.
 
+Trim to Shape leaves out the clear pixels of selected tiles. They look the same as before, but nothing around them is there anymore, and they can be pulled into depth as a whole. Exports have a switch for this under Details, which only changes the file: it has more triangles then, and an engine has much less to draw that nobody can see.
+
 A project can have any number of tile sheets, with tiles of any size. The menu at the name of the sheet adds an empty one, or one from Photos, Files or the clipboard. It finds the tile size and the gaps between the tiles by itself. In a ZIP file, all pictures can be chosen from. The menu of an object or a layer in the scene list exchanges the sheets that it shows for others.
 
 Tiles can move. Water flows, fire flickers and grass sways: the Motion button shows the chosen tile in every ready made motion, and one tap lets all of these tiles in the model do the same. Tiles that lie side by side on a sheet can play in turn, and Pixel mode has a strip for drawing the pictures by hand. Videos, GIFs, sprites and GLB files keep the motion.

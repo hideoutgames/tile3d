@@ -23,14 +23,26 @@ extension ModelingController {
         return Set(texturedFaces.flatMap { sheet.tiles(in: mesh.faces[$0].pixelArea) })
     }
 
-    /// What each selected tile shows, without repeating the same place.
+    /// What each selected tile shows, without repeating the same place. The pieces of a sprite have one outline together.
     var textureOutlines: [[SIMD2<Float>]] {
-        guard let mesh = editor.activeLayer?.mesh else { return [] }
-        var seen: Set<SIMD8<Float>> = []
-        return texturedFaces.prefix(2000).compactMap { index in
+        guard let mesh = editor.activeLayer?.mesh, let size = editor.activeSheet?.tileSize else { return [] }
+        var seen: Set<SIMD8<Float>> = [], lines: [SIMD4<Float>: Int] = [:]
+        let outlines = texturedFaces.prefix(2000).compactMap { index -> [SIMD2<Float>]? in
             let face = mesh.faces[index]
             return seen.insert(face.uv).inserted ? (0..<face.count).map { face.uv(at: $0) } : nil
         }
+        func line(_ outline: [SIMD2<Float>], _ corner: Int) -> SIMD4<Float> {
+            let a = outline[corner], b = outline[(corner + 1) % outline.count]
+            return (a.x, a.y) < (b.x, b.y) ? SIMD4(lowHalf: a, highHalf: b) : SIMD4(lowHalf: b, highHalf: a)
+        }
+        for outline in outlines { for corner in outline.indices { lines[line(outline, corner), default: 0] += 1 } }
+        /// Whether both sides of a line are chosen and it runs through the middle of a tile. Lines between two tiles stay.
+        func isInside(_ line: SIMD4<Float>) -> Bool {
+            let isBorder = (0..<2).contains { line[$0] == line[$0 + 2] && line[$0].truncatingRemainder(dividingBy: Float(size)) == 0 }
+            return lines[line]! > 1 && !isBorder
+        }
+        guard lines.keys.contains(where: isInside) else { return outlines }
+        return outlines.flatMap { outline in outline.indices.map { line(outline, $0) }.filter { !isInside($0) }.map { [$0.lowHalf, $0.highHalf] } }
     }
 
     // MARK: Changing

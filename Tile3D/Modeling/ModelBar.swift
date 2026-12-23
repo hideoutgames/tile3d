@@ -384,7 +384,10 @@ private struct SelectionBar: View {
             if !modeling.takesParts { Button("Flatten", systemImage: "arrow.down.to.line") { modeling.flattenSelection() } }
             Button("Snap to Grid", systemImage: "grid") { modeling.snapSelection() }
             if !modeling.selection.faces.isEmpty, !modeling.editsCollision {
-                Section { Button("Make Solid", systemImage: Symbols.makeSolid) { modeling.makeSolid() } }
+                Section {
+                    Button("Make Solid", systemImage: Symbols.makeSolid) { modeling.makeSolid() }
+                    if modeling.canTrim { Button("Trim to Shape", systemImage: "scissors") { modeling.trimToShape() } }
+                }
             }
             if !modeling.selection.faces.isEmpty {
                 Button("Move to New Layer", systemImage: "square.3.layers.3d.top.filled") { modeling.moveSelectionToNewLayer() }

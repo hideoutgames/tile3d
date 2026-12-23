@@ -188,7 +188,8 @@ nonisolated struct ExportScene: Sendable {
         let known = Set(project.sheets.map(\.id))
         let skeleton = options.includesRig ? project.skeleton : Skeleton()
         let meshes = Dictionary(uniqueKeysWithValues: project.layers.filter(\.isShown).compactMap { layer -> (UUID, Mesh)? in
-            let mesh = layer.mesh.showing(known)
+            var mesh = layer.mesh.showing(known)
+            if options.trimsClearAreas { mesh.trim(Set(mesh.faces.indices), on: project.sheets) }
             return mesh.isEmpty ? nil : (layer.id, skeleton.isEmpty ? mesh : mesh.takenApart())
         })
         guard !meshes.isEmpty || options.collisions != nil && project.activeObject.hasVisibleCollisions else { return }

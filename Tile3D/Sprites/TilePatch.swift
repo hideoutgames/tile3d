@@ -1,28 +1,17 @@
 import Foundation
 import simd
 
-/// Tiles of a mesh that show one picture together: they lie in one plane, and the picture runs on from each of them to the next.
-nonisolated struct TilePatch {
-    let faces: [Int]
-    /// Where the sheet lies in space.
-    let plane: PicturePlane
+/// What is left of a part of a sheet without its clear pixels.
+nonisolated struct Cutout: Sendable {
     let shape: Silhouette
     /// Whether there is anything to cut away.
     let hasClearPixels: Bool
-    /// Without any shading or bones.
-    let isPlain: Bool
-    /// Where the corners of its tiles are on the sheet.
-    let corners: [SIMD2<Float>: Int]
-    /// The edges around it, and where they are on the sheet. The first place belongs to the first point of the edge.
-    let borders: [(edge: Edge, from: SIMD2<Float>, to: SIMD2<Float>)]
 
-    /// Nil when some of the outline does not follow the lines between pixels, like that of a tile that was cut from corner to corner.
+    /// Nil when some of the outlines do not follow the lines between pixels, like that of a tile that was cut from corner to corner.
     ///
     /// `stops` are places on the outline that need a point, because another tile has one there. `least` is how much a pixel has to show at least.
-    init?(_ faces: [Int], of mesh: Mesh, on sheet: Sheet, least: UInt8?, stops: [SIMD2<Float>] = []) {
-        guard let plane = mesh.picturePlane(of: faces[0]) else { return nil }
-        let outlines = faces.map { face in (0..<mesh.faces[face].count).map { Self.settled(mesh.faces[face].uv(at: $0)) } }, all = outlines.joined()
-        let low = all.reduce(all.first!, simd_min), high = all.reduce(all.first!, simd_max)
+    init?(_ outlines: [[SIMD2<Float>]], of sheet: Sheet, least: UInt8?, stops: [SIMD2<Float>] = []) {
+        let all = outlines.joined(), low = all.reduce(all.first!, simd_min), high = all.reduce(all.first!, simd_max)
         func lines(_ axis: Int) -> [Float] {
             let whole = (Int(low[axis].rounded(.up))...max(Int(high[axis].rounded(.down)), Int(low[axis].rounded(.up)))).map(Float.init).filter { $0 >= low[axis] && $0 <= high[axis] }
             return Set(whole + all.map { $0[axis] } + stops.map { $0[axis] }).sorted()
@@ -57,7 +46,52 @@ nonisolated struct TilePatch {
             }
         }
         shape = Silhouette(parts: parts, x: x, y: y, stops: Set(stops.map { places.y[$0.y]! * (columns + 1) + places.x[$0.x]! }))
+        self.hasClearPixels = hasClearPixels
+    }
+}
 
+/// Remembers what was cut out already, because many tiles of a model show the same.
+nonisolated final class CutoutTable {
+    private struct Key: Hashable {
+        var sheet: UUID
+        var outlines: [[SIMD2<Float>]]
+        var least: UInt8?
+        var stops: Set<SIMD2<Float>>
+    }
+
+    private let sheets: [UUID: Sheet]
+    private var known: [Key: Cutout?] = [:]
+
+    init(_ sheets: [Sheet]) { self.sheets = Dictionary(sheets.map { ($0.id, $0) }) { first, _ in first } }
+
+    func cutout(_ outlines: [[SIMD2<Float>]], of sheet: UUID, least: UInt8?, stops: [SIMD2<Float>]) -> Cutout? {
+        guard let source = sheets[sheet] else { return nil }
+        let key = Key(sheet: sheet, outlines: outlines, least: least, stops: Set(stops))
+        if let known = known[key] { return known }
+        let cutout = Cutout(outlines, of: source, least: least, stops: stops)
+        known[key] = .some(cutout)
+        return cutout
+    }
+}
+
+/// Tiles of a mesh that show one picture together: they lie in one plane, and the picture runs on from each of them to the next.
+nonisolated struct TilePatch {
+    let faces: [Int]
+    /// Where the sheet lies in space.
+    let plane: PicturePlane
+    let cutout: Cutout
+    /// Without any shading or bones.
+    let isPlain: Bool
+    /// Where the corners of its tiles are on the sheet.
+    let corners: [SIMD2<Float>: Int]
+    /// The edges around it, and where they are on the sheet. The first place belongs to the first point of the edge.
+    let borders: [(edge: Edge, from: SIMD2<Float>, to: SIMD2<Float>)]
+
+    /// Nil when nothing can be cut out of these tiles, see `Cutout`.
+    init?(_ faces: [Int], of mesh: Mesh, in table: CutoutTable, least: UInt8?, stops: [SIMD2<Float>] = []) {
+        guard let plane = mesh.picturePlane(of: faces[0]) else { return nil }
+        let outlines = faces.map { face in (0..<mesh.faces[face].count).map { Self.settled(mesh.faces[face].uv(at: $0)) } }
+        guard let cutout = table.cutout(outlines, of: mesh.faces[faces[0]].sheet, least: least, stops: stops) else { return nil }
         var corners: [SIMD2<Float>: Int] = [:], edges: [Edge: (count: Int, from: SIMD2<Float>, to: SIMD2<Float>)] = [:]
         for (face, outline) in zip(faces, outlines) {
             for corner in outline.indices {
@@ -68,8 +102,10 @@ nonisolated struct TilePatch {
         }
         borders = edges.filter { $0.value.count == 1 }.map { ($0.key, $0.value.from, $0.value.to) }.sorted { ($0.edge.a, $0.edge.b) < ($1.edge.a, $1.edge.b) }
         isPlain = faces.allSatisfy { index in !mesh.faces[index].isTinted && mesh.faces[index].indices.allSatisfy { !mesh.vertices[$0].isWeighted } }
-        (self.faces, self.plane, self.hasClearPixels, self.corners) = (faces, plane, hasClearPixels, corners)
+        (self.faces, self.plane, self.cutout, self.corners) = (faces, plane, cutout, corners)
     }
+
+    var shape: Silhouette { cutout.shape }
 
     /// The points of the mesh that its shape reaches.
     var points: [Int] { shape.points.compactMap { corners[$0] } }

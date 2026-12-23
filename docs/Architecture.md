@@ -135,6 +135,7 @@ Everything that is cut out of a picture is an ordinary mesh in the end, so all t
 * All pictures of a moving tile share one shape, and no piece goes beyond the tile, or it would not move.
 * A sprite in the gallery is a `Solid` like any other shape, but it is placed as a part of its own and only its depth can be changed. `SilhouetteCache` remembers the last shapes, since a drag asks for one with every step.
 * `Mesh.makeSolid` works on tiles that are already in a model. A `TilePatch` is what several of them show together when they go on with each other on the sheet, so there is no seam between them.
+* `Mesh.trim` only takes clear pixels away, so its result looks exactly the same. Tiles beside a trimmed one get a corner wherever it has one on their common edge, and `CutoutPull` lets a trimmed picture grow a body when it is pulled. Exports with `trimsClearAreas` trim everything right before it is written down. Their materials are opaque then, and the empty parts of the texture only hold borders.
 * `PictureImport` decides what becomes of picture files. One that shows a single thing becomes an object, and anything else a sheet.
 
 ## Pixels

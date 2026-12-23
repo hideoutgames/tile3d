@@ -15,6 +15,8 @@ nonisolated struct ExportOptions: Sendable {
     /// Gives every tile a border in the texture, and lets those stand out a little that lie on others. Without it, files bring the sheet the
     /// way it is, so that several models can share it.
     var hasCleanEdges = true
+    /// Leaves out clear pixels at the outside and inside of tiles. Files get more triangles, and engines less to draw that nobody can see.
+    var trimsClearAreas = false
 }
 
 nonisolated enum ExportError: LocalizedError {

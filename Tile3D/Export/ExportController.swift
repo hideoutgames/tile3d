@@ -53,6 +53,10 @@ final class ExportController: CanvasController {
         get { model.hasCleanEdges ?? true }
         set { model.hasCleanEdges = newValue ? nil : false }
     }
+    var trimsClearAreas: Bool {
+        get { model.trimsClearAreas ?? false }
+        set { model.trimsClearAreas = newValue ? true : nil }
+    }
 
     var render = ExportController.stored("export.render", RenderSettings()) { didSet { if render != oldValue { store("export.render", render) } } }
     /// Whether animations are shown, or everything at rest.

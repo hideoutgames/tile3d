@@ -179,11 +179,46 @@ private struct ModelOptions: View {
             OptionRow("Double Sided") { Toggle("Double Sided", isOn: $export.model.isDoubleSided) }
         }
         OptionRow("Clean Edges") { Toggle("Clean Edges", isOn: $export.hasCleanEdges) }
+        OptionRow("Trim Clear Areas") { Toggle("Trim Clear Areas", isOn: $export.trimsClearAreas) }
         OptionRow("Scale") { ScaleField(scale: $export.model.scale) }
-        OptionRow("Triangles", isLast: true) {
-            Text(objects.flatMap(\.layers).filter(\.isShown).reduce(0) { $0 + $1.mesh.triangleCount }, format: .number)
-                .monospacedDigit()
-                .foregroundStyle(.secondary)
+        OptionRow("Triangles", isLast: true) { TriangleCount(layers: objects.flatMap(\.layers).filter(\.isShown), sheets: export.project.sheets, isTrimmed: export.trimsClearAreas) }
+    }
+}
+
+/// How many triangles the file gets. Where clear areas are trimmed, this has to be tried out first, and the number follows in a moment.
+private struct TriangleCount: View {
+    let layers: [ModelLayer]
+    let sheets: [Sheet]
+    let isTrimmed: Bool
+    @State private var trimmed: Int?
+
+    private struct Key: Hashable {
+        var layers: [Revision]
+        var sheets: [[AnyHashable]]
+    }
+
+    var body: some View {
+        Text(isTrimmed ? trimmed ?? whole : whole, format: .number)
+            .monospacedDigit()
+            .foregroundStyle(.secondary)
+            .opacity(isTrimmed && trimmed == nil ? 0.4 : 1)
+            .contentTransition(.numericText())
+            .task(id: isTrimmed ? Key(layers: layers.map(\.mesh.revision), sheets: sheets.map(\.contentKey)) : nil) {
+                trimmed = nil
+                guard isTrimmed else { return }
+                let count = await Self.trimmed(layers.map(\.mesh), on: sheets)
+                if !Task.isCancelled { withAnimation { trimmed = count } }
+            }
+    }
+
+    private var whole: Int { layers.reduce(0) { $0 + $1.mesh.triangleCount } }
+
+    @concurrent private nonisolated static func trimmed(_ meshes: [Mesh], on sheets: [Sheet]) async -> Int {
+        meshes.reduce(0) { sum, mesh in
+            guard !Task.isCancelled else { return sum }
+            var mesh = mesh
+            mesh.trim(Set(mesh.faces.indices), on: sheets)
+            return sum + mesh.triangleCount
         }
     }
 }

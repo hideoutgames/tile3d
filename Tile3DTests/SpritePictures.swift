@@ -51,6 +51,14 @@ struct SpritePictures {
         try Body.save("sprites-stones", (0..<4).flatMap { index in Self.views(project(stone, stone.body(of: TileBrush(area: PixelRect(x: index * 2, y: index, width: 1, height: 1)), depth: 2 / 18))) }, columns: 6)
     }
 
+    /// Everything twice: with its clear pixels, and without them.
+    @Test func trimmed() throws {
+        for sample in LeafySample.allCases {
+            let turns: [(yaw: Float, pitch: Float)] = [(0.6, 0.35), (-0.9, 0.2), (.pi - 0.5, 0.25)]
+            try Body.save("sprites-trimmed-\(sample)", Self.views(sample.project, side: 420, edges: 0.4, turns: turns) + Self.views(sample.trimmed, side: 420, edges: 0.4, turns: turns), columns: 3)
+        }
+    }
+
     @Test func gallery() async throws {
         for (name, area) in [("sign", SpriteTile.sign.area), ("plain", PixelRect(x: 0, y: 0, width: 1, height: 1)), ("banner", SpriteTile.banner.area)] {
             let editor = Self.editor(.tileSet())

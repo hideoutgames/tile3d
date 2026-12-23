@@ -252,6 +252,8 @@ nonisolated struct ModelSettings: Codable, Equatable, Sendable {
     var includesCollisions: Bool?
     /// False for people who want to share the texture between models, which only works with the whole sheet. Nil means true.
     var hasCleanEdges: Bool?
+    /// Nil means false.
+    var trimsClearAreas: Bool?
 
     var options: ExportOptions {
         var options = ExportOptions()
@@ -261,6 +263,7 @@ nonisolated struct ModelSettings: Codable, Equatable, Sendable {
         options.isUnlit = isUnlit
         options.scale = scale
         options.hasCleanEdges = hasCleanEdges ?? true
+        options.trimsClearAreas = trimsClearAreas ?? false
         return options
     }
 }

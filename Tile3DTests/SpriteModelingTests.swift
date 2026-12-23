@@ -252,6 +252,23 @@ import UIKit
         #expect(mesh.bounds!.max.z == 0 && mesh.bounds!.min.z == -4 / 16)
     }
 
+    /// On the sheet, a sprite has a line around it and none between its pieces. Whole tiles keep all of theirs.
+    @Test func piecesHaveOneOutlineOnTheSheet() {
+        addTile(upright)
+        modeling.tool = .select
+        modeling.select(faces: [0])
+        #expect(modeling.textureOutlines.count == 1)
+        editor.inOneStep { modeling.trimToShape() }
+        let lines = modeling.textureOutlines, sides = mesh.faces.reduce(0) { $0 + $1.count }
+        // The outline of the sign has 42 corners.
+        #expect(lines.count == 42 && lines.allSatisfy { $0.count == 2 } && sides > 80)
+        editor.inOneStep { editor.changeMesh { $0 = Mesh() } }
+        addTile(upright)
+        editor.inOneStep { editor.changeMesh { $0.setFace(upright.map { $0 + SIMD3(1, 0, 0) }, uv: Look.tile(0, 13), sheet: editor.activeSheet!.id) } }
+        modeling.select(faces: [0, 1])
+        #expect(modeling.textureOutlines.map(\.count) == [4, 4])
+    }
+
     @Test func onlyTilesWithClearPixelsCanBeTrimmed() {
         addTile(upright)
         editor.inOneStep { editor.changeMesh { $0.setFace(upright.map { $0 + SIMD3(2, 0, 0) }, uv: Look.tile(3, 3), sheet: editor.activeSheet!.id) } }

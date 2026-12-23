@@ -23,14 +23,14 @@ nonisolated extension Mesh {
 
     /// `least` is how much of a pixel has to be there at least. Without it, half of one is enough, and all of the tiles are divided anew.
     private mutating func cut(_ tiles: Set<Int>, on sheets: [Sheet], least: UInt8?, following some: Set<Int>) -> Set<Int> {
-        let table = EdgeTable(self), found = patches(among: tiles, on: sheets, table, least: least).filter { least == nil || $0.hasClearPixels }
+        let table = EdgeTable(self), cutouts = CutoutTable(sheets), found = patches(among: tiles, table, cutouts, least: least).filter { least == nil || $0.cutout.hasClearPixels }
         guard !found.isEmpty else { return some }
         let marks = marks(of: found, table), isCut = Set(found.flatMap(\.faces))
         let held = found.reduce(into: Set(faces.indices.lazy.filter { !isCut.contains($0) }.flatMap { [faces] in faces[$0].indices })) { $0.formUnion($1.points) }
         // Whatever is next to them only gets new corners. Nothing of it is clear then.
         let neighbors = marks.isEmpty ? [] : faces.indices.filter { index in !isCut.contains(index) && faces[index].edges.contains { marks[$0] != nil } }
-        let patches = found.map { stopping($0, at: marks, held, on: sheets, least: least) } + neighbors.compactMap { index in
-            patch([index], on: sheets, least: 0).map { stopping($0, at: marks, [], on: sheets, least: 0) }
+        let patches = found.map { stopping($0, at: marks, held, cutouts, least: least) } + neighbors.compactMap { index in
+            TilePatch([index], of: self, in: cutouts, least: 0).map { stopping($0, at: marks, [], cutouts, least: 0) }
         }
 
         var points = vertices, onEdges: [Edge: [(share: Float, vertex: Int)]] = [:], pieces: [Int: [Face]] = [:], isFollowed = some
@@ -75,14 +75,10 @@ nonisolated extension Mesh {
     // MARK: Patches
 
     /// Leaves out tiles that do not follow the lines between pixels.
-    private func patches(among selected: Set<Int>, on sheets: [Sheet], _ table: EdgeTable, least: UInt8?) -> [TilePatch] {
+    private func patches(among selected: Set<Int>, _ table: EdgeTable, _ cutouts: CutoutTable, least: UInt8?) -> [TilePatch] {
         continuousTiles(among: selected.filter(faces.indices.contains).sorted(), table).flatMap { group in
-            patch(group, on: sheets, least: least).map { [$0] } ?? group.compactMap { patch([$0], on: sheets, least: least) }
+            TilePatch(group, of: self, in: cutouts, least: least).map { [$0] } ?? group.compactMap { TilePatch([$0], of: self, in: cutouts, least: least) }
         }
-    }
-
-    private func patch(_ tiles: [Int], on sheets: [Sheet], least: UInt8?, stops: [SIMD2<Float>] = []) -> TilePatch? {
-        sheets.first { $0.id == faces[tiles[0]].sheet }.flatMap { TilePatch(tiles, of: self, on: $0, least: least, stops: stops) }
     }
 
     /// The points that patches have on the edges around them, as shares of the way along each edge.
@@ -100,12 +96,12 @@ nonisolated extension Mesh {
     }
 
     /// The same patch with a point wherever something beside it has one: on a common edge, or right at a corner of a tile.
-    private func stopping(_ patch: TilePatch, at marks: [Edge: [Float]], _ held: Set<Int>, on sheets: [Sheet], least: UInt8?) -> TilePatch {
+    private func stopping(_ patch: TilePatch, at marks: [Edge: [Float]], _ held: Set<Int>, _ cutouts: CutoutTable, least: UInt8?) -> TilePatch {
         let corners = patch.corners.filter { held.contains($0.value) }.map(\.key)
         let stops = (corners + patch.borders.flatMap { border in
             (marks[border.edge] ?? []).map { TilePatch.settled(simd_mix(border.from, border.to, SIMD2(repeating: $0))) }
         }).filter { stop in !patch.shape.points.contains { simd_distance($0, stop) < 0.05 } }
-        return stops.isEmpty ? patch : self.patch(patch.faces, on: sheets, least: least, stops: stops) ?? patch
+        return stops.isEmpty ? patch : TilePatch(patch.faces, of: self, in: cutouts, least: least, stops: stops) ?? patch
     }
 
     /// What there is at a place of a picture, between the corners of the tile that shows it.
