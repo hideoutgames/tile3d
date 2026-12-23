@@ -122,13 +122,14 @@ private struct ObjectMenu: View {
     var body: some View {
         let project = animation.editor.project
         Menu {
-            Picker("Object", selection: Binding { project.activeObjectID } set: { animation.editor.activate($0) }) {
-                ForEach(animation.objectGroups, id: \.first?.id) { group in
-                    Section { ForEach(group) { Text($0.name).tag($0.id) } }
+            // Only separate lists have a line between them.
+            ForEach(animation.objectGroups, id: \.first?.id) { group in
+                Picker("Object", selection: Binding { project.activeObjectID } set: { animation.editor.activate($0) }) {
+                    ForEach(group) { Text($0.name).tag($0.id) }
                 }
+                .pickerStyle(.inline)
+                .labelsHidden()
             }
-            .pickerStyle(.inline)
-            .labelsHidden()
         } label: {
             MenuName(name: project.activeObject.name, symbol: "cube", width: width)
         }
