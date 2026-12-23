@@ -7,9 +7,11 @@ import UIKit
 struct ShelfTests {
     private let folder = URL.temporaryDirectory.appending(path: "ShelfTests-\(UUID().uuidString)", directoryHint: .isDirectory)
 
-    /// The library belongs to the people who use it, and the app brings no models of its own.
+    /// The library belongs to the people who use it. The app comes without any models, and only with sheets of plain colors and of stone.
     @Test func theLibraryStartsEmpty() {
-        for kind in [StarterFile.pathExtension, "tile3d", "glb", "obj"] { #expect(Bundle.main.urls(forResourcesWithExtension: kind, subdirectory: nil) ?? [] == []) }
+        for kind in [StarterFile.pathExtension, "tile3d", "glb"] { #expect(Bundle.main.urls(forResourcesWithExtension: kind, subdirectory: nil)?.isEmpty != false) }
+        let pictures = (Bundle.main.urls(forResourcesWithExtension: "png", subdirectory: nil) ?? []).map(\.lastPathComponent).filter { !$0.hasPrefix("AppIcon") }
+        #expect(pictures.sorted() == ["Blocks Marble.png", "Blocks Rock.png", "Blocks Sand.png", "Blocks Stone.png"])
         #expect(ProjectStore(folder: folder).items.isEmpty)
         // Small libraries take little room.
         #expect(LibraryView.height(for: 0) < LibraryView.height(for: 1) && LibraryView.height(for: 1) == LibraryView.height(for: 3))

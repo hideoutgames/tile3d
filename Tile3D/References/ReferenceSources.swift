@@ -73,15 +73,15 @@ struct FirstReference: View {
         }
     }
 
-    /// Only a button of the system gets the clipboard of another app without a question. It looks like the other tiles.
+    /// Looks like the other tiles.
     private struct PasteTile: View {
         let paste: ([NSItemProvider]) -> Void
         @Environment(\.colorScheme) private var colorScheme
 
         var body: some View {
-            let isEmpty = !UIPasteboard.general.hasImages
+            let isEmpty = !PasteControl.hasPicture
             VStack(spacing: 6) {
-                PasteControl(paste: paste)
+                PasteControl(look: .symbol(cornerRadius: 16), paste: paste)
                     .id(colorScheme)
                     .frame(width: 76, height: 52)
                     .background(.quaternary.opacity(isEmpty ? 0.7 : 0), in: .rect(cornerRadius: 16))
@@ -91,39 +91,6 @@ struct FirstReference: View {
             .allowsHitTesting(!isEmpty)
         }
     }
-}
-
-private struct PasteControl: UIViewRepresentable {
-    let paste: ([NSItemProvider]) -> Void
-
-    final class Coordinator: NSObject, UIPasteConfigurationSupporting {
-        var pasteConfiguration: UIPasteConfiguration? = UIPasteConfiguration(acceptableTypeIdentifiers: [UTType.image.identifier])
-        var take: ([NSItemProvider]) -> Void = { _ in }
-
-        func canPaste(_ itemProviders: [NSItemProvider]) -> Bool { itemProviders.contains { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) } }
-        func paste(itemProviders: [NSItemProvider]) { take(itemProviders) }
-    }
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeUIView(context: Context) -> UIPasteControl {
-        let configuration = UIPasteControl.Configuration()
-        configuration.displayMode = .iconOnly
-        configuration.cornerStyle = .fixed
-        configuration.cornerRadius = 16
-        // The system draws it, and knows neither transparent colors nor those that change with the appearance.
-        let isDark = context.environment.colorScheme == .dark
-        configuration.baseBackgroundColor = UIColor(white: isDark ? 0.37 : 0.92, alpha: 1)
-        configuration.baseForegroundColor = isDark ? .white : .black
-        let control = UIPasteControl(configuration: configuration)
-        control.target = context.coordinator
-        // Makes the symbol as large as those next to it. The system refuses to paste when the button itself is scaled.
-        control.traitOverrides.preferredContentSizeCategory = .extraExtraExtraLarge
-        return control
-    }
-
-    func updateUIView(_ control: UIPasteControl, context: Context) { context.coordinator.take = paste }
-    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIPasteControl, context: Context) -> CGSize? { proposal.replacingUnspecifiedDimensions() }
 }
 
 /// All places that a picture can come from, for a menu.
@@ -193,15 +160,7 @@ extension ReferenceController {
 
     /// Adds everything from the clipboard or from below a finger that is a picture.
     func add(_ providers: [NSItemProvider], at point: CGPoint? = nil, replacing replaced: Reference.ID? = nil) {
-        add(providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }.map { provider in
-            // The system only lets it be read for a moment, so that begins right away.
-            let (answers, answer) = AsyncStream.makeStream(of: Data?.self)
-            _ = provider.loadDataRepresentation(for: .image) { data, _ in
-                answer.yield(data)
-                answer.finish()
-            }
-            return { await answers.first { _ in true } ?? nil }
-        }, at: point, replacing: replaced)
+        add(providers.filter(\.isPicture).map(\.picture), at: point, replacing: replaced)
     }
 }
 
