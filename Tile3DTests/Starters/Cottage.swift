@@ -7,89 +7,84 @@ enum Cottage {
     typealias Point = SIMD3<Float>
 
     static func project() -> Project {
-        var land = Land(radius: SIMD2(100, 92), salt: 14)
+        var land = Land(radius: SIMD2(95, 88), salt: 14)
         // The path bends on its way to the edge.
-        for row in 0...2 { for column in -1...0 { land.paths.insert(SIMD2(column, row)) } }
-        for row in 3...3 { for column in -2...0 { land.paths.insert(SIMD2(column, row)) } }
-        land.paths.insert(SIMD2(0, 2))
-        for column in -2...0 { land.paths.insert(SIMD2(column, 4)) }
-        for row in 5...7 { for column in -2...(-1) { land.paths.insert(SIMD2(column, row)) } }
-        let pond = Pond(at: SIMD2(-54, 30), radius: SIMD2(22, 17), salt: 5)
+        land.addPath(columns: -1...0, rows: 0...2)
+        land.addPath(columns: -2...0, rows: 3...4)
+        land.addPath(columns: -2...(-1), rows: 5...7)
+        let pond = Pond(at: SIMD2(-51, 28), radius: SIMD2(21, 16), salt: 5)
         land.pond = pond
 
-        var plants = land.edgeGrass()
-        for (x, z, skin) in [(26, 6, Tile.tulip), (36, 7, Tile.daisy), (45, 5, Tile.tulip), (-42, -4, Tile.blueFlowers), (-52, 4, Tile.daisy), (80, 8, Tile.grass), (-84, -4, Tile.fern),
-                             (40, 70, Tile.daisy), (-56, 62, Tile.grass), (56, -66, Tile.fern), (-20, -74, Tile.daisy), (84, -20, Tile.blueFlowers), (-88, 16, Tile.grass)] {
-            plants.plant(Point(Float(x), 0, Float(z)), skin, turned: x % 2 == 0)
-        }
+        let plants = land.plants([
+            (26, 6, Tile.tulip), (36, 7, Tile.daisy), (45, 5, Tile.tulip), (-42, -4, Tile.blueFlowers), (-52, 4, Tile.daisy), (77, 6, Tile.grass), (-80, -4, Tile.fern),
+            (40, 66, Tile.daisy), (-56, 58, Tile.grass), (52, -64, Tile.fern), (-44, -70, Tile.daisy), (80, -14, Tile.blueFlowers), (-84, 10, Tile.grass)
+        ])
         var water = Sculptor()
-        for (x, z, turned) in [(-73, 37, true), (-66, 43, false), (-77, 26, false)] { water.plant(Point(Float(x), -3, Float(z)), Tile.reeds, turned: turned) }
-        for (x, z, dx, dy) in [(-52, 35, 0, 0), (-60, 25, 9, 6), (-45, 26, 10, 0)] {
-            water.face(Self.flat(Point(Float(x), Pond.level + 0.4, Float(z)), SIMD2(dx == 0 ? 8 : 6, dx == 0 ? 8 : 6)), Skin(7, 20, dx, dy))
+        for (x, z, turned) in [(-70, 34, true), (-64, 41, false), (-73, 23, false)] { water.plant(Point(Float(x), -3, Float(z)), Tile.reeds, turned: turned) }
+        for (x, z, dx, dy) in [(-49, 33, 0, 0), (-57, 23, 9, 6), (-42, 24, 10, 0)] {
+            water.face(Sculptor.flat(Point(Float(x), Pond.level + 0.4, Float(z)), SIMD2(dx == 0 ? 8 : 6, dx == 0 ? 8 : 6)), Skin(7, 20, dx, dy))
         }
 
         let house = Point(6, 0, -26)
         var project = Scene.project("cottage", [
             Thing("Cottage", at: house, [
-                .init("House", walls()), .init("Roof", roof()), .init("Porch", porch()), .init("Ivy", ivy()),
-                .init("Smoke 1", puff(7), at: Point(14, 109, -14)), .init("Smoke 2", puff(9), at: Point(17, 121, -15)), .init("Smoke 3", puff(8), at: Point(22, 133, -17))
-            ]),
-            Thing("Blossom Tree", at: Point(-68, 0, -34), Piece.tree(blossoms: true, trunk: 22, radius: 28, salt: 5)),
-            Thing("Apple Tree", at: Point(74, 0, -42), Piece.tree(trunk: 20, radius: 25, fruits: true, salt: 2)),
+                .init("House", walls()), .init("Roof", roof()), .init("Porch", porch()), .init("Ivy", ivy())
+            ] + smoke()),
+            Thing("Blossom Tree", at: Point(-65, 0, -34), [.init("Tree", Piece.tree(blossoms: true, trunk: 20, radius: 29, salt: 5)), .init("Petals", Piece.petals(25, count: 12, salt: 5))]),
+            Thing("Apple Tree", at: Point(71, 0, -38), Piece.tree(trunk: 18, radius: 26, fruits: true, salt: 2)),
             Thing("Bush", at: Point(-38, 0, -58), Piece.bush(12, salt: 9)),
-            Thing("Garden", at: Point(49, 0, 36), [.init("Beds", beds()), .init("Vegetables", vegetables())]),
-            Thing("Fence", at: Point(49, 0, 36), fence()),
-            Thing("Gate", at: Point(29, 0, 28), gate()),
-            Thing("Lamp", at: Point(24, 0, 73), Piece.lamp()),
-            Thing("Sign", at: Point(-42, 0, 68), Piece.sign()),
+            Thing("Garden", at: Point(48, 0, 34), [.init("Beds", beds()), .init("Vegetables", vegetables())]),
+            Thing("Fence", at: Point(48, 0, 34), fence()),
+            Thing("Gate", at: Point(28, 0, 26), gate()),
+            Thing("Lamp", at: Point(-41, 0, 58), Piece.lamp()),
+            Thing("Sign", at: Point(25, 0, 71), Piece.sign()),
             Thing("Barrel", at: Point(47, 0, -10), Piece.barrel()),
             Thing("Crate", at: Point(50, 0, -29), quarters: 1, Piece.crate(12)),
-            Thing("Firewood", at: Point(-8, 0, -58), firewood()),
+            Thing("Firewood", at: Point(-9, 0, -57), firewood()),
             Thing("Bench", at: Point(26, 0, -60), quarters: 2, bench()),
-            Thing("Stones", at: Point(-54, 0, 30), pond.stones(salt: 3, open: 200...244).moved(Point(54, 0, -30))),
+            Thing("Stones", at: Point(-51, 0, 28), pond.stones([(34, 13), (118, 10), (262, 12)], salt: 3).moved(Point(51, 0, -28))),
             Thing("Water Plants", at: Point(-62, 0, 33), water.moved(Point(62, 0, -33))),
             Thing("Land", land.parts + [.init("Plants", plants)])
         ])
-        project.clips = [smoke(of: project.objects[0])]
+        project.clips = [smoking(project.objects[0])]
         return project
-    }
-
-    /// A level piece around a middle.
-    static func flat(_ middle: Point, _ size: SIMD2<Float>) -> [Point] {
-        let x = size.x / 2, z = size.y / 2
-        return [middle + Point(-x, 0, z), middle + Point(x, 0, z), middle + Point(x, 0, -z), middle + Point(-x, 0, -z)]
     }
 
     // MARK: Smoke
 
+    /// How far three puffs are on their way when nothing moves.
+    private static let puffs: [Float] = [0.18, 0.46, 0.72]
+
+    /// The way of a puff from inside the chimney to the place where nothing is left of it, in pixels.
+    private static func way(_ t: Float) -> Point { Point(13.5 + 10 * t * t + sin(t * 6) * 1.2, 100 + 46 * t, -14 - 5 * t) }
+    private static func size(_ t: Float) -> Float { max(min(t / 0.14, 1) * min((1 - t) * 1.2, 1), 0.01) * 10 }
+
     /// Three cubes that stick together.
-    private static func puff(_ size: Float) -> Sculptor {
-        var part = Sculptor()
-        for (place, share) in [(Point(0, 0, 0), Float(1)), (Point(0.55, 0.42, 0.3), 0.72), (Point(-0.5, 0.3, -0.35), 0.62)] {
-            let side = (size * share).rounded(), corner = (place * size - side / 2).rounded(.toNearestOrAwayFromZero)
-            part.box(corner, Point(repeating: side)) { _ in Skin(6, 19, 3, 3) }
+    private static func smoke() -> [Thing.Part] {
+        puffs.enumerated().map { index, t in
+            var part = Sculptor()
+            for (place, share) in [(Point(0, 0, 0), Float(1)), (Point(0.55, 0.42, 0.3), 0.72), (Point(-0.5, 0.3, -0.35), 0.62)] {
+                let side = (size(t) * share).rounded(), corner = (place * size(t) - side / 2).rounded(.toNearestOrAwayFromZero)
+                part.box(corner, Point(repeating: side)) { _ in Skin(6, 19, 3, 3) }
+            }
+            return .init("Smoke \(index + 1)", part, at: way(t))
         }
-        return part
     }
 
-    /// Every puff leaves the chimney small, grows on its way up and fades away. When one is gone, it starts again below.
-    private static func smoke(of house: SceneObject) -> Clip {
+    /// Every puff leaves the chimney, shrinks on its way up until nothing is left, and starts again below.
+    private static func smoking(_ house: SceneObject) -> Clip {
         var clip = Clip(name: "Smoke", frameCount: 96, framesPerSecond: 24)
         clip.id = UUID(named: "cottage smoke")
-        let puffs = house.layers.filter { $0.name.hasPrefix("Smoke") }
-        func way(_ t: Float) -> Point { Point(10 * t * t + sin(t * 6) * 1.2, 46 * t, -5 * t) / 16 }
-        func size(_ t: Float) -> Float { max(min(t / 0.3, 1) * min((1 - t) / 0.45, 1), 0.01) * (0.75 + t * 0.6) }
-        for (index, puff) in puffs.enumerated() {
-            let rest = [Float(0.2), 0.46, 0.72][index]
+        for (rest, puff) in zip(puffs, house.layers.filter { $0.name.hasPrefix("Smoke") }) {
+            func pose(_ t: Float) -> Pose { Pose(translation: (way(t) - way(rest)) * Sculptor.pixel, scale: SIMD3(repeating: size(t) / size(rest))) }
             clip.updateTrack(.layer(puff.id)) { track in
                 for frame in stride(from: 0, through: 96, by: 4) {
-                    let t = (rest + Float(frame) / 96).truncatingRemainder(dividingBy: 1)
-                    track.setKey(Keyframe(frame: frame, pose: Pose(translation: way(t) - way(rest), scale: SIMD3(repeating: size(t) / size(rest))), easing: .linear))
+                    track.setKey(Keyframe(frame: frame, pose: pose((rest + Float(frame) / 96).truncatingRemainder(dividingBy: 1)), easing: .linear))
                 }
                 // The way back down happens while nothing can be seen.
                 let turn = Int(((1 - rest) * 96).rounded(.up))
-                track.setKey(Keyframe(frame: turn - 1, pose: Pose(translation: way(1) - way(rest), scale: SIMD3(repeating: 0.01)), easing: .hold))
-                track.setKey(Keyframe(frame: turn, pose: Pose(translation: way(0) - way(rest), scale: SIMD3(repeating: 0.01)), easing: .linear))
+                track.setKey(Keyframe(frame: turn - 1, pose: pose(1), easing: .hold))
+                track.setKey(Keyframe(frame: turn, pose: pose(0), easing: .linear))
             }
         }
         return clip
@@ -228,7 +223,7 @@ enum Cottage {
         for step in 0..<2 {
             part.box(Point(door - 11, 0, wall + reach + Float(step) * 5), Point(22, 4 - Float(step) * 2, 5)) { $0 == .bottom || $0 == .back ? nil : Tile.stoneCap }
         }
-        part.face(flat(Point(door, floor + 0.3, wall + 8), SIMD2(14, 10)), Skin(4, 19, 1, 3))
+        part.face(Sculptor.flat(Point(door, floor + 0.3, wall + 8), SIMD2(14, 10)), Skin(4, 19, 1, 3))
         for x in [door - 22, door + 19] {
             part.box(Point(x, floor, wall + reach - 4), Point(3, 29, 3)) { $0 == .top || $0 == .bottom ? nil : Tile.post }
             part.box(Point(x, floor, wall), Point(3, 34, 2)) { $0 == .top || $0 == .bottom || $0 == .back ? nil : Tile.post }
@@ -273,7 +268,7 @@ enum Cottage {
     /// Three raised rows of soil in a frame of planks.
     private static func beds() -> Sculptor {
         var part = Sculptor()
-        part.face(flat(Point(0, 0.4, 0), SIMD2(36, 32)), Tile.dirt, grid: Point(-18, 0, -16))
+        part.face(Sculptor.flat(Point(0, 0.4, 0), SIMD2(36, 32)), Tile.dirt, grid: Point(-18, 0, -16))
         for row in 0..<3 {
             let z = Float(row) * 11 - 14.5
             part.box(Point(-17, 0, z), Point(34, 3, 7)) { $0 == .bottom ? nil : $0 == .top ? Skin(0, 19, 0, 1) : Skin(0, 19, 0, 8) }
@@ -290,10 +285,9 @@ enum Cottage {
         }
         for index in 0..<4 {
             // A head of cabbage between its outer leaves
-            let place = Point(Float(index) * 9 - 13.5, 3, 11.5), low = Sculptor.ring(7, 3.4, y: 0, at: place), high = Sculptor.ring(7, 2.4, y: 3, at: place)
-            part.face(flat(place + Point(0, 0.8 + Float(index % 2) * 0.3, 0), SIMD2(10, 10)), Skin(1, 19, 3, 2))
-            part.grownBand(low, high, Tile.leafTop)
-            part.tip(high, place + Point(0, 4.2, 0), Tile.leafTop)
+            let place = Point(Float(index) * 9 - 13.5, 3, 11.5)
+            part.face(Sculptor.flat(place + Point(0, 0.8 + Float(index % 2) * 0.3, 0), SIMD2(10, 10)), Skin(1, 19, 3, 2))
+            part.tip(Sculptor.ring(6, 3.6, y: 0.6, at: place, turn: Float(index) * 0.3), place + Point(0, 4.4, 0), Tile.leafTop)
         }
         return part
     }
@@ -340,29 +334,19 @@ enum Cottage {
 
     // MARK: Behind the house
 
-    /// Split logs between two stakes, below a small roof of planks.
+    /// Three logs, and two more on top of them. Every end can be seen.
     private static func firewood() -> Sculptor {
         var part = Sculptor()
-        part.box(Point(-16, 1, -5), Point(32, 13, 11)) { side in
-            switch side {
-            case .front, .back: Tile.firewood
-            case .top: Tile.bark
-            case .bottom: nil
-            default: Tile.bark
+        for (x, y, long) in [(Float(-7), Float(0), Float(12)), (0, 0, 13), (7, 0, 12), (-3.6, 5.8, 12), (3.6, 5.8, 13)] {
+            let near = Sculptor.upright(6, 3.6, at: Point(x, y + 3.2, long / 2)), far = Sculptor.upright(6, 3.6, at: Point(x, y + 3.2, -long / 2))
+            for side in 0..<6 {
+                let next = (side + 1) % 6
+                part.face([near[side], far[side], far[next], near[next]], Skin(5, 1, side * 2, 0), along: Point(0, 0, -1))
             }
+            // The other end faces the wall.
+            part.face(far.reversed(), Skin(5, 0, 4, 4))
         }
-        for x in [Float(-19), 16] {
-            for z in [Float(-6), 4] { part.box(Point(x, 0, z), Point(3, z < 0 ? 18 : 21, 3)) { $0 == .bottom || $0 == .top ? nil : Tile.post } }
-        }
-        let low = SIMD2<Float>(-10, 17), high = SIMD2<Float>(8.8, 22.4)
-        func at(_ x: Float, _ place: SIMD2<Float>, _ drop: Float = 0) -> Point { Point(x, place.y - drop, place.x) }
-        part.face([at(22, low), at(-22, low), at(-22, high), at(22, high)], Tile.planks, grid: at(22, high))
-        part.face([at(-22, low, 1), at(22, low, 1), at(22, high, 1), at(-22, high, 1)], Tile.darkPlanks, grid: at(-22, high, 1))
-        part.face([at(22, low, 1), at(-22, low, 1), at(-22, low), at(22, low)], Skin(5, 4, 0, 0))
-        for (x, isRight) in [(Float(-22), false), (22, true)] {
-            let board = [at(x, low, 1), at(x, high, 1), at(x, high), at(x, low)]
-            part.face(isRight ? [board[1], board[0], board[3], board[2]] : board, Skin(5, 4, 0, 0), along: (board[1] - board[0]) * (isRight ? -1 : 1))
-        }
+        for x in [Float(-12), 11] { part.box(Point(x, 0, -1), Point(2, 13, 2)) { $0 == .bottom ? nil : Tile.post } }
         return part
     }
 

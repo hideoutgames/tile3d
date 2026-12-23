@@ -28,6 +28,24 @@ private nonisolated struct Outermost<Value> {
 }
 
 nonisolated extension Project {
+    /// The scene without anything that can only be seen through, such as smoke. In a picture it would make everything else small.
+    var withoutHaze: Project {
+        let pictures = Dictionary(uniqueKeysWithValues: sheets.map { ($0.id, $0.composite) })
+        func isHaze(_ mesh: Mesh) -> Bool {
+            !mesh.isEmpty && mesh.faces.allSatisfy { face in
+                guard let picture = pictures[face.sheet] else { return false }
+                let middle = (face.uvBounds.min + face.uvBounds.max) / 2, x = Int(middle.x), y = Int(middle.y)
+                guard x >= 0, y >= 0, x < picture.width, y < picture.height else { return false }
+                return (1..<250).contains(picture[x, y].a)
+            }
+        }
+        var result = self
+        for object in objects.indices {
+            for layer in objects[object].layers.indices where isHaze(objects[object].layers[layer].mesh) { result.objects[object].layers[layer].mesh = Mesh() }
+        }
+        return result.isSceneEmpty ? self : result
+    }
+
     /// How the parts of an object stand at one moment.
     typealias ObjectPose = (SceneObject) -> (TrackTarget) -> Pose
 
