@@ -1020,6 +1020,33 @@ struct MovingEditorTests {
         var next = other.project
         next.updatePictures(since: project)
         #expect(next.sheets[0].composite.pixels.count { $0 == color } == 8)
+        // Those of a copy do the same, and the tile that it comes from stays as it is.
+        next = other.withUniqueTiles()
+        next.updatePictures(since: project)
+        let own = next.sheets[0].moving[1], image = next.sheets[0].composite
+        #expect(own.motion == .flow && image.pixels.count { $0 == color } == 8)
+        #expect(own.areas.allSatisfy { image.cropped(to: $0).pixels.contains(color) })
+    }
+
+    /// A tap may reach other pixels in every picture. A tile of its own gets exactly the same.
+    @Test func everyPictureKeepsItsOwnPixels() throws {
+        var project = Waterside.project()
+        project.addPictures(to: Waterside.water, onSheet: 0)
+        let face = try #require(project.layers[0].mesh.faces.firstIndex { $0.uvBounds.min == SIMD2(48, 0) && $0.uvBounds.max == SIMD2(64, 16) })
+        let id = FaceID(layer: project.layers[0].id, face: face), sheet = project.sheets[0], tile = sheet.moving[0], color = RGBA(r: 1, g: 2, b: 3, a: 255)
+        var stroke = SurfaceStroke(project, ink: Ink(effect: .color(color)), pixelLayers: [sheet.id: sheet.layers[0].id])
+        stroke.paint(FacePixels(faces: [id], points: [id: [PixelPoint(x: 50, y: 4)]]), onAllPictures: false)
+        stroke.paint([PixelPoint(x: tile.frames[1].x + 7, y: tile.frames[1].y + 9)], onPicture: 1, of: id)
+        func places(_ project: Project, _ tile: MovingTile) -> [[PixelPoint]] {
+            tile.areas.map { area in
+                let image = project.sheets[0].composite.cropped(to: area)
+                return image.pixels.indices.filter { image.pixels[$0] == color }.map { PixelPoint(x: $0 % area.width, y: $0 / area.width) }
+            }
+        }
+        let expected = [[PixelPoint(x: 2, y: 4)], [PixelPoint(x: 7, y: 9)]] + tile.frames.dropFirst(2).map { _ in [] }
+        #expect(places(stroke.project, tile) == expected)
+        let unique = stroke.withUniqueTiles()
+        #expect(places(unique, unique.sheets[0].moving[1]) == expected && places(unique, unique.sheets[0].moving[0]).allSatisfy(\.isEmpty))
     }
 }
 

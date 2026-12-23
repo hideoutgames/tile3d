@@ -212,19 +212,19 @@ extension PixelController {
             let region = PixelRegion(area: face.pixelArea), pixel = spot.at.pixel
             let mask = drawingTool == .replace ? PixelMask(image[pixel.x, pixel.y], of: image, in: region) : PixelMask(connectedTo: pixel, of: image, in: region)
             guard let mask else { continue }
-            surfaceStroke?.paint(FacePixels(faces: [spot.face], points: [spot.face: mask.points.filter(face.shows)]), onAllPictures: makesUnique)
-            if !makesUnique { fillOtherPictures(at: pixel, of: face, sheet: sheet, image: image) }
+            surfaceStroke?.paint(FacePixels(faces: [spot.face], points: [spot.face: mask.points.filter(face.shows)]), onAllPictures: false)
+            fillOtherPictures(at: pixel, of: spot.face, showing: face, sheet: sheet, image: image)
         }
     }
 
     /// The same color may lie somewhere else in the other pictures of a moving tile.
-    private func fillOtherPictures(at pixel: PixelPoint, of face: Face, sheet: Sheet, image: PixelImage) {
+    private func fillOtherPictures(at pixel: PixelPoint, of id: FaceID, showing face: Face, sheet: Sheet, image: PixelImage) {
         guard let tile = sheet.moving.first(where: { $0.motion == nil && $0.area.contains(pixel.x, pixel.y) }) else { return }
-        for way in tile.ways {
+        for (index, way) in tile.ways.enumerated() {
             let place = pixel.moved(by: way), region = PixelRegion(area: face.pixelArea.moved(x: way.x, y: way.y))
             guard image[place.x, place.y] == image[pixel.x, pixel.y],
                   let mask = drawingTool == .replace ? PixelMask(image[place.x, place.y], of: image, in: region) : PixelMask(connectedTo: place, of: image, in: region) else { continue }
-            surfaceStroke?.paint(mask.points.filter { face.shows($0.moved(by: PixelPoint(x: -way.x, y: -way.y))) }, onSheet: sheet.id)
+            surfaceStroke?.paint(mask.points.filter { face.shows($0.moved(by: PixelPoint(x: -way.x, y: -way.y))) }, onPicture: index + 1, of: id)
         }
     }
 

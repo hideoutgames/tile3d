@@ -92,6 +92,18 @@ struct MovingLightTests {
         #expect(editor.project.sheets[0].glow == nil)
     }
 
+    /// Sparks have the colors of the flame that they come from, and light up with it.
+    @Test(arguments: [false, true]) func sparksBelongToTheirFire(isDrawn: Bool) throws {
+        let editor = editor(isDrawn: isDrawn), image = editor.project.sheets[0].composite, area = Self.fire
+        // The lowest row of the fire has its darkest color, which is what sparks are made of.
+        let row = area.maxY - 1, start = try #require((area.x..<area.maxX).first { image[$0, row].a > 0 }), color = image[start, row]
+        tap(editor, PixelPoint(x: start, y: row))
+        let sheet = editor.project.sheets[0], alike = (area.y..<area.maxY).flatMap { y in (area.x..<area.maxX).map { PixelPoint(x: $0, y: y) } }.filter { image[$0.x, $0.y] == color }
+        #expect(alike.count > 10 && alike.allSatisfy { sheet.glow(at: $0) > 0 })
+        tap(editor, alike[0])
+        #expect(editor.project.sheets[0].glow == nil)
+    }
+
     /// Wherever somebody taps, on the tile or on any of its pictures, the same things light up and go out.
     @Test(arguments: [false, true]) func everyPictureIsAsGoodAsTheOthers(isDrawn: Bool) throws {
         let editor = editor(isDrawn: isDrawn), pixels = editor.pixels!, sheet = editor.project.sheets[0]
@@ -146,8 +158,9 @@ struct MovingLightTests {
         for way in result.moving[0].ways { #expect((result.glow(at: point.moved(by: way)) > 0) == (result.composite[point.x + way.x, point.y + way.y].a > 0)) }
     }
 
-    @Test(arguments: [false, true]) func aTapOnTheModelLightsEveryPicture(isDrawn: Bool) throws {
-        let editor = editor(isDrawn: isDrawn), size = CGSize(width: 1000, height: 800)
+    /// Taps on the bright part of the fire on the model.
+    private func tapFire(_ editor: Editor) throws {
+        let size = CGSize(width: 1000, height: 800)
         editor.pixels.paintsOnModel = true
         editor.pixels.tool = .glow
         // Looks right at the fire, which is made of two pictures that cross.
@@ -159,7 +172,47 @@ struct MovingLightTests {
             return corners[0] + (corners[1] - corners[0]) * way.x + (corners[3] - corners[0]) * (1 - way.y)
         })
         editor.inOneStep { editor.pixels.tap(CanvasTouch(location: editor.camera.project(place, in: size)!, size: size, camera: editor.camera)) }
+    }
+
+    @Test(arguments: [false, true]) func aTapOnTheModelLightsEveryPicture(isDrawn: Bool) throws {
+        let editor = editor(isDrawn: isDrawn)
+        try tapFire(editor)
         #expect(light(editor.project).allSatisfy { $0 > 5 })
+    }
+
+    /// A tile of its own brings pictures of its own, and all of them shine the way they did before. The others are dark again.
+    @Test(arguments: [false, true], [false, true]) func aTileOfItsOwnShinesInEveryPicture(isDrawn: Bool, isFull: Bool) throws {
+        let editor = editor(isDrawn: isDrawn), pixels = editor.pixels!
+        if isFull {
+            // Without a free place, the sheet has to grow for the copy.
+            editor.change { project in
+                let sheet = project.sheets[0]
+                for y in 0..<sheet.rows { for x in 0..<sheet.columns where sheet.isEmpty(in: sheet.area(ofTile: PixelPoint(x: x, y: y))) {
+                    project.sheets[0].layers[0].image.stamp(PixelImage(width: 16, height: 16, fill: .white), x: x * 16, y: y * 16)
+                } }
+            }
+        }
+        func pictures(_ sheet: Sheet, _ tile: MovingTile) -> [[[RGBA]]] {
+            tile.areas.map { area in [sheet.composite, sheet.glow!.image].map { $0.cropped(to: area).pixels } }
+        }
+        let height = editor.project.sheets[0].height
+        try tapFire(editor)
+        let shared = editor.project.sheets[0]
+        #expect(pixels.offer != nil)
+        editor.inOneStep { pixels.acceptOffer() }
+        var sheet = editor.project.sheets[0]
+        #expect(sheet.moving.count == 2 && (sheet.moving[1].area.y >= height) == isFull)
+        #expect(pictures(sheet, sheet.moving[1]) == pictures(shared, shared.moving[0]))
+        #expect(sheet.moving[0].areas.allSatisfy { sheet.glow!.image.cropped(to: $0).pixels.allSatisfy { $0.a == 0 } })
+        #expect(sheet.moving.allSatisfy { ($0.motion == nil) == isDrawn })
+        // The same for somebody who always paints on tiles of their own.
+        editor.undo()
+        editor.undo()
+        #expect(editor.project.sheets[0].glow == nil)
+        pixels.makesUnique = true
+        try tapFire(editor)
+        sheet = editor.project.sheets[0]
+        #expect(sheet.moving.count == 2 && pictures(sheet, sheet.moving[1]) == pictures(shared, shared.moving[0]))
     }
 
     // MARK: What people see

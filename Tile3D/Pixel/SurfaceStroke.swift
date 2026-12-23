@@ -34,6 +34,8 @@ nonisolated struct SurfaceStroke {
     private(set) var marks: [FaceID: Set<PixelPoint>] = [:]
     /// The painted faces in the order in which they were reached.
     private var order: [FaceID] = []
+    /// What was painted on the other pictures of a tile that moves, when it is not the same as on the first one.
+    private var pictureMarks: [FaceID: [Int: [PixelPoint]]] = [:]
     /// How far the tile of a face has moved on its sheet.
     private var offsets: [FaceID: PixelPoint] = [:]
 
@@ -68,14 +70,19 @@ nonisolated struct SurfaceStroke {
         for face in pixels.faces {
             guard let sheet = reach(face), let points = pixels.points[face] else { continue }
             marks[face, default: []].formUnion(points)
+            if !onAllPictures { pictureMarks[face] = pictureMarks[face] ?? [:] }
             changed[sheet, default: []] += points.map { moved($0, on: face) }
         }
         for (sheet, points) in changed { draw(points, sheet: sheet, onAllPictures: onAllPictures) { _ in true } }
     }
 
-    /// Paints on a picture that no face shows at rest.
-    mutating func paint(_ points: [PixelPoint], onSheet id: UUID) {
-        if let sheet = start.sheetIndex(id) { draw(points, sheet: sheet, onAllPictures: false) { _ in true } }
+    /// Paints on another picture of the moving tile that a face shows, at the place that it had at the start.
+    mutating func paint(_ points: [PixelPoint], onPicture frame: Int, of face: FaceID) {
+        guard let sheet = reach(face), let old = start.movingTile(of: face), let new = base.movingTile(of: face), min(old.frames.count, new.frames.count) > frame else { return }
+        pictureMarks[face, default: [:]][frame, default: []] += points
+        let back = old.frames[frame].way(to: old.frames[0]), way = new.frames[0].way(to: new.frames[frame]), area = new.area(of: frame)
+        let places = points.map { moved($0.moved(by: back), on: face).moved(by: way) }.filter { area.contains($0.x, $0.y) }
+        draw(places, sheet: sheet, onAllPictures: false) { _ in true }
     }
 
     private mutating func addThin(_ path: [SurfaceSpot?], hand: Int) {
@@ -110,7 +117,10 @@ nonisolated struct SurfaceStroke {
     /// The whole stroke again, but with tiles that no other face shows.
     func withUniqueTiles() -> Project {
         var copy = SurfaceStroke(start, ink: ink, pixelLayers: pixelLayers, makesUnique: true)
-        for face in order { copy.paint(FacePixels(faces: [face], points: [face: Array(marks[face] ?? [])])) }
+        for face in order {
+            copy.paint(FacePixels(faces: [face], points: [face: Array(marks[face] ?? [])]), onAllPictures: pictureMarks[face] == nil)
+            for (frame, points) in pictureMarks[face] ?? [:] { copy.paint(points, onPicture: frame, of: face) }
+        }
         return copy.project
     }
 
@@ -167,6 +177,12 @@ nonisolated struct SurfaceStroke {
 }
 
 private nonisolated extension Project {
+    /// The moving tile that a face shows.
+    func movingTile(of id: FaceID) -> MovingTile? {
+        guard let face = face(id), let sheet = sheet(face.sheet), let place = sheet.picture(at: face.pixelArea), place.frame == 0 else { return nil }
+        return sheet.moving[place.tile]
+    }
+
     /// Does the same as `makeUnique` did in a copy of this project, and leaves everything drawn so far in place.
     mutating func repeatMove(_ offset: PixelPoint, of id: FaceID, from other: Project) {
         guard let old = face(id), let new = other.face(id), let index = sheetIndex(old.sheet), let owner = place(ofLayer: id.layer),

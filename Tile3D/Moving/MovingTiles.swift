@@ -109,8 +109,8 @@ nonisolated extension PixelImage {
 
     /// Whether an area looks the same in another picture of the same size.
     func isSame(in area: PixelRect, as other: PixelImage) -> Bool {
-        guard width == other.width else { return false }
-        let part = area.intersection(bounds).intersection(other.bounds)
+        let part = area.intersection(bounds)
+        guard width == other.width, part == area.intersection(other.bounds) else { return false }
         return pixels.withUnsafeBufferPointer { a in
             other.pixels.withUnsafeBufferPointer { b in
                 (part.y..<part.maxY).allSatisfy { y in
@@ -275,11 +275,12 @@ nonisolated extension Project {
                 changed.contains { layer in !(known[layer.id].map { $0.isSame(in: area, as: layer.image) } ?? layer.image.isEmpty(in: area)) }
             }
             for (place, tile) in sheets[index].moving.enumerated() where tile.motion != nil {
-                // Pictures that have only just been made are right.
-                guard let past = before.moving.first(where: { $0.id == tile.id }), past.frames == tile.frames, past.motion == tile.motion, past.way == tile.way else { continue }
+                let past = before.moving.first { $0.id == tile.id }
+                // Pictures that have only just been made are right. The copy of a tile may have been painted on since then.
+                if let past, past.frames != tile.frames || past.motion != tile.motion || past.way != tile.way { continue }
                 if hasChanged(tile.area) {
                     sheets[index].drawPictures(of: tile, palette: palette)
-                } else if tile.areas.contains(where: hasChanged) {
+                } else if past != nil, tile.areas.contains(where: hasChanged) {
                     sheets[index].moving[place].motion = nil
                 }
             }
