@@ -75,11 +75,13 @@ struct FirstReference: View {
     /// Only a button of the system gets the clipboard of another app without a question. It looks like the other tiles.
     private struct PasteTile: View {
         let paste: ([NSItemProvider]) -> Void
+        @Environment(\.colorScheme) private var colorScheme
 
         var body: some View {
             let isEmpty = !UIPasteboard.general.hasImages
             VStack(spacing: 6) {
                 PasteControl(paste: paste)
+                    .id(colorScheme)
                     .frame(width: 76, height: 52)
                     .background(.quaternary.opacity(isEmpty ? 0.7 : 0), in: .rect(cornerRadius: 16))
                 Text("Paste").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
@@ -108,9 +110,10 @@ private struct PasteControl: UIViewRepresentable {
         configuration.displayMode = .iconOnly
         configuration.cornerStyle = .fixed
         configuration.cornerRadius = 16
-        // It would show without the transparency of other fills.
-        configuration.baseBackgroundColor = UIColor { UIColor(white: $0.userInterfaceStyle == .dark ? 0.24 : 0.91, alpha: 1) }
-        configuration.baseForegroundColor = .label
+        // The system draws it, and knows neither transparent colors nor those that change with the appearance.
+        let isDark = context.environment.colorScheme == .dark
+        configuration.baseBackgroundColor = UIColor(white: isDark ? 0.37 : 0.92, alpha: 1)
+        configuration.baseForegroundColor = isDark ? .white : .black
         let control = UIPasteControl(configuration: configuration)
         control.target = context.coordinator
         // Makes the symbol as large as those next to it. The system refuses to paste when the button itself is scaled.

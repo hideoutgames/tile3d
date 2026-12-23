@@ -363,7 +363,10 @@ extension PixelCanvasView: UIDropInteractionDelegate {
         cornerScale == nil && session.hasItemsConforming(toTypeIdentifiers: [UTType.image.identifier])
     }
 
-    private func isOnSheet(_ session: any UIDropSession) -> Bool { controller.sheet.map { rect($0.bounds).contains(session.location(in: self)) } ?? false }
+    private func isOnSheet(_ session: any UIDropSession) -> Bool {
+        let pixel = shownPixel(at: session.location(in: self))
+        return controller.sheet?.bounds.contains(pixel.x, pixel.y) ?? false
+    }
 
     func dropInteraction(_ interaction: UIDropInteraction, sessionDidUpdate session: any UIDropSession) -> UIDropProposal {
         UIDropProposal(operation: isOnSheet(session) && !(controller.isDrawable && canEdit) ? .forbidden : .copy)
