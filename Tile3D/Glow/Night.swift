@@ -12,6 +12,8 @@ nonisolated extension CanvasColors {
         mix(\.sky, SIMD4(0.022, 0.032, 0.085, 1))
         mix(\.ground, SIMD4(0.03, 0.04, 0.085, 1))
         mix(\.shadow, SIMD4(0, 0, 0.02, 1.4))
+        mix(\.empty.0, SIMD4(0.2, 0.215, 0.27, 1))
+        mix(\.empty.1, SIMD4(0.165, 0.178, 0.23, 1))
         mix(\.grid, SIMD4(0.7, 0.8, 1, 0.36))
         mix(\.label, .white)
         return result

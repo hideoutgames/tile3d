@@ -495,7 +495,7 @@ struct GlowTests {
         var frame = lampFrame(night: 1)
         frame.light.castsShadows = false
         func faint(_ style: PictureStyle) async throws -> Int {
-            let image = try #require(Renderer.image(from: try await renderer.texture(of: frame, style: style, width: 96, height: 96)))
+            let image = Renderer.image(from: try await renderer.texture(of: frame, style: style, width: 96, height: 96))
             #expect(image[48, 48].a == 255 && image[2, 2].a == 0)
             return image.pixels.count { $0.a > 0 && $0.a < 255 }
         }

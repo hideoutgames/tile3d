@@ -162,7 +162,7 @@ struct RenderTests {
         #expect(saved.width == 1024 && saved.height == 1024)
 
         func byte(_ color: SIMD4<Float>) -> RGBA { RGBA(r: UInt8(color.x * 255), g: UInt8(color.y * 255), b: UInt8(color.z * 255), a: 255) }
-        let empty = [byte(colors.empty.0), byte(colors.empty.1)]
+        let shownColors = colors.at(night: look.contains("night") ? 1 : 0), empty = [byte(shownColors.empty.0), byte(shownColors.empty.1)]
         var different = 0
         for y in 0..<1024 {
             for x in 0..<1024 {

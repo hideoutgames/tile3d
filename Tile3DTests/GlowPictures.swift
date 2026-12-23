@@ -209,6 +209,21 @@ struct GlowPictures {
         }
     }
 
+    /// What Export shows for a picture without a background and for pixel art.
+    @Test func frames() async throws {
+        let size = CGSize(width: 1210, height: 834)
+        for isPixelated in [false, true] {
+            let editor = Editor(document: ProjectDocument(project: Look.lit(try scene(.cottage)))), export = editor.export!
+            editor.mode = .export
+            editor.camera = camera(editor.project, closer: 1.2)
+            export.kind = .picture
+            (export.render.background, export.render.isNight, export.render.isPixelated) = (.none, true, isPixelated)
+            export.place(CGRect(x: 60, y: 90, width: 700, height: 700), in: size)
+            try await Task.sleep(for: .milliseconds(450))
+            try Look.save(Look.canvas(editor.sceneFrame(camera: editor.camera, colors: Look.colors(), size: size, isPreview: false)), "glow-frame-\(isPixelated ? "pixels" : "smooth")")
+        }
+    }
+
     /// Pictures and animations without a background, on top of a dark and a bright one.
     @Test func clear() async throws {
         let renderer = try #require(Renderer.pictures), lit = Look.lit(try scene(.cottage))
@@ -226,19 +241,19 @@ struct GlowPictures {
             ("hard", PictureStyle(isPixelated: true, fadesShadows: true, hasHardEdges: true), 128, 6),
             ("filled", PictureStyle(background: .gradient(RGBA(r: 9, g: 14, b: 38, a: 255), RGBA(r: 45, g: 60, b: 104, a: 255)), isPixelated: true), 128, 6)
         ] {
-            let image = try #require(Renderer.image(from: try await renderer.texture(of: frame, style: style, width: side, height: side, scale: scale)))
+            let image = Renderer.image(from: try await renderer.texture(of: frame, style: style, width: side, height: side, scale: scale))
             try save(image, name)
         }
         // The same on a floor.
         var lantern = Look.frame(Look.lantern(), camera(Look.lantern(), yaw: 0.5, pitch: 0.55, closer: 1.2))
         lantern.night = 1
         let style = PictureStyle(background: .color(RGBA(r: 24, g: 28, b: 48, a: 255)), isPixelated: true)
-        try save(try #require(Renderer.image(from: try await renderer.texture(of: lantern, style: style, width: 128, height: 128, scale: 6))), "lantern")
+        try save(Renderer.image(from: try await renderer.texture(of: lantern, style: style, width: 128, height: 128, scale: 6)), "lantern")
         for (name, style, side, scale) in [
             ("gif", PictureStyle(fadesShadows: true), 480, 1), ("gif-hard", PictureStyle(fadesShadows: true, hasHardEdges: true), 480, 1),
             ("gif-pixels", PictureStyle(isPixelated: true, fadesShadows: true), 120, 4), ("gif-pixels-hard", PictureStyle(isPixelated: true, fadesShadows: true, hasHardEdges: true), 120, 4)
         ] {
-            let image = try #require(Renderer.image(from: try await renderer.texture(of: frame, style: style, width: side, height: side)))
+            let image = Renderer.image(from: try await renderer.texture(of: frame, style: style, width: side, height: side))
             var writer = GIFWriter(size: PixelSize(width: side, height: side), scale: scale, palette: GIFPalette(samples: [image]), hasClearPixels: true)
             writer.add(image, hundredths: 7)
             let source = try #require(CGImageSourceCreateWithData(writer.finish() as CFData, nil)), read = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
