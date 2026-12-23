@@ -8,7 +8,7 @@ Tile3D is a SwiftUI app for iPad with a Metal canvas.
 
 * `SceneObject` is one thing in the scene, with layers, bones and clips of its own. Everything in it is stored where it is in the scene. `Project.layers`, `skeleton` and `clips` are those of the active object.
 * `ModelLayer` has a `Mesh` of quads and triangles. Vertices are shared, so moving one keeps the surface closed. Texture coordinates are sheet pixels with the origin at the top left.
-* `Sheet` is a tile sheet with pixel layers. `Project.pixelsPerUnit` sets how many sheet pixels make one unit in space.
+* `Sheet` is a tile sheet with pixel layers. `Project.pixelsPerUnit` sets how many sheet pixels make one unit in space. `Sheet.glow` is a picture of the same size that tells how strongly each pixel shines.
 * `Skeleton` keeps bones in model space, parents first. Bone ids never change. Vertices store up to four bone ids with weights that add up to 1.
 * `Clip` has one `Track` per bone or layer. A `Pose` is relative to the model at rest, along the axes of the scene.
 * A layer can follow another one of its object. `Project.layerMatrices` is the only place that works out where layers end up.
@@ -47,6 +47,19 @@ A `SceneFrame` describes one image with values only, and `Renderer` draws it whe
 * The shaders share `Scene.h`. Its structs have twins in Swift, so change both.
 
 Older iPads have to fill many pixels with a small graphics chip, so a few rules keep the canvas fast. Tiles without holes must not blend or discard, because then the chip skips what is hidden. Shaders that run for every pixel have no loops, and leave early where nothing is to be done. `CanvasPace` measures every image. When the chip cannot keep up, images get fewer pixels while the camera moves, and all of them again a tenth of a second after it stops.
+
+## Light
+
+What shines keeps the color of its sheet, and `Sheet.glow` only holds a strength from 0 to 255. It belongs to `bitmaps`, so tiles that move take their light along, and undo knows about it. Selected pixels do the same in `Lift`. `dropLostGlow` follows every change of a sheet: where no color is left, there is no light either, and a sheet where nothing shines has no such picture at all. Nothing below costs anything then.
+
+* `SceneGlow` keeps the light of each sheet as a second texture, color times strength, with the same smaller copies. The shaders mix it over the shaded color, so a shining pixel looks at night the way it was painted.
+* `MeshLamps` gathers the tiles that shine into a few `Lamp`s for each layer. Tiles that touch are one lamp, and a lake of lava becomes several. `SheetLight` tells how much light a part of a sheet gives off.
+* `GlowMaps` draws these lamps into a small map of what they light up. Tiles and floor read it together with the map of how open they are, so no shader for full pixels ever loops over lamps. Lamps cast no shadows. `Lamp.view` keeps them from lighting a floor that they cannot see.
+* The halo is the light of the model alone, drawn small, made smaller step by step and added up again. It is measured in units of the scene, and a picture that is drawn in pieces has one halo for all of them.
+
+`SceneFrame.night` goes from 0 by day to 1 at night. It changes the sun into a moon, and `CanvasColors.at(night:)` the sky and the floor. `Editor.isNight` decides about it: the switch in the view options, a glow tool in use, or the settings of a picture in Export. `Nightfall` lets the canvas fade from one to the other, and `NightLook` makes the interface dark along with it.
+
+The glow tool is an extension of `PixelController`, and in Model mode one of `ModelingController`. A tap lights everything that looks like one thing. `PixelMask(connectedShadesOf:)` goes by how similar colors look, because lamps and flames are painted in several shades.
 
 ## Modeling
 
@@ -91,6 +104,8 @@ Dragging in the timeline always starts from the clip as it was when the finger c
 ## Export
 
 `ExportScene` turns a project into neutral parts, joints, materials and curves. `GLBExporter` and `FBXExporter` only write it down. An object on its own stands in the middle. In a scene, every object is a part that holds its layers and its skeleton.
+
+A material whose tiles shine gets a second image, black wherever there is no light. GLB files also say that this light is twice as bright as white, because engines draw a halo only around what is brighter than that. Files without light have none of this, and neither do unlit ones, which show their full colors anyway.
 
 Pictures come from the same renderer as the canvas. A `RenderPlan` says what is shown at every moment and how it looks. It plays whole rounds of every clip, so that all objects are back at the start when a video repeats. The canvas draws it inside the frame, and `RenderWriter` writes a copy of it as a picture, video, GIF or sprite sheet, so both always match.
 

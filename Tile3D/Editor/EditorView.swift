@@ -55,6 +55,7 @@ struct EditorView: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background { KeyboardGuard { editor.keyboardEdge = $0 } }
+        .background { NightLook(isDark: editor.isInTheDark) }
         .overlay(alignment: .top) { CanvasLabel(editor: editor).padding(.top, isNarrow ? 70 : 12).offset(x: editor.noteShift) }
         .toolbar { toolbar }
         .toolbarRole(.editor)
@@ -76,7 +77,6 @@ struct EditorView: View {
             Button("Save") { saveTemplate() }
         }
         .pencilPalette(editor: editor)
-        .preferredColorScheme(editor.isInTheDark ? .dark : settings.appearance.scheme)
         .focusedSceneValue(\.editor, editor)
         .onPencilDoubleTap { _ in
             guard pencilTap != .ignore, pencilTap != .runSystemShortcut else { return }

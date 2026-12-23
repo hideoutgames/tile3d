@@ -20,7 +20,7 @@ nonisolated extension CanvasColors {
 
 /// Lets night fall and day break within a moment, so that nobody loses sight of what they are working on.
 struct Nightfall {
-    private static let duration = 0.45
+    static let duration = 0.45
 
     /// From 0 by day to 1 at night, at an even pace.
     private var share: Double?
@@ -62,8 +62,20 @@ extension Editor {
 extension UIView {
     /// The look that somebody has chosen for the app, also while the interface is dark because of the night.
     var dayTraits: UITraitCollection {
-        let chosen: UIUserInterfaceStyle? = CanvasSettings.shared.appearance.scheme.map { $0 == .dark ? .dark : .light }
-        guard let style = chosen ?? window?.windowScene?.traitCollection.userInterfaceStyle, style != traitCollection.userInterfaceStyle else { return traitCollection }
+        let chosen = CanvasSettings.shared.appearance.style, system = window?.windowScene?.traitCollection.userInterfaceStyle ?? .unspecified
+        let style = chosen == .unspecified ? system : chosen
+        guard style != .unspecified, style != traitCollection.userInterfaceStyle else { return traitCollection }
         return traitCollection.modifyingTraits { $0.userInterfaceStyle = style }
+    }
+}
+
+extension CanvasSettings.Appearance {
+    /// The same choice for UIKit.
+    var style: UIUserInterfaceStyle {
+        switch self {
+        case .automatic: .unspecified
+        case .light: .light
+        case .dark: .dark
+        }
     }
 }
