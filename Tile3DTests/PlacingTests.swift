@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import simd
 import Testing
 @testable import Tile3D
@@ -83,6 +84,27 @@ struct PlacingTests {
         #expect(editor.project.sheets.count == 1)
     }
 
+    /// Files that are dropped together are one step for undo, stand next to each other, and are all in hand.
+    @MainActor @Test(.timeLimit(.minutes(1))) func droppedFilesAreOneStep() async throws {
+        let editor = Editor(document: ProjectDocument(project: .tileSet())), folder = TemporaryFolder()
+        let files = try ["Crate", "Barrel", "Lamp"].map { name in
+            let file = folder.url.appending(path: "\(name).tile3d", directoryHint: .isDirectory)
+            try ProjectPackage.write(SamplePiece.crate.project).write(to: file, originalContentsURL: nil)
+            return file
+        }
+        let steps = editor.changeCount
+        editor.place(files, in: folder, along: Ray(origin: SIMD3(3.5, 9, 2.5), direction: SIMD3(0, -1, 0)))
+        while editor.changeCount == steps { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(editor.changeCount == steps + 1 && editor.project.objects.map(\.name) == ["Barrel", "Crate", "Lamp"])
+        #expect(editor.modeling.selection.objects == Set(editor.project.objects.map(\.id)))
+        let bounds = try editor.project.objects.map { try #require($0.bounds) }
+        #expect(bounds[0].min == SIMD3(3, 0, 2))
+        for (index, one) in bounds.enumerated() {
+            for other in bounds[(index + 1)...] { #expect((simd_min(one.max, other.max) - simd_max(one.min, other.min)).min() < 0.01) }
+            #expect(simd_distance(one.min, bounds[0].min) < 3)
+        }
+    }
+
     /// Several taps in the library must not put everything into the same place.
     @MainActor @Test(arguments: [Float(0.6), 2.2, 3.9, 5.4]) func tapsPutThingsNextToEachOther(yaw: Float) throws {
         let editor = Editor(document: ProjectDocument(project: .tileSet()))
@@ -145,6 +167,24 @@ struct PlacingTests {
         editor.place(SamplePiece.crate.project, name: "Crate")
         let crate = try #require(editor.project.activeObject.bounds)
         #expect(crate.min.y > -0.5 && crate.max.y < land)
+    }
+
+    @MainActor @Test func theFirstModelIsSeenAsAWhole() throws {
+        let editor = Editor(document: ProjectDocument(project: .starter())), view = CGSize(width: 1000, height: 1000), start = editor.settledCamera
+        editor.place(SamplePiece.crate.project, name: "Crate")
+        // There is no need to come closer to something small.
+        #expect(editor.settledCamera.distance == start.distance && editor.settledCamera.target == start.target)
+        editor.undo()
+        editor.place(try #require(StarterScene.tower.open()), name: "Tower")
+        let bounds = try #require(editor.project.bounds), camera = editor.settledCamera
+        #expect(camera.distance > start.distance)
+        for corner in [bounds.min, bounds.max, SIMD3(bounds.min.x, bounds.max.y, bounds.max.z), SIMD3(bounds.max.x, bounds.min.y, bounds.min.z)] {
+            let place = try #require(camera.project(corner, in: view))
+            #expect(CGRect(origin: .zero, size: view).contains(place))
+        }
+        // Whatever comes later stands beside it, and the view stays.
+        editor.place(SamplePiece.crate.project, name: "Crate")
+        #expect(editor.settledCamera.distance == camera.distance)
     }
 
     @MainActor @Test func anEmptyObjectWithANameStays() throws {

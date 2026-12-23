@@ -3,41 +3,62 @@ import simd
 
 /// Finds points by their place without looking at all of them.
 nonisolated struct PointIndex {
-    private static let cell: Float = 0.02
+    private let reach: Float
+    private let cell: Float
     private var first: [SIMD3<Int32>: Int32] = [:]
     /// The next point in the same cell, by entry.
     private var entries: [(point: Int32, next: Int32, position: SIMD3<Float>)] = []
 
-    init(capacity: Int = 0) {
+    /// Points that are closer than `reach` count as being in the same place.
+    init(capacity: Int = 0, reach: Float = Mesh.weldDistance) {
+        (self.reach, cell) = (reach, max(reach, 0.02))
         first.reserveCapacity(capacity)
         entries.reserveCapacity(capacity)
     }
 
     mutating func insert(_ point: Int, at position: SIMD3<Float>) {
-        let key = SIMD3<Int32>((position / Self.cell).rounded(.down))
+        let key = SIMD3<Int32>((position / cell).rounded(.down))
         entries.append((Int32(point), first[key] ?? -1, position))
         first[key] = Int32(entries.count - 1)
     }
 
-    /// The point at a place, as exact as welding needs it. Looks across the borders of cells.
-    func find(_ position: SIMD3<Float>) -> Int? {
-        let reach = SIMD3<Float>(repeating: Mesh.weldDistance)
-        let low = SIMD3<Int32>(((position - reach) / Self.cell).rounded(.down))
-        let high = SIMD3<Int32>(((position + reach) / Self.cell).rounded(.down))
-        let limit = Mesh.weldDistance * Mesh.weldDistance
+    /// Goes through all points in the same place until one of them is good enough. Looks across the borders of cells.
+    @inline(__always)
+    private func visit(_ position: SIMD3<Float>, _ isEnough: (_ entry: Int32, _ gap: Float) -> Bool) {
+        let low = SIMD3<Int32>(((position - reach) / cell).rounded(.down)), high = SIMD3<Int32>(((position + reach) / cell).rounded(.down)), limit = reach * reach
         for x in low.x...high.x {
             for y in low.y...high.y {
                 for z in low.z...high.z {
                     var entry = first[SIMD3(x, y, z)] ?? -1
                     while entry >= 0 {
-                        let candidate = entries[Int(entry)]
-                        if distance_squared(candidate.position, position) < limit { return Int(candidate.point) }
+                        let candidate = entries[Int(entry)], gap = distance_squared(candidate.position, position)
+                        if gap < limit, isEnough(entry, gap) { return }
                         entry = candidate.next
                     }
                 }
             }
         }
-        return nil
+    }
+
+    /// The point at a place, as exact as welding needs it.
+    func find(_ position: SIMD3<Float>) -> Int? {
+        var result: Int?
+        visit(position) { entry, _ in
+            result = Int(entries[Int(entry)].point)
+            return true
+        }
+        return result
+    }
+
+    /// The closest of all points at a place that pass a test. Of several that are equally close it is the one that came first.
+    func closest(to position: SIMD3<Float>, where condition: (Int) -> Bool) -> Int? {
+        var best: (entry: Int32, gap: Float)?
+        visit(position) { entry, gap in
+            let isBetter = best.map { abs(gap - $0.gap) < 1e-6 ? entry < $0.entry : gap < $0.gap } ?? true
+            if isBetter, condition(Int(entries[Int(entry)].point)) { best = (entry, gap) }
+            return false
+        }
+        return best.map { Int(entries[Int($0.entry)].point) }
     }
 }
 
@@ -51,15 +72,23 @@ nonisolated struct MeshBuilder {
     private var places: [SIMD4<Int32>: Int32]
     /// Faces that are gone, but still have their number.
     private var dropped: Set<Int> = []
+    /// Which faces nobody can see right now. New ones do not care about them, and only take their place. Empty when nothing is hidden.
+    private var isHidden: [Bool]
+    private var hiddenPlaces: [SIMD4<Int32>: Int32] = [:]
 
-    init(_ mesh: Mesh = Mesh(), without excluded: Set<Int> = []) {
+    init(_ mesh: Mesh = Mesh(), without excluded: Set<Int> = [], hiding isHidden: [Bool] = []) {
         vertices = mesh.vertices
         faces = excluded.isEmpty ? mesh.faces : mesh.faces.indices.filter { !excluded.contains($0) }.map { mesh.faces[$0] }
         points = PointIndex(capacity: vertices.count)
         places = Dictionary(minimumCapacity: faces.count)
+        self.isHidden = isHidden
         for (index, vertex) in vertices.enumerated() { points.insert(index, at: vertex.position) }
-        for (index, face) in faces.enumerated() { places[Self.place(of: face)] = Int32(index) }
+        for (index, face) in faces.enumerated() {
+            if hides(index) { hiddenPlaces[Self.place(of: face)] = Int32(index) } else { places[Self.place(of: face)] = Int32(index) }
+        }
     }
+
+    func hides(_ face: Int) -> Bool { !isHidden.isEmpty && isHidden[face] }
 
     /// The same for all faces with the same corners, no matter where they start or which way they turn.
     static func place(of face: Face) -> SIMD4<Int32> {
@@ -127,7 +156,14 @@ nonisolated struct MeshBuilder {
             faces[known] = face
             return known
         }
+        if let hidden = hiddenPlaces[place].map(Int.init), meeting == .replace || dot(normal(of: faces[hidden]), normal(of: face)) > 0 {
+            var face = face
+            if face.bone < 0 { face.bone = faces[hidden].bone }
+            (faces[hidden], isHidden[hidden], hiddenPlaces[place], places[place]) = (face, false, nil, Int32(hidden))
+            return hidden
+        }
         faces.append(face)
+        if !isHidden.isEmpty { isHidden.append(false) }
         places[place] = Int32(faces.count - 1)
         return faces.count - 1
     }
@@ -160,6 +196,7 @@ nonisolated struct MeshBuilder {
             for corner in 0..<face.count { face[corner] += first }
             return face
         }
+        if !isHidden.isEmpty { isHidden += repeatElement(false, count: other.faces.count) }
     }
 
     mutating func drop(_ face: Int) {
@@ -178,6 +215,9 @@ nonisolated struct MeshBuilder {
             return face - gone.partitioningIndex { $0 >= face }
         })
     }
+
+    /// Which faces of the finished mesh are still hidden.
+    var hiddenFaces: [Bool] { dropped.isEmpty || isHidden.isEmpty ? isHidden : isHidden.indices.filter { !dropped.contains($0) }.map { isHidden[$0] } }
 
     var mesh: Mesh {
         guard !dropped.isEmpty else { return Mesh(vertices: vertices, faces: faces) }

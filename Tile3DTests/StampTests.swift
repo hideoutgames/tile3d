@@ -113,16 +113,17 @@ import Testing
         #expect(editor.project.objects.count { $0.name.hasPrefix("Tree") } == 2)
     }
 
-    @Test func filesFromTheLibraryJoinTheProjectOnce() throws {
+    @Test func filesFromTheLibraryJoinTheProjectOnce() async throws {
         let name = "Stamp \(UUID().uuidString.prefix(6))"
         var file = Project.starter()
         file.pixelsPerUnit = 32
         file.sheets[0].layers[0].image[0, 0] = .black
         file.layers[0].mesh.addBlock(at: .zero, size: 1, uv: { _ in Self.uv }, sheet: file.sheets[0].id)
         file.objects[0].origin = SIMD3(0.5, 0, 0.5)
-        try Shelf.objects.save(file, name: name)
-        defer { Shelf.objects.items.first { $0.name == name }.map(Shelf.objects.delete) }
-        modeling.paint(with: .library(name))
+        let item = try await Shelf.objects.save(file, name: name)
+        defer { try? Shelf.objects.delete(item) }
+        try await modeling.paint(with: item)
+        #expect(modeling.tool == .stamp && modeling.stampSources == [.library(name)])
         (modeling.stamp.turn, modeling.stamp.variation) = (.quarters, 0.4)
         for x in 0..<4 { editor.inOneStep { modeling.tap(touch(SIMD3(Float(x) * 5 - 8, 0, 6))) } }
         #expect(copies.count == 4 && editor.project.sheets.count == 2)

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The numbers of the last drag, right where its label was. They can be typed or changed step by step.
+/// The numbers of the last drag, right where its label was, or how far overlapping points were apart. They can be typed or changed step by step.
 struct AmountBar: View {
     let modeling: ModelingController
 
@@ -16,14 +16,28 @@ struct AmountBar: View {
                 .glassBar()
                 .id("\(transformation.handle)")
                 .transition(.opacity)
+            } else if let merge = modeling.adjustableMerge {
+                HStack(spacing: 0) {
+                    Text("Distance").font(.callout).foregroundStyle(.secondary).padding(.leading, 12)
+                    AmountField(amount: merge.amount, step: 0.5, waitsForKeys: false) { modeling.setMergeDistance($0) }
+                }
+                .glassBar()
+                .transition(.opacity)
             }
         }
-        .animation(.easeOut(duration: 0.18), value: modeling.adjustableTransformation == nil)
+        .animation(.easeOut(duration: 0.18), value: modeling.showsAmounts)
     }
+}
+
+extension ModelingController {
+    /// Whether the last thing that was done has numbers that can be changed.
+    var showsAmounts: Bool { adjustableTransformation != nil || adjustableMerge != nil }
 }
 
 private struct AmountField: View {
     let amount: Transformation.Amount
+    /// How far one tap goes.
+    var step = 1.0
     /// A handle that was only tapped is waiting for a number. Digits of a real keyboard go there at once. The keyboard on
     /// the screen would hide the model, so that one only comes when someone taps the number.
     let waitsForKeys: Bool
@@ -51,7 +65,7 @@ private struct AmountField: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            BarButton(title: "Less", symbol: "minus") { set(amount.value - 1) }
+            BarButton(title: "Less", symbol: "minus") { set(amount.value - step) }
             HStack(alignment: .firstTextBaseline, spacing: amount.unit == .degrees ? 0 : 3) {
                 if let axis = amount.axis {
                     Text(["X", "Y", "Z"][axis])
@@ -72,8 +86,10 @@ private struct AmountField: View {
             .padding(.horizontal, 4)
             .contentShape(.rect)
             .onTapGesture { focus = .text }
-            BarButton(title: "More", symbol: "plus") { set(amount.value + 1) }
+            BarButton(title: "More", symbol: "plus") { set(amount.value + step) }
         }
+        // A stack offers the same room to everything in it, and longer numbers would lose their unit.
+        .fixedSize()
         .buttonRepeatBehavior(.enabled)
         .onChange(of: amount, initial: true) { if !isFocused || typed != amount.value { text = written } }
         .onChange(of: text) { if isFocused, let typed { set(typed) } }

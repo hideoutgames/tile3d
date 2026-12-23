@@ -23,7 +23,7 @@ struct ModelBar: View {
             .onPreferenceChange(BarEdge.self) { edge = $0 }
         }
         .coordinateSpace(.named("bar"))
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { (room, modeling.barHeight) = ($0, $0.height) }
         .onChange(of: compassInset, initial: true) {
             withAnimation(.snappy(duration: 0.25)) { modeling.bottomInset = compassInset }
         }
@@ -276,6 +276,7 @@ private struct SelectionBar: View {
                 case .point:
                     if modeling.selection.points.count > 1 { BarTextButton("Merge") { modeling.mergeSelection() } }
                 }
+                IsolateButton(isolation: editor.isolation)
                 BarButton(title: "Delete", symbol: "trash") { modeling.deleteSelection() }
                 if modeling.takesWhole { objectMenu } else { moreMenu }
             }
@@ -327,6 +328,7 @@ private struct SelectionBar: View {
             }
             Section {
                 flipMenu { modeling.flipWhole(axis: $0) }
+                MergeOverlappingButton { modeling.mergeOverlapping() }
                 if modeling.selection.objects.count > 1 {
                     Button("Join", systemImage: "arrow.triangle.merge") { modeling.joinObjects() }
                 }
@@ -364,6 +366,7 @@ private struct SelectionBar: View {
             } else {
                 Button("Merge", systemImage: "arrow.triangle.merge") { modeling.mergeSelection() }
             }
+            MergeOverlappingButton { modeling.mergeOverlapping() }
             if !modeling.takesParts { Button("Flatten", systemImage: "arrow.down.to.line") { modeling.flattenSelection() } }
             Button("Snap to Grid", systemImage: "grid") { modeling.snapSelection() }
             if !modeling.selection.faces.isEmpty {

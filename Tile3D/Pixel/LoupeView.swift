@@ -6,7 +6,7 @@ struct LoupeView: View {
     let pixels: PixelController
     @Environment(\.colorScheme) private var colorScheme
     private static let size: CGFloat = 132
-    private static let count = 9
+    static let count = 9
 
     var body: some View {
         GeometryReader { proxy in
@@ -29,7 +29,7 @@ struct LoupeView: View {
             let shades = Checkerboard.shades(isDark: colorScheme == .dark), square = Checkerboard.side(forTile: sheet.tileSize, pointsPerPixel: side)
             for y in 0..<Self.count {
                 for x in 0..<Self.count {
-                    let place = PixelPoint(x: loupe.point.x + x - half, y: loupe.point.y + y - half), color = image[place.x, place.y]
+                    let place = PixelPoint(x: loupe.point.x + x - half, y: loupe.point.y + y - half), color = loupe.picture?[y * Self.count + x] ?? image[place.x, place.y]
                     let cell = CGRect(x: CGFloat(x) * side, y: CGFloat(y) * side, width: side, height: side)
                     // The squares below empty pixels belong to the sheet, so they move along with it.
                     let isLight = (place.x.wrapped(square * 2) < square) == (place.y.wrapped(square * 2) < square)

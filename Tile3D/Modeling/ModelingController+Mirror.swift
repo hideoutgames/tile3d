@@ -78,9 +78,9 @@ extension ModelingController {
         var id: Int { axis * 2 + (isUpper ? 1 : 0) }
     }
 
-    /// Whether the active layer already looks the same on all sides.
+    /// Whether the active layer already looks the same on all sides, as far as it can be seen.
     var isSymmetric: Bool {
-        guard let mirror, let mesh = editor.activeLayer?.mesh else { return true }
+        guard let mirror, let mesh = seenLayer?.mesh else { return true }
         if let known = cache.symmetry, known.revision == mesh.revision, known.mirror == mirror { return known.isSymmetric }
         let result = mesh.missing(across: mirror).isEmpty
         cache.symmetry = (mesh.revision, mirror, result)
@@ -89,7 +89,7 @@ extension ModelingController {
 
     /// The sides that have something to copy, named the way they are seen right now.
     var mirrorSides: [MirrorSide] {
-        guard let mirror, let layer = editor.activeLayer, layer.isEditable, let bounds = layer.mesh.bounds else { return [] }
+        guard let mirror, let layer = editor.activeLayer, layer.isEditable, let bounds = seenLayer?.mesh.bounds else { return [] }
         return mirror.axes.flatMap { axis -> [MirrorSide] in
             let isAcross = abs(editor.camera.right[axis]) > 0.6, isUpright = axis == 1
             // Whether the side that the axis points to is the one on the right, or in front, or on top.
@@ -111,9 +111,17 @@ extension ModelingController {
 
     /// Replaces one side of the active layer by a copy of the other one.
     func copySide(_ side: MirrorSide) {
-        guard let mirror, let mesh = editor.activeLayer?.mesh else { return }
+        guard let mirror, let mesh = editor.activeLayer?.mesh, let seen = seenLayer else { return }
         let reflection = Reflection(across: [side.axis], at: mirror.place)
-        let result = mesh.symmetric(across: side.axis, at: mirror.place, keepsUpper: side.isUpper, bones: bones(reflection))
+        var result = seen.mesh.symmetric(across: side.axis, at: mirror.place, keepsUpper: side.isUpper, bones: bones(reflection))
+        if seen.isPart {
+            // Hidden tiles stay the way they are, together with the points that they share with others.
+            let hidden = mesh.extracting(Set(mesh.faces.indices).subtracting(seen.faces)), shared = Set(seen.mesh.vertices.map(\.position))
+            let first = result.vertices.count, isHidden = [Bool](repeating: false, count: result.faces.count) + hidden.faces.map { _ in true }
+            result.append(hidden)
+            let faces = result.weld(only: Set(result.vertices.indices[first...].filter { shared.contains(result.position($0)) })).faces
+            editor.isolation.tell(faces.indices.filter { faces[$0] != nil }.map { isHidden[$0] }, about: result)
+        }
         draft = nil
         clearSelection()
         editor.changeMesh { $0 = result }

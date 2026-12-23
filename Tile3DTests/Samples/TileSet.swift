@@ -1,14 +1,21 @@
 import Foundation
+@testable import Tile3D
+
+nonisolated extension Bundle {
+    private final class Token {}
+    /// Where the sample models are.
+    static let samples = Bundle(for: Token.self)
+}
 
 nonisolated extension Sheet {
-    /// The tile sheet that new models start with. The id stays the same, so objects from the library find it again.
+    /// The tile sheet of the sample models. The id stays the same, so that they find it again.
     static let tileSet = Sheet(picture: "Tiles", title: String(localized: "Tiles"), tileSize: 16, id: "71E5E7A0-3D00-4000-8000-00000000000")
     /// The skin of the hero. Each cell holds one part of the body.
     static let hero = Sheet(picture: "Hero", title: String(localized: "Hero"), tileSize: 32, id: "71E5E7A0-3D00-4000-8000-00000000001")
 
-    /// A picture that comes with the app. The id lacks its last digit, which is 1 for the sheet and 2 for its layer.
+    /// The id lacks its last digit, which is 1 for the sheet and 2 for its layer.
     private init(picture: String, title: String, tileSize: Int, id: String) {
-        let image = Bundle.main.url(forResource: picture, withExtension: "png")
+        let image = Bundle.samples.url(forResource: picture, withExtension: "png")
             .flatMap { try? Data(contentsOf: $0) }
             .flatMap(PixelImage.init(data:)) ?? PixelImage(width: 128, height: 128)
         self.init(name: title, image: image, tileSize: tileSize)

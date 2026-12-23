@@ -20,17 +20,21 @@ Tile3D is a SwiftUI app for iPad with a Metal canvas.
 
 ## Main menu
 
-`RootView` shows the main menu and opens a project on top of it. `ProjectStore` knows all projects: those in the folder of the app, and bookmarks to those from elsewhere. An open one is a `ProjectSession`, which ties an `Editor` to a `ProjectFile`. That is a `UIDocument`, which saves by itself. When a file cannot be saved, the session stays alive and asks people what to do, even after they left the project. Versions that another device has saved at the same time become projects of their own. Every project keeps a picture of itself for the menu and the Files app. It is drawn when the project closes, or by the store when it is missing.
+`RootView` shows the main menu and opens a project on top of it. The menu has two tabs, and both are a `HomePage`, with the same cards, menus, search and selection. What differs is the `ProjectStore` behind it. The one for projects knows those in the folder of the app, and bookmarks to those from elsewhere. An open project is a `ProjectSession`, which ties an `Editor` to a `ProjectFile`. That is a `UIDocument`, which saves by itself. When a file cannot be saved, the session stays alive and asks people what to do, even after they left the project. Versions that another device has saved at the same time become projects of their own. Every project keeps a picture of itself for the menu and the Files app. It is drawn when the project closes, or by the store when it is missing.
 
-`HomeLayout` and `PickerLayout` work out all sizes for a window of any shape, so tests can check them without one. `SkyScene` places worlds and clouds in space so that they appear at a point and in a size on the screen. The renderer of the canvas draws them, and the clips of their objects play. Nothing is drawn while a project covers the menu.
+`HomeLayout` and `PickerLayout` work out all sizes for a window of any shape, so tests can check them without one. The sky is a gradient with a few pictures of clouds, which the system moves without waking the app, and `SkyScroll` lets them follow the cards. No view is made again while people scroll, and no model is read for the menu. `MenuSpeedTests` measures all of that.
 
 ## Library and templates
 
-`Shelf` is a folder of saved projects. There is one for templates and one for the library, and both are visible in the Files app. The library is empty until people save objects of their own. Whatever comes from there becomes an object of its own. `adoptObjects` gives it the pixel density of the project and uses sheets again that are there already. Pasting goes the same way. `Placing.swift` decides where things land: on whatever a ray meets first, or at a free place close to where people look.
+`Shelf` has a `ProjectStore` for the templates and one for the library. Both are folders that are visible in the Files app, and what is in them are normal projects, so an object of the library opens in the editor like any other. The library is empty until people save or import something. Whatever comes from there becomes an object of its own. `adoptObjects` gives it the pixel density of the project and uses sheets again that are there already. Pasting goes the same way. `Placing.swift` decides where things land: on whatever a ray meets first, or at a free place close to where people look.
+
+`LibraryImport` brings 3D files into the library. It belongs to no window, so it goes on while people open a project or go to another tab. A few files are read at the same time, but the objects arrive in the order of their names. Their dates put each one right behind the one before, so no card moves again once it is there. `ModelImport` is what reads the files. Whatever does not work ends up in a `Report`, which waits until the window is in front and nothing else is on top of it.
+
+`ModelDrop` takes files that are dragged over from other apps, together with their textures. Drags without a model are left to others.
 
 `TileGrid` finds out how large the tiles in a picture are, and how far apart.
 
-The templates that come with the app, and the clouds in the main menu, are built by code in `Tile3DTests/Starters` and saved as `.starter` files. `StarterTests` checks that both agree, writes the files again, and draws pictures of everything, clips included. The comment at its top tells how. `Sculptor` builds the meshes and counts in pixels of the sheet. Its `face` cuts a flat piece of any shape and direction along the borders of the tiles, so every pixel is a square of the same size, which the tests check as well. `Land` and `Underside` make floating ground, `Piece` holds what several scenes share, and a `Thing` becomes an object of a scene.
+The app comes without models. `BuiltInSheet` has the plain colors and Kenney's stones. The scenes in `Tile3DTests/Samples` only exist for tests. They are built by code in `Tile3DTests/Starters` and saved as `.starter` files. `StarterTests` checks that both agree, writes the files again, and draws pictures of everything, clips included. The comment at its top tells how. `Castle` is the model in the README, and `ReadmePictures` draws it. `Sculptor` builds the meshes and counts in pixels of the sheet. Its `face` cuts a flat piece of any shape and direction along the borders of the tiles, so every pixel is a square of the same size, which the tests check as well. `Land` and `Underside` make floating ground, `Piece` holds what several scenes share, and a `Thing` becomes an object of a scene.
 
 ## Editor
 
@@ -98,6 +102,9 @@ A `MovingTile` lists the places of its pictures on the sheet. Its first picture 
 * Parts are tiles that share no point with any others (`Mesh.pieces`). They have no identity of their own, and taking one selects its tiles, see `takesParts`. After a change, only the points that were touched are joined with what they meet, and parts that were moved as a whole stay apart.
 * Moved points stretch the texture, or clip it when people prefer that. `Mesh.clipTextures` folds the changed tile onto the plane of the old one and reads the texture there, but never beyond the tiles of the sheet that it showed before.
 * Selections belong to a version of the mesh. That is how undo brings them back.
+* `Isolation` hides everything but a part of the scene for Model and Pixel, and knows what is hidden instead of what is shown, so new things always show up. `visibleProject` is the project without the rest, for drawing and for finding places. Tools change whole meshes all the same, so they look for tiles in a `SeenMesh`, which leads back to the numbers in the whole one. A new tool has to look there as well.
+* Hidden tiles have no identity either. `HiddenTiles.following` finds them again after every single change: by the places of their corners, by the numbers of their corners when only points have moved, or as pieces after a cut. A tool that knows better says so with `Isolation.tell` before it shows a mesh.
+* `Mesh.joiningOverlaps` lets points meet where the one of them was that is closest to the pixel grid. Tiles that look into opposite directions only vanish when the model goes on around both of them, so leaves and walls between two rooms stay. `OverlapMerge` keeps what was there before, and is done again with another distance like a `Transformation`.
 
 ## Pixels
 
@@ -112,6 +119,14 @@ On the flat sheet, `Symmetry` repeats strokes across the lines of the `SheetMirr
 On the model, `Surface` finds the face below a finger in any object, and the brush unfolds the faces around it into its own plane. `SurfaceStroke` keeps what was painted on each face, so the same stroke can be repeated on tiles that no other face shows.
 
 `PixelCanvasView` is for drawing, and one shader draws everything flat.
+
+## Pictures to build from
+
+A `Reference` belongs to the document and not to the `Project`. That is why undo, exports and the picture of a project know nothing about it. `ReferenceController` holds what people do with them. Pictures with up to 2048 pixels are saved exactly as they came in, and larger ones get smaller. Photos that tell where they were taken are written anew without that, because projects are shared. `ReferencePicture` unpacks them in the background, in the colors of the app, so the magnifier picks the color that people see.
+
+A card remembers its place as a share of the window, so it stays in its corner in a window of any shape. Where it shows is worked out by `CardLayout` every time, and is another place for as long as something covers the first one. Panels, bars and tools tell where they are with `coversCanvas`. Everything that uses `glassPanel` or `glassBar` does that already.
+
+`PictureStand` is the place of a picture in the scene, along its axes. Touches go through it to whatever is being built. Only while its controls show, `ReferenceController` takes the touches instead of the mode, and a `PictureGrip` turns them into another place or size. From behind, only an outline shows, because the back would hide the model.
 
 ## Motion
 
@@ -155,5 +170,8 @@ Nothing in a file can be trusted. `ByteReader`, `TextReader` and `JSONValue` nev
 
 * Native controls and Liquid Glass. Shared pieces are in `GlassControls.swift`.
 * The canvas fills the window. Tools float at the leading edge, a panel at the top trailing corner, and a bar at the bottom.
+* What changes together changes in one `withAnimation`. When something else has changed right before it, SwiftUI looks at everything again while the next change is only announced, and a view that reads both never hears that it has happened.
+* The switches in the bar at the top open popovers instead of menus. A menu there would take the place of all of them. In windows under 600 points the system would leave them out, so they stand below its bar there, beside a menu with the modes.
+* Whatever stays at the top of the canvas for a while goes into `TopBars`, and notes appear below it. In small windows there is no room for that beside the panels, so these begin farther down (`Editor.panelInset`).
 * Symbols with accessibility labels instead of text where the meaning is clear. As little text as possible.
 * Text uses plain punctuation. No em dashes, emoji or dots as separators.

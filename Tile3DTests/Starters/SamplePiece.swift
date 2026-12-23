@@ -2,7 +2,7 @@ import Foundation
 import simd
 @testable import Tile3D
 
-/// Single pieces as projects of their own. The main menu shows the cloud, and tests place the others.
+/// Single pieces as projects of their own. The main menu has pictures of the cloud, and tests place the others.
 enum SamplePiece: String, CaseIterable {
     case cloud, crate, barrel, wall, tree, lamp, cat
 

@@ -5,16 +5,20 @@ import SwiftUI
 /// It fills the size it is given. The last 44 points of its header stay free for the button that closes the panel.
 struct LibraryView: View {
     let editor: Editor
-    @State private var shelf = Shelf.objects
+    var shelf = Shelf.objects
+    var importer = LibraryImport.shared
+    /// The same as in the main menu, where it can be changed.
+    @AppStorage("library.order") private var order = ProjectOrder.date
     @State private var search = ""
     @State private var isSearching = false
+    @State private var isImporting = false
     @State private var pulled: PulledObject?
     @State private var size = CGSize.zero
     @FocusState private var isSearchFocused: Bool
 
-    private var shown: [ShelfItem] {
-        let words = search.split(separator: " ")
-        return shelf.items.filter { item in words.allSatisfy { item.name.localizedStandardContains($0) } }
+    private var shown: [ProjectItem] {
+        let words = search.split(separator: " "), all = shelf.items(in: order)
+        return words.isEmpty ? all : all.filter { item in words.allSatisfy { item.name.localizedStandardContains($0) } }
     }
 
     /// How tall the panel has to be to show everything, for a panel with three pictures in a row.
@@ -26,17 +30,23 @@ struct LibraryView: View {
                 .padding(.leading, 16)
                 .padding(.trailing, 44)
                 .frame(height: 46)
-            ScrollView {
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 62, maximum: 110), spacing: 10)], spacing: 10) {
-                    ForEach(shown) { item in
-                        LibraryCard(item: item, isPulled: pulled?.item == item) { place(item) } pull: { move(item, $0) } drop: { drop(at: $0) }
+            ScrollViewReader { scroller in
+                ScrollView {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 62, maximum: 110), spacing: 10)], spacing: 10) {
+                        ForEach(shown) { item in
+                            LibraryCard(item: item, shelf: shelf, isPulled: pulled?.item == item) { place(item) } pull: { move(item, $0) } drop: { drop(at: $0) }
+                                .shelfMenu(item, in: shelf) { editor.problem = $0 } actions: {
+                                    if !shelf.isEmpty(item) { Button("Paint with It", systemImage: "tree") { paint(with: item) } }
+                                }
+                        }
                     }
+                    .padding(.horizontal, 12)
+                    .padding(.bottom, 14)
+                    .animation(.snappy(duration: 0.25), value: shelf.items)
                 }
-                .padding(.horizontal, 12)
-                .padding(.bottom, 14)
-                .animation(.snappy(duration: 0.25), value: shelf.items)
+                .scrollBounceBehavior(.basedOnSize)
+                .followsImport(importer, scroller) { search = "" }
             }
-            .scrollBounceBehavior(.basedOnSize)
             .overlay {
                 if shelf.items.isEmpty {
                     invitation
@@ -48,7 +58,9 @@ struct LibraryView: View {
         .coordinateSpace(.named(PulledObject.space))
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .overlay { pulledPicture }
-        .onAppear { shelf.reload() }
+        .task { await shelf.reload() }
+        .onChange(of: importer.note) { editor.tellAbout(importer.note) }
+        .fileImporter(isPresented: $isImporting, allowedContentTypes: ModelDrop.choices, allowsMultipleSelection: true, onCompletion: importer.add)
     }
 
     // MARK: Header
@@ -70,18 +82,23 @@ struct LibraryView: View {
             HStack(spacing: 0) {
                 Text("Library").font(.headline).lineLimit(1).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
-                // An empty library has its own button.
+                if importer.isSlow { ImportRing(importer: importer).transition(.opacity) }
+                // An empty library has its own buttons.
                 if !shelf.items.isEmpty {
                     headerButton("Search", "magnifyingglass") {
                         isSearching = true
                         isSearchFocused = true
                     }
-                    saveButton
-                        .labelStyle(.iconOnly)
-                        .font(.system(size: 15, weight: .semibold))
-                        .buttonStyle(.borderless)
-                        .frame(width: 38, height: 44)
-                        .contentShape(.rect)
+                    Menu("Add", systemImage: "plus") {
+                        saveButtons
+                        Section { importButton }
+                    }
+                    .menuOrder(.fixed)
+                    .labelStyle(.iconOnly)
+                    .font(.system(size: 15, weight: .semibold))
+                    .buttonStyle(.borderless)
+                    .frame(width: 38, height: 44)
+                    .contentShape(.rect)
                 }
             }
         }
@@ -96,31 +113,34 @@ struct LibraryView: View {
             .contentShape(.rect)
     }
 
-    /// Saves the object that is being edited, or asks when some of its tiles are selected.
-    @ViewBuilder private var saveButton: some View {
+    /// Save the object that is being edited, or only the tiles of it that are selected.
+    @ViewBuilder private var saveButtons: some View {
         let object = editor.project.activeObject
-        if editor.modeling.selection.faces.isEmpty {
-            Button("Save \(object.name)", systemImage: "plus") { editor.saveToLibrary(object.id) }.disabled(object.isEmpty)
-        } else {
-            Menu("Save", systemImage: "plus") {
-                Button("Selection", systemImage: "square.dashed") { editor.saveSelectionToLibrary() }
-                Button(object.name, systemImage: "cube") { editor.saveToLibrary(object.id) }
-            }
-        }
+        if !object.isEmpty { Button("Save \(object.name)", systemImage: "cube") { editor.saveToLibrary(object.id) } }
+        if !editor.modeling.selection.faces.isEmpty, !editor.modeling.editsCollision { Button("Save Selection", systemImage: "square.dashed") { editor.saveSelectionToLibrary() } }
+    }
+
+    private var importButton: some View {
+        Button("Import", systemImage: "square.and.arrow.down") { isImporting = true }
     }
 
     /// Tells what the library is for, and offers to put something in.
     private var invitation: some View {
         VStack(spacing: 14) {
-            Image(systemName: "shippingbox").font(.system(size: 32, weight: .light)).foregroundStyle(.tertiary).accessibilityHidden(true)
-            Text("Save objects here to use them in any project.")
+            Text("Keep 3D models here to use them in any project.")
                 .font(.footnote)
                 .foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
-            saveButton
-                .lineLimit(1)
-                .buttonStyle(.bordered)
-                .buttonBorderShape(.capsule)
+                .frame(maxWidth: 190)
+            VStack(spacing: 8) {
+                saveButtons
+                importButton
+            }
+            .lineLimit(1)
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.capsule)
+            .buttonSizing(.flexible)
+            .frame(maxWidth: 170)
         }
         .padding(.horizontal, 24)
         .padding(.bottom, 16)
@@ -128,40 +148,55 @@ struct LibraryView: View {
 
     // MARK: Objects
 
-    private func place(_ item: ShelfItem) {
-        guard let object = try? shelf.open(item) else { return }
-        editor.place(object, name: item.name)
+    private func place(_ item: ProjectItem) {
+        Task { do { try await editor.place(ProjectPackage.load(item.url), name: item.name) } catch { tell(error) } }
     }
+
+    private func paint(with item: ProjectItem) {
+        Task { do { try await editor.modeling.paint(with: item) } catch { tell(error) } }
+    }
+
+    private func tell(_ error: any Error) { editor.problem = Editor.Problem(title: "The object can’t be opened.", error) }
 
     /// Shows the picture under the finger on the panel, and the object itself everywhere else.
     @ViewBuilder private var pulledPicture: some View {
         if let pulled {
-            SavedPicture(image: shelf.preview(of: pulled.item))
+            SavedPicture(item: pulled.item, in: shelf)
                 .frame(width: 84, height: 84)
-                .position(pulled.location)
-                .opacity(CGRect(origin: .zero, size: size).contains(pulled.location) ? 1 : 0)
-                .animation(.easeOut(duration: 0.15), value: CGRect(origin: .zero, size: size).contains(pulled.location))
+                .position(pulled.touch.inPanel)
+                .opacity(editor.placing == nil ? 1 : 0)
+                .animation(.easeOut(duration: 0.15), value: editor.placing == nil)
                 .allowsHitTesting(false)
         }
     }
 
-    private func move(_ item: ShelfItem, _ touch: PullTouch) {
+    private func move(_ item: ProjectItem, _ touch: PullTouch) {
         if pulled?.item != item {
-            guard let object = try? shelf.open(item) else { return }
-            pulled = PulledObject(item: item, object: object, location: touch.inPanel)
+            // Large objects take a moment, and the finger is already on its way.
+            let loading = Task { try await ProjectPackage.load(item.url) }
+            pulled = PulledObject(item: item, loading: loading, touch: touch)
+            Task {
+                guard let object = try? await loading.value, pulled?.loading == loading else { return }
+                pulled?.object = object
+                showPulled()
+            }
         }
-        pulled?.location = touch.inPanel
-        guard let object = pulled?.object, !CGRect(origin: .zero, size: size).contains(touch.inPanel) else { return editor.placing = nil }
-        editor.placing = editor.preview(of: object, along: editor.ray(throughWindow: touch.inWindow))
+        pulled?.touch = touch
+        showPulled()
+    }
+
+    private func showPulled() {
+        guard let pulled, let object = pulled.object, !CGRect(origin: .zero, size: size).contains(pulled.touch.inPanel) else { return editor.placing = nil }
+        editor.placing = editor.preview(of: object, along: editor.ray(throughWindow: pulled.touch.inWindow))
     }
 
     private func drop(at touch: PullTouch?) {
-        defer {
-            pulled = nil
-            editor.placing = nil
-        }
-        guard let pulled, let touch, !CGRect(origin: .zero, size: size).contains(touch.inPanel) else { return }
-        editor.place(pulled.object, name: pulled.item.name, along: editor.ray(throughWindow: touch.inWindow))
+        guard let pulled else { return }
+        (self.pulled, editor.placing) = (nil, nil)
+        guard let touch, !CGRect(origin: .zero, size: size).contains(touch.inPanel) else { return }
+        let ray = editor.ray(throughWindow: touch.inWindow)
+        if let object = pulled.object { return editor.place(object, name: pulled.item.name, along: ray) }
+        Task { do { try await editor.place(pulled.loading.value, name: pulled.item.name, along: ray) } catch { tell(error) } }
     }
 }
 
@@ -169,9 +204,10 @@ struct LibraryView: View {
 private struct PulledObject {
     static let space = "library"
 
-    var item: ShelfItem
-    var object: Project
-    var location: CGPoint
+    var item: ProjectItem
+    var loading: Task<Project, any Error>
+    var object: Project?
+    var touch: PullTouch
 }
 
 private struct PullTouch {
@@ -180,7 +216,8 @@ private struct PullTouch {
 }
 
 private struct LibraryCard: View {
-    let item: ShelfItem
+    let item: ProjectItem
+    let shelf: ProjectStore
     let isPulled: Bool
     let place: () -> Void
     let pull: (PullTouch) -> Void
@@ -189,16 +226,15 @@ private struct LibraryCard: View {
     var body: some View {
         Button(action: place) {
             Backdrop()
-                .overlay { SavedPicture(image: Shelf.objects.preview(of: item)) }
+                .overlay { SavedPicture(item: item, in: shelf) }
                 .aspectRatio(1, contentMode: .fit)
                 .clipShape(.rect(cornerRadius: 15))
-                .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(.primary.opacity(0.06)) }
-                .contentShape(.rect(cornerRadius: 15))
+                .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(Backdrop.edge) }
+                .contentShape([.interaction, .contextMenuPreview], .rect(cornerRadius: 15))
         }
         .buttonStyle(CardButtonStyle())
         .opacity(isPulled ? 0.35 : 1)
         .gesture(PullGesture(moved: pull, ended: drop))
-        .shelfMenu(item, in: .objects)
         .help(item.name)
         .accessibilityLabel(item.name)
     }
@@ -237,32 +273,46 @@ private struct PullGesture: UIGestureRecognizerRepresentable {
 }
 
 extension View {
-    /// Rename, share and delete for a saved item.
-    func shelfMenu(_ item: ShelfItem, in shelf: Shelf) -> some View { modifier(ShelfMenu(item: item, shelf: shelf)) }
+    /// What can be done with a saved item in this place, and then rename, share and delete. The item may be gone when something fails, so
+    /// others have to tell about that.
+    func shelfMenu(
+        _ item: ProjectItem, in shelf: ProjectStore, failed: @escaping (Editor.Problem) -> Void, @ViewBuilder actions: () -> some View = { EmptyView() }
+    ) -> some View { modifier(ShelfMenu(item: item, shelf: shelf, failed: failed, actions: actions())) }
 }
 
-private struct ShelfMenu: ViewModifier {
-    let item: ShelfItem
-    let shelf: Shelf
+private struct ShelfMenu<Actions: View>: ViewModifier {
+    let item: ProjectItem
+    let shelf: ProjectStore
+    let failed: (Editor.Problem) -> Void
+    let actions: Actions
     @State private var isRenaming = false
+    @State private var isDeleting = false
     @State private var name = ""
 
     func body(content: Content) -> some View {
         content
             .contextMenu {
                 Section(item.name) {
+                    actions
                     Button("Rename", systemImage: "pencil") {
                         name = item.name
                         isRenaming = true
                     }
                     ShareLink(item: item.url)
-                    Button("Delete", systemImage: "trash", role: .destructive) { shelf.delete(item) }
+                    Button("Delete", systemImage: "trash", role: .destructive) { isDeleting = true }
                 }
             }
             .alert("Rename", isPresented: $isRenaming) {
                 TextField("Name", text: $name)
                 Button("Cancel", role: .cancel) {}
-                Button("Rename") { shelf.rename(item, to: name) }
+                Button("Rename") {
+                    let name = name
+                    Task { do { try await shelf.rename(item, to: name) } catch { failed(Editor.Problem(title: "“\(item.name)” can’t be renamed.", error)) } }
+                }
+            }
+            .alert("Delete “\(item.name)”?", isPresented: $isDeleting) {
+                Button("Cancel", role: .cancel) {}
+                Button("Delete", role: .destructive) { do { try shelf.delete(item) } catch { failed(Editor.Problem(title: "“\(item.name)” can’t be deleted.", error)) } }
             }
     }
 }

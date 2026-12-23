@@ -16,6 +16,8 @@ struct OutlineObjectMenu: View {
             let folder = editor.addFolder(with: chosen.contains(id) ? chosen : [id])
             (list.folder, list.renaming) = (folder, folder)
         }
+        MergeOverlappingButton { editor.mergeOverlapping(in: .object(id)) }
+            .disabled(editor.project.objects.first { $0.id == id }?.layers.contains { $0.isEditable && !$0.mesh.isEmpty } != true)
         Section {
             Button("Add Collision", systemImage: "cube.transparent") { editor.addCollision(to: id) }
                 .disabled(editor.project.objects.first { $0.id == id }?.isEmpty != false)
@@ -114,6 +116,7 @@ struct OutlineLayerMenu: View {
                 if let target = project.mergeTarget(ofLayer: id), let below = project.layerIndex(target) {
                     Button("Merge into \(project.layers[below].name)", systemImage: "arrow.down.to.line") { editor.mergeLayer(id, into: target) }
                 }
+                if layer.isEditable, !layer.mesh.isEmpty { MergeOverlappingButton { editor.mergeOverlapping(in: .layer(id)) } }
             }
             if project.layers.count > 1 {
                 Section { Button("Delete", systemImage: "trash", role: .destructive) { editor.deleteLayer(id) } }

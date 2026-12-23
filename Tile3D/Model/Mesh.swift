@@ -307,12 +307,9 @@ nonisolated struct Mesh: Sendable {
         removeUnusedVertices()
     }
 
-    mutating func removeVertices(_ removed: Set<Int>) {
-        let affected = faces.indices.filter { faces[$0].indices.contains { removed.contains($0) } }
-        removeFaces(Set(affected))
-    }
-
-    mutating func removeUnusedVertices() {
+    /// Tells where each vertex has gone, or -1 for those that nobody uses.
+    @discardableResult
+    mutating func removeUnusedVertices() -> [Int] {
         var map = [Int](repeating: -1, count: vertices.count)
         var kept: [Vertex] = []
         for index in faces.indices {
@@ -327,6 +324,7 @@ nonisolated struct Mesh: Sendable {
         }
         vertices = kept
         changed()
+        return map
     }
 
     // MARK: Editing
@@ -369,9 +367,9 @@ nonisolated struct Mesh: Sendable {
     /// Returns where each old vertex ended up, and where each old face ended up.
     ///
     /// Parts that stay apart do not become one when they only touch each other. With some points given, everything at their places is joined,
-    /// and all others stay the way they are.
+    /// and all others stay the way they are. `excluded` never take part.
     @discardableResult
-    mutating func weld(keepsPartsApart: Bool = false, only touched: Set<Int>? = nil) -> (vertices: [Int], faces: [Int?]) {
+    mutating func weld(keepsPartsApart: Bool = false, only touched: Set<Int>? = nil, without excluded: Set<Int> = []) -> (vertices: [Int], faces: [Int?]) {
         var target = Array(vertices.indices)
         let parts = keepsPartsApart ? partNumbers : []
         let places = touched.map { touched in
@@ -380,7 +378,7 @@ nonisolated struct Mesh: Sendable {
             return places
         }
         var seen: [Int: PointIndex] = keepsPartsApart ? [:] : [0: PointIndex(capacity: vertices.count)]
-        for index in vertices.indices {
+        for index in vertices.indices where excluded.isEmpty || !excluded.contains(index) {
             let part = keepsPartsApart ? parts[index] : 0
             if let first = seen[part]?.find(vertices[index].position), places.map({ $0.find(vertices[index].position) != nil }) ?? true {
                 target[index] = first
@@ -388,6 +386,11 @@ nonisolated struct Mesh: Sendable {
                 seen[part, default: PointIndex()].insert(index, at: vertices[index].position)
             }
         }
+        return join(target)
+    }
+
+    /// Lets every vertex give way to another one or to itself, and drops faces that collapse. Returns the same as `weld`.
+    mutating func join(_ target: [Int]) -> (vertices: [Int], faces: [Int?]) {
         var faceMap = [Int?](repeating: nil, count: faces.count)
         var result: [Face] = []
         for (index, face) in faces.enumerated() {
@@ -421,17 +424,8 @@ nonisolated struct Mesh: Sendable {
             result.append(welded)
         }
         faces = result
-        // Renumber the same way removeUnusedVertices does, and report the final places.
-        var order = [Int](repeating: -1, count: vertices.count)
-        var next = 0
-        for face in faces {
-            for vertex in face.indices where order[vertex] < 0 {
-                order[vertex] = next
-                next += 1
-            }
-        }
-        removeUnusedVertices()
-        return (target.map { order[$0] }, faceMap)
+        let places = removeUnusedVertices()
+        return (target.map { places[$0] }, faceMap)
     }
 
     mutating func flip(_ selected: Set<Int>) {

@@ -10,8 +10,8 @@ final class ModelingController: CanvasController {
     unowned let editor: Editor
     var settings: CanvasSettings { .shared }
 
-    /// Starts with boxes, because the first tap on an empty floor should put something there that asks to be pulled.
-    var tool = ModelTool.solid(.box) {
+    /// Every project opens with this one in hand, so that the first tap never changes anything.
+    var tool = ModelTool.select {
         didSet {
             guard tool != oldValue else { return }
             if tool.isShape { shape = tool }
@@ -39,6 +39,7 @@ final class ModelingController: CanvasController {
         didSet {
             selectionVersion &+= 1
             if lastTransformation != nil { lastTransformation = nil }
+            if lastMerge != nil { lastMerge = nil }
             // What is selected in the middle of a drag is of no use later.
             if !isDrawing { remember() }
         }
@@ -49,6 +50,8 @@ final class ModelingController: CanvasController {
     var repeatableMove: simd_float4x4?
     /// What a handle did last. Its numbers can be typed until something else changes.
     var lastTransformation: Transformation?
+    /// The same for joining what overlaps.
+    var lastMerge: OverlapMerge?
     /// The next tap starts a new selection, because something was done with this one.
     @ObservationIgnored var isSelectionUsed = false
     /// Whether the box that is being drawn takes parts of a layer, and not whole objects.
@@ -101,6 +104,8 @@ final class ModelingController: CanvasController {
     var dragLabel: String?
     /// Set by the view when the bottom bar reaches the corner of the compass.
     var bottomInset: CGFloat = 0
+    /// How tall the bar at the bottom is. Small windows give it several rows.
+    var barHeight: CGFloat = 50
 
     enum Stroke {
         case none
@@ -175,7 +180,7 @@ final class ModelingController: CanvasController {
         draft = tool.solid == nil ? nil : knownDrafts[revision]
         if takesWhole { return validateObjects() }
         knownObject = editor.project.activeObjectID
-        let known = knownSelections[revision] ?? ModelSelection()
+        let known = seen(knownSelections[revision] ?? ModelSelection())
         if known != selection { selection = known }
     }
 
@@ -202,7 +207,10 @@ final class ModelingController: CanvasController {
             return editor.mirror.begin(axis, touch)
         }
         if editsCollision, tool.needsPicture { return editor.notice = Editor.Notice(text: "Collisions Have No Picture", symbol: "cube.transparent") }
-        if tool.places { editor.goIntoFolder() }
+        if tool.places {
+            editor.goIntoFolder()
+            editor.isolation.makeRoom()
+        }
         // Whatever changes a surface goes on with the object that it belongs to.
         if !tool.places, tool != .select, tool != .stamp, let hit = sceneHit(touch) {
             enter(hit)
@@ -277,7 +285,11 @@ final class ModelingController: CanvasController {
         let isSame = before.count == after.count && zip(before, after).allSatisfy { old, new in
             old.mesh.revision == new.mesh.revision || old.mesh.faces == new.mesh.faces && old.mesh.vertices == new.mesh.vertices
         }
-        if isSame { editor.cancelChange() } else { editor.endChange() }
+        guard isSame else { return editor.endChange() }
+        // Somebody may have drawn a hidden tile once more just the way it was. Then nothing is new, but it can be seen from now on.
+        let isHidden = editor.activeLayer.map { editor.isolation.hiddenTiles(of: $0.id, $0.mesh) } ?? []
+        editor.cancelChange()
+        if tool.places { editor.isolation.keep(isHidden) }
     }
 
     func cancelStroke() {
@@ -322,7 +334,7 @@ final class ModelingController: CanvasController {
         }
         let mesh = hit.mesh
         if editsCollision {
-            func take() { if !selection.faces.contains(hit.face) { select(parts: mesh.connected(to: hit.face), of: hit.layer) } }
+            func take() { if !selection.faces.contains(hit.face) { select(parts: hit.seen.connected(to: hit.face), of: hit.layer) } }
             return UIMenu(children: [
                 UIAction(title: String(localized: "Draw Here")) { [weak self] _ in self?.alignPlane(to: hit.face, in: mesh) },
                 UIAction(title: String(localized: "Duplicate")) { [weak self] _ in
@@ -342,7 +354,7 @@ final class ModelingController: CanvasController {
                 guard let self else { return }
                 enter(hit)
                 editor.activeLayerID = hit.layer
-                select(faces: mesh.connected(to: hit.face))
+                select(faces: hit.seen.connected(to: hit.face))
             }
         ])
     }
@@ -355,13 +367,13 @@ final class ModelingController: CanvasController {
         if !selection.layers.isEmpty, hit.object == editor.project.activeObjectID {
             if !movedLayers.contains(hit.layer) { select(layers: [hit.layer]) }
         } else if !selection.objects.contains(hit.object) {
-            select(objects: [hit.object])
+            goInside(hit)
         }
+        let duplicate = UIAction(title: String(localized: "Duplicate")) { [weak self] _ in self?.duplicateSelection() }
         let linked = UIAction(title: String(localized: "Linked Copy")) { [weak self] _ in self?.duplicateWhole(linked: true) }
-        return UIMenu(children: [UIAction(title: String(localized: "Duplicate")) { [weak self] _ in self?.duplicateWhole() }] + (selection.layers.isEmpty ? [linked] : []) + [
-            UIAction(title: String(localized: "Copy")) { [weak self] _ in self?.copyWhole() },
-            UIAction(title: String(localized: "Delete"), attributes: .destructive) { [weak self] _ in self?.deleteWhole() }
-        ])
+        let copy = UIAction(title: String(localized: "Copy")) { [weak self] _ in self?.copyWhole() }
+        let delete = UIAction(title: String(localized: "Delete"), attributes: .destructive) { [weak self] _ in self?.deleteSelection() }
+        return UIMenu(children: [duplicate] + (selection.objects.isEmpty ? [] : [linked]) + (takesParts ? [] : [copy]) + [delete])
     }
 }
 
@@ -380,28 +392,21 @@ struct History<Value> {
 
 /// Things that take a while to work out and only change with the model.
 struct ModelingCache {
-    private var revision: Revision?
-    private var edgeTable: EdgeTable?
-    private var uniqueEdges: [Edge]?
-
-    private mutating func check(_ mesh: Mesh) {
-        guard revision != mesh.revision else { return }
-        (revision, edgeTable, uniqueEdges) = (mesh.revision, nil, nil)
-    }
+    private var edgeTable: (revision: Revision, table: EdgeTable)?
+    private var edges: (revision: Revision, edges: [Edge])?
 
     mutating func edgeTable(of mesh: Mesh) -> EdgeTable {
-        check(mesh)
-        if let edgeTable { return edgeTable }
+        if let edgeTable, edgeTable.revision == mesh.revision { return edgeTable.table }
         let table = EdgeTable(mesh)
-        edgeTable = table
+        edgeTable = (mesh.revision, table)
         return table
     }
 
-    mutating func uniqueEdges(of mesh: Mesh) -> [Edge] {
-        check(mesh)
-        if let uniqueEdges { return uniqueEdges }
-        let edges = mesh.uniqueEdges
-        uniqueEdges = edges
+    /// Every edge that can be seen.
+    mutating func edges(of seen: SeenMesh) -> [Edge] {
+        if let edges, edges.revision == seen.mesh.revision { return edges.edges }
+        let edges = seen.edges
+        self.edges = (seen.mesh.revision, edges)
         return edges
     }
 

@@ -47,6 +47,7 @@ struct ToolPalette<Value: Hashable>: View {
         }
         .padding(5)
         .glassEffect(.regular.interactive(), in: .capsule)
+        .coversCanvas()
         .preference(key: QuickTools.self, value: QuickTools.Value(tools: groups.compactMap { group in
             (shown(in: group) ?? group.first).map { item in
                 QuickTool(id: item.value, title: item.title, symbol: item.symbol, isSelected: item.value == selection) { selection = item.value }
@@ -165,6 +166,7 @@ struct FoldingPanel<Content: View, Swatch: View>: View {
                 .buttonStyle(.plain)
                 .hoverEffect(.lift)
                 .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 19))
+                .coversCanvas()
                 .glassEffectID("panel", in: namespace)
                 .accessibilityLabel(Text(title))
                 .accessibilityHint("Shows the panel")
@@ -364,7 +366,7 @@ struct PanelContent<Action: View, Content: View>: View {
 extension View {
     /// A floating panel with content, such as the tile sheet.
     func glassPanel() -> some View {
-        glassEffect(.regular, in: .rect(cornerRadius: Metrics.panelRadius))
+        glassEffect(.regular, in: .rect(cornerRadius: Metrics.panelRadius)).coversCanvas()
     }
 
     /// A floating bar with controls.
@@ -372,5 +374,6 @@ extension View {
         padding(.horizontal, 6)
             .frame(height: 50)
             .glassEffect(.regular, in: .capsule)
+            .coversCanvas(isBar: true)
     }
 }

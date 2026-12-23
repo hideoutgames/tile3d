@@ -55,7 +55,7 @@ struct ShapeButton: View {
         .glassEffect(.regular.interactive(), in: .capsule)
         .accessibilityLabel("Shapes")
         .accessibilityValue(Text(modeling.tool.title))
-        .popover(isPresented: $modeling.showsShapes) { ShapeGallery(editor: editor, modeling: modeling) }
+        .popover(isPresented: $modeling.showsShapes) { ShapeGallery(editor: editor, modeling: modeling).presentationCompactAdaptation(.popover) }
     }
 }
 

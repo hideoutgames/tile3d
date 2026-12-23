@@ -109,6 +109,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
         accessibilityIdentifier = "canvas"
         accessibilityTraits = .allowsDirectInteraction
         addInteraction(editMenu)
+        addInteraction(UIDropInteraction(delegate: editor.references.drop))
         addPointerGestures()
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: SceneCanvasView, _) in view.setNeedsDisplay() }
         // Moving tiles stand still while another app is in front.
@@ -133,7 +134,10 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
     }
 
     /// Without tools on screen, touches only move the view.
-    private var controller: (any CanvasController)? { isPreview || editor.hidesTools ? nil : editor.canvasController }
+    private var controller: (any CanvasController)? {
+        // A picture in the scene that is being adjusted has all touches for itself.
+        isPreview || editor.hidesTools ? nil : editor.references.adjusted == nil ? editor.canvasController : editor.references
+    }
 
     // MARK: Drawing
 
@@ -362,7 +366,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
         case (.waiting, 1):
             var touch = canvasTouch(first)
             touch.location = touches.start
-            controller?.tap(touch)
+            if isPreview || !editor.references.putAway() { controller?.tap(touch) } else { controller?.hover(nil) }
         case (.stroke, _):
             if touches.isHolding, !touches.hasMoved {
                 controller?.cancelStroke()
@@ -392,7 +396,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
     /// Whether a drag after resting a finger here edits.
     private func canRest(_ touch: UITouch) -> Bool {
         guard let controller, controller.editsOnlyWhereGrabbed else { return true }
-        return controller.canGrab(canvasTouch(touch))
+        return controller.canGrab(canvasTouch(touch)) || editor.references.canPick(canvasTouch(touch))
     }
 
     private func startHoldTimer(_ touch: UITouch) {
@@ -459,7 +463,8 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
     // MARK: Menu
 
     private func showMenu(at point: CGPoint) {
-        guard let menu = controller?.menu(canvasTouch(at: point)) else { return }
+        let touch = canvasTouch(at: point)
+        guard let menu = editor.references.menu(touch, after: controller?.menu(touch)) else { return }
         pendingMenu = menu
         editMenu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: point))
     }

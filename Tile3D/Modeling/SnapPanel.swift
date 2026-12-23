@@ -22,7 +22,7 @@ struct SnapButton: View {
         .hoverEffect(.highlight)
         .accessibilityLabel("Snap")
         .accessibilityValue(value)
-        .popover(isPresented: $isShown) { SnapPanel(editor: editor) }
+        .popover(isPresented: $isShown) { SnapPanel(editor: editor).presentationCompactAdaptation(.popover) }
     }
 
     private var value: String {

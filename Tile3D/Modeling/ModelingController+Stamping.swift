@@ -10,7 +10,7 @@ extension ModelingController {
         stamp.sources.filter { source in
             switch source {
             case .object(let id): editor.project.objects.contains { $0.id == id && !$0.isEmpty }
-            case .library(let name): Shelf.objects.items.contains { $0.name == name }
+            case .library(let name): Shelf.objects.item(named: name) != nil
             }
         }
     }
@@ -30,15 +30,26 @@ extension ModelingController {
         tool = .stamp
     }
 
+    /// Starts to paint with something from the library. It is read first, so that the first stroke does not have to wait.
+    func paint(with item: ProjectItem) async throws {
+        keep(try await ProjectPackage.load(item.url), as: item.name)
+        paint(with: .library(item.name))
+    }
+
     /// A file from the library as a single object. It is read when it is needed for the first time.
     private func file(_ name: String) -> Project? {
         if let known = stampFiles[name] { return known }
-        guard let item = Shelf.objects.items.first(where: { $0.name == name }), var project = try? Shelf.objects.open(item) else { return nil }
+        guard let item = Shelf.objects.item(named: name), let project = try? ProjectPackage.read(FileWrapper(url: item.url)) else { return nil }
+        keep(project, as: name)
+        return stampFiles[name]
+    }
+
+    private func keep(_ file: Project, as name: String) {
+        var project = file
         project.joinObjects(project.objects.map(\.id))
         project.objects[0].name = name
         project.objects[0].settleOrigin()
         stampFiles[name] = project
-        return project
     }
 
     /// The object in the scene that copies are made from. Nil for a file that nobody has painted with yet.
@@ -70,7 +81,7 @@ extension ModelingController {
 
     /// Where a copy would stand. Copies that are all the same stay on the grid.
     private func stampPlace(_ touch: CanvasTouch) -> SIMD3<Float>? {
-        guard var place = editor.project.ground(touch.ray, ignoring: stampFamily) else { return nil }
+        guard var place = editor.visibleProject.ground(touch.ray, ignoring: stampFamily) else { return nil }
         let step = stamp.isExact ? snapStep : 0, pixel = 1 / Float(editor.project.pixelsPerUnit)
         for axis in [0, 2] { place[axis] = step > 0 ? (place[axis] / step).rounded() * step : (place[axis] / pixel).rounded() * pixel }
         return place

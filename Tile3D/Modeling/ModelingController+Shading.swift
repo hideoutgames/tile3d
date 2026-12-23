@@ -5,6 +5,8 @@ import simd
 struct ShadeStroke {
     var layer: UUID
     var base: Mesh
+    /// Tiles that nobody can see stay as they are.
+    var hidden: Set<Int> = []
     /// How much of the color each corner of a face got so far.
     var amounts: [Int: SIMD4<Float>] = [:]
 }
@@ -24,7 +26,7 @@ extension ModelingController {
         guard let hit = hit(touch) else { return }
         editor.beginChange()
         editor.activeLayerID = hit.layer
-        moveShading(ShadeStroke(layer: hit.layer, base: hit.mesh), touch)
+        moveShading(ShadeStroke(layer: hit.layer, base: hit.mesh, hidden: hiddenTiles(of: hit.mesh, layer: hit.layer)), touch)
     }
 
     func moveShading(_ shading: ShadeStroke, _ touch: CanvasTouch) {
@@ -35,7 +37,7 @@ extension ModelingController {
         let points = [(hit.point, hit.normal)] + (mirror?.reflections ?? []).map { ($0(hit.point), $0.direction(hit.normal)) }
         var isChanged = false
         for (point, normal) in points {
-            for (number, face) in mesh.faces.enumerated() {
+            for (number, face) in mesh.faces.enumerated() where shading.hidden.isEmpty || !shading.hidden.contains(number) {
                 let corners = face.corners
                 // Most faces are far away, so this has to be quick.
                 guard distance_squared(mesh.vertices[Int(corners.x)].position, point) < 16 * (radius + tileLength) * (radius + tileLength) else { continue }
@@ -61,20 +63,22 @@ extension ModelingController {
 
     // MARK: Whole model
 
-    /// Bakes soft shadows and light into everything that can be edited. Hidden layers do not cast shadows.
+    /// Bakes soft shadows and light into everything that can be seen and edited. Hidden things do not cast shadows.
     func bakeShading() {
-        let layers = editor.project.layers, visible = layers.filter(\.isShown)
-        guard let bounds = editor.project.bounds else { return }
+        let layers = editor.project.layers, visible = editor.visibleProject
+        guard let bounds = visible.bounds else { return }
         let reach = tileLength * 2
-        let tree = TriangleTree(visible.map(\.mesh) + [Self.ground(below: bounds, reach: reach)])
-        let light = layers.map { $0.isEditable && !$0.isCollision ? $0.mesh.openness(among: tree, reach: reach) : [] }
+        let tree = TriangleTree(visible.layers.filter(\.isShown).map(\.mesh) + [Self.ground(below: bounds, reach: reach)])
+        let light = layers.map { isShadeable($0) ? $0.mesh.openness(among: tree, reach: reach) : [] }
         let strength = 0.3 + shadeStrength * 0.9
         editor.change { project in
-            for index in layers.indices where layers[index].isEditable && !layers[index].isCollision {
-                project.layers[index].mesh.bake(light[index], strength: strength, of: layers[index].mesh.faces.indices)
+            for index in layers.indices where isShadeable(layers[index]) {
+                project.layers[index].mesh.bake(light[index], strength: strength, of: editor.isolation.seen(layers[index]).faces)
             }
         }
     }
+
+    private func isShadeable(_ layer: ModelLayer) -> Bool { layer.isEditable && !layer.isCollision && !editor.isolation.hides(layer.id, of: editor.project.activeObjectID) }
 
     /// Most models stand on something, which darkens them near the ground.
     private static func ground(below bounds: (min: SIMD3<Float>, max: SIMD3<Float>), reach: Float) -> Mesh {
@@ -86,13 +90,12 @@ extension ModelingController {
         return ground
     }
 
-    var isShaded: Bool { editor.project.layers.contains { $0.isEditable && $0.mesh.faces.contains(where: \.isTinted) } }
+    var isShaded: Bool { editor.visibleProject.layers.contains { $0.isEditable && $0.mesh.faces.contains(where: \.isTinted) } }
 
     func clearShading() {
+        let layers = editor.project.layers
         editor.change { project in
-            for index in project.layers.indices where project.layers[index].isEditable {
-                project.layers[index].mesh.clearTints(of: project.layers[index].mesh.faces.indices)
-            }
+            for index in layers.indices where layers[index].isEditable { project.layers[index].mesh.clearTints(of: editor.isolation.seen(layers[index]).faces) }
         }
     }
 }

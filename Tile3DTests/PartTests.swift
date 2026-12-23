@@ -109,11 +109,10 @@ import Testing
         // A box takes several parts at once.
         tap(crates[1], editor)
         tap(crates[1], editor)
+        let touches = [CGPoint(x: 4, y: 4), CGPoint(x: 8, y: 8), CGPoint(x: 1195, y: 795)].map { CanvasTouch(location: $0, size: Self.size, camera: editor.camera) }
         editor.inOneStep {
-            func at(_ x: CGFloat, _ y: CGFloat) -> CanvasTouch { CanvasTouch(location: CGPoint(x: x, y: y), size: Self.size, camera: editor.camera) }
-            modeling.beginStroke(at(4, 4))
-            modeling.moveStroke(at(8, 8))
-            modeling.moveStroke(at(1195, 795))
+            modeling.beginStroke(touches[0])
+            for touch in touches[1...] { modeling.moveStroke(touch) }
             modeling.endStroke()
         }
         #expect(modeling.takesParts && modeling.selection.faces.count == editor.activeLayer?.mesh.faces.count)

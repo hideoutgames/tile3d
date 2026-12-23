@@ -55,7 +55,7 @@ nonisolated extension MeshBuilder {
             [[(place: Float, closes: Bool)]](repeating: [], count: count[(axis + 1) % 3] * count[(axis + 2) % 3])
         }
         var isTouched = false
-        for face in faces {
+        for (index, face) in faces.enumerated() where !hides(index) {
             let a = vertices[face[0]].position, b = vertices[face[1]].position, c = vertices[face[2]].position
             let d = face.count == 4 ? vertices[face[3]].position : c
             let low = simd_min(simd_min(a, b), simd_min(c, d)), high = simd_max(simd_max(a, b), simd_max(c, d))

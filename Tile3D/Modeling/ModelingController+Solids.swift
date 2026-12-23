@@ -160,7 +160,7 @@ extension ModelingController {
         let length = tileLength
         guard kind.isRoof, let hit = sceneHit(touch), hit.normal.y > 0.999, let bounds = hit.mesh.bounds,
               hit.point.y > bounds.min.y + length / 2 else { return nil }
-        let points = hit.mesh.vertices(of: hit.mesh.flatArea(around: hit.face)).map { hit.mesh.position($0) / length }
+        let points = hit.mesh.vertices(of: hit.seen.flatArea(around: hit.face)).map { hit.mesh.position($0) / length }
         let low = points.reduce(points[0], simd_min), high = points.reduce(points[0], simd_max), size = high - low
         guard simd_distance(low, low.rounded(.toNearestOrAwayFromZero)) < 0.02, simd_distance(high, high.rounded(.toNearestOrAwayFromZero)) < 0.02,
               max(size.x, size.z) <= 24, min(size.x, size.z) >= 1 else { return nil }
@@ -176,7 +176,7 @@ extension ModelingController {
         if let draft, let handle = solidHandle(at: touch) {
             editor.beginChange()
             stroke = .resize(
-                handle, start: place(of: handle, on: draft, touch.camera, touch.size), ray: touch.ray, draft: draft, MeshBuilder(draft.base))
+                handle, start: place(of: handle, on: draft, touch.camera, touch.size), ray: touch.ray, draft: draft, builder(on: draft.base))
             return
         }
         draft = nil
@@ -185,7 +185,7 @@ extension ModelingController {
         editor.beginChange()
         noteTile()
         drawingPlane.lastPlace = footing.place * tileLength
-        let roof = roof(kind, touch), builder = MeshBuilder(layer.mesh)
+        let roof = roof(kind, touch), builder = builder(on: layer.mesh)
         stroke = .footprint(footing, builder)
         show(SolidDraft(
             solid: roof ?? solid(kind, at: footing, touch.camera), side: footing.side, base: layer.mesh, brush: brush, sheet: sheet,
@@ -217,8 +217,7 @@ extension ModelingController {
             add(draft, at: origin, reflection, to: &builder)
         }
         add(draft, at: draft.solid.origin, nil, to: &builder)
-        let mesh = builder.mesh
-        editor.changeMesh { $0 = mesh }
+        show(builder)
         self.draft = draft
         if !isDrawing { remember() }
 
@@ -312,7 +311,7 @@ extension ModelingController {
     private func adjust(_ kind: SolidKind, _ change: (inout Solid) -> Void) {
         if var draft, draft.solid.kind == kind {
             change(&draft.solid)
-            show(draft, over: MeshBuilder(draft.base))
+            show(draft, over: builder(on: draft.base))
         } else {
             var options = options(for: kind), solid = Solid(kind: kind, origin: .zero, size: options.size, detail: options.detail, turns: options.turns)
             change(&solid)

@@ -47,7 +47,7 @@ extension ModelingController {
         let own = hit(touch), ray = touch.ray
         if editsCollision, !tool.places { return own }
         guard let other = editor.otherObject(hitBy: ray), other.distance < (own?.distance ?? .infinity) - 1e-4 else { return own }
-        return Hit(other.layer, of: other.id, face: other.face, at: other.distance, along: ray)
+        return Hit(other.layer, editor.isolation.seen(other.layer, of: other.id), of: other.id, face: other.face, at: other.distance, along: ray)
     }
 
     /// Goes on with the object that was touched.
@@ -60,14 +60,15 @@ extension ModelingController {
 
     /// Layers of the whole scene that can be seen, for finding out what hides what.
     var visibleLayers: [ModelLayer] {
-        if editsCollision { return editor.project.layers.filter { $0.isVisible && $0.isCollision } }
-        return editor.project.objects.filter(\.isVisible).flatMap { $0.layers.filter(\.isShown) }
+        let project = editor.visibleProject
+        if editsCollision { return project.layers.filter { $0.isVisible && $0.isCollision } }
+        return project.objects.filter(\.isVisible).flatMap { $0.layers.filter(\.isShown) }
     }
 
     // MARK: Selecting
 
-    /// Objects that can be selected. Locked things stay out of the way.
-    private var reachableObjects: [SceneObject] { editor.project.objects.filter { $0.isVisible && $0.layers.contains { $0.isEditable && !$0.isCollision && !$0.mesh.isEmpty } } }
+    /// Objects that can be selected, with what can be seen of them. Locked things stay out of the way.
+    private var reachableObjects: [SceneObject] { editor.visibleProject.objects.filter { $0.isVisible && $0.layers.contains { $0.isEditable && !$0.isCollision && !$0.mesh.isEmpty } } }
     private var chosenObjects: [SceneObject] { editor.project.objects.filter { selection.objects.contains($0.id) } }
     private var chosenLayers: [ModelLayer] { editor.project.layers.filter { selection.layers.contains($0.id) } }
 
@@ -93,6 +94,7 @@ extension ModelingController {
 
     /// Selects whole objects, whatever tool was active before.
     func select(objects: Set<UUID>) {
+        for id in objects { editor.isolation.show(.object(id)) }
         tool = .select
         elementKind = .object
         selection = ModelSelection(objects: objects)
@@ -102,6 +104,7 @@ extension ModelingController {
     /// Selects layers of one object as a whole, whatever tool was active before.
     func select(layers: Set<UUID>) {
         guard let first = layers.first, let object = editor.project.object(ofLayer: first) else { return }
+        for id in layers { editor.isolation.show(.layer(id)) }
         tool = .select
         elementKind = .object
         if object.id != editor.project.activeObjectID { editor.activate(object.id) }
@@ -128,8 +131,16 @@ extension ModelingController {
     }
 
     func selectAllObjects() {
-        selection = ModelSelection(objects: Set(reachableObjects.map(\.id)))
+        let objects = reachableObjects, whole = objects.map(\.id).filter(editor.isolation.showsAll(ofObject:))
+        selection = whole.isEmpty && !objects.isEmpty ? everythingInHand : ModelSelection(objects: Set(whole))
         followSelection()
+    }
+
+    /// The active object, or else the parts of it of which nothing is hidden: whole layers, or tiles of the layer in hand.
+    private var everythingInHand: ModelSelection {
+        let isolation = editor.isolation!, layers = editor.visibleProject.layers.filter { $0.isEditable && !$0.isCollision && !$0.mesh.isEmpty }.map(\.id)
+        if isolation.showsAll(ofObject: editor.project.activeObjectID) { return ModelSelection(objects: [editor.project.activeObjectID]) }
+        return layers.allSatisfy(isolation.showsAll(ofLayer:)) ? ModelSelection(layers: Set(layers)) : ModelSelection(faces: seenLayer?.faces ?? [])
     }
 
     /// Work goes on with one of the objects that were selected.
@@ -143,15 +154,15 @@ extension ModelingController {
 
     /// Everything of the active object, for going on with all of its points at once.
     func wholeObject(as kind: ElementKind) -> ModelSelection {
-        if editor.activeLayer.map({ !$0.isEditable || $0.mesh.isEmpty }) ?? true, let layer = editor.project.layers.first(where: { $0.isEditable && !$0.mesh.isEmpty }) {
+        if editor.activeLayer.map({ !$0.isEditable || $0.mesh.isEmpty }) ?? true, let layer = editor.visibleProject.layers.first(where: { $0.isEditable && !$0.mesh.isEmpty }) {
             editor.activeLayerID = layer.id
         }
-        guard let mesh = editor.activeLayer?.mesh else { return ModelSelection() }
+        guard let seen = seenLayer else { return ModelSelection() }
         return switch kind {
-        case .point: ModelSelection(points: Set(mesh.vertices.indices))
-        case .edge: ModelSelection(edges: Set(mesh.uniqueEdges))
-        case .face: ModelSelection(faces: Set(mesh.faces.indices))
-        case .object: ModelSelection(objects: mesh.isEmpty ? [] : [editor.project.activeObjectID])
+        case .point: ModelSelection(points: seen.points)
+        case .edge: ModelSelection(edges: Set(seen.edges))
+        case .face: ModelSelection(faces: seen.faces)
+        case .object: seen.mesh.isEmpty ? ModelSelection() : everythingInHand
         }
     }
 
@@ -164,7 +175,7 @@ extension ModelingController {
         var next = ModelSelection(objects: selection.objects.filter { project.objectIndex($0) != nil }, layers: selection.layers.intersection(layers))
         // Taking back a copy goes back to what it was made from.
         if next.layers.isEmpty, !selection.layers.isEmpty { next.layers = copiedLayers.intersection(layers) }
-        if tool == .select, active != knownObject, next.layers.isEmpty, !next.objects.contains(active) { next.objects = [active] }
+        if tool == .select, active != knownObject, next.layers.isEmpty, !next.objects.contains(active), editor.isolation.showsAll(ofObject: active) { next.objects = [active] }
         knownObject = active
         objectMove = nil
         movedOrigin = nil
@@ -177,7 +188,8 @@ extension ModelingController {
     private var objectShape: ObjectShape {
         let moved = movedLayers
         // Only what can be seen gets an outline. Hiding a layer changes the key as well.
-        let layers = moved.isEmpty ? chosenObjects.flatMap { $0.layers.filter(\.isShown) } : editor.project.layers.filter { moved.contains($0.id) }
+        let project = editor.visibleProject, chosen = project.objects.filter { selection.objects.contains($0.id) }
+        let layers = moved.isEmpty ? chosen.flatMap { $0.layers.filter(\.isShown) } : project.layers.filter { moved.contains($0.id) }
         let key = layers.map(\.mesh.revision)
         if let known = cache.objectShape, known.key == key { return known }
         let shape = ObjectShape(key: key, layers: layers)
@@ -228,7 +240,7 @@ extension ModelingController {
         func add(_ place: SIMD3<Float>, isMiddle: Bool) {
             if let spot = touch.camera.project(place, in: touch.size) { targets.append(OriginStroke.Target(place: place, spot: spot, isMiddle: isMiddle)) }
         }
-        for object in editor.project.objects where object.isVisible {
+        for object in editor.visibleProject.objects where object.isVisible {
             if let bounds = object.bounds { add((bounds.min + bounds.max) / 2, isMiddle: true) }
             if !selection.objects.contains(object.id), !object.isEmpty { add(object.origin, isMiddle: true) }
         }
@@ -323,8 +335,9 @@ extension ModelingController {
         if !selection.layers.isEmpty { editor.copyLayers(selection.layers) } else if !selection.objects.isEmpty { editor.copyObjects(selection.objects) }
     }
 
-    /// Adds what is on the clipboard: objects to the scene, and layers to the active object.
+    /// Adds what is on the clipboard: objects to the scene, and layers to the active object. A picture becomes one to build from.
     func paste() {
+        if !editor.canPasteLayers, !editor.canPasteObjects { return editor.references.paste() }
         if editor.canPasteLayers {
             let pasted = editor.pasteLayers()
             if !pasted.isEmpty { select(layers: pasted) }

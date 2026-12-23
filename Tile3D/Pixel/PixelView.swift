@@ -24,7 +24,7 @@ struct PixelView: View {
                 // Every tool stays in its place, although some of them do not work on the model.
                 palette(onModel: false).hidden().overlay(alignment: .top) { palette(onModel: pixels.paintsOnModel) }
                 if pixels.usesBrush {
-                    BrushSlider(pixels: pixels).transition(.move(edge: .leading).combined(with: .opacity))
+                    BrushSlider(pixels: pixels).coversCanvas().transition(.move(edge: .leading).combined(with: .opacity))
                 }
             }
             .animation(.snappy(duration: 0.25), value: pixels.usesBrush)
@@ -32,6 +32,7 @@ struct PixelView: View {
 
             if !pixels.paintsOnModel {
                 TileBar(pixels: pixels)
+                    .coversCanvas()
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .transition(.opacity)
             }
@@ -40,11 +41,14 @@ struct PixelView: View {
                 ColorPanel(editor: editor, pixels: pixels)
                     .frame(maxHeight: .infinity, alignment: .top)
                 CornerTitle(pixels: pixels)
+                    .coversCanvas()
             }
+            .padding(.top, editor.panelInset)
             .padding(.bottom, barSpace)
             .frame(maxWidth: .infinity, alignment: .trailing)
 
             PixelBar(editor: editor, pixels: pixels)
+                .makesWay(for: editor.references)
                 .padding(.leading, pixels.isNarrow ? 0 : Metrics.toolSize + 12)
                 .padding(.trailing, pixels.isNarrow ? 0 : PixelStage.cornerSize.width + 12 + (pixels.paintsOnModel ? 100 : 0))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)

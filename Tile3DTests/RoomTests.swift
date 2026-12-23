@@ -53,14 +53,26 @@ import Testing
         #expect(height(200, room: 800) == 300 && height(700, room: 800) == 800 && height(2000, room: 400) == 400)
     }
 
-    @Test func theCompassGoesBesideLongPanels() {
+    @Test func theCompassGoesBesideLongPanels() throws {
         let area = CGRect(x: 16, y: 94, width: 1178, height: 704), corner = CGRect(x: 1106, y: 710, width: 88, height: 88)
         #expect(CompassPlace.place(in: area, beside: nil) == corner)
         // Short panels leave the corner free, and those that touch it do not.
         #expect(CompassPlace.place(in: area, beside: CGRect(x: 882, y: 94, width: 312, height: 500)) == corner)
         for height in [610.0, 704] {
-            let panel = CGRect(x: 882, y: 94, width: 312, height: height), place = CompassPlace.place(in: area, beside: panel)
+            let panel = CGRect(x: 882, y: 94, width: 312, height: height), place = try #require(CompassPlace.place(in: area, beside: panel))
             #expect(place.maxX == 874 && place.maxY == corner.maxY && !place.intersects(panel))
+        }
+    }
+
+    /// Without room beside the panel it would cover the tools, and push everything past the edge of the window.
+    @Test func theCompassLeavesTheSmallestWindows() {
+        for width in stride(from: CGFloat(375), through: 700, by: 25) {
+            let area = CGRect(x: 16, y: 94, width: width - 32, height: 600), panel = CGRect(x: width - 288, y: 94, width: 272, height: 590)
+            let place = CompassPlace.place(in: area, beside: panel)
+            #expect((place == nil) == (width < 466), "\(width)")
+            #expect(place == nil || place!.minX >= 82, "\(width)")
+            // It is there again as soon as the panel is short enough.
+            #expect(CompassPlace.place(in: area, beside: CGRect(x: width - 288, y: 94, width: 272, height: 300)) != nil)
         }
     }
 
@@ -84,5 +96,22 @@ import Testing
     @Test func foldersCatchWhatIsDroppedOnThem() {
         #expect([0.1, 0.5, 0.83, 0.95].map { OutlineZone(share: $0, isFolder: true) } == [.above, .inside, .inside, .below])
         #expect([0.1, 0.28, 0.5, 0.83].map { OutlineZone(share: $0, isFolder: false) } == [.above, .above, .inside, .below])
+    }
+}
+
+/// In a small window the tools leave room for the second row that the bar gets with a selection.
+struct ToolRoomTests {
+    @Test func theBarNeverCoversATool() {
+        for height in stride(from: CGFloat(440), through: 1200, by: 20) {
+            for bar in [CGFloat(50), 112] {
+                let lift = ModelingView.toolLift(tools: 424, in: CGSize(width: 375, height: height), barHeight: bar)
+                let top = (height - 424) / 2 - lift, room = height - 112 - SteadyBar.spacing - 424
+                #expect(lift >= 0 && top >= 0 && (room < 0 || top <= room), "\(height), \(bar)")
+                // They stay in the middle where that is possible.
+                #expect(lift == 0 || top == max(room, 0), "\(height), \(bar)")
+            }
+        }
+        // There is room beside the bar in all others.
+        #expect(ModelingView.toolLift(tools: 424, in: CGSize(width: 1000, height: 500), barHeight: 50) == 0)
     }
 }

@@ -40,6 +40,7 @@ struct SidePanels: View {
                     panel(kind)
                         .background { TypingDetector { isTyping in if isTyping { typing = kind } else if typing == kind { typing = nil } } }
                         .gesture(TouchWatch(change: anchor.noteTouch))
+                        .environment(\.panelHeight, place.height)
                         .frame(width: place.width, height: place.height)
                         .offset(x: place.minX, y: place.minY)
                         // The panel that somebody types into may have to cover the others.
@@ -83,7 +84,7 @@ struct SidePanels: View {
         switch kind {
         case .layers:
             let rows = editor.mode == .pixel ? editor.pixels.sheet?.layers.count ?? 1 : sceneRows
-            let ideal = editor.mode == .pixel ? CGFloat(rows) * 44 + 108 : CGFloat(rows) * 44 + 54
+            let ideal = editor.mode == .pixel ? CGFloat(rows) * 44 + 108 : CGFloat(rows) * 44 + 54 + ReferenceRows.height(for: editor.references.listed.count)
             return PanelLayout.Height(least: 170, ideal: min(max(ideal, 170), 420))
         case .library:
             return PanelLayout.Height(least: 230, ideal: min(max(LibraryView.height(for: Shelf.objects.items.count), 230), 460))
@@ -234,10 +235,25 @@ nonisolated struct PanelLayout {
         return Float((tools + edge) / size.width) - 1
     }
 
+    /// Panels that begin farther down are not in the way of anything at the top of the canvas.
+    private static let reach: CGFloat = 270
+
     /// How far a note at the top of the canvas moves to the side, so that it stays above the model and touches no panel.
     static func noteShift(for panels: [CGRect], in size: CGSize) -> CGFloat {
-        let edge = panels.filter { $0.minY < 200 }.map(\.minX).min() ?? .infinity
+        let edge = panels.filter { $0.minY < reach }.map(\.minX).min() ?? .infinity
         return min(CGFloat(aside(for: panels, in: size)) / 2 * size.width, edge - 120 - size.width / 2, 0)
+    }
+
+    /// Whether a note fits beside the panels. `moved` is how far they have made room for others already.
+    static func hasRoom(beside panels: [CGRect], moved: CGFloat) -> Bool { panels.allSatisfy { $0.minX >= 240 || $0.minY - moved >= reach } }
+
+    /// The room beside the panels for a note with several lines. It gets narrower before it touches one. In a small window it stays in the
+    /// middle, and lies on top of the panels for its short time.
+    static func longNote(for panels: [CGRect], in size: CGSize) -> (width: CGFloat, shift: CGFloat) {
+        let edge = panels.filter { $0.minY < reach }.map(\.minX).min() ?? size.width, margin: CGFloat = 12
+        guard edge > 240 + margin * 2 else { return (min(size.width - margin * 2, 480), 0) }
+        let width = min(edge - margin * 2, 480)
+        return (width, min(edge - margin - width / 2 - size.width / 2, 0))
     }
 
     /// Moves a panel up, and makes it shorter when it has to be, so that the keyboard does not cover it.

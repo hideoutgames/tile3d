@@ -89,6 +89,36 @@ struct PanelTests {
         #expect(PanelLayout.noteShift(for: [CGRect(x: 606, y: 600, width: 272, height: 200)], in: size) == 0)
     }
 
+    /// In a small window the panels move down instead, and stay there for as long as something is above them.
+    @Test func smallWindowsHaveNoRoomBesidePanels() {
+        for (width, columns, hasRoom) in [(375, 1, false), (500, 1, false), (600, 1, true), (600, 2, false), (820, 2, true)] {
+            for moved in [CGFloat(0), 52, 110] {
+                // The second panel is below one that is folded.
+                for y in [CGFloat(152), 216] {
+                    let panels = (1...columns).map { CGRect(x: CGFloat(width - 288 * $0 + 4 * ($0 - 1)), y: y + moved, width: 272, height: 300) }
+                    #expect(PanelLayout.hasRoom(beside: panels, moved: moved) == hasRoom, "\(width), \(columns), \(moved), \(y)")
+                }
+            }
+        }
+        #expect(PanelLayout.hasRoom(beside: [], moved: 0) && PanelLayout.hasRoom(beside: [CGRect(x: 0, y: 500, width: 375, height: 200)], moved: 110))
+        // Beside a folded panel there is room, but not above the one that follows.
+        let folded = CGRect(x: 528, y: 152, width: 52, height: 52), below = CGRect(x: 312, y: 216, width: 272, height: 300)
+        #expect(PanelLayout.noteShift(for: [folded, below], in: CGSize(width: 600, height: 812)) == -108)
+    }
+
+    /// Several lines need more room. The note gets narrower before it touches anything.
+    @Test(arguments: [(CGFloat(1376), CGFloat(1092)), (1180, 890), (1180, 606), (834, 550), (744, 460), (700, 416)]) func longNotesStayAwayFromPanels(width: CGFloat, edge: CGFloat) {
+        let note = PanelLayout.longNote(for: [CGRect(x: edge, y: 94, width: 272, height: 360)], in: CGSize(width: width, height: 820)), middle = width / 2 + note.shift
+        #expect(note.width >= 240 && note.width <= 480)
+        #expect(middle + note.width / 2 < edge && middle - note.width / 2 > 0)
+    }
+
+    /// There is no room beside a panel in a narrow window. What people should read stays in the middle then, and does not leave the window.
+    @Test func longNotesStayInNarrowWindows() {
+        let note = PanelLayout.longNote(for: [CGRect(x: 91, y: 152, width: 272, height: 300)], in: CGSize(width: 375, height: 800))
+        #expect(note.shift == 0 && note.width == 351)
+    }
+
     @Test func onlyAKeyboardAtTheBottomCounts() {
         let window = CGRect(x: 0, y: 0, width: 1180, height: 820)
         #expect(KeyboardGuardView.edge(of: CGRect(x: 0, y: 420, width: 1180, height: 400), in: window) == 420)
@@ -219,6 +249,8 @@ struct SidePanelTests {
     /// The panel of one mode is still there for a moment when the next mode begins.
     @Test func theModelStaysInTheMiddleWhileModesChange() async throws {
         let editor = Editor(document: ProjectDocument(project: try #require(StarterScene.hero.open())))
+        // Only tools that use tiles have a panel for them.
+        editor.modeling.tool = .tile
         window.rootViewController = UIHostingController(rootView: NavigationStack { EditorView(editor: editor, share: URL.temporaryDirectory) {} })
         window.frame = CGRect(x: 0, y: 0, width: 1210, height: 834)
         try await withScenePanel {

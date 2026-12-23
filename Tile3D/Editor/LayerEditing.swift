@@ -6,6 +6,7 @@ extension Editor {
     /// Continues with a layer, and with its object.
     func activateLayer(_ id: UUID) {
         guard let object = project.object(ofLayer: id) else { return }
+        isolation.reach(.layer(id))
         if object.id != project.activeObject.id { activate(object.id) }
         if id != activeLayer?.id { modeling.clearSelection() }
         activeLayerID = id
