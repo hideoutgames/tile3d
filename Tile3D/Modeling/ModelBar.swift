@@ -4,7 +4,7 @@ import SwiftUI
 struct ModelBar: View {
     let editor: Editor
     @Bindable var modeling: ModelingController
-    @State private var room: CGFloat = 0
+    @State private var room = CGSize.zero
     /// How far the bar reaches to the right.
     @State private var edge: CGFloat = 0
 
@@ -23,15 +23,15 @@ struct ModelBar: View {
             .onPreferenceChange(BarEdge.self) { edge = $0 }
         }
         .coordinateSpace(.named("bar"))
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { room = $0 }
-        .onChange(of: reachesCompass, initial: true) {
-            withAnimation(.snappy(duration: 0.25)) { modeling.bottomInset = reachesCompass ? 60 : 0 }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
+        .onChange(of: compassInset, initial: true) {
+            withAnimation(.snappy(duration: 0.25)) { modeling.bottomInset = compassInset }
         }
     }
 
     @ViewBuilder private var content: some View {
         switch modeling.tool {
-        case .select: SelectionBar(editor: editor, modeling: modeling, isNarrow: room < 760)
+        case .select: SelectionBar(editor: editor, modeling: modeling, isNarrow: room.width < 760)
         case .draw:
             HStack(spacing: 0) { SnapButton(editor: editor); ModelMirrorButton(editor: editor) }.glassBar()
             DirectionPicker(modeling: modeling)
@@ -54,7 +54,7 @@ struct ModelBar: View {
     }
 
     /// The compass sits in the corner and moves up when the bar needs the space.
-    private var reachesCompass: Bool { edge > room - 96 }
+    private var compassInset: CGFloat { edge > room.width - 96 ? room.height + 10 : 0 }
 }
 
 private extension ContainerValues {

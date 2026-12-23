@@ -212,6 +212,7 @@ struct OutlineList: UIViewRepresentable {
         }
 
         /// The middle of a row takes the layer in. Close to its edges the layer goes above or below it.
+        /// Folders are there to take things in, so only little is left of their edges.
         private func place(at point: CGPoint, forLayer id: UUID) -> Drop? {
             guard !rows.isEmpty, let object = editor.project.object(ofLayer: id)?.id else { return nil }
             let family = editor.project.focusing(on: object).followers(ofLayer: id).union([id]), (row, share) = position(of: point)
@@ -226,8 +227,10 @@ struct OutlineList: UIViewRepresentable {
                 return .between(row, Place(depth: rows[row].depth + 1))
             case .layer(let target):
                 if family.contains(target) { return nil }
-                if share > 0.3, share < 0.7 { return .onto(row) }
-                if share < 0.5 { return above(row) }
+                let isFolder = editor.project.object(ofLayer: target)?.layers.first { $0.id == target }?.isFolder == true
+                let zone = OutlineZone(share: share, isFolder: isFolder)
+                if zone == .inside { return .onto(row) }
+                if zone == .above { return above(row) }
                 if extent(of: row).count > 1, case .layer(let first) = rows[row + 1].item { return first == id ? nil : above(row + 1) }
                 return below(row)
             }
@@ -259,8 +262,11 @@ struct OutlineList: UIViewRepresentable {
             if let own = rows.firstIndex(where: { $0.item.id == id }), extent(of: own).contains(row) { return nil }
             let extent = extent(of: row)
             if case .folder = rows[row].item {
-                if share > 0.3, share < 0.7 || extent.count > 1 { return .onto(row) }
-                return share < 0.5 ? above(row) : below(row)
+                switch OutlineZone(share: share, isFolder: true) {
+                case .above: return above(row)
+                case .inside: return .onto(row)
+                case .below: return extent.count > 1 ? .onto(row) : below(row)
+                }
             }
             return point.y / OutlineCell.height < CGFloat(extent.lowerBound + extent.upperBound) / 2 ? above(row) : below(row)
         }
@@ -311,3 +317,11 @@ struct OutlineList: UIViewRepresentable {
     }
 }
 
+/// Where something goes that is dropped on a row, from its upper edge to its lower one.
+nonisolated enum OutlineZone {
+    case above, inside, below
+
+    init(share: CGFloat, isFolder: Bool) {
+        self = share < (isFolder ? 0.25 : 0.3) ? .above : share > (isFolder ? 0.85 : 0.7) ? .below : .inside
+    }
+}

@@ -8,7 +8,7 @@ struct TimelinePanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            MiddleLayout {
+            MiddleLayout(isStacked: animation.stacksControls) {
                 HStack(spacing: 0) {
                     ObjectMenu(animation: animation, width: isWide ? 170 : 96)
                     ClipButtons(animation: animation, width: isWide ? 170 : 110)
@@ -17,13 +17,13 @@ struct TimelinePanel: View {
                 KeyButtons(animation: animation, showsCount: isWide)
             }
             .padding(.horizontal, 8)
-            .frame(height: Self.controlsHeight)
+            .frame(height: Self.controlsHeight(isStacked: animation.stacksControls))
             KeyTimeline(animation: animation)
                 .frame(height: Self.timelineHeight(isExpanded: animation.isExpanded))
                 .overlay(alignment: .top) { hint }
         }
         .padding(.bottom, Self.bottomPadding)
-        .onGeometryChange(for: Bool.self) { $0.size.width > 1000 } action: { isWide = $0 }
+        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { (isWide, animation.stacksControls) = ($0 > 1000, $0 < 760) }
         .clipShape(.rect(cornerRadius: Metrics.panelRadius))
         .glassPanel()
     }
@@ -42,26 +42,40 @@ struct TimelinePanel: View {
         .animation(.easeOut(duration: 0.2), value: animation.hint == nil)
     }
 
-    private static let controlsHeight: CGFloat = 46
     private static let bottomPadding: CGFloat = 6
+
+    private static func controlsHeight(isStacked: Bool) -> CGFloat { isStacked ? 92 : 46 }
 
     private static func timelineHeight(isExpanded: Bool) -> CGFloat {
         TimelineLayout.topHeight + (isExpanded ? TimelineLayout.rowHeight * 5.5 : 0)
     }
 
-    static func height(isExpanded: Bool) -> CGFloat { controlsHeight + timelineHeight(isExpanded: isExpanded) + bottomPadding }
+    static func height(isExpanded: Bool, isStacked: Bool) -> CGFloat {
+        controlsHeight(isStacked: isStacked) + timelineHeight(isExpanded: isExpanded) + bottomPadding
+    }
 }
 
 /// Three things in a row: one at each side, and one in the middle that gives way when a side needs the room.
+/// Stacked, the first has a row of its own above the others.
 struct MiddleLayout: Layout {
+    var isStacked = false
+
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        if isStacked { return CGSize(width: proposal.width ?? sizes.map(\.width).max() ?? 0, height: proposal.height ?? sizes.reduce(0) { $0 + $1.height }) }
         return CGSize(width: proposal.width ?? sizes.reduce(0) { $0 + $1.width }, height: sizes.map(\.height).max() ?? 0)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let widths = subviews.map { $0.sizeThatFits(.unspecified).width }
         guard widths.count == 3 else { return }
+        if isStacked {
+            let upper = bounds.minY + bounds.height / 4, lower = bounds.maxY - bounds.height / 4
+            for (view, x, y) in [(subviews[0], bounds.minX, upper), (subviews[1], bounds.minX, lower), (subviews[2], bounds.maxX - widths[2], lower)] {
+                view.place(at: CGPoint(x: x, y: y), anchor: .leading, proposal: .unspecified)
+            }
+            return
+        }
         let first = bounds.minX + widths[0], last = bounds.maxX - widths[2] - widths[1]
         let places = [bounds.minX, max(min(bounds.midX - widths[1] / 2, last), first), bounds.maxX - widths[2]]
         for (view, x) in zip(subviews, places) { view.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: .unspecified) }
@@ -72,7 +86,7 @@ private struct Transport: View {
     let animation: AnimationController
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: animation.stacksControls ? -2 : 6) {
             BarButton(title: "Previous Key", symbol: "backward.end.fill") { animation.goToPreviousKey() }
                 .disabled(!animation.shownClip.hasKeys)
             BarButton(title: animation.isPlaying ? "Pause" : "Play", symbol: animation.isPlaying ? "pause.fill" : "play.fill") {
@@ -253,7 +267,7 @@ private struct KeyButtons: View {
     let showsCount: Bool
 
     var body: some View {
-        HStack(spacing: 2) {
+        HStack(spacing: animation.stacksControls ? -2 : 2) {
             if !animation.selectedKeys.isEmpty {
                 if showsCount, animation.selectedKeys.count > 1 {
                     Text("\(animation.selectedKeys.count) Keys")

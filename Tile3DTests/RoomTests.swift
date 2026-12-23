@@ -1,0 +1,81 @@
+import SwiftUI
+import Testing
+@testable import Tile3D
+
+/// The bar at the bottom gets its longest when everything is selected, and it still has to fit into one row on the smallest iPad.
+@MainActor struct BarWidthTests {
+    /// An iPad mini that is held upright, and the narrowest window, both without the margins.
+    private static let room = 744 - 2 * Metrics.margin, narrow = 375 - 2 * Metrics.margin
+
+    private func size(_ editor: Editor, in width: CGFloat) -> CGSize {
+        UIHostingController(rootView: ModelBar(editor: editor, modeling: editor.modeling)).sizeThatFits(in: CGSize(width: width, height: 1000))
+    }
+
+    private func fits(_ editor: Editor) -> Bool {
+        let narrow = size(editor, in: Self.narrow)
+        return size(editor, in: Self.room).height == 50 && narrow.width <= Self.narrow && narrow.height <= 174
+    }
+
+    @Test func selectionsFit() {
+        let editor = Editor(document: ProjectDocument(project: Humanoid.project(isRigged: false))), modeling = editor.modeling!
+        modeling.tool = .select
+        for isCollision in [false, true] {
+            if isCollision { editor.inOneStep { editor.addCollision(to: editor.project.activeObjectID) } }
+            for kind in ElementKind.allCases {
+                modeling.elementKind = kind
+                modeling.selectAll()
+                #expect(!modeling.selection.isEmpty && fits(editor), "\(kind), collision: \(isCollision)")
+            }
+        }
+    }
+
+    @Test func toolsFit() {
+        let editor = Editor(document: ProjectDocument(project: Humanoid.project(isRigged: false))), modeling = editor.modeling!
+        for tool in ModelTool.groups(shape: modeling.shape).flatMap(\.self) + ModelTool.shapes {
+            modeling.tool = tool
+            #expect(fits(editor), "\(tool)")
+        }
+    }
+}
+
+/// Panels keep clear of the top bar and of the compass, however much is in them.
+@MainActor struct PanelRoomTests {
+    private func height(_ content: CGFloat, room: CGFloat) -> CGFloat {
+        let view = VStack(spacing: 0) {
+            Color.red.frame(height: 40)
+            FittingHeight { ScrollView { Color.blue.frame(height: content) } }
+            Color.red.frame(height: 60)
+        }
+        return UIHostingController(rootView: view).sizeThatFits(in: CGSize(width: 300, height: room)).height
+    }
+
+    @Test func panelsNeverGetTallerThanTheirRoom() {
+        #expect(height(200, room: 800) == 300 && height(700, room: 800) == 800 && height(2000, room: 400) == 400)
+    }
+
+    @Test func theCompassGoesBesideLongPanels() {
+        let area = CGRect(x: 16, y: 94, width: 1178, height: 704), corner = CGRect(x: 1106, y: 710, width: 88, height: 88)
+        #expect(CompassPlace.place(in: area, beside: nil) == corner)
+        // Short panels leave the corner free, and those that touch it do not.
+        #expect(CompassPlace.place(in: area, beside: CGRect(x: 882, y: 94, width: 312, height: 500)) == corner)
+        for height in [610.0, 704] {
+            let panel = CGRect(x: 882, y: 94, width: 312, height: height), place = CompassPlace.place(in: area, beside: panel)
+            #expect(place.maxX == 874 && place.maxY == corner.maxY && !place.intersects(panel))
+        }
+    }
+
+    /// A window can become so small that the list of the scene has no room beside another panel. It never pushes the rest away.
+    @Test func panelsTellWhenTheyHaveNoRoom() {
+        let heights = [PanelLayout.Height(least: 170, ideal: 420)], area = CGRect(x: 0, y: 0, width: 343, height: 600)
+        let beside = PanelLayout.frames(for: heights, width: 272, in: area, below: CGRect(x: 31, y: 0, width: 312, height: 560))
+        #expect(beside[0].minX < 0)
+        let folded = PanelLayout.frames(for: heights, width: 272, in: area, below: CGRect(x: 291, y: 0, width: 52, height: 52))
+        #expect(folded == [CGRect(x: 71, y: 64, width: 272, height: 420)])
+    }
+
+    /// Folders are there to take things in, so most of their row does that.
+    @Test func foldersCatchWhatIsDroppedOnThem() {
+        #expect([0.1, 0.5, 0.83, 0.95].map { OutlineZone(share: $0, isFolder: true) } == [.above, .inside, .inside, .below])
+        #expect([0.1, 0.28, 0.5, 0.83].map { OutlineZone(share: $0, isFolder: false) } == [.above, .above, .inside, .below])
+    }
+}

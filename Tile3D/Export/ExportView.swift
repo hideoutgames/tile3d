@@ -19,14 +19,19 @@ struct ExportView: View {
             .frame(height: 46)
             .padding(.bottom, 4)
 
-            VStack(spacing: 0) {
-                if export.hasChoice { subjectRow }
-                switch export.kind {
-                case .model: ModelOptions(export: export)
-                case .picture, .video, .sprites: RenderOptions(export: export)
+            FittingHeight {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        if export.hasChoice { subjectRow }
+                        switch export.kind {
+                        case .model: ModelOptions(export: export)
+                        case .picture, .video, .sprites: RenderOptions(export: export)
+                        }
+                    }
+                    .padding(.horizontal, 16)
                 }
+                .scrollBounceBehavior(.basedOnSize)
             }
-            .padding(.horizontal, 16)
 
             exportButton
                 .padding(.horizontal, 12)
@@ -94,23 +99,26 @@ private struct ModelOptions: View {
 
     var body: some View {
         VStack(spacing: 2) {
-            ForEach(ModelDestination.allCases) { destination in
-                let isChosen = export.destination == destination
-                Button { withAnimation(.snappy(duration: 0.2)) { export.destination = destination } } label: {
-                    HStack {
-                        Text(destination.title).fontWeight(isChosen ? .semibold : .regular)
-                        Spacer()
-                        if isChosen { Text(export.model.format.title).font(.footnote).foregroundStyle(.secondary) }
-                        Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(.tint).opacity(isChosen ? 1 : 0)
+            if showsDetails {
+                // One row is enough here, so that there is room for the details.
+                Menu {
+                    Picker("App", selection: $export.destination) {
+                        ForEach(ModelDestination.allCases) { Text($0.title).tag($0) }
                     }
-                    .padding(.horizontal, 14)
-                    .frame(height: 44)
-                    .background { if isChosen { RoundedRectangle(cornerRadius: 14).fill(.tint.opacity(0.14)) } }
-                    .contentShape(.rect(cornerRadius: 14))
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } label: {
+                    row(export.destination, symbol: "chevron.up.chevron.down")
                 }
                 .buttonStyle(.plain)
                 .hoverEffect(.highlight)
-                .accessibilityAddTraits(isChosen ? .isSelected : [])
+            } else {
+                ForEach(ModelDestination.allCases) { destination in
+                    Button { withAnimation(.snappy(duration: 0.2)) { export.destination = destination } } label: { row(destination, symbol: "checkmark") }
+                        .buttonStyle(.plain)
+                        .hoverEffect(.highlight)
+                        .accessibilityAddTraits(export.destination == destination ? .isSelected : [])
+                }
             }
         }
         .padding(.horizontal, -6)
@@ -129,6 +137,23 @@ private struct ModelOptions: View {
         .buttonStyle(.plain)
 
         if showsDetails { details.padding(.horizontal, 8) }
+    }
+
+    private func row(_ destination: ModelDestination, symbol: String) -> some View {
+        let isChosen = export.destination == destination
+        return HStack {
+            Text(destination.title).fontWeight(isChosen ? .semibold : .regular)
+            Spacer()
+            if isChosen { Text(export.model.format.title).font(.footnote).foregroundStyle(.secondary) }
+            Image(systemName: symbol)
+                .font(symbol == "checkmark" ? .body.weight(.semibold) : .footnote.weight(.semibold))
+                .foregroundStyle(.tint)
+                .opacity(isChosen ? 1 : 0)
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 44)
+        .background { if isChosen { RoundedRectangle(cornerRadius: 14).fill(.tint.opacity(0.14)) } }
+        .contentShape(.rect(cornerRadius: 14))
     }
 
     @ViewBuilder private var details: some View {

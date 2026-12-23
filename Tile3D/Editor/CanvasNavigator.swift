@@ -4,25 +4,51 @@ import simd
 /// The view compass, and a joystick when it is turned on.
 struct CanvasNavigator: View {
     let editor: Editor
+    /// The panel of the current mode, on screen.
+    var panel: CGRect?
+    @State private var frame = CGRect.zero
+
+    private var bottomInset: CGFloat { editor.canvasController?.bottomInset ?? 0 }
+
+    /// How far the compass has to go to the side.
+    private var shift: CGFloat {
+        var area = frame
+        area.size.height -= bottomInset
+        return area.maxX - CompassPlace.place(in: area, beside: panel).maxX
+    }
 
     var body: some View {
         ZStack {
             Compass(editor: editor)
-                .padding(.trailing, editor.canvasController?.trailingInset ?? 0)
+                .padding(.trailing, max(editor.canvasController?.trailingInset ?? 0, shift))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .animation(.snappy(duration: 0.25), value: shift)
             if CanvasSettings.shared.showsJoystick {
                 Joystick(isActive: Bindable(editor).movesOrbitPoint) { editor.camera.travel($0) }
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             }
         }
-        .padding(.bottom, editor.canvasController?.bottomInset ?? 0)
+        .padding(.bottom, bottomInset)
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
+    }
+}
+
+/// Where the view compass is: in the corner, or beside a panel that reaches down to it.
+nonisolated enum CompassPlace {
+    static let size: CGFloat = 88
+    private static let gap: CGFloat = 8
+
+    static func place(in area: CGRect, beside panel: CGRect?) -> CGRect {
+        let corner = CGRect(x: area.maxX - size, y: area.maxY - size, width: size, height: size)
+        guard let panel, !panel.isEmpty, panel.insetBy(dx: -gap, dy: -gap).intersects(corner) else { return corner }
+        return corner.offsetBy(dx: panel.minX - gap - area.maxX, dy: 0)
     }
 }
 
 /// Three axes that turn with the camera. Tapping one looks along it, dragging turns the view, and two taps show everything.
 private struct Compass: View {
     let editor: Editor
-    private let size: CGFloat = 76
+    private let size = CompassPlace.size - 12
     /// How much of the current drag has already turned the camera.
     @State private var turned = CGSize.zero
 

@@ -5,11 +5,16 @@ struct RigView: View {
     let editor: Editor
     @Bindable var rigging: RigController
     @State private var name = ""
+    @State private var bar = CGRect.zero
+    @State private var room = CGRect.zero
 
     init(editor: Editor) {
         self.editor = editor
         rigging = editor.rigging
     }
+
+    /// The compass moves up when the bar reaches its corner, which only happens in small windows.
+    private var compassInset: CGFloat { bar.height > 0 && bar.maxX > room.maxX - 96 ? bar.height + 10 : 0 }
 
     var body: some View {
         ZStack {
@@ -24,8 +29,11 @@ struct RigView: View {
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
             GlassEffectContainer { bottomBar }
+                .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { bar = $0 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { room = $0 }
+        .onChange(of: compassInset, initial: true) { withAnimation(.snappy(duration: 0.25)) { rigging.bottomInset = compassInset } }
         .animation(.snappy(duration: 0.25), value: rigging.tool)
         .animation(.snappy(duration: 0.3), value: editor.project.hasRig)
         .animation(.snappy(duration: 0.25), value: rigging.selection == nil)
@@ -124,7 +132,7 @@ struct SkeletonButton: View {
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
-            .frame(width: 80, height: 74)
+            .frame(minWidth: 52, maxWidth: 80, minHeight: 74, maxHeight: 74)
             .contentShape(.rect(cornerRadius: 20))
         }
         .buttonStyle(.plain)
@@ -211,6 +219,7 @@ private struct BrushBar: View {
 
     var body: some View {
         ViewThatFits(in: .horizontal) {
+            // Both keep clear of the compass, which only has to move up in small windows.
             HStack(spacing: 12) {
                 boneName
                 modes
@@ -219,27 +228,31 @@ private struct BrushBar: View {
                 BothSidesButton(rigging: rigging)
             }
             .glassBar()
-            HStack(spacing: 4) {
-                boneName
-                modes
-                if hasSize {
-                    BarButton(title: "Brush", symbol: "slider.horizontal.3", isOn: showsOptions) { showsOptions.toggle() }
-                        .popover(isPresented: $showsOptions) {
-                            VStack(spacing: 20) {
-                                sizeSlider
-                                if !rigging.isRigid { strengthSlider }
-                            }
-                            .padding(20)
-                            .frame(width: 280)
-                            .presentationCompactAdaptation(.popover)
-                        }
-                }
-                BothSidesButton(rigging: rigging)
-            }
-            .glassBar()
+            .padding(.horizontal, 96)
+            short.padding(.horizontal, 96)
+            short
         }
-        // Keeps clear of the compass.
-        .padding(.horizontal, 96)
+    }
+
+    private var short: some View {
+        HStack(spacing: 4) {
+            boneName
+            modes
+            if hasSize {
+                BarButton(title: "Brush", symbol: "slider.horizontal.3", isOn: showsOptions) { showsOptions.toggle() }
+                    .popover(isPresented: $showsOptions) {
+                        VStack(spacing: 20) {
+                            sizeSlider
+                            if !rigging.isRigid { strengthSlider }
+                        }
+                        .padding(20)
+                        .frame(width: 280)
+                        .presentationCompactAdaptation(.popover)
+                    }
+            }
+            BothSidesButton(rigging: rigging)
+        }
+        .glassBar()
     }
 
     private var hasSize: Bool { !rigging.isRigid || rigging.tileScope == .tiles }
