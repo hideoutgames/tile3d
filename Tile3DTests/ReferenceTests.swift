@@ -487,4 +487,55 @@ struct ReferenceTests {
         pixels.tap(try touch(SIMD3(-1, 2, -0.5)))
         #expect(pixels.color == Self.red)
     }
+
+    // MARK: Speed
+
+    /// What pictures cost: opening a project with ten large ones, reading a photo from a phone, and drawing with them. Set TILE3D_SPEED to measure.
+    @Test(.enabled(if: ProcessInfo.processInfo.environment["TILE3D_SPEED"] != nil)) func speed() async throws {
+        func report(_ what: String, _ time: Duration) { print("SPEED | \(what): \((time / .milliseconds(1)).formatted(.number.precision(.fractionLength(1)))) ms") }
+        func measure(_ what: String, _ work: () async throws -> Void) async rethrows {
+            var times: [Duration] = []
+            for _ in 0..<9 {
+                let start = ContinuousClock.now
+                try await work()
+                times.append(ContinuousClock.now - start)
+            }
+            report(what, times.sorted()[4])
+        }
+        var photo = PixelImage(width: 8064, height: 6048, fill: Self.green), state: UInt64 = 7
+        photo.edit { out in
+            for index in stride(from: 0, to: out.count, by: 3) {
+                state = state &* 6364136223846793005 &+ 1442695040888963407
+                out[index] = RGBA(r: UInt8(state >> 40 & 0x3F), g: UInt8(index / 200_000), b: UInt8(state >> 48 & 0x3F), a: 255)
+            }
+        }
+        let data = try Self.encoded(photo, .jpeg, orientation: 6), project = Look.hills(tiles: 20_000)
+        let (reference, picture) = try #require(await Reference.make(from: data))
+        await measure("reading a photo with 48 megapixels") { _ = await Reference.make(from: data) }
+        await measure("unpacking the saved one of \(reference.picture.count / 1000) KB") { _ = await ReferencePicture.open(reference.picture) }
+        for count in [0, 10] {
+            let references = (0..<count).map { _ in Reference(width: reference.width, height: reference.height, picture: reference.picture) }
+            let url = URL.temporaryDirectory.appending(path: "Speed \(UUID()).tile3d")
+            try ProjectPackage.write(project, references: references).write(to: url, originalContentsURL: nil)
+            try await measure("opening a project with \(count) pictures") {
+                let file = ProjectFile(url)
+                #expect(await file.openProject())
+                let session = ProjectSession(file: file, item: ProjectItem(url: url, modified: .now))
+                #expect(session.file.document.references.count == count)
+            }
+        }
+        var frame = Look.frame(project, Look.camera(project))
+        frame.overlay.showsGrid = true
+        let device = try #require(RenderPipelines.shared?.device), texture = try #require(await picture.texture(on: device))
+        for count in [0, 1, 4] {
+            frame.references = (0..<count).map { StandingPicture(stand: PictureStand(foot: SIMD3(0, 0, Float(-$0 * 8)), size: SIMD2(80, 60)), texture: texture, opacity: 0.8, hasHardPixels: false) }
+            try await measure("turning 20000 tiles with \(count) pictures in the scene") {
+                frame.camera.yaw += 0.03
+                let commands = try Look.encode(frame, detail: ImageDetail(isFine: false)).commands
+                commands.commit()
+                commands.waitUntilCompleted()
+            }
+        }
+        await measure("colors for the magnifier") { _ = picture.colors(around: 700, 900, step: 7, count: 9) }
+    }
 }

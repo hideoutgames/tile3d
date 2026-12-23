@@ -76,6 +76,14 @@ On the model, `Surface` finds the face below a finger in any object, and the bru
 
 `PixelCanvasView` is for drawing, and one shader draws everything flat.
 
+## Pictures to build from
+
+A `Reference` belongs to the document and not to the `Project`. That is why undo, exports and the picture of a project know nothing about it. `ReferenceController` holds what people do with them. Pictures with up to 2048 pixels are saved exactly as they came in, and larger ones get smaller. `ReferencePicture` unpacks them in the background, in the colors of the app, so the magnifier picks the color that people see.
+
+A card remembers its place as a share of the window, so it stays in its corner in a window of any shape. Where it shows is worked out by `CardLayout` every time, and is another place for as long as something covers the first one. Panels, bars and tools tell where they are with `coversCanvas`. Everything that uses `glassPanel` or `glassBar` does that already.
+
+`PictureStand` is the place of a picture in the scene, along its axes. Touches go through it to whatever is being built. Only while its controls show, `ReferenceController` takes the touches instead of the mode, and a `PictureGrip` turns them into another place or size. From behind, only an outline shows, because the back would hide the model.
+
 ## Motion
 
 `ModelShape` sees a model as evenly spread points that face forward, and `SkeletonFitter` looks for legs, a neck and elbows in them. Joints prefer the seams between tiles, because blocks can only bend there. `Facing` keeps how a model stands. Mirroring, both sides at once, knees and ready made motion all start from it, so they work at any angle.
@@ -98,5 +106,6 @@ Pictures come from the same renderer as the canvas. A `RenderPlan` says what is 
 
 * Native controls and Liquid Glass. Shared pieces are in `GlassControls.swift`.
 * The canvas fills the window. Tools float at the leading edge, a panel at the top trailing corner, and a bar at the bottom.
+* The switches in the bar at the top open popovers instead of menus. A menu there would take the place of all of them.
 * Symbols with accessibility labels instead of text where the meaning is clear. As little text as possible.
 * Text uses plain punctuation. No em dashes, emoji or dots as separators.

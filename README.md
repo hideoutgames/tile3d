@@ -26,6 +26,12 @@ The scenes consist of separate objects, so they can be taken apart. Copied objec
 
 The library keeps objects that you save, for use in all of your projects. Tap one to place it, or pull it out to where it belongs.
 
+## Pictures to build from
+
+Sketches, photos and sprites can stay in sight while you build, in every mode. They come from Photos, Files, the camera or the clipboard, or are dropped on the canvas. One finger moves a picture, two make it larger or smaller, and a tap shows what else can be done with it.
+
+For tracing, a picture stands in the scene behind the model, seen exactly from the front, the side or above. In Pixel mode, a finger that rests on a picture takes a color from it.
+
 ## Touch
 
 | Gesture | Result |
@@ -44,6 +50,8 @@ With Draw with Finger turned on, one finger draws, and two fingers turn and zoom
 ## Files
 
 Projects are `.tile3d` packages that save automatically. They are kept in the Tile3D folder in the Files app, together with templates and library objects. Projects from other places, such as iCloud Drive, stay where they are.
+
+Pictures to build from are saved with the project, but they never show in anything that you export.
 
 ## Building
 
