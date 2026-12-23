@@ -153,13 +153,6 @@ nonisolated extension Project {
         if activeObjectID == id { activeObjectID = objects[max(index - 1, 0)].id }
     }
 
-    mutating func moveObjects(from source: IndexSet, to destination: Int) {
-        let moved = source.map { objects[$0] }
-        let place = destination - source.count { $0 < destination }
-        for index in source.reversed() { objects.remove(at: index) }
-        objects.insert(contentsOf: moved, at: min(max(place, 0), objects.count))
-    }
-
     /// Puts all layers of some objects into the first of them. Bones and clips only stay when just one of them has any.
     mutating func joinObjects(_ ids: [UUID]) {
         let joined = objects.filter { ids.contains($0.id) }

@@ -219,8 +219,6 @@ final class AnimationController: CanvasController {
         if case .layer(let id) = target { editor.activeLayerID = id } else if tool == .pivot { tool = .rotate }
     }
 
-    var selectionName: String? { editor.project.animatedParts.first { $0.target == selection }?.name }
-
     var tools: [PoseTool] {
         if case .layer = selection { return PoseTool.allCases }
         return [.rotate, .move, .scale]

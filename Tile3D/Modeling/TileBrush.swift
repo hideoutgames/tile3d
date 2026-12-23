@@ -19,7 +19,6 @@ nonisolated struct TileBrush: Sendable, Equatable, Codable {
     var columns: Int { turns % 2 == 0 ? area.width : area.height }
     var rows: Int { turns % 2 == 0 ? area.height : area.width }
 
-    var isTransformed: Bool { turns != 0 || isFlippedX || isFlippedY }
     var isRandom: Bool { mixesTiles || turnsRandomly }
 
     mutating func turn() {

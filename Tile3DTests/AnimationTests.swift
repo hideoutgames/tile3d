@@ -1234,3 +1234,17 @@ enum Humanoid {
         }
     }
 }
+
+extension Clip {
+    /// Repeats the first pose on the last frame, so that a loop has no jump.
+    mutating func closeLoop() {
+        let end = frameCount
+        for target in tracks.map(\.target) {
+            let start = pose(of: target, at: 0)
+            updateTrack(target) {
+                $0.setPose(start, at: 0)
+                $0.setPose(start, at: end)
+            }
+        }
+    }
+}
