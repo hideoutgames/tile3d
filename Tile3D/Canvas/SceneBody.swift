@@ -14,10 +14,10 @@ struct SceneBody {
 }
 
 extension SceneFrame {
-    /// Everything that is visible, in the order of the objects.
+    /// Everything that can be seen, in the order of the objects.
     var bodies: [SceneBody] {
         project.objects.filter(\.isVisible).map { object in
-            var body = SceneBody(object: object.id, layers: object.layers.filter(\.isVisible), moves: [:])
+            var body = SceneBody(object: object.id, layers: object.layers.filter(\.isShown), moves: [:])
             if object.id == project.activeObjectID || project.objects.count == 1 {
                 body.moves = layerTransforms
                 if bones != nil || overlay.weightBone != nil {

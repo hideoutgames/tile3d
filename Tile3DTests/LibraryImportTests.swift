@@ -106,7 +106,7 @@ struct LibraryImportTests {
         let importer = importer()
         importer.add(files("B.glb", "A.glb"))
         try await finish(importer)
-        #expect(await importer.save(SamplePiece.crate.project, name: "New"))
+        try await importer.save(SamplePiece.crate.project, name: "New")
         await library.reload()
         #expect(library.items.map(\.name) == ["New", "A", "B", "Old"])
     }
@@ -188,7 +188,7 @@ struct LibraryImportTests {
 
     @Test func savedObjectsGetAPictureInTheBackground() async throws {
         let importer = importer()
-        #expect(await importer.save(SamplePiece.tree.project, name: "Tree"))
+        try await importer.save(SamplePiece.tree.project, name: "Tree")
         let tree = try #require(library.items.first)
         #expect(importer.arrival == tree.id && importer.reports.isEmpty)
         while library.picture(of: tree) == nil { try await Task.sleep(for: .milliseconds(10)) }
@@ -197,8 +197,7 @@ struct LibraryImportTests {
         let blocked = URL.temporaryDirectory.appending(path: UUID().uuidString)
         try Data([1]).write(to: blocked)
         let other = LibraryImport(into: ProjectStore(folder: blocked))
-        #expect(await other.save(SamplePiece.tree.project, name: "Tree") == false)
-        #expect(other.takeReport()?.title == "The object can’t be saved.")
+        await #expect(throws: (any Error).self) { try await other.save(SamplePiece.tree.project, name: "Tree") }
     }
 
     @Test func filesCanBeReadWithoutTheLibrary() async throws {

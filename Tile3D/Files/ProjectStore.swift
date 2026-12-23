@@ -12,6 +12,16 @@ nonisolated struct ProjectItem: Identifiable, Hashable, Sendable {
     var name: String { url.deletingPathExtension().lastPathComponent }
 }
 
+/// One of several versions of a file. The system only has them for files in iCloud.
+protocol FileVersion: AnyObject {
+    var url: URL { get }
+    /// The device that has saved it.
+    var localizedNameOfSavingComputer: String? { get }
+    var isResolved: Bool { get set }
+}
+
+extension NSFileVersion: FileVersion {}
+
 /// The projects in a folder that is visible in Files. The main one also knows projects that were opened from elsewhere.
 @Observable
 final class ProjectStore {
@@ -20,7 +30,7 @@ final class ProjectStore {
     /// The one changed last comes first.
     private(set) var items: [ProjectItem] = [] {
         didSet {
-            itemsByName = nil
+            (itemsByName, names) = (nil, nil)
             revision += 1
         }
     }
@@ -32,6 +42,7 @@ final class ProjectStore {
     @ObservationIgnored private var pictures: [String: Picture] = [:]
     @ObservationIgnored private var pictureUses = 0
     @ObservationIgnored private var itemsByName: [ProjectItem]?
+    @ObservationIgnored private var names: [String: ProjectItem]?
     @ObservationIgnored private var revision = 0
 
     /// `pictureSize` is how many pixels the pictures on the cards need.
@@ -47,6 +58,13 @@ final class ProjectStore {
         let sorted = itemsByName ?? items.map { ($0, $0.name) }.sorted { $0.1.localizedStandardCompare($1.1) == .orderedAscending }.map(\.0)
         itemsByName = sorted
         return sorted
+    }
+
+    /// Finds something in a folder by its name, which only exists once there.
+    func item(named name: String) -> ProjectItem? {
+        let items = items, names = names ?? Dictionary(items.map { ($0.name, $0) }) { first, _ in first }
+        self.names = names
+        return names[name]
     }
 
     /// Looks for projects that came, went or changed outside the app.
@@ -179,10 +197,43 @@ final class ProjectStore {
         return item
     }
 
+    // MARK: Versions from other devices
+
+    /// Makes a project out of every version that another device has saved at the same time.
+    func keepOtherVersions(of url: URL) async -> [SavedConflict] {
+        await keep(NSFileVersion.unresolvedConflictVersionsOfItem(at: url) ?? [], of: url)
+    }
+
+    func keep(_ versions: [any FileVersion], of url: URL) async -> [SavedConflict] {
+        let name = ProjectItem(url: url, modified: .now).name
+        var result: [SavedConflict] = []
+        for version in versions {
+            let device = version.localizedNameOfSavingComputer
+            let place = freeURL(for: device.map { "\(name) (\($0))" } ?? name)
+            // A version that cannot be read right now stays where it is, and gets another chance the next time.
+            guard (try? await Self.copy(version.url, to: place)) != nil else { continue }
+            version.isResolved = true
+            result.append(SavedConflict(device: device, copy: insert(place)))
+        }
+        return result
+    }
+
+    @concurrent private nonisolated static func copy(_ url: URL, to place: URL) async throws {
+        var problem: NSError?, copied: Result<Void, any Error> = .success(())
+        NSFileCoordinator().coordinate(readingItemAt: url, options: .withoutChanges, error: &problem) { source in
+            copied = Result { try FileManager.default.copyItem(at: source, to: place) }
+        }
+        if let problem { throw problem }
+        try copied.get()
+    }
+
+    // MARK: Adding
+
     /// Takes projects in that are in the folder already.
     func insert(_ urls: [URL]) -> [ProjectItem] {
-        let new = urls.map { ProjectItem(url: $0, modified: Self.modificationDate(of: $0) ?? .now) }
-        items = Self.sorted(new + items)
+        let new = urls.map { ProjectItem(url: $0, modified: Self.modificationDate(of: $0) ?? .now) }, ids = Set(new.map(\.id))
+        // Somebody may have looked into the folder in the meantime.
+        items = Self.sorted(new + items.filter { !ids.contains($0.id) })
         return new
     }
 
@@ -192,6 +243,12 @@ final class ProjectStore {
 
     private static func clean(_ name: String) -> String {
         name.trimmingCharacters(in: .whitespacesAndNewlines).replacing("/", with: "-").replacing(":", with: "-")
+    }
+
+    /// Where a project with a name can go in the folder of the app. People can delete that folder in Files, so it comes back first.
+    func newPlace(for name: String) -> URL {
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        return freeURL(for: name)
     }
 
     /// A place that is not taken yet.

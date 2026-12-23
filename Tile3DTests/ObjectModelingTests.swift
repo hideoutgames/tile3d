@@ -13,7 +13,6 @@ import Testing
 
     init() {
         editor = Editor(document: ProjectDocument(project: .starter()))
-        editor.undoManager = UndoManager()
         editor.camera = OrbitCamera(target: SIMD3(2, 0.5, 1), yaw: 0.5, pitch: 0.6, distance: 16)
         modeling.elementKind = .point
         Self.useSettings()

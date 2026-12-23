@@ -12,7 +12,6 @@ struct LibraryView: View {
     @State private var search = ""
     @State private var isSearching = false
     @State private var isImporting = false
-    @State private var failed = false
     @State private var pulled: PulledObject?
     @State private var size = CGSize.zero
     @FocusState private var isSearchFocused: Bool
@@ -36,6 +35,9 @@ struct LibraryView: View {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 62, maximum: 110), spacing: 10)], spacing: 10) {
                         ForEach(shown) { item in
                             LibraryCard(item: item, shelf: shelf, isPulled: pulled?.item == item) { place(item) } pull: { move(item, $0) } drop: { drop(at: $0) }
+                                .shelfMenu(item, in: shelf) { editor.problem = $0 } actions: {
+                                    if !shelf.isEmpty(item) { Button("Paint with It", systemImage: "tree") { paint(with: item) } }
+                                }
                         }
                     }
                     .padding(.horizontal, 12)
@@ -58,7 +60,6 @@ struct LibraryView: View {
         .overlay { pulledPicture }
         .task { await shelf.reload() }
         .fileImporter(isPresented: $isImporting, allowedContentTypes: ModelDrop.choices, allowsMultipleSelection: true, onCompletion: importer.add)
-        .alert("The object can’t be opened.", isPresented: $failed) {}
     }
 
     // MARK: Header
@@ -115,7 +116,7 @@ struct LibraryView: View {
     @ViewBuilder private var saveButtons: some View {
         let object = editor.project.activeObject
         if !object.isEmpty { Button("Save \(object.name)", systemImage: "cube") { editor.saveToLibrary(object.id) } }
-        if !editor.modeling.selection.faces.isEmpty { Button("Save Selection", systemImage: "square.dashed") { editor.saveSelectionToLibrary() } }
+        if !editor.modeling.selection.faces.isEmpty, !editor.modeling.editsCollision { Button("Save Selection", systemImage: "square.dashed") { editor.saveSelectionToLibrary() } }
     }
 
     private var importButton: some View {
@@ -147,8 +148,14 @@ struct LibraryView: View {
     // MARK: Objects
 
     private func place(_ item: ProjectItem) {
-        Task { do { try await editor.place(ProjectPackage.load(item.url), name: item.name) } catch { failed = true } }
+        Task { do { try await editor.place(ProjectPackage.load(item.url), name: item.name) } catch { tell(error) } }
     }
+
+    private func paint(with item: ProjectItem) {
+        Task { do { try await editor.modeling.paint(with: item) } catch { tell(error) } }
+    }
+
+    private func tell(_ error: any Error) { editor.problem = Editor.Problem(title: "The object can’t be opened.", error) }
 
     /// Shows the picture under the finger on the panel, and the object itself everywhere else.
     @ViewBuilder private var pulledPicture: some View {
@@ -188,7 +195,7 @@ struct LibraryView: View {
         guard let touch, !CGRect(origin: .zero, size: size).contains(touch.inPanel) else { return }
         let ray = editor.ray(throughWindow: touch.inWindow)
         if let object = pulled.object { return editor.place(object, name: pulled.item.name, along: ray) }
-        Task { do { try await editor.place(pulled.loading.value, name: pulled.item.name, along: ray) } catch { failed = true } }
+        Task { do { try await editor.place(pulled.loading.value, name: pulled.item.name, along: ray) } catch { tell(error) } }
     }
 }
 
@@ -227,7 +234,6 @@ private struct LibraryCard: View {
         .buttonStyle(CardButtonStyle())
         .opacity(isPulled ? 0.35 : 1)
         .gesture(PullGesture(moved: pull, ended: drop))
-        .shelfMenu(item, in: shelf)
         .help(item.name)
         .accessibilityLabel(item.name)
     }
@@ -266,22 +272,27 @@ private struct PullGesture: UIGestureRecognizerRepresentable {
 }
 
 extension View {
-    /// Rename, share and delete for a saved item.
-    func shelfMenu(_ item: ProjectItem, in shelf: ProjectStore) -> some View { modifier(ShelfMenu(item: item, shelf: shelf)) }
+    /// What can be done with a saved item in this place, and then rename, share and delete. The item may be gone when something fails, so
+    /// others have to tell about that.
+    func shelfMenu(
+        _ item: ProjectItem, in shelf: ProjectStore, failed: @escaping (Editor.Problem) -> Void, @ViewBuilder actions: () -> some View = { EmptyView() }
+    ) -> some View { modifier(ShelfMenu(item: item, shelf: shelf, failed: failed, actions: actions())) }
 }
 
-private struct ShelfMenu: ViewModifier {
+private struct ShelfMenu<Actions: View>: ViewModifier {
     let item: ProjectItem
     let shelf: ProjectStore
+    let failed: (Editor.Problem) -> Void
+    let actions: Actions
     @State private var isRenaming = false
     @State private var isDeleting = false
-    @State private var failure: LocalizedStringKey?
     @State private var name = ""
 
     func body(content: Content) -> some View {
         content
             .contextMenu {
                 Section(item.name) {
+                    actions
                     Button("Rename", systemImage: "pencil") {
                         name = item.name
                         isRenaming = true
@@ -295,13 +306,12 @@ private struct ShelfMenu: ViewModifier {
                 Button("Cancel", role: .cancel) {}
                 Button("Rename") {
                     let name = name
-                    Task { do { try await shelf.rename(item, to: name) } catch { failure = "“\(item.name)” can’t be renamed." } }
+                    Task { do { try await shelf.rename(item, to: name) } catch { failed(Editor.Problem(title: "“\(item.name)” can’t be renamed.", error)) } }
                 }
             }
             .alert("Delete “\(item.name)”?", isPresented: $isDeleting) {
                 Button("Cancel", role: .cancel) {}
-                Button("Delete", role: .destructive) { do { try shelf.delete(item) } catch { failure = "“\(item.name)” can’t be deleted." } }
+                Button("Delete", role: .destructive) { do { try shelf.delete(item) } catch { failed(Editor.Problem(title: "“\(item.name)” can’t be deleted.", error)) } }
             }
-            .alert(failure ?? "", isPresented: Binding { failure != nil } set: { if !$0 { failure = nil } }) {}
     }
 }

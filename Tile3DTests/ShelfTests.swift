@@ -46,6 +46,44 @@ struct ShelfTests {
         #expect(try ProjectPackage.read(FileWrapper(url: project.url)).objects.map(\.name) == ["Cat"])
     }
 
+    /// Objects of the library open like projects, and everything about them stays in the library.
+    @Test func objectsAreEditedInTheLibrary() async throws {
+        let shelf = ProjectStore(folder: folder.appending(path: "Library", directoryHint: .isDirectory))
+        try await shelf.save(SamplePiece.lamp.project, name: "Lamp")
+        let item = try await shelf.save(SamplePiece.crate.project, name: "Crate"), file = ProjectFile(item.url)
+        #expect(await file.openProject())
+        let session = ProjectSession(file: file, item: item, store: shelf)
+        session.editor.change { $0.objects[0].name = "Changed" }
+        session.name = "Box"
+        while session.item.name != "Box" { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(shelf.items.map(\.name).sorted() == ["Box", "Lamp"] && shelf.item(named: "Box") != nil && shelf.item(named: "Crate") == nil)
+        #expect(await session.close())
+        // What changed last comes first, with its new picture.
+        #expect(shelf.items.map(\.name) == ["Box", "Lamp"])
+        #expect(try await ProjectPackage.load(shelf.items[0].url).objects[0].name == "Changed")
+    }
+
+    /// People can delete the folder in Files while an object from it is open.
+    @Test func theLibraryComesBackForACopy() async throws {
+        let shelf = ProjectStore(folder: folder.appending(path: "Library", directoryHint: .isDirectory))
+        let item = try await shelf.save(SamplePiece.crate.project, name: "Crate"), file = ProjectFile(item.url)
+        #expect(await file.openProject())
+        let session = ProjectSession(file: file, item: item, store: shelf)
+        session.editor.change { $0.objects[0].name = "Changed" }
+        try FileManager.default.removeItem(at: shelf.folder)
+        if await !session.save() { #expect(await session.saveCopy()) }
+        #expect(await session.close())
+        #expect(shelf.items.map(\.name) == ["Crate"])
+        #expect(try await ProjectPackage.load(shelf.items[0].url).objects[0].name == "Changed")
+    }
+
+    /// Looking into the folder can be faster than whoever has put something there.
+    @Test func nothingIsListedTwice() async throws {
+        let shelf = ProjectStore(folder: folder), item = try await shelf.save(SamplePiece.crate.project, name: "Crate")
+        #expect(shelf.insert([item.url]).map(\.id) == [item.id])
+        #expect(shelf.items.map(\.name) == ["Crate"])
+    }
+
     /// Whatever its age is, people look for it at the beginning.
     @Test func projectsFromElsewhereComeFirst() async throws {
         let old = TemporaryFolder(), file = old.url.appending(path: "Old.tile3d", directoryHint: .isDirectory), projects = ProjectStore(folder: folder)

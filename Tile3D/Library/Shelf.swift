@@ -13,6 +13,9 @@ extension Shelf {
         let id = ProjectItem(url: url, modified: .now).id
         return objects.items.first { $0.id == id } ?? ProjectStore.shared.add(url)
     }
+
+    /// Where something has to be renamed, copied and looked up again: the library for its objects, and the main menu for everything else.
+    static func store(of item: ProjectItem) -> ProjectStore { objects.items.contains { $0.id == item.id } ? objects : .shared }
 }
 
 /// How the cards of projects and objects are sorted.

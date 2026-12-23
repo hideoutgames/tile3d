@@ -17,6 +17,7 @@ struct TemplatePicker: View {
     @State private var path: [SheetPicture]
     @State private var layout = PickerLayout()
     @State private var failed = false
+    @State private var problem: Editor.Problem?
     @Environment(\.dismiss) private var dismiss
 
     /// Starts with the setup of a sheet when there is a picture already.
@@ -43,7 +44,7 @@ struct TemplatePicker: View {
                             grid {
                                 ForEach(shelf.items) { item in
                                     card(item.name) { SavedPicture(item: item, in: shelf) } action: { open(item) }
-                                        .shelfMenu(item, in: shelf)
+                                        .shelfMenu(item, in: shelf) { problem = $0 }
                                 }
                             }
                         }
@@ -65,6 +66,7 @@ struct TemplatePicker: View {
         }
         .presentationSizing(.page)
         .alert("The template can’t be opened.", isPresented: $failed) {}
+        .tells($problem)
         .task { await shelf.reload() }
     }
 

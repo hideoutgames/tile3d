@@ -31,7 +31,7 @@ struct ProjectFileTests {
         #expect(await file.openProject())
         #expect(file.document.project.sheets.count == 1)
         #expect(file.document.project.sheets[0].composite.pixels == Sheet.tileSet.composite.pixels)
-        await file.closeProject()
+        #expect(await file.closeProject())
     }
 
     @Test func changesAreSavedWithAPicture() async throws {
@@ -40,15 +40,12 @@ struct ProjectFileTests {
         #expect(await session.file.openProject())
         #expect(!session.file.hasUnsavedChanges)
         addBlock(session.editor)
-        // Undo and with it the note that something changed belong to the current turn of the run loop.
-        try await Task.sleep(for: .milliseconds(50))
         #expect(session.file.hasUnsavedChanges)
         await session.file.saveNow()
         #expect(!session.file.hasUnsavedChanges)
 
         addBlock(session.editor, at: SIMD3(0, 1, 0))
-        try await Task.sleep(for: .milliseconds(50))
-        await session.file.closeProject()
+        #expect(await session.file.closeProject())
         let saved = try ProjectPackage.read(FileWrapper(url: item.url))
         #expect(saved.layers[0].mesh.faces.count == 10)
         #expect(FileManager.default.fileExists(atPath: item.url.appending(path: ProjectPackage.previewFile).path(percentEncoded: false)))
@@ -63,7 +60,6 @@ struct ProjectFileTests {
         #expect(await session.file.openProject())
         let faces = session.file.document.project.allLayers.reduce(0) { $0 + $1.mesh.faces.count }
         addBlock(session.editor, at: SIMD3(0, 9, 0))
-        try await Task.sleep(for: .milliseconds(50))
         // This is what the system does from time to time. An old picture would be worse than none, since the main menu draws missing ones.
         #expect(await withCheckedContinuation { answer in session.file.autosave { answer.resume(returning: $0) } })
         #expect((try? Data(contentsOf: picture)) == nil)
@@ -77,7 +73,7 @@ struct ProjectFileTests {
         let second = try Data(contentsOf: picture)
         #expect(second != first)
         #expect(!session.file.hasUnsavedChanges)
-        await session.file.closeProject()
+        #expect(await session.file.closeProject())
         #expect(try Data(contentsOf: picture) == second)
     }
 
@@ -134,7 +130,7 @@ struct ProjectFileTests {
         editor.mirror.put(at: SIMD3(0, 2, 0.5))
         let left = editor.toolMemory
         #expect(left != first)
-        await session.file.closeProject()
+        #expect(await session.file.closeProject())
 
         session = await open(item)
         #expect(session.editor.toolMemory == left)
@@ -144,25 +140,26 @@ struct ProjectFileTests {
         #expect(session.editor.pixels.tool == .move && session.editor.pixels.drawingTool == .gradient)
         #expect(session.editor.mirror.current == Mirror(axes: [1, 2], place: SIMD3(session.editor.mirror.current!.place.x, 2, 0.5)))
         #expect(session.editor.project.activeObjectID == object)
-        #expect(!session.editor.canUndo)
-        await session.file.closeProject()
+        // Tools are no steps, only the block is one.
+        #expect(session.file.document.history.past.count == 1)
+        #expect(await session.file.closeProject())
     }
 
     /// Looking at a project does not make it a newer one, but another tool is worth saving.
     @Test func onlyNewToolsAreSaved() async throws {
         let item = try store.create(.tileSet(), name: "Looking")
         let tools = item.url.appending(path: ProjectPackage.toolsFile)
-        await open(item).file.closeProject()
+        #expect(await open(item).file.closeProject())
         #expect(!FileManager.default.fileExists(atPath: tools.path(percentEncoded: false)))
         var session = await open(item)
         session.editor.modeling.tool = .fill(.area)
         await session.file.saveNow()
         #expect(FileManager.default.fileExists(atPath: tools.path(percentEncoded: false)))
-        await session.file.closeProject()
+        #expect(await session.file.closeProject())
         try FileManager.default.removeItem(at: tools)
         session = await open(item)
         #expect(session.editor.modeling.tool == .solid(.box))
-        await session.file.closeProject()
+        #expect(await session.file.closeProject())
     }
 
     @Test func aProjectOpensWhateverIsWrongWithItsTools() async throws {
@@ -176,13 +173,13 @@ struct ProjectFileTests {
         memory.modeling.brush.area = PixelRect(x: 900, y: 0, width: 1, height: 1)
         memory.modeling.recentTiles = [RecentTile(sheet: UUID(), area: PixelRect(x: 0, y: 0, width: 1, height: 1))]
         (memory.sheet, memory.layer) = (UUID(), UUID())
-        await session.file.closeProject()
+        #expect(await session.file.closeProject())
         try JSONEncoder().encode(memory).write(to: tools)
         session = await open(item)
         #expect(session.editor.modeling.brush.area == PixelRect(x: 0, y: 0, width: 1, height: 1))
         #expect(session.editor.modeling.recentTiles.isEmpty)
         #expect(session.editor.activeSheet?.id == session.editor.project.sheets[0].id && session.editor.activeLayer != nil)
-        await session.file.closeProject()
+        #expect(await session.file.closeProject())
     }
 
     @Test func picturesToBuildFromAreSaved() async throws {
@@ -190,14 +187,14 @@ struct ProjectFileTests {
         var session = await open(item)
         let picture = Data([1, 2, 3, 4])
         session.file.document.references = [Reference(width: 2, height: 3, picture: picture)]
-        await session.file.closeProject()
+        #expect(await session.file.closeProject())
         session = await open(item)
         #expect(session.file.document.references.map(\.picture) == [picture] && session.file.document.references.first?.height == 3)
         session.file.document.references = []
-        await session.file.closeProject()
+        #expect(await session.file.closeProject())
         session = await open(item)
         #expect(session.file.document.references.isEmpty)
-        await session.file.closeProject()
+        #expect(await session.file.closeProject())
     }
 
     @Test func undoWorksInAnOpenProject() async throws {
@@ -205,11 +202,10 @@ struct ProjectFileTests {
         let session = ProjectSession(file: ProjectFile(item.url), item: item)
         #expect(await session.file.openProject())
         addBlock(session.editor)
-        try await Task.sleep(for: .milliseconds(50))
         #expect(session.editor.canUndo)
         session.editor.undo()
         #expect(session.editor.project.isEmpty)
-        await session.file.closeProject()
+        #expect(await session.file.closeProject())
     }
 
     @Test func brokenFilesDoNotOpen() async throws {
@@ -240,14 +236,10 @@ struct ProjectFileTests {
 
     @Test func renamingWorksWhileOpen() async throws {
         let item = try store.create(.tileSet(), name: "Before")
-        let file = ProjectFile(item.url)
-        #expect(await file.openProject())
-        let editor = Editor(document: file.document)
-        editor.undoManager = file.undoManager
+        let session = await open(item), file = session.file, editor = session.editor
         let renamed = try await store.rename(item, to: "After")
         addBlock(editor)
-        try await Task.sleep(for: .milliseconds(200))
-        await file.closeProject()
+        #expect(await file.closeProject())
         #expect(try ProjectPackage.read(FileWrapper(url: renamed.url)).layers[0].mesh.faces.count == 6)
         #expect(!FileManager.default.fileExists(atPath: item.url.path(percentEncoded: false)))
     }

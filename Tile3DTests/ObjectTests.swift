@@ -209,25 +209,22 @@ struct ObjectTests {
     // MARK: Undo
 
     private func step(_ editor: Editor, _ body: () -> Void) {
-        editor.undoManager?.beginUndoGrouping()
+        editor.endMoment()
         body()
-        editor.undoManager?.endUndoGrouping()
+        editor.endMoment()
     }
 
     @Test func hundredsOfStepsCanBeTakenBack() {
         let editor = Editor(document: ProjectDocument(project: .starter()))
-        let manager = UndoManager()
-        manager.groupsByEvent = false
-        editor.undoManager = manager
         var tile = Mesh()
         tile.setFace([.zero, .right, .right + .up, .up], uv: Self.uv, sheet: editor.project.sheets[0].id)
         for _ in 0..<500 { step(editor) { editor.changeMesh { $0.append(tile) } } }
         let full = editor.project.layers[0].mesh.faces
         #expect(full.count == 500)
-        for _ in 0..<500 { manager.undo() }
+        for _ in 0..<500 { editor.undo() }
         #expect(editor.project.isEmpty)
-        #expect(!manager.canUndo)
-        for _ in 0..<500 { manager.redo() }
+        #expect(!editor.canUndo && editor.canRedo)
+        for _ in 0..<500 { editor.redo() }
         #expect(editor.project.layers[0].mesh.faces == full)
     }
 

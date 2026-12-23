@@ -153,7 +153,7 @@ extension AnimationController {
         let pose = currentPose, matrices = matrices(pose), places = editor.project.layerMatrices { pose(.layer($0)) }
         let named = Dictionary(uniqueKeysWithValues: matrices.map { (Int32($0.key), $0.value) })
         var best: (layer: UUID, bone: Int?, distance: Float)?
-        for layer in editor.project.layers where layer.isVisible {
+        for layer in editor.project.layers where layer.isShown {
             let mesh = editor.project.hasRig ? RigidParts.mesh(of: layer) : layer.mesh
             let posed = mesh.posed(named, layer: places[layer.id] ?? .identity)
             guard let hit = posed.hit(touch.ray), hit.distance < best?.distance ?? .infinity else { continue }
@@ -186,7 +186,7 @@ extension AnimationController {
             let pose = poses[object.id] ?? { _ in .rest }
             let matrices = Dictionary(uniqueKeysWithValues: zip(object.skeleton.bones.map { Int32($0.id) }, object.skeleton.skinMatrices { pose(.bone($0)) }))
             let places = project.focusing(on: object.id).layerMatrices { pose(.layer($0)) }
-            for layer in object.layers where layer.isVisible {
+            for layer in object.layers where layer.isShown {
                 let mesh = object.hasRig ? RigidParts.mesh(of: layer) : layer.mesh
                 if let hit = mesh.posed(matrices, layer: places[layer.id] ?? .identity).hit(ray), hit.distance < best?.distance ?? .infinity {
                     best = (object.id, hit.distance)

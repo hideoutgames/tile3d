@@ -166,6 +166,9 @@ final class LibraryImport {
         (isRunning, isSlow, access) = (false, false, [])
     }
 
+    /// Saves an object in the background, and shows people where it is.
+    func save(_ project: Project, name: String) async throws { arrival = try await library.save(project, name: name).id }
+
     /// Reads files without putting them into the library. Gives up right away when there are too many.
     func models(in files: [URL], limit: Int) async -> [ImportedModel]? {
         var models: [ImportedModel] = [], failures: [Failure] = []
@@ -188,17 +191,6 @@ final class LibraryImport {
     func report(_ title: String, _ error: any Error) { reports.append(Report(title: title, message: error.localizedDescription)) }
 
     func report(_ failures: [Failure]) { if !failures.isEmpty { reports.append(Report(failures)) } }
-
-    /// Saves an object in the background, and reports when that is not possible.
-    func save(_ project: Project, name: String) async -> Bool {
-        do {
-            arrival = try await library.save(project, name: name).id
-            return true
-        } catch {
-            report(String(localized: "The object can’t be saved."), error)
-            return false
-        }
-    }
 
     /// Hands the next report to whoever shows it.
     func takeReport() -> Report? { reports.isEmpty ? nil : reports.removeFirst() }

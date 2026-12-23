@@ -15,8 +15,6 @@ import UIKit
 
     init() {
         editor = Editor(document: ProjectDocument(project: .starter()))
-        editor.undoManager = UndoManager()
-        editor.undoManager?.groupsByEvent = false
         editor.camera = OrbitCamera(target: SIMD3(0, 1, 0), yaw: 0.6, pitch: 0.6, distance: 14)
         CanvasSettings.shared.placesOnCells = true
         CanvasSettings.shared.snapPixels = 1
@@ -32,9 +30,9 @@ import UIKit
     }
 
     private func inOneStep(_ body: () -> Void) {
-        editor.undoManager?.beginUndoGrouping()
+        editor.endMoment()
         body()
-        editor.undoManager?.endUndoGrouping()
+        editor.endMoment()
     }
 
     private func tap(_ place: SIMD3<Float>) { inOneStep { modeling.tap(touch(place)) } }

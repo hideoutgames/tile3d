@@ -83,6 +83,8 @@ nonisolated struct ExportScene: Sendable {
     private(set) var images: [Picture] = []
     private(set) var materials: [Material] = []
     private(set) var animations: [Animation] = []
+    private(set) var colliders: [Collider] = []
+    private var colliderNames = UniqueNames()
 
     /// Positions in `images`.
     private var imageIndices: [UUID: Int] = [:]
@@ -103,7 +105,8 @@ nonisolated struct ExportScene: Sendable {
     private var place = SIMD3<Float>.zero
 
     init(_ project: Project, options: ExportOptions, rotation: ExportCurve.RotationStyle) throws {
-        let shown = project.objects.filter(\.hasVisibleTiles)
+        // Something that is only there to bump into is worth a place in the file as well.
+        let shown = project.objects.filter { $0.hasVisibleTiles || options.collisions != nil && $0.hasVisibleCollisions }
         if shown.count == 1 {
             // On its own, an object stands in the middle, no matter where it is in the scene.
             addObject(of: project.isolating(shown[0].id), options: options, rotation: rotation)
@@ -116,7 +119,7 @@ nonisolated struct ExportScene: Sendable {
                 addObject(of: project.focusing(on: object.id), node: name, clipPrefix: sharesClips ? "\(name) " : "", options: options, rotation: rotation)
             }
         }
-        guard parts.contains(where: { $0.mesh != nil }) else { throw ExportError.nothingVisible }
+        guard parts.contains(where: { $0.mesh != nil }) || !colliders.isEmpty else { throw ExportError.nothingVisible }
         nameMaterials()
     }
 
@@ -126,13 +129,14 @@ nonisolated struct ExportScene: Sendable {
         if options.includesRig { project.addMissingWeights() }
         let known = Set(project.sheets.map(\.id))
         let skeleton = options.includesRig ? project.skeleton : Skeleton()
-        let meshes = Dictionary(uniqueKeysWithValues: project.layers.filter(\.isVisible).compactMap { layer -> (UUID, Mesh)? in
+        let meshes = Dictionary(uniqueKeysWithValues: project.layers.filter(\.isShown).compactMap { layer -> (UUID, Mesh)? in
             // The canvas does not show faces that lost their sheet either.
             let mesh = layer.mesh.extracting(layer.mesh.faces.indices.filter { known.contains(layer.mesh.faces[$0].sheet) })
             return mesh.isEmpty ? nil : (layer.id, skeleton.isEmpty ? mesh : mesh.takenApart())
         })
-        guard !meshes.isEmpty else { return }
+        guard !meshes.isEmpty || options.collisions != nil && project.activeObject.hasVisibleCollisions else { return }
 
+        let firstPart = parts.count
         (jointNames, partNames, targets) = (UniqueNames(), UniqueNames(), [:])
         place = project.activeObject.origin * options.scale
         node = name.map { name in
@@ -142,13 +146,14 @@ nonisolated struct ExportScene: Sendable {
         let clips = options.includesAnimations ? project.clips : []
         let moving = Set(clips.flatMap(\.tracks).filter { !$0.keys.allSatisfy(\.pose.isRest) }.map(\.target))
         let first = joints.count, bones = addJoints(for: skeleton, scale: options.scale)
-        project.layers.forEach { partNames.reserve($0.name) }
+        project.activeObject.pictureLayers.forEach { partNames.reserve($0.name) }
         for layer in project.layersParentsFirst {
             let isParent = project.followers(ofLayer: layer.id).contains { meshes[$0] != nil }
             // A layer that is empty or hidden only takes part when it groups or moves others.
             guard meshes[layer.id] != nil || isParent && (layer.isVisible || moving.contains(.layer(layer.id))) else { continue }
             add(layer, mesh: meshes[layer.id], in: project, isParent: isParent, moving: moving, skeleton: skeleton, bones: bones, scale: options.scale)
         }
+        if let naming = options.collisions { addColliders(of: project.activeObject, firstPart: firstPart, naming: naming, bones: bones, scale: options.scale) }
         if joints.count > first { rigs.append(Rig(name: name ?? joints[first].name, part: node, joints: first..<joints.count)) }
         addAnimations(clips, prefix: clipPrefix, scale: options.scale, rotation: rotation)
     }
@@ -284,6 +289,58 @@ nonisolated struct ExportScene: Sendable {
         }
     }
 
+    // MARK: Collisions
+
+    private func origin(of target: Target?) -> SIMD3<Float> {
+        switch target {
+        case .part(let index): parts[index].origin
+        case .joint(let index): joints[index].head
+        case nil: place
+        }
+    }
+
+    /// Adds the shapes that things bump into. They move with the layer or the bone that they follow, or else with their object.
+    private mutating func addColliders(of object: SceneObject, firstPart: Int, naming: CollisionNaming, bones: [Int: Int], scale: Float) {
+        // Characters get their bodies inside of that engine.
+        if naming == .unreal, !bones.isEmpty { return }
+        let own = node.map(Target.part)
+        // Whoever goes by the name of a mesh gets the largest one of this object.
+        func extent(_ index: Int) -> Float { parts[index].mesh?.bounds.map { simd_length($0.max - $0.min) } ?? -1 }
+        let largest = parts.indices.dropFirst(firstPart).filter { parts[$0].mesh != nil }.max { extent($0) < extent($1) }
+        for layer in object.layers where layer.isVisible && !layer.mesh.isEmpty {
+            guard let hue = layer.collision?.hue else { continue }
+            let followed = layer.parent.flatMap { layerParts[$0] }, carrier = followed.map(Target.part) ?? own
+            // Tiles that follow a bone as a whole go with it. All others stay with the object, because no engine bends such a shape.
+            let groups = Dictionary(grouping: layer.mesh.faces.indices) { face in layer.ignoresBones == true ? nil : bones[Int(layer.mesh.faces[face].bone)] }
+            for (joint, faces) in groups.sorted(by: { ($0.key ?? -1) < ($1.key ?? -1) }) {
+                let parent = joint.map(Target.joint) ?? carrier, back = origin(of: parent)
+                var mesh = groups.count > 1 ? layer.mesh.extracting(faces) : layer.mesh
+                mesh.removeWeights()
+                mesh.updateVertices(mesh.vertices.indices) { $1.position = $1.position * scale - back }
+                // Hundreds of loose tiles are no shapes that anybody has made one by one.
+                let separated = mesh.separated, shapes = separated.count > 64 ? [mesh] : separated
+                switch naming {
+                case .plain:
+                    let title = String(localized: "Collision"), isNamed = [title, "Collision"].contains(where: layer.name.localizedCaseInsensitiveContains)
+                    let name = colliderNames.next(isNamed ? layer.name : "\(layer.name) Collision", fallback: "Collision")
+                    colliders.append(Collider(name: name, parent: parent, mesh: mesh, isConvex: shapes.allSatisfy(\.isConvex), hue: hue, isShown: true))
+                case .godot:
+                    for shape in shapes {
+                        let isConvex = shape.isConvex, name = colliderNames.next(layer.name, fallback: "Collision") + (isConvex ? "-convcolonly" : "-colonly")
+                        colliders.append(Collider(name: name, parent: parent, mesh: shape, isConvex: isConvex, hue: hue, isShown: false))
+                    }
+                case .unreal:
+                    // Everything has to be convex here, so other shapes are divided.
+                    let target = (followed.flatMap { parts[$0].mesh == nil ? nil : $0 } ?? largest).map { parts[$0].name } ?? object.name
+                    for shape in shapes.flatMap(\.convexParts) {
+                        let number = colliders.count { $0.name.hasPrefix("UCX_\(target)_") } + 1
+                        colliders.append(Collider(name: "UCX_\(target)_\(number < 10 ? "0" : "")\(number)", parent: parent, mesh: shape, isConvex: true, hue: hue, isShown: false))
+                    }
+                }
+            }
+        }
+    }
+
     // MARK: Materials
 
     /// Returns the material of each face.
@@ -378,7 +435,7 @@ nonisolated struct ExportScene: Sendable {
 
 nonisolated extension SceneObject {
     /// Whether there is something of it to see, so that it belongs into a file.
-    var hasVisibleTiles: Bool { isVisible && layers.contains { $0.isVisible && !$0.mesh.isEmpty } }
+    var hasVisibleTiles: Bool { isVisible && layers.contains { $0.isShown && !$0.mesh.isEmpty } }
 }
 
 private nonisolated extension Project {

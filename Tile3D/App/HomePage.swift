@@ -32,6 +32,8 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
     @State private var isDeleting = false
     @State private var name = ""
     @State private var showsSettings = false
+    /// Whether this tab is the one that people see. What changes in the other one is just there when they come back.
+    @State private var isOnScreen = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
@@ -67,7 +69,7 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
                 // Behind the layout and not a part of it, or its height would change the size that it is made for.
                 HomeSky(shared: sky, layout: layout, isEmpty: isEmpty, scroll: scroll).ignoresSafeArea()
             }
-            .animation(.smooth(duration: 0.4), value: isEmpty)
+            .animation(isOnScreen ? .smooth(duration: 0.4) : nil, value: isEmpty)
             .onGeometryChange(for: HomeLayout.self) { [tab] in HomeLayout(tab, $0) } action: { next in
                 // Scrolling can fold the search field away. The sky stays where it is meanwhile.
                 if scroll.offset < 1 || next.size != layout.size { layout = next }
@@ -90,6 +92,8 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
             Button("Delete", role: .destructive) { delete(item) }
         }
         .onChange(of: isEmpty) { if isEmpty { endSelecting() } }
+        .onAppear { isOnScreen = true }
+        .onDisappear { isOnScreen = false }
     }
 
     // MARK: Empty
@@ -160,7 +164,7 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
                 }
                 .padding(.horizontal, layout.margin)
                 .padding(.bottom, 24)
-                .animation(.snappy(duration: 0.3), value: items)
+                .animation(isOnScreen ? .snappy(duration: 0.3) : nil, value: items)
             }
             .followsImport(importer, scroller) {
                 // Whatever comes in has to be seen.

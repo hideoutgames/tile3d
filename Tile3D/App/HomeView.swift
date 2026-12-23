@@ -12,6 +12,7 @@ struct HomeView: View {
 
     @State private var tab = HomeTab.last
     @State private var sky = SharedSky()
+    @AppStorage("home.order") private var projectOrder = ProjectOrder.date
     @AppStorage("library.order") private var libraryOrder = ProjectOrder.date
     /// What the template chooser starts with, while it is open.
     @State private var choice: Choice?
@@ -34,8 +35,11 @@ struct HomeView: View {
         .alert(failure ?? "", isPresented: Binding { failure != nil } set: { if !$0 { failure = nil } }) {}
         .showsLibraryReports()
         .onChange(of: tab) { HomeTab.last = tab }
-        // The library opens with its pictures in place.
-        .task { for item in library.items(in: libraryOrder).prefix(40) { _ = library.picture(of: item) } }
+        // Both tabs open with their pictures in place.
+        .task {
+            for item in library.items(in: libraryOrder).prefix(40) { _ = library.picture(of: item) }
+            for item in store.items(in: projectOrder).prefix(12) { _ = store.picture(of: item) }
+        }
     }
 
     // MARK: Projects

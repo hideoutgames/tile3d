@@ -82,7 +82,7 @@ nonisolated struct VolumeHit: Sendable {
 
     init?(_ ray: Ray, layers: [ModelLayer], pieces: (ModelLayer) -> [[Int]] = { $0.mesh.pieces }) {
         var best: (layer: Int, face: Int, distance: Float)?
-        for (index, layer) in layers.enumerated() where layer.isVisible {
+        for (index, layer) in layers.enumerated() where layer.isShown {
             if let hit = layer.mesh.hit(ray), hit.distance < best?.distance ?? .infinity { best = (index, hit.face, hit.distance) }
         }
         guard let best else { return nil }
