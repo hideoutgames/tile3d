@@ -319,7 +319,7 @@ final class ModelingController: CanvasController {
         }
         let mesh = hit.mesh
         if editsCollision {
-            func take() { if selection.faces.isDisjoint(with: [hit.face]) { select(faces: mesh.connected(to: hit.face)) } }
+            func take() { if !selection.faces.contains(hit.face) { select(shapes: mesh.connected(to: hit.face)) } }
             return UIMenu(children: [
                 UIAction(title: String(localized: "Draw Here")) { [weak self] _ in self?.alignPlane(to: hit.face, in: mesh) },
                 UIAction(title: String(localized: "Duplicate")) { [weak self] _ in
