@@ -585,6 +585,25 @@ struct MotionTests {
         }
     }
 
+    /// Somebody who looks from either side sees the hand, and not a big head in front of it.
+    @Test func everyoneCanSeeAWavingHand() throws {
+        var projects = Body.all.filter { $0.kind == .person && $0.name != "armed-side" }.map { (name: $0.name, project: RigidPartTests.rigged($0.project, .person)) }
+        projects.append(("hero", try #require(StarterScene.hero.open())))
+        for (name, project) in projects {
+            let skeleton = project.skeleton, clip = try clip(.wave, project), arm = try #require(skeleton.withRoles.bone(.upperArm, isLeft: true))
+            let hand = try #require(skeleton.descendants(of: arm.id).last.flatMap(skeleton.bone) ?? skeleton.bone(arm.id))
+            for frame in stride(from: 14.0, through: 34, by: 4) {
+                let matrices = Dictionary(uniqueKeysWithValues: zip(skeleton.bones.map(\.id), skeleton.skinMatrices { clip.pose(of: .bone($0), at: frame) }))
+                let bones = Dictionary(uniqueKeysWithValues: matrices.map { (Int32($0.key), $0.value) }), place = matrices[hand.id]!.transform(point: hand.tail)
+                for yaw in [Float(-0.6), 0.6] {
+                    let back = SIMD3<Float>(sin(yaw), 0, cos(yaw)), ray = Ray(origin: place + back * 20, direction: -back)
+                    let nearest = project.layers.compactMap { $0.mesh.takenApart().posed(bones, layer: .identity).hit(ray)?.distance }.min() ?? .infinity
+                    #expect(nearest > 20 - 6 * Figure.pixel, "\(name) at \(frame) from \(yaw): \((20 - nearest) / Figure.pixel)")
+                }
+            }
+        }
+    }
+
     /// He is the first one that people try this with. His run is over in 16 frames and has no time to give away.
     @Test(arguments: ["Idle", "Walk", "Jump", "Strike"]) func theHeroGetsShorterToo(name: String) throws {
         let clip = try #require(StarterScene.hero.open()?.clips.first { $0.name == name }), half = clip.retimed([], by: 0.5)

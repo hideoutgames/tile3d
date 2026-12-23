@@ -78,6 +78,8 @@ nonisolated struct Puppet {
     let frontLegs: [Leg]
     /// How far the model can step, or a share of its height without legs.
     let reach: Float
+    /// How much the head hides a raised hand from somebody who looks from the other side, from 0 to 1.
+    let cover: Float
 
     /// Takes the points of the model at rest.
     init(skeleton: Skeleton, places: [SIMD3<Float>]) {
@@ -110,6 +112,14 @@ nonisolated struct Puppet {
         self.legs = legs(.thigh, .shin, .foot, bend: isAnimal || skeleton.kind == .bird ? -forward : forward)
         frontLegs = legs(.frontThigh, .frontShin, nil, bend: forward)
         reach = self.legs.first?.length ?? height * 0.4
+        if let head = skeleton.bone(.head), let arm = skeleton.bone(.upperArm, isLeft: true) {
+            let top = places.filter { $0.y > head.head.y }.map { $0 - head.head }
+            let size = (top.map { abs($0.x) }.max() ?? 0) + (top.map(\.z).max() ?? 0) * 0.7
+            let length = skeleton.descendants(of: arm.id).compactMap(skeleton.bone).reduce(arm.length) { $0 + $1.length }
+            cover = min(max((size / max(abs(arm.head.x - head.head.x) + length * 0.6, 1e-4) - 0.65) / 0.3, 0), 1)
+        } else {
+            cover = 0
+        }
     }
 
     /// The bone that carries everything else.
@@ -158,14 +168,17 @@ nonisolated struct Puppet {
 
     // MARK: Arms
 
-    /// Swings an arm or a wing, starting from where it hangs straight down. `out` lifts it to the side, and `bend`
-    /// folds the lower part forward.
-    mutating func arm(isLeft: Bool, swing: Float, out: Float = 4, bend: Float = 0, twist: Float = 0, upper: BoneRole = .upperArm, lower: BoneRole = .forearm) {
+    /// Swings an arm or a wing, starting from where it hangs straight down. `out` lifts it to the side, `ahead` brings a lifted arm
+    /// to the front, and `bend` folds the lower part forward.
+    mutating func arm(
+        isLeft: Bool, swing: Float, out: Float = 4, ahead: Float = 0, bend: Float = 0, twist: Float = 0,
+        upper: BoneRole = .upperArm, lower: BoneRole = .forearm
+    ) {
         guard let bone = skeleton.bone(upper, isLeft: isLeft) else { return }
         let hang = simd_quatf(turning: bone.tail - bone.head, to: -.up)
         func degrees(_ value: Float, _ axis: SIMD3<Float>) -> simd_quatf { simd_quatf(angle: value * .pi / 180, axis: axis) }
         let side: Float = isLeft ? 1 : -1
-        poses[bone.id] = Pose(rotation: degrees(-swing, left) * degrees(out * side, forward) * hang)
+        poses[bone.id] = Pose(rotation: degrees(-swing, left) * degrees(-ahead * side, .up) * degrees(out * side, forward) * hang)
         guard let end = skeleton.children(of: bone.id).first(where: { $0.role == lower }) else { return }
         poses[end.id] = Pose(rotation: hang.inverse * degrees(twist * side, forward) * degrees(-bend, left) * hang)
     }
