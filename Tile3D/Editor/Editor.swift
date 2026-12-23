@@ -71,7 +71,7 @@ final class Editor {
 
     init(document: ProjectDocument) {
         self.document = document
-        activeLayerID = document.project.layers.last?.id
+        activeLayerID = document.project.topLayer?.id
         activeSheetID = document.project.mostUsedSheet
         mirror = ModelMirror(editor: self)
         modeling = ModelingController(editor: self)
@@ -87,7 +87,7 @@ final class Editor {
 
     // MARK: Active layer and sheet
 
-    var activeLayer: ModelLayer? { project.layerIndex(activeLayerID).map { project.layers[$0] } ?? project.layers.last }
+    var activeLayer: ModelLayer? { project.layerIndex(activeLayerID).map { project.layers[$0] } ?? project.topLayer }
     var activeSheet: Sheet? { project.sheetIndex(activeSheetID).map { project.sheets[$0] } ?? project.sheets.first }
 
     // MARK: Changes
@@ -225,7 +225,7 @@ final class Editor {
 
     /// Drops references to things that no longer exist.
     func validate() {
-        if project.layerIndex(activeLayerID) == nil { activeLayerID = project.layers.last?.id }
+        if project.layerIndex(activeLayerID) == nil { activeLayerID = project.topLayer?.id }
         if project.sheetIndex(activeSheetID) == nil { activeSheetID = project.sheets.first?.id }
         modeling.validate()
         pixels.validate()
@@ -250,6 +250,9 @@ final class Editor {
         case .rig, .animate, .export: break
         }
     }
+
+    /// What collisions look like, by layer.
+    @ObservationIgnored var collisionPictures: [UUID: CollisionPicture] = [:]
 
     @ObservationIgnored private var modelToolBeforeEraser = ModelTool.tile
 
@@ -288,6 +291,7 @@ final class Editor {
             frame.overlay = SceneOverlay()
             frame.edgeOpacity = 0
         }
+        if !isPreview, !hidesTools { addCollisions(to: &frame) }
         placing?.add(to: &frame)
         if movesOrbitPoint, !isPreview { addOrbitPoint(to: &frame, size: size) }
         return frame
@@ -418,6 +422,8 @@ final class CanvasSettings {
     /// Grids that stand on the floor, in addition to the floor itself.
     /// In Rig and Animate. Without them nothing covers the model, and parts are chosen by a tap on the model itself.
     var showsBones = CanvasSettings.stored("canvas.bones", true) { didSet { store("canvas.bones", showsBones) } }
+    /// Shapes that only matter in a game. Pictures never show them.
+    var showsCollisions = CanvasSettings.stored("canvas.collisions", true) { didSet { store("canvas.collisions", showsCollisions) } }
     var showsVerticalGrid = CanvasSettings.stored("canvas.verticalGrid", false) { didSet { store("canvas.verticalGrid", showsVerticalGrid) } }
     var showsJoystick = CanvasSettings.stored("canvas.joystick", false) { didSet { store("canvas.joystick", showsJoystick) } }
     /// One finger draws like the Pencil does, and two fingers turn the view.

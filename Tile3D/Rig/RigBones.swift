@@ -37,7 +37,7 @@ extension RigController {
         tool = .select
     }
 
-    private var riggedMeshes: [Mesh] { editor.project.layers.filter { $0.isVisible && $0.ignoresBones != true }.map(\.mesh) }
+    private var riggedMeshes: [Mesh] { editor.project.layers.filter { $0.isShown && $0.ignoresBones != true }.map(\.mesh) }
 
     /// Whether the skeleton has a front that can point the wrong way.
     var canTurn: Bool { [.person, .animal, .bird].contains(skeleton.kind) && skeleton.bones.contains { $0.role != nil } }

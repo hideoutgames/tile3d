@@ -21,11 +21,17 @@ extension ModelingController {
         }
     }
 
+    /// Whether a collision is in hand. Tools only work on collisions then, and never on them otherwise.
+    var editsCollision: Bool { editor.activeLayer?.isCollision == true }
+
+    func canReach(_ layer: ModelLayer) -> Bool { layer.isEditable && layer.isCollision == editsCollision }
+
     /// The closest surface of the active object.
     func hit(_ touch: CanvasTouch) -> Hit? {
         let ray = touch.ray
         var best: (layer: ModelLayer, face: Int, distance: Float)?
-        for layer in editor.project.layers where layer.isEditable {
+        // What a collision is built on can be the model, but a tool that changes surfaces must not touch that.
+        for layer in editor.project.layers where canReach(layer) || editsCollision && tool.places && layer.isEditable {
             if let hit = layer.mesh.hit(ray), hit.distance < best?.distance ?? .infinity { best = (layer, hit.face, hit.distance) }
         }
         return best.map { Hit($0.layer, of: editor.project.activeObjectID, face: $0.face, at: $0.distance, along: ray) }

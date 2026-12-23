@@ -101,7 +101,7 @@ extension Editor {
             if let unused { project.removeObject(unused) }
         }
         mode = .model
-        activeLayerID = project.layers.last?.id
+        activeLayerID = project.topLayer?.id
         modeling.select(objects: placed)
         if let bounds = project.bounds, !isInView(bounds) { focus() }
     }
@@ -245,7 +245,7 @@ nonisolated extension Project {
     }
 
     /// Whether this is a new project in which nothing has happened yet.
-    var isUntouched: Bool { objects.count == 1 && isSceneEmpty && objects[0].name == String(localized: "Object 1") }
+    var isUntouched: Bool { objects.count == 1 && isSceneEmpty && !hasCollisions && objects[0].name == String(localized: "Object 1") }
 
     /// The objects of another project with ids of their own, sheets of this project and pixels of the same size. They still have to be added.
     mutating func adoptObjects(of other: Project) -> [SceneObject] {

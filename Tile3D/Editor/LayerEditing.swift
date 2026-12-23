@@ -9,6 +9,7 @@ extension Editor {
         if object.id != project.activeObject.id { activate(object.id) }
         if id != activeLayer?.id { modeling.clearSelection() }
         activeLayerID = id
+        if activeLayer?.isCollision == true { CanvasSettings.shared.showsCollisions = true }
         if mode == .animate { animation.select(.layer(id)) }
     }
 
@@ -21,7 +22,7 @@ extension Editor {
     /// Another object that a ray hits before it hits the active one.
     func object(inFrontOfActive ray: Ray) -> UUID? {
         guard let other = otherObject(hitBy: ray) else { return nil }
-        let own = project.layers.filter(\.isVisible).compactMap { $0.mesh.hit(ray)?.distance }.min() ?? .infinity
+        let own = project.layers.filter(\.isShown).compactMap { $0.mesh.hit(ray)?.distance }.min() ?? .infinity
         return other.distance < own ? other.id : nil
     }
 
@@ -120,9 +121,11 @@ nonisolated extension Project {
     /// The layer that takes in the tiles of another one: the next one below with the same parent, or else the parent.
     func mergeTarget(ofLayer id: UUID) -> UUID? {
         guard let index = layerIndex(id) else { return nil }
-        let siblings = layerTree.map(\.layer).filter { $0.parent == layers[index].parent }
+        // A collision never becomes a part of the picture, or the other way around.
+        let layer = layers[index], siblings = layerTree.map(\.layer).filter { $0.parent == layer.parent && $0.isCollision == layer.isCollision }
         guard let place = siblings.firstIndex(where: { $0.id == id }) else { return nil }
-        return place + 1 < siblings.count ? siblings[place + 1].id : layers[index].parent
+        if place + 1 < siblings.count { return siblings[place + 1].id }
+        return layerIndex(layer.parent).flatMap { layers[$0].isCollision == layer.isCollision ? layer.parent : nil }
     }
 
     mutating func mergeLayer(_ id: UUID, into target: UUID) {

@@ -81,7 +81,7 @@ nonisolated extension Project {
     func ground(_ ray: Ray, ignoring ignored: Set<UUID>) -> SIMD3<Float>? {
         var best: (distance: Float, normal: SIMD3<Float>)?
         for object in objects where object.isVisible && !ignored.contains(object.id) {
-            for layer in object.layers where layer.isVisible {
+            for layer in object.layers where layer.isShown {
                 guard let hit = layer.mesh.hit(ray), hit.distance < best?.distance ?? .infinity else { continue }
                 let normal = layer.mesh.normal(of: hit.face)
                 best = (hit.distance, dot(normal, ray.direction) > 0 ? -normal : normal)

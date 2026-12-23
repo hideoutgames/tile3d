@@ -132,6 +132,10 @@ struct EditorView: View {
             if editor.mode == .rig || editor.mode == .animate, editor.project.hasRig {
                 Toggle("Bones", systemImage: "point.3.connected.trianglepath.dotted", isOn: $settings.showsBones)
             }
+            if editor.mode == .model || editor.mode == .rig || editor.mode == .animate, editor.project.hasCollisions {
+                Toggle("Collisions", systemImage: "cube.transparent", isOn: $settings.showsCollisions)
+                    .onChange(of: settings.showsCollisions) { if !settings.showsCollisions { editor.leaveCollision() } }
+            }
             Toggle("View", systemImage: "slider.horizontal.3", isOn: $showsOptions)
                 .popover(isPresented: $showsOptions) { ViewOptions(editor: editor) { setToolsHidden(true) } }
         }

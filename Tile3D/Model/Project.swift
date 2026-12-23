@@ -50,7 +50,7 @@ nonisolated struct Project: Sendable {
     }
 
     var hasRig: Bool { !skeleton.bones.isEmpty }
-    var isEmpty: Bool { layers.allSatisfy(\.mesh.isEmpty) }
+    var isEmpty: Bool { activeObject.isEmpty }
 
     /// The size of one tile of a sheet in space.
     func tileLength(of sheet: Sheet) -> Float { Float(sheet.tileSize) / Float(pixelsPerUnit) }
@@ -60,9 +60,9 @@ nonisolated struct Project: Sendable {
     func sheetIndex(_ id: UUID?) -> Int? { sheets.firstIndex { $0.id == id } }
     func clipIndex(_ id: UUID?) -> Int? { clips.firstIndex { $0.id == id } }
 
-    /// The space taken up by visible layers.
+    /// The space taken up by everything that can be seen.
     var bounds: (min: SIMD3<Float>, max: SIMD3<Float>)? {
-        let all = layers.filter(\.isVisible).compactMap(\.mesh.bounds)
+        let all = layers.filter(\.isShown).compactMap(\.mesh.bounds)
         guard let first = all.first else { return nil }
         return all.dropFirst().reduce(first) { (simd_min($0.min, $1.min), simd_max($0.max, $1.max)) }
     }
@@ -91,7 +91,7 @@ nonisolated struct Project: Sendable {
     /// The sheet that most of the model shows, or the first one.
     var mostUsedSheet: UUID? {
         var counts: [UUID: Int] = [:]
-        for layer in allLayers {
+        for layer in allLayers where !layer.isCollision {
             for face in layer.mesh.faces { counts[face.sheet, default: 0] += 1 }
         }
         return sheets.max { counts[$0.id, default: 0] < counts[$1.id, default: 0] }.flatMap { counts[$0.id] == nil ? nil : $0.id } ?? sheets.first?.id
@@ -162,6 +162,9 @@ nonisolated struct ModelLayer: Codable, Identifiable, Sendable {
 
     /// The same for this layer in all linked copies of its object.
     var twin: UUID?
+
+    /// Set for shapes that only exist for a game, and never in a picture.
+    var collision: Collision?
 
     var isEditable: Bool { isVisible && !isLocked }
 

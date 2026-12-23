@@ -157,7 +157,7 @@ private struct ModelOptions: View {
             Stepper("Scale", value: $export.model.scale, in: 0.25...16, step: 0.25)
         }
         OptionRow("Triangles", isLast: true) {
-            Text(objects.flatMap(\.layers).filter(\.isVisible).reduce(0) { $0 + $1.mesh.triangleCount }, format: .number)
+            Text(objects.flatMap(\.layers).filter(\.isShown).reduce(0) { $0 + $1.mesh.triangleCount }, format: .number)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
         }

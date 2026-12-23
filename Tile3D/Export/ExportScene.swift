@@ -126,7 +126,7 @@ nonisolated struct ExportScene: Sendable {
         if options.includesRig { project.addMissingWeights() }
         let known = Set(project.sheets.map(\.id))
         let skeleton = options.includesRig ? project.skeleton : Skeleton()
-        let meshes = Dictionary(uniqueKeysWithValues: project.layers.filter(\.isVisible).compactMap { layer -> (UUID, Mesh)? in
+        let meshes = Dictionary(uniqueKeysWithValues: project.layers.filter(\.isShown).compactMap { layer -> (UUID, Mesh)? in
             // The canvas does not show faces that lost their sheet either.
             let mesh = layer.mesh.extracting(layer.mesh.faces.indices.filter { known.contains(layer.mesh.faces[$0].sheet) })
             return mesh.isEmpty ? nil : (layer.id, skeleton.isEmpty ? mesh : mesh.takenApart())
@@ -142,7 +142,7 @@ nonisolated struct ExportScene: Sendable {
         let clips = options.includesAnimations ? project.clips : []
         let moving = Set(clips.flatMap(\.tracks).filter { !$0.keys.allSatisfy(\.pose.isRest) }.map(\.target))
         let first = joints.count, bones = addJoints(for: skeleton, scale: options.scale)
-        project.layers.forEach { partNames.reserve($0.name) }
+        project.activeObject.pictureLayers.forEach { partNames.reserve($0.name) }
         for layer in project.layersParentsFirst {
             let isParent = project.followers(ofLayer: layer.id).contains { meshes[$0] != nil }
             // A layer that is empty or hidden only takes part when it groups or moves others.
@@ -378,7 +378,7 @@ nonisolated struct ExportScene: Sendable {
 
 nonisolated extension SceneObject {
     /// Whether there is something of it to see, so that it belongs into a file.
-    var hasVisibleTiles: Bool { isVisible && layers.contains { $0.isVisible && !$0.mesh.isEmpty } }
+    var hasVisibleTiles: Bool { isVisible && layers.contains { $0.isShown && !$0.mesh.isEmpty } }
 }
 
 private nonisolated extension Project {

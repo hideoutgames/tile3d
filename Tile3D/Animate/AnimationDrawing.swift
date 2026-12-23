@@ -106,7 +106,7 @@ extension AnimationController {
 
     /// The space around the tiles that follow a bone, while the model is at rest.
     private func bounds(of bone: Int) -> ModelShape.Box? {
-        let layers = editor.project.layers.filter(\.isVisible), key = layers.map(\.mesh.revision)
+        let layers = editor.project.layers.filter(\.isShown), key = layers.map(\.mesh.revision)
         if let cached = cachedBounds[bone], cached.key == key { return cached.box }
         let places = layers.flatMap { layer -> [SIMD3<Float>] in
             let mesh = layer.mesh
@@ -237,7 +237,7 @@ final class GhostMeshes {
             frame.bones? += project.skeleton.skinMatrices { pose(.bone($0)) }
         }
         let places = project.layerMatrices { pose(.layer($0)) }, back = pushedBack(kind, project, frame.camera)
-        let shown = project.layers.filter { $0.isVisible && !$0.mesh.isEmpty }
+        let shown = project.layers.filter { $0.isShown && !$0.mesh.isEmpty }
         let ghosts = shown.map { ghost(kind, of: $0, project, ids) }
         for pass in 0..<2 {
             for (layer, ghost) in zip(shown, ghosts) {

@@ -96,7 +96,7 @@ extension ModelingController {
             return nil
         }
         var mesh = Mesh()
-        for layer in object.layers where layer.isVisible { mesh.append(layer.mesh) }
+        for layer in object.layers where layer.isShown { mesh.append(layer.mesh) }
         return (mesh, sheets)
     }
 

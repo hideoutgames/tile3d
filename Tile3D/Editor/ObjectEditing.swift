@@ -112,7 +112,7 @@ extension Editor {
     func otherObject(hitBy ray: Ray) -> (id: UUID, layer: ModelLayer, face: Int, distance: Float)? {
         var best: (id: UUID, layer: ModelLayer, face: Int, distance: Float)?
         for object in project.objects where object.isVisible && object.id != project.activeObjectID {
-            for layer in object.layers where layer.isEditable {
+            for layer in object.layers where layer.isEditable && !layer.isCollision {
                 if let hit = layer.mesh.hit(ray), hit.distance < best?.distance ?? .infinity { best = (object.id, layer, hit.face, hit.distance) }
             }
         }
@@ -121,7 +121,7 @@ extension Editor {
 
     private func selectTopLayer() {
         modeling.clearSelection()
-        activeLayerID = project.layers.last?.id
+        activeLayerID = project.topLayer?.id
         validate()
     }
 }

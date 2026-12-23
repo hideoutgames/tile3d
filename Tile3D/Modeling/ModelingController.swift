@@ -198,6 +198,7 @@ final class ModelingController: CanvasController {
             stroke = .mirror
             return editor.mirror.begin(axis, touch)
         }
+        if editsCollision, tool.needsPicture { return editor.notice = Editor.Notice(text: "Collisions Have No Picture", symbol: "cube.transparent") }
         // Whatever changes a surface goes on with the object that it belongs to.
         if !tool.places, tool != .select, tool != .stamp, let hit = sceneHit(touch) {
             enter(hit)

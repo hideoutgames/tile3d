@@ -122,6 +122,14 @@ enum ModelTool: Hashable, Codable {
         }
     }
 
+    /// Tools that only change what a surface looks like.
+    var needsPicture: Bool {
+        switch self {
+        case .fill, .shade: true
+        default: false
+        }
+    }
+
     var solid: SolidKind? {
         if case .solid(let kind) = self { return kind }
         return nil

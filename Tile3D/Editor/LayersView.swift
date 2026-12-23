@@ -95,6 +95,7 @@ private struct OutlineHeader: View {
             Menu {
                 Button("New Layer", systemImage: "square.3.layers.3d") { editor.addLayer() }
                 Button("New Object", systemImage: "cube") { editor.addObject() }
+                CollisionMenu(editor: editor, object: editor.project.activeObjectID)
                 if canPaste { Button("Paste Object", systemImage: "document.on.clipboard") { editor.pasteObjects() } }
             } label: {
                 Image(systemName: "plus")
@@ -138,7 +139,7 @@ private struct OutlineCell: View {
     private func objectRow(_ object: SceneObject) -> some View {
         let isActive = object.id == editor.project.activeObjectID
         return content(isVisible: object.isVisible, isActive: editor.isMarked(object.id)) {
-            OutlinePicture(layers: object.layers.filter(\.isVisible), sheets: editor.project.sheets, isActive: isActive)
+            OutlinePicture(layers: object.layers.filter(\.isShown), sheets: editor.project.sheets, isActive: isActive)
         } name: {
             OutlineName(list: list, id: object.id, name: object.name, isStrong: true, isVisible: object.isVisible) { name in
                 editor.updateObject(object.id) { $0.name = name }
@@ -156,7 +157,15 @@ private struct OutlineCell: View {
     private func layerRow(_ layer: ModelLayer) -> some View {
         let isActive = editor.isMarked(layer.id)
         return content(isVisible: layer.isVisible, isActive: isActive) {
-            OutlinePicture(layers: [layer], sheets: editor.project.sheets)
+            if let collision = layer.collision {
+                Image(systemName: "cube.transparent")
+                    .font(.system(size: 17, weight: .medium))
+                    .foregroundStyle(Color(uiColor: collision.hue.uiColor))
+                    .frame(width: 32, height: 32)
+                    .background(Color(uiColor: collision.hue.uiColor).opacity(0.14), in: .rect(cornerRadius: 9))
+            } else {
+                OutlinePicture(layers: [layer], sheets: editor.project.sheets)
+            }
         } name: {
             OutlineName(list: list, id: layer.id, name: layer.name, isStrong: isActive, isVisible: layer.isVisible) { name in
                 editor.updateLayer(layer.id) { $0.name = name }
@@ -351,6 +360,7 @@ private struct ObjectMenu: View {
         Button("Rename", systemImage: "pencil") { list.renaming = id }
         Button("Duplicate", systemImage: "plus.square.on.square") { editor.duplicateObject(id) }
         LinkMenu(editor: editor, objects: [id])
+        CollisionMenu(editor: editor, object: id)
         Section {
             Button("Copy", systemImage: "document.on.document") { editor.copyObject(id) }
             if list.canPaste { Button("Paste", systemImage: "document.on.clipboard") { editor.pasteObjects() } }
@@ -401,6 +411,7 @@ private struct LayerMenu: View {
                 Button("Select Contents", systemImage: "checkmark.square") { editor.selectContents(ofLayer: id) }
             }
             Button("Duplicate", systemImage: "plus.square.on.square") { editor.duplicateLayer(id) }
+            if layer.isCollision { CollisionColorMenu(editor: editor, layer: layer) }
             Section {
                 Button(layer.isLocked ? "Unlock" : "Lock", systemImage: layer.isLocked ? "lock.open" : "lock") {
                     editor.updateLayer(id) { $0.isLocked.toggle() }

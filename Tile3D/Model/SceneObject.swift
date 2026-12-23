@@ -29,11 +29,12 @@ nonisolated struct SceneObject: Identifiable, Sendable {
     }
 
     var hasRig: Bool { !skeleton.isEmpty }
-    var isEmpty: Bool { layers.allSatisfy(\.mesh.isEmpty) }
+    /// Whether there is nothing to see. Collisions do not count.
+    var isEmpty: Bool { layers.allSatisfy { $0.isCollision || $0.mesh.isEmpty } }
 
-    /// The space that all layers take up, hidden ones included.
+    /// The space that all layers take up, hidden ones included. Collisions only count when there is nothing else.
     var bounds: (min: SIMD3<Float>, max: SIMD3<Float>)? {
-        let all = layers.compactMap(\.mesh.bounds)
+        let picture = pictureLayers.compactMap(\.mesh.bounds), all = picture.isEmpty ? layers.compactMap(\.mesh.bounds) : picture
         guard let first = all.first else { return nil }
         return all.dropFirst().reduce(first) { (simd_min($0.min, $1.min), simd_max($0.max, $1.max)) }
     }
@@ -182,13 +183,13 @@ nonisolated extension Project {
         return result
     }
 
-    /// Everything that is visible as one object, for pictures at rest.
+    /// Everything that is visible as one object, for pictures at rest. Collisions are never a part of that.
     func merged() -> Project {
         let others = objects.filter { $0.isVisible && $0.id != activeObjectID }
-        guard !others.isEmpty || !activeObject.isVisible else { return self }
+        guard !others.isEmpty || !activeObject.isVisible || layers.contains(where: \.isCollision) else { return self }
         var result = self
-        if !activeObject.isVisible { result.layers = [] }
-        result.layers += others.flatMap(\.layers)
+        result.layers = activeObject.isVisible ? activeObject.pictureLayers : []
+        result.layers += others.flatMap(\.pictureLayers)
         result.objects.removeAll { $0.id != result.activeObjectID }
         return result
     }

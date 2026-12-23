@@ -169,7 +169,11 @@ extension ModelingController {
         let accent = frame.colors.accent
         switch preview {
         case .tiles(let mesh):
-            frame.overlay.preview = mesh
+            if editsCollision {
+                for face in mesh.faces.indices { frame.overlay.fill(mesh.positions(of: face), accent.opacity(0.1)) }
+            } else {
+                frame.overlay.preview = mesh
+            }
             for edge in mesh.uniqueEdges { frame.overlay.line(mesh.position(edge.a), mesh.position(edge.b), accent.opacity(0.7), width: 1.5) }
         case .stamp(let mesh, let sheets):
             PlacingPreview(mesh: mesh, sheets: sheets).add(to: &frame)
@@ -201,7 +205,7 @@ extension ModelingController {
     }
 }
 
-private nonisolated extension SceneOverlay {
+nonisolated extension SceneOverlay {
     mutating func add(_ other: SceneOverlay) {
         solids += other.solids
         lines += other.lines

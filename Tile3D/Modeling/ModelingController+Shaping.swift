@@ -180,6 +180,7 @@ extension ModelingController {
         guard let mesh = editor.activeLayer?.mesh, !selection.faces.isEmpty, let index = editor.project.layerIndex(editor.activeLayer?.id) else { return }
         let faces = everywhere.faces
         var layer = ModelLayer(name: String(localized: "Layer \(editor.project.layers.count + 1)"))
+        (layer.collision, layer.ignoresBones) = (editor.project.layers[index].collision, editor.project.layers[index].ignoresBones)
         layer.mesh = mesh.extracting(faces)
         editor.change { project in
             project.layers[index].mesh.removeFaces(faces)
