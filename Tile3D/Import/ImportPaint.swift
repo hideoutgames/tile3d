@@ -248,6 +248,9 @@ nonisolated struct ImportPaint {
     private static func swatch(_ color: RGBA, _ light: RGBA) -> Swatch {
         let strength = light.brightest
         guard strength > 5 else { return Swatch(color: color) }
+        // Light of the same color, only weaker, leaves the color the way it is. That is how files from here give it to everything that shines.
+        let own = min(Int(strength) * 255 * 255 / max(Int(color.brightest) * Int(color.a), 1), 255), same = color.glowing(UInt8(own))
+        if [(same.r, light.r), (same.g, light.g), (same.b, light.b)].allSatisfy({ abs(Int($0) - Int($1)) < 3 }) { return Swatch(color: color, light: UInt8(own)) }
         var shown = color.mixed(with: light.full, Float(strength) / 255)
         shown.a = color.a
         return Swatch(color: shown, light: strength)

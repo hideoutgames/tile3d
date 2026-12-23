@@ -307,6 +307,28 @@ struct MovingLightTests {
         #expect(shining > 20)
     }
 
+    /// Whatever shines in its own color has exactly that color again, whether it is bright or dark, and shines as much as before.
+    @Test func colorsThatShineStayTheSame() async throws {
+        var project = Look.cube()
+        let colors = [RGBA(r: 247, g: 195, b: 76, a: 255), RGBA(r: 90, g: 40, b: 20, a: 255), RGBA(r: 20, g: 200, b: 230, a: 255), RGBA(r: 200, g: 200, b: 200, a: 255)]
+        let strengths: [UInt8] = [255, 180, 60, 0], area = project.layers[0].mesh.faces[0].pixelArea, id = project.layers[0].mesh.faces[0].sheet
+        let index = try #require(project.sheets.firstIndex { $0.id == id })
+        for x in 0..<area.width { for y in 0..<area.height { project.sheets[index].layers[0].image[area.x + x, area.y + y] = colors[x % 4] } }
+        for x in 0..<area.width where strengths[x % 4] > 0 {
+            project.sheets[index].setGlow(strengths[x % 4], of: PixelMask(PixelRect(x: area.x + x, y: area.y, width: 1, height: area.height)))
+        }
+        for isClean in [true, false] {
+            let data = try GLBExporter.data(for: project, name: "Colors", options: ExportOptions(hasCleanEdges: isClean))
+            let read = try await Importing.read(data, "Colors.glb"), sheet = try #require(read.sheets.first { $0.glow != nil }), light = try #require(sheet.glow).image, image = sheet.composite
+            var found: [RGBA: Set<UInt8>] = [:]
+            for pixel in image.pixels.indices where colors.contains(image.pixels[pixel]) { found[image.pixels[pixel], default: []].insert(light.pixels[pixel].a) }
+            for (color, strength) in zip(colors, strengths) {
+                let read = try #require(found[color], "\(color) is gone")
+                #expect(read.allSatisfy { abs(Int($0) - Int(strength)) < 5 }, "\(color): \(read)")
+            }
+        }
+    }
+
     @Test func theFireBurnsInAGIFAtNight() async throws {
         let editor = Editor(document: ProjectDocument(project: Self.lit())), export = editor.export!
         editor.mode = .export
