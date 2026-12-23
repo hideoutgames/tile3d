@@ -101,6 +101,20 @@ struct ImportResultTests {
         #expect(skeleton.counterpart(of: leg.id) == skeleton.bones.first { $0.name == "RightUpLeg" }?.id)
     }
 
+    /// Services for animations call all of them the same, and only the file has a name that tells something.
+    @Test func motionsHaveNamesThatTellSomething() async throws {
+        func name(_ name: String, _ file: String) async throws -> String? {
+            var person = KitSample.person()
+            var motions = person.json["animations"] as! [GLTFSample.JSON]
+            motions[0]["name"] = name
+            person.json["animations"] = motions
+            return try await Importing.read(person.glb, file).clips.first?.name
+        }
+        for (own, file, expected) in [("mixamo.com", "Slow Dance.glb", "Slow Dance"), ("Take 001", "Dance.glb", "Dance"), ("Rig|Sit", "Dance.glb", "Sit")] {
+            #expect(try await name(own, file) == expected)
+        }
+    }
+
     @Test func softBodiesBendSoftly() async throws {
         let project = try await Importing.read(KitSample.arm().glb, "Arm.glb"), clip = try #require(project.clips.first)
         try Importing.expectUsable(project)

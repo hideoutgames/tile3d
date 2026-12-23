@@ -17,6 +17,11 @@ nonisolated struct ModelSource: Identifiable, Sendable {
 nonisolated struct ImportedModel: Sendable {
     var name: String
     var project: Project
+    /// Textures that the file speaks of, but that were not there. The model has plain colors instead.
+    var missing: [String] = []
+
+    /// Tells how to bring them along. Nil when nothing is missing.
+    var note: String? { missing.first.map { String(localized: "The texture “\($0)” is missing. Choose the whole folder to bring it along.") } }
 }
 
 /// Says in plain words why a file did not become a model.
@@ -107,6 +112,6 @@ nonisolated enum ModelImport {
         }
         try Task.checkCancellation()
         scene.addLoosePictures(from: files)
-        return ImportedModel(name: source.name, project: try ImportBuilder.project(from: scene, named: source.name))
+        return ImportedModel(name: source.name, project: try ImportBuilder.project(from: scene, named: source.name), missing: scene.missingPictures)
     }
 }

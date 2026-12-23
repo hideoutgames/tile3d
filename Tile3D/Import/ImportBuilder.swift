@@ -114,7 +114,7 @@ nonisolated struct ImportBuilder {
         // They are below everything that can be seen.
         object.layers = object.layers.filter(\.isCollision) + object.pictureLayers
         object.skeleton = rig.skeleton
-        object.clips = ImportClips.clips(of: scene, movers: rig.movers, places: places, space: space, size: draft.size)
+        object.clips = ImportClips.clips(of: scene, named: name, movers: rig.movers, places: places, space: space, size: draft.size)
         if let home {
             object.origin = places[home].translation
             // In a scene, motions have the name of their object in front.

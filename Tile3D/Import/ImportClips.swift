@@ -16,7 +16,7 @@ nonisolated struct ImportClips {
     private let parents: [Int?]
     private let size: Float
 
-    static func clips(of scene: ImportScene, movers: [ImportRig.Mover], places: [simd_float4x4], space: simd_float4x4, size: Float) -> [Clip] {
+    static func clips(of scene: ImportScene, named name: String, movers: [ImportRig.Mover], places: [simd_float4x4], space: simd_float4x4, size: Float) -> [Clip] {
         guard !movers.isEmpty else { return [] }
         let maker = ImportClips(scene, movers: movers, places: places, space: space, size: size)
         var clips = [Clip?](repeating: nil, count: scene.motions.count), names = UniqueNames()
@@ -24,13 +24,19 @@ nonisolated struct ImportClips {
             nonisolated(unsafe) let clips = clips
             DispatchQueue.concurrentPerform(iterations: scene.motions.count) { clips[$0] = maker.clip(scene.motions[$0]) }
         }
-        return clips.compactMap(\.self).map { clip in
+        let found = clips.compactMap(\.self)
+        return found.map { clip in
             var clip = clip
             // Some apps write the name of the skeleton in front.
-            clip.name = names.next(clip.name.split(separator: "|").last.map(String.init) ?? "", fallback: String(localized: "Animation"))
+            let own = clip.name.split(separator: "|").last.map(String.init) ?? "", isPlain = Self.plainNames.contains(own.lowercased().filter(\.isLetter))
+            // What moves stands in the name of the file then.
+            clip.name = names.next(isPlain && found.count == 1 ? name : own, fallback: String(localized: "Animation"))
             return clip
         }
     }
+
+    /// Names that services and apps give to every motion.
+    private static let plainNames: Set = ["", "mixamocom", "take", "defaulttake", "unrealtake", "animation", "anim", "scene"]
 
     private init(_ scene: ImportScene, movers: [ImportRig.Mover], places: [simd_float4x4], space: simd_float4x4, size: Float) {
         (self.scene, self.movers, self.space, self.size) = (scene, movers, space, size)

@@ -368,7 +368,7 @@ nonisolated struct GLTFReader {
         let path = source["uri"].text ?? "", isInside = path.hasPrefix("data:")
         let data = source["bufferView"].int.flatMap(view) ?? Self.content(of: path) ?? files.data(path)
         let name = source["name"].text ?? (isInside ? "" : (ImportFiles.name(of: path) as NSString).deletingPathExtension)
-        return ImportScene.Picture(name: name, data: data ?? Data())
+        return ImportScene.Picture(name: name, data: data ?? Data(), file: isInside || path.isEmpty ? nil : ImportFiles.name(of: path))
     }
 
     private static func transform(_ source: JSONValue) -> (SIMD4<Float>) -> SIMD2<Float> {

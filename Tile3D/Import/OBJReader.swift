@@ -194,7 +194,8 @@ nonisolated struct OBJReader {
         guard !path.isEmpty else { return nil }
         if let index = known[path] { return index }
         known[path] = scene.pictures.count
-        scene.pictures.append(ImportScene.Picture(name: (ImportFiles.name(of: path) as NSString).deletingPathExtension, data: files.data(path) ?? Data()))
+        let name = ImportFiles.name(of: path)
+        scene.pictures.append(ImportScene.Picture(name: (name as NSString).deletingPathExtension, data: files.data(path) ?? Data(), file: name))
         return scene.pictures.count - 1
     }
 }

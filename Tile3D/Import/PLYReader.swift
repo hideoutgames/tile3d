@@ -79,7 +79,8 @@ nonisolated struct PLYReader {
         scene.sizes = 0.1...20
         try reader.read(data)
         if let path = reader.pictures.first {
-            scene.pictures = [ImportScene.Picture(name: (ImportFiles.name(of: path) as NSString).deletingPathExtension, data: files.data(path) ?? Data())]
+            let name = ImportFiles.name(of: path)
+            scene.pictures = [ImportScene.Picture(name: (name as NSString).deletingPathExtension, data: files.data(path) ?? Data(), file: name)]
             scene.materials = [ImportScene.Material(picture: 0, alpha: .unknown)]
         }
         for index in reader.part.polygons.indices { reader.part.polygons[index].material = scene.materials.isEmpty ? -1 : 0 }

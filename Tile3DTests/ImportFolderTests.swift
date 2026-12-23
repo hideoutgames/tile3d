@@ -47,6 +47,22 @@ struct ImportFolderTests {
         for (old, new) in zip(project.objects, back.objects) { #expect(new.origin == old.origin && new.layers.map(\.name) == old.layers.map(\.name) && new.bounds!.min == old.bounds!.min) }
     }
 
+    /// The way from the library into a scene
+    @MainActor @Test func scenesBringTheirFoldersAlong() throws {
+        var model = Project.starter()
+        model.objects = ["Tree", "Bush", "Stone"].enumerated().map { SceneObject(name: $1, layers: [block($1, Float($0) * 2, in: model)]) } + [.empty(named: "Nothing")]
+        model.activeObjectID = model.objects[0].id
+        let plants = model.addFolder(with: Set(model.objects.prefix(2).map(\.id)), named: "Plants")
+        _ = model.addFolder(with: [plants], named: "Garden")
+        _ = model.addFolder(with: [model.objects[3].id], named: "Empty")
+        let editor = Editor(document: ProjectDocument(project: .starter()))
+        editor.inOneStep { editor.place(model, name: "Garden") }
+        #expect(rows(editor.project.sceneTree, in: editor.project) == ["Garden:", "- Plants:", "- - Tree", "- - Bush", "Stone"])
+        // A second one is another garden.
+        editor.inOneStep { editor.place(model, name: "Garden") }
+        #expect(editor.project.folders.map(\.name).sorted() == ["Garden", "Garden 2", "Plants", "Plants 2"] && editor.project.objects.count == 6)
+    }
+
     @Test(arguments: Format.allCases) func layersComeBackInTheirFolders(format: Format) async throws {
         var project = Project.starter()
         project.layers = ["Floor", "Wall", "Roof", "Chimney", "Door"].enumerated().map { block($1, Float($0) * 2 - 4, in: project) }

@@ -44,6 +44,25 @@ struct ImportFormatTests {
         try expectCrate(await Importing.read(ImportSample.objCrate(), "Crate.obj", with: ["crate.mtl": ImportSample.mtl(picture: nil), "wood.png": picture]))
     }
 
+    /// Somebody who picks only the model wants to know why it has no texture.
+    @Test func missingTexturesHaveAName() async throws {
+        func read(_ files: [String: Data], _ name: String) async throws -> ImportedModel {
+            let folder = try Importing.folder(files)
+            defer { try? FileManager.default.removeItem(at: folder) }
+            return try await ModelImport.read(ModelSource(file: folder.appending(path: name), companions: files.keys.filter { $0 != name }.map { folder.appending(path: $0) }))
+        }
+        let alone = try await read(["Crate.obj": ImportSample.objCrate(), "crate.mtl": ImportSample.mtl(picture: "C:\\Art\\crate.png")], "Crate.obj")
+        #expect(alone.missing == ["crate.png"] && alone.note?.contains("crate.png") == true)
+        let complete = try await read(["Crate.obj": ImportSample.objCrate(), "crate.mtl": ImportSample.mtl(), "crate.png": picture], "Crate.obj")
+        #expect(complete.missing.isEmpty && complete.note == nil)
+        // Kits often keep one texture beside all of their models.
+        var file = ImportSample.glbCrate()
+        file.json["images"] = [["uri": "Textures/colormap.png"]]
+        #expect(try await read(["Crate.glb": file.glb], "Crate.glb").missing == ["colormap.png"])
+        #expect(try await read(["Crate.glb": file.glb, "Textures/colormap.png": picture], "Crate.glb").missing.isEmpty)
+        #expect(try await read(["Crate.glb": ImportSample.glbCrate().glb], "Crate.glb").missing.isEmpty)
+    }
+
     @Test func missingTexturesLeavePlainColors() async throws {
         let blue = try await Importing.read(ImportSample.objCrate(), "Crate.obj", with: ["crate.mtl": ImportSample.mtl(color: "0.2 0.4 0.8")])
         try Importing.expectUsable(blue)

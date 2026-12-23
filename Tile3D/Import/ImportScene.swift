@@ -109,8 +109,10 @@ nonisolated struct ImportScene: Sendable {
 
     nonisolated struct Picture: Sendable {
         var name: String
-        /// PNG, JPEG or whatever else the system can read.
+        /// PNG, JPEG or whatever else the system can read. Empty when the file was not there.
         var data = Data()
+        /// What the file of the picture is called, if it is one of its own.
+        var file: String?
         /// Set when it needs no reading any more.
         var image: PixelImage?
         /// Set for a picture that is a finished sheet of tiles already.
@@ -177,6 +179,16 @@ nonisolated struct ImportScene: Sendable {
             let lost = materials[index].picture.flatMap { pictures.indices.contains($0) ? pictures[$0].name : nil }
             if let picture = add([lost, materials[index].name, name].compactMap(\.self)) { (materials[index].picture, materials[index].color) = (picture, .white) }
         }
+    }
+
+    /// The files of all pictures that some part should show, but that nobody has found.
+    var missingPictures: [String] {
+        let used = Set(parts.flatMap { part in part.collider == nil ? Set(part.polygons.map(\.material)) : [] }).filter { materials.indices.contains(Int($0)) }.sorted()
+        var result: [String] = []
+        for picture in used.compactMap({ materials[Int($0)].picture }) where pictures.indices.contains(picture) {
+            if let file = pictures[picture].file, pictures[picture].data.isEmpty, !file.isEmpty, !result.contains(file) { result.append(file) }
+        }
+        return result
     }
 
     /// No name needs to be longer than this, and some files have whole books in there.

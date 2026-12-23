@@ -339,7 +339,7 @@ nonisolated struct FBXReader {
         let data = inside.flatMap { $0.count > 16 ? $0 : nil } ?? paths.lazy.compactMap(files.data).first
         let name = paths.first.map { (ImportFiles.name(of: $0) as NSString).deletingPathExtension } ?? Self.name(of: texture)
         pictures[key] = scene.pictures.count
-        scene.pictures.append(ImportScene.Picture(name: name, data: data ?? Data()))
+        scene.pictures.append(ImportScene.Picture(name: name, data: data ?? Data(), file: paths.first.map(ImportFiles.name)))
         return pictures[key]
     }
 
