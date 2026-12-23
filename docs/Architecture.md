@@ -87,7 +87,7 @@ On the model, `Surface` finds the face below a finger in any object, and the bru
 
 ## Pictures to build from
 
-A `Reference` belongs to the document and not to the `Project`. That is why undo, exports and the picture of a project know nothing about it. `ReferenceController` holds what people do with them. Pictures with up to 2048 pixels are saved exactly as they came in, and larger ones get smaller. `ReferencePicture` unpacks them in the background, in the colors of the app, so the magnifier picks the color that people see.
+A `Reference` belongs to the document and not to the `Project`. That is why undo, exports and the picture of a project know nothing about it. `ReferenceController` holds what people do with them. Pictures with up to 2048 pixels are saved exactly as they came in, and larger ones get smaller. Photos that tell where they were taken are written anew without that, because projects are shared. `ReferencePicture` unpacks them in the background, in the colors of the app, so the magnifier picks the color that people see.
 
 A card remembers its place as a share of the window, so it stays in its corner in a window of any shape. Where it shows is worked out by `CardLayout` every time, and is another place for as long as something covers the first one. Panels, bars and tools tell where they are with `coversCanvas`. Everything that uses `glassPanel` or `glassBar` does that already.
 
