@@ -1390,6 +1390,14 @@ struct ColliderTests {
         #expect(try GLBReader(GLBExporter.data(for: project, name: "Test", options: options)).list("materials").count == file.list("materials").count - 1)
     }
 
+    @Test func anyScaleCanBeTyped() {
+        #expect(["2", "0.01", "0,5", " 1.25 ", "100000", "0.00000001"].map(ExportScale.read) == [2, 0.01, 0.5, 1.25, 10_000, 0.0001])
+        #expect(["", "0", "-1", "a", "1..2", "nan", "inf"].allSatisfy { ExportScale.read($0) == nil })
+        // The buttons go from quarter to quarter, wherever they start.
+        #expect([1, 0.25, 0.1, 1.3, 0.01].map(ExportScale.larger) == [1.25, 0.5, 0.25, 1.5, 0.25])
+        #expect([1, 0.5, 0.25, 0.1, 1.3].map(ExportScale.smaller) == [0.75, 0.25, 0.125, 0.05, 1.25])
+    }
+
     @Test func theSettingDependsOnWhereItGoes() throws {
         #expect(ModelDestination.allCases.filter { !$0.takesCollisions } == [.haptic])
         // Settings from before there were collisions still open.

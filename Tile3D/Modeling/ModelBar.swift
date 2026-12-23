@@ -207,6 +207,36 @@ struct BarTextButton: View {
     }
 }
 
+/// What happens to the picture of a tile when its points move.
+private struct TextureMenu: View {
+    @Bindable var settings: CanvasSettings
+
+    var body: some View {
+        Menu {
+            Section("Texture") {
+                Toggle(isOn: Binding { !settings.clipsTexture } set: { settings.clipsTexture = !$0 }) {
+                    Text("Stretch")
+                    Text("The picture grows with the tile")
+                    Image(systemName: Self.stretch)
+                }
+                Toggle(isOn: Binding { settings.clipsTexture } set: { settings.clipsTexture = $0 }) {
+                    Text("Clip")
+                    Text("The tile shows less or more of it")
+                    Image(systemName: Self.clip)
+                }
+            }
+        } label: {
+            BarSymbol(symbol: settings.clipsTexture ? Self.clip : Self.stretch, isOn: settings.clipsTexture)
+        }
+        .menuOrder(.fixed)
+        .buttonStyle(.plain)
+        .accessibilityLabel("Texture")
+        .accessibilityValue(settings.clipsTexture ? "Clip" : "Stretch")
+    }
+
+    private static let stretch = "arrow.up.left.and.down.right.and.arrow.up.right.and.down.left", clip = "crop"
+}
+
 /// What to select and what to do with it.
 private struct SelectionBar: View {
     let editor: Editor
@@ -217,6 +247,7 @@ private struct SelectionBar: View {
         HStack(spacing: 0) {
             SnapButton(editor: editor)
             if modeling.elementKind != .object || modeling.editsCollision { ModelMirrorButton(editor: editor) }
+            if modeling.elementKind != .object, !modeling.editsCollision { TextureMenu(settings: .shared) }
         }
         .glassBar()
         GlassPicker(
@@ -233,7 +264,7 @@ private struct SelectionBar: View {
                 switch modeling.elementKind {
                 case .face:
                     BarButton(title: "Duplicate", symbol: "plus.square.on.square") { modeling.duplicateSelection() }
-                case .object where modeling.takesShapes:
+                case .object where modeling.takesParts:
                     BarButton(title: "Duplicate", symbol: "plus.square.on.square") { modeling.duplicateSelection() }
                 case .object:
                     BarButton(title: "Duplicate", symbol: "plus.square.on.square") { modeling.duplicateWhole() }
@@ -273,7 +304,7 @@ private struct SelectionBar: View {
             }
             if modeling.takesWhole {
                 Button("Paste", systemImage: "doc.on.clipboard") { modeling.paste() }.disabled(!modeling.canPaste)
-            } else if !modeling.takesShapes {
+            } else if !modeling.takesParts {
                 Toggle("Select Through", systemImage: "square.3.layers.3d", isOn: $modeling.selectsThrough)
             }
         } label: {
@@ -291,6 +322,9 @@ private struct SelectionBar: View {
                 Button("Paste", systemImage: "doc.on.clipboard") { modeling.paste() }.disabled(!modeling.canPaste)
             }
             if !modeling.selection.objects.isEmpty { LinkMenu(editor: editor, objects: modeling.selection.objects) }
+            Button("Group in Folder", systemImage: "folder.badge.plus") {
+                if modeling.selection.layers.isEmpty { editor.addFolder(with: modeling.selection.objects) } else { editor.addLayerFolder(with: modeling.selection.layers) }
+            }
             Section {
                 flipMenu { modeling.flipWhole(axis: $0) }
                 if modeling.selection.objects.count > 1 {
@@ -322,7 +356,7 @@ private struct SelectionBar: View {
 
     private var moreMenu: some View {
         Menu {
-            if modeling.takesShapes {
+            if modeling.takesParts {
                 flipMenu { modeling.flipSelection(axis: $0) }
             } else if modeling.elementKind == .face {
                 flipMenu { modeling.flipSelection(axis: $0) }
@@ -330,7 +364,7 @@ private struct SelectionBar: View {
             } else {
                 Button("Merge", systemImage: "arrow.triangle.merge") { modeling.mergeSelection() }
             }
-            if !modeling.takesShapes { Button("Flatten", systemImage: "arrow.down.to.line") { modeling.flattenSelection() } }
+            if !modeling.takesParts { Button("Flatten", systemImage: "arrow.down.to.line") { modeling.flattenSelection() } }
             Button("Snap to Grid", systemImage: "grid") { modeling.snapSelection() }
             if !modeling.selection.faces.isEmpty {
                 Button("Move to New Layer", systemImage: "square.3.layers.3d.top.filled") { modeling.moveSelectionToNewLayer() }

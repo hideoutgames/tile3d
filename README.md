@@ -32,6 +32,8 @@ It gets dark while the tool is in use, and the view options have a switch for th
 
 A new project starts empty with a palette of plain colors, with one of these templates, with a template of your own, or with a picture of tiles from Photos or Files. The size of the tiles and the gaps between them are recognized.
 
+The list of the scene shows folders, objects, the layers of each object, and the parts of a layer that stand on their own. Folders keep objects or layers together, and Focus lets the camera circle anything in the list. On the canvas, every tap on the same thing goes one level deeper: the object, the layer, the part.
+
 The scenes consist of separate objects, so they can be taken apart. Copied objects can be pasted into other projects.
 
 Linked copies always look the same: change one tree, and all of them change. The object brush paints with whole objects, from the scene or the library, and turns and scales every copy a little, which makes a forest out of one tree.

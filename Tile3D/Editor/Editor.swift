@@ -99,6 +99,8 @@ final class Editor {
         body(&next)
         next.updatePictures(since: before)
         next.followLinks(since: before)
+        // In the middle of a drag nobody turns a folder.
+        if openChange == nil, next.hasLayerFolders { next.settleFolders() }
         document.project = next
         if openChange == nil { registerUndo(before) }
     }
@@ -109,6 +111,7 @@ final class Editor {
     func endChange() {
         guard let before = openChange else { return }
         openChange = nil
+        if document.project.hasLayerFolders { document.project.settleFolders() }
         registerUndo(before)
     }
 
@@ -254,6 +257,7 @@ final class Editor {
 
     /// What collisions look like, by layer.
     @ObservationIgnored var collisionPictures: [UUID: CollisionPicture] = [:]
+    @ObservationIgnored var knownParts: [UUID: (revision: Revision, parts: [[Int]])] = [:]
 
     @ObservationIgnored private var modelToolBeforeEraser = ModelTool.tile
 
@@ -451,6 +455,8 @@ final class CanvasSettings {
     var placesOnCells = CanvasSettings.stored("canvas.cells", true) { didSet { store("canvas.cells", placesOnCells) } }
 
     /// A duplicate is moved the way the object before it was moved.
+    /// Whether a tile whose points are moved shows more or less of its picture, instead of stretching it.
+    var clipsTexture = CanvasSettings.stored("modeling.clipsTexture", false) { didSet { store("modeling.clipsTexture", clipsTexture) } }
     var repeatsMovement = CanvasSettings.stored("objects.repeatsMovement", true) { didSet { store("objects.repeatsMovement", repeatsMovement) } }
     /// Panels that stay open next to the work.
     var showsLayers = CanvasSettings.stored("panel.layers", true) { didSet { store("panel.layers", showsLayers) } }

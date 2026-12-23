@@ -56,8 +56,14 @@ extension ModelingController {
     /// Moves the selected points, and the ones that mirror them along with them.
     func moveSelection(_ change: @escaping (SIMD3<Float>) -> SIMD3<Float>, keepsShape: Bool = false) {
         guard let mesh = editor.activeLayer?.mesh else { return }
-        let result = PointMove(mesh, selectedVertices(in: mesh), keepsShape: keepsShape, mirror: mirror).moved(change)
+        let result = PointMove(mesh, selectedVertices(in: mesh), keepsShape: keepsShape, mirror: mirror, clipping: clippedTileSizes).moved(change)
         editor.changeMesh { $0 = result }
+    }
+
+    /// Set when pictures are cut off instead of stretched. Parts are moved as they are, like objects, and collisions have no picture.
+    var clippedTileSizes: [UUID: Float]? {
+        guard settings.clipsTexture, !takesParts, !editsCollision else { return nil }
+        return Dictionary(editor.project.sheets.map { ($0.id, Float($0.tileSize)) }) { first, _ in first }
     }
 
     // MARK: Making both sides the same

@@ -73,8 +73,8 @@ nonisolated extension Mesh {
         return result.count > 2 ? result : nil
     }
 
-    /// For each vertex the number of the shape that it belongs to. Shapes are parts that share no points.
-    var shapeNumbers: [Int] {
+    /// For each vertex the number of the part that it belongs to. Parts share no points.
+    var partNumbers: [Int] {
         var result = [Int](repeating: -1, count: vertices.count)
         for (number, faces) in pieces.enumerated() { for face in faces { for vertex in self.faces[face].indices { result[vertex] = number } } }
         return result

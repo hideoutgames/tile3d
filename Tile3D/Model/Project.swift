@@ -12,6 +12,8 @@ nonisolated struct Project: Sendable {
     var palette: [RGBA]
     /// Everything in the scene. There is always at least one.
     var objects: [SceneObject]
+    /// What keeps some of them together in the list.
+    var folders: [SceneFolder] = []
     /// The object that is being edited.
     var activeObjectID: UUID
 
@@ -105,7 +107,7 @@ nonisolated struct Project: Sendable {
 
 nonisolated extension Project: Codable {
     private enum CodingKeys: String, CodingKey {
-        case version, pixelsPerUnit, sheets, palette, objects, activeObject
+        case version, pixelsPerUnit, sheets, palette, objects, folders, activeObject
         // Files from before there were several objects.
         case layers, skeleton, clips
     }
@@ -116,6 +118,7 @@ nonisolated extension Project: Codable {
         pixelsPerUnit = try container.decode(Int.self, forKey: .pixelsPerUnit)
         sheets = try container.decode([Sheet].self, forKey: .sheets)
         palette = try container.decode([RGBA].self, forKey: .palette)
+        folders = try container.decodeIfPresent([SceneFolder].self, forKey: .folders) ?? []
         if let stored = try container.decodeIfPresent([SceneObject].self, forKey: .objects), let first = stored.first {
             let active = try container.decodeIfPresent(UUID.self, forKey: .activeObject)
             objects = stored
@@ -136,6 +139,7 @@ nonisolated extension Project: Codable {
         try container.encode(sheets, forKey: .sheets)
         try container.encode(palette, forKey: .palette)
         try container.encode(objects, forKey: .objects)
+        if !folders.isEmpty { try container.encode(folders, forKey: .folders) }
         try container.encode(activeObjectID, forKey: .activeObject)
     }
 }
@@ -166,7 +170,14 @@ nonisolated struct ModelLayer: Codable, Identifiable, Sendable {
     /// Set for shapes that only exist for a game, and never in a picture.
     var collision: Collision?
 
-    var isEditable: Bool { isVisible && !isLocked }
+    /// Set for layers that only keep others together, which follow it. They have no tiles.
+    var folder: LayerFolder?
+    var isFolder: Bool { folder != nil }
+
+    /// Whether the layer can be moved as a whole.
+    var isMovable: Bool { isVisible && !isLocked }
+    /// Whether tools can change its tiles.
+    var isEditable: Bool { isMovable && !isFolder }
 
     var pivotPoint: SIMD3<Float> {
         if let pivot { return pivot }

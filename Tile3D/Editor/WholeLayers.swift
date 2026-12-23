@@ -4,17 +4,80 @@ import simd
 /// Working with whole layers of the active object, the way one works with whole objects.
 extension Editor {
     /// Whether the list of the scene selects objects and layers as a whole, instead of only going on with them.
-    var selectsWhole: Bool { mode == .model && modeling.selectsObjects }
+    var selectsWhole: Bool { mode == .model && modeling.tool == .select && modeling.elementKind == .object }
+    private var hasWhole: Bool { mode == .model && modeling.selectsObjects }
 
     /// Whether the list marks an object or a layer: the one that is selected as a whole, or else the layer in hand.
     func isMarked(_ id: UUID) -> Bool {
-        selectsWhole ? modeling.selection.objects.contains(id) || modeling.selection.layers.contains(id) : id == activeLayer?.id
+        hasWhole ? modeling.selection.objects.contains(id) || modeling.selection.layers.contains(id) : id == activeLayer?.id
+    }
+
+    /// Whether everything in a folder is selected.
+    func isFolderMarked(_ id: UUID) -> Bool {
+        guard hasWhole, !modeling.selection.objects.isEmpty else { return false }
+        let inside = project.objects(inFolder: id)
+        return !inside.isEmpty && modeling.selection.objects.isSuperset(of: inside)
     }
 
     /// The row that the list keeps in sight.
-    var markedRow: UUID? {
-        guard selectsWhole else { return activeLayer?.id }
-        return modeling.selection.layers.first ?? (modeling.selection.objects.contains(project.activeObjectID) ? project.activeObjectID : nil)
+    var markedRow: Project.OutlineRow.Item? {
+        guard hasWhole else {
+            guard let layer = activeLayer else { return nil }
+            if mode == .model, modeling.takesParts, let face = modeling.selection.faces.min(), let part = parts(of: layer).firstIndex(where: { $0.contains(face) }) { return .part(layer.id, part) }
+            return .layer(layer.id)
+        }
+        return modeling.selection.layers.first.map { .layer($0) } ?? (modeling.selection.objects.contains(project.activeObjectID) ? .object(project.activeObjectID) : nil)
+    }
+
+    // MARK: Parts
+
+    /// The tiles of every part of a layer that stands on its own.
+    func parts(of layer: ModelLayer) -> [[Int]] {
+        if let known = knownParts[layer.id], known.revision == layer.mesh.revision { return known.parts }
+        // In the middle of a drag nobody looks at the list, and large layers have a lot to count.
+        if projectBeforeChange.activeObjectID == project.activeObjectID, modeling.isDrawing, let known = knownParts[layer.id] { return known.parts }
+        let parts = layer.mesh.pieces
+        knownParts[layer.id] = (layer.mesh.revision, parts)
+        return parts
+    }
+
+    func isPartMarked(_ number: Int, of layer: ModelLayer) -> Bool {
+        guard mode == .model, modeling.takesParts, layer.id == activeLayer?.id, case let parts = parts(of: layer), parts.indices.contains(number) else { return false }
+        return parts[number].first.map(modeling.selection.faces.contains) ?? false
+    }
+
+    /// Goes on with a part that was chosen in the list. Only Model can take it as a whole.
+    func selectPart(_ number: Int, of id: UUID) {
+        guard let layer = project.object(ofLayer: id)?.layers.first(where: { $0.id == id }), case let parts = parts(of: layer), parts.indices.contains(number) else { return }
+        if mode == .model { modeling.select(parts: Set(parts[number]), of: id) } else { activateLayer(id) }
+    }
+
+    /// Moves a part into another layer, or into a new layer of a folder or an object.
+    func movePart(_ number: Int, of id: UUID, to target: Project.OutlineRow.Item) {
+        guard let layer = project.object(ofLayer: id)?.layers.first(where: { $0.id == id }), case let parts = parts(of: layer), parts.indices.contains(number) else { return }
+        let mesh = layer.mesh.extracting(parts[number]), home = project.object(ofLayer: id)?.id
+        var place: (layer: UUID, first: Int)?
+        change { project in
+            guard let home, let goal = project.object(ofLayer: target.id) ?? project.objects.first(where: { $0.id == target.id }) else { return }
+            var part = mesh
+            // Bones belong to an object.
+            if goal.id != home { part.removeWeights() }
+            project.within(home) { project in if let index = project.layerIndex(id) { project.layers[index].mesh.removeFaces(Set(parts[number])) } }
+            project.within(goal.id) { project in
+                if let index = project.layerIndex(target.id), !project.layers[index].isFolder {
+                    place = (target.id, project.layers[index].mesh.faces.count)
+                    return project.layers[index].mesh.append(part)
+                }
+                var new = ModelLayer(name: project.freeLayerName(like: layer.name), mesh: part)
+                (new.collision, new.ignoresBones, new.parent) = (layer.collision, layer.ignoresBones, project.layerIndex(target.id).map { project.layers[$0].id })
+                project.layers.append(new)
+                place = (new.id, 0)
+            }
+        }
+        guard let place else { return }
+        modeling.clearSelection()
+        activateLayer(place.layer)
+        if mode == .model { modeling.select(parts: Set(place.first..<place.first + mesh.faces.count), of: place.layer) }
     }
 
     /// Moves, turns or scales layers and everything that follows them, in one undoable step.

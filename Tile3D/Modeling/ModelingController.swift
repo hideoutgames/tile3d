@@ -51,6 +51,8 @@ final class ModelingController: CanvasController {
     var lastTransformation: Transformation?
     /// The next tap starts a new selection, because something was done with this one.
     @ObservationIgnored var isSelectionUsed = false
+    /// Whether the box that is being drawn takes parts of a layer, and not whole objects.
+    @ObservationIgnored var boxTakesParts = false
     @ObservationIgnored var selectionVersion = 0
     @ObservationIgnored var knownSelections = History<ModelSelection>()
     @ObservationIgnored var lastTap: (element: AnyHashable, time: Date)?
@@ -200,6 +202,7 @@ final class ModelingController: CanvasController {
             return editor.mirror.begin(axis, touch)
         }
         if editsCollision, tool.needsPicture { return editor.notice = Editor.Notice(text: "Collisions Have No Picture", symbol: "cube.transparent") }
+        if tool.places { editor.goIntoFolder() }
         // Whatever changes a surface goes on with the object that it belongs to.
         if !tool.places, tool != .select, tool != .stamp, let hit = sceneHit(touch) {
             enter(hit)
@@ -319,7 +322,7 @@ final class ModelingController: CanvasController {
         }
         let mesh = hit.mesh
         if editsCollision {
-            func take() { if !selection.faces.contains(hit.face) { select(shapes: mesh.connected(to: hit.face)) } }
+            func take() { if !selection.faces.contains(hit.face) { select(parts: mesh.connected(to: hit.face), of: hit.layer) } }
             return UIMenu(children: [
                 UIAction(title: String(localized: "Draw Here")) { [weak self] _ in self?.alignPlane(to: hit.face, in: mesh) },
                 UIAction(title: String(localized: "Duplicate")) { [weak self] _ in
@@ -410,6 +413,7 @@ struct ModelingCache {
 
     var borderEdges: [Edge] = []
     var objectShape: ObjectShape?
+    var parts: (version: Int, revision: Revision, contours: [Contour])?
     var selectionOverlay: (key: TwinKey, dark: Bool, overlay: SceneOverlay)?
     /// What mirrors the selection.
     var twins: (key: TwinKey, selection: ModelSelection)?

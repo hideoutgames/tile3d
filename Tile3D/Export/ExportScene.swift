@@ -113,6 +113,8 @@ nonisolated struct ExportScene: Sendable {
     private var layerJoints: [UUID: Int] = [:]
     /// The part and the joint that stand for the object, and where it is.
     private var node: Int?
+    /// The part that stands for each folder that objects are in.
+    private var folderParts: [UUID: Int] = [:]
     private var root = 0
     private var place = SIMD3<Float>.zero
     private let movesTiles: Bool
@@ -130,7 +132,8 @@ nonisolated struct ExportScene: Sendable {
             let sharesClips = options.includesAnimations && shown.count { !$0.clips.isEmpty } > 1
             for object in shown {
                 let name = names.next(object.name, fallback: "Object")
-                addObject(of: project.focusing(on: object.id), node: name, clipPrefix: sharesClips ? "\(name) " : "", options: options, rotation: rotation)
+                let folder = addFolder(object.folder, of: project, &names)
+                addObject(of: project.focusing(on: object.id), node: name, in: folder, clipPrefix: sharesClips ? "\(name) " : "", options: options, rotation: rotation)
             }
         }
         guard parts.contains(where: { $0.mesh != nil }) || !colliders.isEmpty else { throw ExportError.nothingVisible }
@@ -140,8 +143,20 @@ nonisolated struct ExportScene: Sendable {
         addMotions()
     }
 
+    /// Folders are parts without tiles that hold what is in them. Nil outside of all folders.
+    private mutating func addFolder(_ id: UUID?, of project: Project, _ names: inout UniqueNames) -> Int? {
+        guard let folder = project.folder(id) else { return nil }
+        if let known = folderParts[folder.id] { return known < 0 ? nil : known }
+        // A damaged file may have folders that are inside of each other.
+        folderParts[folder.id] = -1
+        let parent = addFolder(folder.parent, of: project, &names)
+        parts.append(Part(name: names.next(folder.name, fallback: "Folder"), parent: parent, origin: .zero))
+        folderParts[folder.id] = parts.count - 1
+        return parts.count - 1
+    }
+
     /// Adds the active object of a project. With a name, the object gets a part of its own that holds everything in it.
-    private mutating func addObject(of source: Project, node name: String? = nil, clipPrefix: String = "", options: ExportOptions, rotation: ExportCurve.RotationStyle) {
+    private mutating func addObject(of source: Project, node name: String? = nil, in folder: Int? = nil, clipPrefix: String = "", options: ExportOptions, rotation: ExportCurve.RotationStyle) {
         var project = source
         if options.includesRig { project.addMissingWeights() }
         let known = Set(project.sheets.map(\.id))
@@ -157,7 +172,7 @@ nonisolated struct ExportScene: Sendable {
         (jointNames, partNames, targets) = (UniqueNames(), UniqueNames(), [:])
         place = project.activeObject.origin * options.scale
         node = name.map { name in
-            parts.append(Part(name: name, origin: place))
+            parts.append(Part(name: name, parent: folder, origin: place))
             return parts.count - 1
         }
         let clips = options.includesAnimations ? project.clips : []
