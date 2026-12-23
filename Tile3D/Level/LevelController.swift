@@ -256,10 +256,11 @@ final class LevelController: CanvasController {
     private func chooseFirstTiles() {
         hasChosen = true
         guard let sheet = editor.activeSheet else { return }
-        let first = sheet.tileForCube
-        let below = PixelPoint(x: first.x, y: min(first.y + 2, sheet.rows - 1))
+        // Out of plain colors, grass and stone are a good start.
+        let first = sheet.tile(like: RGBA(r: 124, g: 190, b: 104, a: 255)) ?? sheet.tileForCube
+        let other = sheet.tile(like: RGBA(r: 150, g: 146, b: 158, a: 255)) ?? PixelPoint(x: first.x, y: min(first.y + 2, sheet.rows - 1))
         floor = Choice(sheet: sheet.id, brush: TileBrush(area: PixelRect(x: first.x, y: first.y, width: 1, height: 1)))
-        wall = Choice(sheet: sheet.id, brush: TileBrush(area: PixelRect(x: below.x, y: below.y, width: 1, height: 1)))
+        wall = Choice(sheet: sheet.id, brush: TileBrush(area: PixelRect(x: other.x, y: other.y, width: 1, height: 1)))
     }
 
     func use(_ tile: RecentTile) {
@@ -438,6 +439,24 @@ final class LevelController: CanvasController {
             // Like in all other modes, the first tap after opening a project never changes anything.
             tool = .select
         }
+    }
+}
+
+private extension Sheet {
+    /// The tile that comes closest to a color, if the sheet has nothing but plain colors. Nil for all others.
+    func tile(like color: RGBA) -> PixelPoint? {
+        let image = composite
+        var best: (tile: PixelPoint, gap: Int)?
+        for row in 0..<rows {
+            for column in 0..<columns {
+                let area = area(ofTile: PixelPoint(x: column, y: row)).intersection(bounds), first = image[area.x, area.y]
+                guard !area.isEmpty, first.a == 255 else { continue }
+                for y in area.y..<area.maxY { for x in area.x..<area.maxX where image[x, y] != first { return nil } }
+                let way = [Int(first.r) - Int(color.r), Int(first.g) - Int(color.g), Int(first.b) - Int(color.b)], gap = way.reduce(0) { $0 + $1 * $1 }
+                if gap < best?.gap ?? .max { best = (PixelPoint(x: column, y: row), gap) }
+            }
+        }
+        return best?.tile
     }
 }
 

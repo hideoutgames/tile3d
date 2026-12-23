@@ -58,8 +58,11 @@ nonisolated extension Project {
 }
 
 nonisolated extension SceneObject {
-    /// The middle of the floor that the object covers.
-    var foot: SIMD3<Float>? { bounds.map { SIMD3(($0.min.x + $0.max.x) / 2, $0.min.y, ($0.min.z + $0.max.z) / 2) } }
+    /// The middle of the floor that the object covers. A level stands on its ground, and whatever is lower goes into the earth.
+    var foot: SIMD3<Float>? {
+        let ground = layers.compactMap { $0.level?.placement.matrix.translation.y }.min()
+        return bounds.map { SIMD3(($0.min.x + $0.max.x) / 2, max(ground ?? $0.min.y, $0.min.y), ($0.min.z + $0.max.z) / 2) }
+    }
 
     /// An origin outside of the object was never chosen, so the object gets one that it stands on.
     mutating func settleOrigin() {
@@ -129,11 +132,18 @@ extension Editor {
     /// Adds a model to the scene as an object of its own and continues with it.
     @discardableResult
     private func place(_ model: Project, name: String, by offset: SIMD3<Float>) -> Set<UUID> {
-        let move = simd_float4x4(translation: offset), isFirst = project.isSceneEmpty
+        let isFirst = project.isSceneEmpty, isLevel = model.objects.allSatisfy(\.isLevel)
+        var offset = offset
+        if isLevel, let piece = PlacedObject(model, pixelsPerUnit: project.pixelsPerUnit) {
+            // A level is the ground itself, so it never lies on top of something. The first one belongs in the middle.
+            if project.isUntouched || project.firstCubeTile != nil { offset = piece.offset(to: .zero, cell: cell, pixel: 1 / Float(project.pixelsPerUnit)) }
+            offset.y = -piece.low.y
+        }
+        let move = simd_float4x4(translation: offset)
         var placed: Set<UUID> = []
         change { project in
-            // The empty object that a new project starts with makes room, and leaves its name to others.
-            let unused = project.isUntouched ? project.activeObjectID : nil
+            // The empty object that a new project starts with makes room, and leaves its name to others. A cube has no place in a level.
+            let unused = project.isUntouched || isLevel && project.firstCubeTile != nil ? project.activeObjectID : nil
             if unused != nil { project.objects[0].name = "" }
             let folders = project.adoptFolders(of: model)
             for var object in project.adoptObjects(of: model) where !object.isEmpty {
@@ -147,7 +157,8 @@ extension Editor {
             }
             if let unused { project.removeObject(unused) }
         }
-        // In a level, the models stand there and the level stays in hand.
+        // In a level, the models stand there and the level stays in hand. Whole levels are built on where they belong.
+        if isLevel { mode = .level }
         if mode == .level { return levels.take(placed) }
         mode = .model
         activeLayerID = project.topLayer?.id
@@ -180,7 +191,7 @@ extension Editor {
 /// Everything that is visible of a model, in the pixel density of the project it goes into.
 nonisolated struct PlacedObject {
     private(set) var mesh = Mesh()
-    let low: SIMD3<Float>
+    private(set) var low: SIMD3<Float>
     let high: SIMD3<Float>
 
     init?(_ model: Project, pixelsPerUnit: Int) {
@@ -190,6 +201,7 @@ nonisolated struct PlacedObject {
         mesh.updateVertices(mesh.vertices.indices) { _, vertex in vertex.position *= scale }
         guard let bounds = mesh.bounds else { return nil }
         (low, high) = bounds
+        if model.objects.allSatisfy(\.isLevel), let ground = model.objects.compactMap(\.foot?.y).min() { low.y = ground * scale }
     }
 
     /// Only the room that something takes up.

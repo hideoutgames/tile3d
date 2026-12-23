@@ -55,6 +55,7 @@ struct LevelControllerTests {
 
     private func floor(_ width: Float = 7.5, _ depth: Float = 7.5) {
         levels.tool = .tile(.rectangle)
+        levels.choose { $0.area = PixelRect(x: 0, y: 0, width: 1, height: 1) }
         drag(at(0.5, 0.5), at(width, depth))
     }
 
@@ -72,6 +73,14 @@ struct LevelControllerTests {
         #expect(editor.project.firstCubeTile != nil && levels.layer == nil && !editor.canUndo)
         editor.redo()
         #expect(count == 6 && levels.layer != nil)
+    }
+
+    /// Grass and stone are easier to tell apart than two shades of the first color.
+    @Test func plainColorsBeginWithGrassAndStone() throws {
+        let sheet = try #require(editor.activeSheet), image = sheet.composite
+        func color(_ choice: LevelController.Choice) -> RGBA { image[choice.brush.area.x * 16 + 8, choice.brush.area.y * 16 + 8] }
+        let grass = color(levels.floor), stone = color(levels.wall)
+        #expect(grass.g > grass.r && grass.g > grass.b && abs(Int(stone.r) - Int(stone.g)) < 24 && abs(Int(stone.g) - Int(stone.b)) < 24)
     }
 
     @Test func modelsStayWhenALevelComes() {
@@ -387,6 +396,29 @@ struct LevelControllerTests {
         levels.tool = .tile(.free)
         tap(10.5, 10.5)
         #expect(cell(10, 10).exists && editor.project.objects.count == 2 && levels.held == nil)
+    }
+
+    /// A level from the library or from a file goes on as a level, wherever it is brought in.
+    @Test func levelsComeAsLevels() throws {
+        editor.mode = .model
+        editor.place(LevelPictures.village(), name: "Village", along: Ray(origin: SIMD3(0, 20, 0.2), direction: -.up))
+        editor.endMoment()
+        // The cube of the new project would only be in the way.
+        #expect(editor.mode == .level && editor.project.objects.count == 1 && editor.project.activeObject.name == "Village")
+        #expect(levels.layer?.name == "Ground" && levels.held == nil && levels.hasCollision)
+        let bounds = try #require(editor.project.activeObject.bounds)
+        #expect(bounds.min.x == bounds.min.x.rounded() && bounds.min.z == bounds.min.z.rounded())
+        // Its water lies below the ground, which stays where the ground of the scene is.
+        #expect(bounds.min.y == -1)
+        // The grid is where its tiles are.
+        levels.show(map: true)
+        levels.tool = .raise(.cell)
+        levels.raisedHeight = 7
+        tap(bounds.min.x + 10.5, bounds.min.z + 14.5)
+        #expect(editor.project.activeObject.bounds?.max.y == 7)
+        editor.undo()
+        editor.undo()
+        #expect(editor.project.firstCubeTile != nil)
     }
 
     @Test func theObjectBrushFillsCells() throws {

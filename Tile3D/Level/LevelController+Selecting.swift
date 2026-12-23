@@ -384,10 +384,18 @@ extension LevelController {
         takeLevel()
     }
 
-    /// Goes on with models that have just come from the library.
+    /// Goes on with what has just come from the library or from a file.
     func take(_ models: Set<UUID>) -> Set<UUID> {
         tool = .select
-        if let first = models.first { hold(first) }
+        guard let first = editor.project.objects.first(where: { models.contains($0.id) }) else { return models }
+        guard first.isLevel, let layer = first.layers.first(where: { $0.level != nil }) else {
+            hold(first.id)
+            return models
+        }
+        (held, _) = (nil, clearSelection())
+        editor.activateLayer(layer.id)
+        frameMap()
+        if let bounds = first.bounds { editor.withCameraAnimation { $0.frame(bounds) } }
         return models
     }
 
