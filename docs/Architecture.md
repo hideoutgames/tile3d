@@ -177,6 +177,10 @@ Large pictures are drawn in pieces. With blur, each piece has a margin wider tha
 
 `ModelImport` finds the models among files that were chosen together, and makes a project of each. Every format has a reader, which translates its file into an `ImportScene` and does nothing else. `ImportBuilder` does the rest, the same way for all of them, so whatever is improved there helps every format.
 
+`ImportScale` decides how large a model becomes. The size in the file counts, unless its unit or its pixels make no sense. Everything that is chosen at once shares one scale, because the parts of a kit have to fit together. `ModelImport` looks at a few of the models for that before it reads all of them.
+
+`RealFiles` in the tests runs whole kits from the web through the import, and draws every model. Set TILE3D_MODELS to a folder that holds them, and TILE3D_PICTURES to a folder for the results. No such file belongs into this repository.
+
 * Parts find their place first. The model at rest is the one that its joints took hold of, because many files begin in the middle of a motion. Then it gets a size: pixel art goes by the size of its pixels, and everything else keeps its own unless that makes no sense.
 * `ImportLayers` decides what becomes a layer. Kits consist of hundreds of small parts, which are joined by what they hang from or by their names. `ImportFolders` lets layers follow each other and makes folders of nodes that only hold others.
 * A scene from this app comes back with all of its objects. The export leaves a note on their nodes, so whatever is above one of them is a folder of the scene. Every object is built on its own then, and only sheets are shared. Any other file becomes a single object. `restoreSheets` takes the borders out of the pictures again, as long as everything in them is still where their note says.

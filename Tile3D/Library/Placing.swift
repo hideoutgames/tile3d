@@ -330,13 +330,15 @@ nonisolated extension Project {
         return map
     }
 
-    /// A sheet of this project that shows exactly the same tiles, with the same light and motion.
+    /// A sheet of this project that shows exactly the same pixels, with the same light and motion. The size of its tiles is only a grid, so
+    /// it may be another one.
     func sheet(like other: Sheet) -> Sheet? {
         let pixels = other.composite.pixels
-        return sheets.first {
-            $0.width == other.width && $0.height == other.height && $0.tileSize == other.tileSize && $0.composite.pixels == pixels
+        let same = sheets.filter {
+            $0.width == other.width && $0.height == other.height && $0.composite.pixels == pixels
                 && $0.glow?.image.pixels == other.glow?.image.pixels && $0.moving.elementsEqual(other.moving) { $0.isSame(as: $1) }
         }
+        return same.first { $0.tileSize == other.tileSize } ?? same.first
     }
 }
 

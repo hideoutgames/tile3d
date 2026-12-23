@@ -89,6 +89,28 @@ struct ImportKitTests {
         #expect(try await alphas(picture(0)) == [0, 255])
     }
 
+    /// Parts of a kit show different places of the same picture. Together in a scene they still need only one sheet.
+    @Test func partsShareTheirSheets() async throws {
+        let picture = ImportSample.picture(64, 64) { x, y in RGBA(r: UInt8(x * 3), g: UInt8(y * 3), b: 90, a: x == 0 || y == 0 || x == 63 || y == 63 ? 230 : 255) }
+        func part(_ low: Float, _ high: Float) -> Data {
+            var file = GLTFSample()
+            let material = file.material("Wall", texture: file.picture(picture, name: "wall"))
+            let side = [SIMD3(0, low, 0), SIMD3(1, low, 0), SIMD3(1, high, 0), SIMD3(0, high, 0)], uv = [SIMD2(0, 1 - low), SIMD2(1, 1 - low), SIMD2(1, 1 - high), SIMD2(0, 1 - high)]
+            file.json["scenes"] = [["nodes": [file.node(["mesh": file.mesh("Wall", [file.primitive([side], uv: [uv], material: material)])])]]]
+            return file.glb
+        }
+        let models = try await read(["Low.glb": part(0, 0.5), "High.glb": part(0.5, 1), "Whole.glb": part(0, 1)])
+        var scene = Project.starter()
+        let count = scene.sheets.count
+        for name in ["Low", "High", "Whole"] { _ = scene.adoptObjects(of: try #require(models[name])) }
+        #expect(scene.sheets.count == count + 1 && scene.sheets.last!.composite.pixels.allSatisfy { $0.a == 255 })
+        // The same pixels with another grid are no reason for a second one.
+        var other = try #require(models["Whole"])
+        other.sheets[0].tileSize = 32
+        let placed = scene.adoptObjects(of: other)
+        #expect(scene.sheets.count == count + 1 && scene.sheets.last!.tileSize == 64 && placed[0].layers[0].mesh.faces.allSatisfy { $0.sheet == scene.sheets.last!.id })
+    }
+
     /// A wall that shows its texture in strips says nothing about tiles, so one of them is as large as the wall.
     @Test func tilesAreAsLargeAsAUnitWithoutAnyHint() async throws {
         var file = GLTFSample()

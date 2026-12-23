@@ -425,9 +425,25 @@ nonisolated struct ImportPaint {
                     tile.face.forEachPixel(in: original.bounds, settle)
                 }
             }
+            if hasHoles, !canvas.isPlain { settleRest(of: &pixels, for: Set(tiles.map(\.material)), isSolid: isSolid) }
             if pixels != original.pixels { canvases[index].sheet.layers[0].image = PixelImage(width: width, height: original.height, pixels: pixels) }
             if shines { canvases[index].glow = PixelImage(width: width, height: original.height, pixels: glow) }
             canvases[index].sheet.glow = canvases[index].glow.map { PixelLayer(name: "", image: $0) }
+        }
+    }
+
+    /// What nobody can see follows the same rule. Otherwise every part of a kit would bring its own copy of the same picture, each of them
+    /// repaired at other places.
+    private func settleRest(of pixels: inout [RGBA], for users: Set<Int32>, isSolid: Bool) {
+        let kinds = users.filter { $0 >= 0 }.map { materials[Int($0)].alpha }
+        guard let kind = kinds.first, kinds.allSatisfy({ $0 == kind }) else { return }
+        for index in pixels.indices where pixels[index].a > 0 && pixels[index].a < 255 {
+            switch kind {
+            case .opaque: pixels[index].a = 255
+            case .unknown where isSolid: pixels[index].a = 255
+            case .cutout(let limit): pixels[index].a = Float(pixels[index].a) >= limit * 255 ? 255 : 0
+            case .clear, .unknown: return
+            }
         }
     }
 
