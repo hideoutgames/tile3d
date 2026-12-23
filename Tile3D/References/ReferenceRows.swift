@@ -6,18 +6,24 @@ struct ReferenceRows: View {
     private static let height: CGFloat = 44
     private static let edge: CGFloat = 6
     let references: ReferenceController
+    @Environment(\.panelHeight) private var panelHeight
 
-    /// The objects above need most of the room. Half a row more shows that there are others.
-    private static func room(for count: Int) -> CGFloat { (count > 3 ? 3.5 : CGFloat(count)) * height + edge }
-    static func height(for count: Int) -> CGFloat { count == 0 ? 0 : room(for: count) + 1 }
+    /// With many pictures, half a row more shows that there are others.
+    static func height(for count: Int) -> CGFloat { count == 0 ? 0 : (count > 3 ? 3.5 : CGFloat(count)) * height + edge + 1 }
+
+    /// In a low panel, pictures take what the objects leave, but at least half of it.
+    private var shownHeight: CGFloat {
+        let project = references.editor.project, room = panelHeight - 46, objects = CGFloat(project.objects.count + project.layers.count) * Self.height + 8
+        return min(Self.height(for: references.listed.count), max(room - objects, room / 2))
+    }
 
     var body: some View {
         if !references.listed.isEmpty {
             VStack(spacing: 0) {
                 Divider().padding(.horizontal, 18)
-                RowScroller(rows: VStack(spacing: 0) { ForEach(references.listed) { row($0) } }.padding(.bottom, Self.edge))
-                    .frame(maxHeight: Self.room(for: references.listed.count))
+                RowScroller(height: CGFloat(references.listed.count) * Self.height + Self.edge, rows: VStack(spacing: 0) { ForEach(references.listed) { row($0) } }.padding(.bottom, Self.edge))
             }
+            .frame(height: shownHeight)
         }
     }
 
@@ -71,20 +77,32 @@ struct ReferenceRows: View {
     }
 }
 
+extension EnvironmentValues {
+    /// How high the floating panel around a view is, together with its header.
+    @Entry var panelHeight = CGFloat.infinity
+}
+
 /// Next to a `ScrollView`, the list of objects would leave room for the bar of the window, although the panel floats far below it.
 /// This one keeps to itself.
 private struct RowScroller<Rows: View>: UIViewRepresentable {
+    /// Of all rows together.
+    let height: CGFloat
     let rows: Rows
 
     private var configuration: some UIContentConfiguration { UIHostingConfiguration { rows }.margins(.all, 0).minSize(width: 0, height: 0) }
 
     func makeUIView(context: Context) -> FadingScrollView { FadingScrollView(configuration.makeContentView()) }
-    func updateUIView(_ view: FadingScrollView, context: Context) { view.content.configuration = configuration }
+
+    func updateUIView(_ view: FadingScrollView, context: Context) {
+        view.content.configuration = configuration
+        view.height = height
+    }
 }
 
 /// Fades out at the end like the rows above, for as long as there is more to scroll to.
 private final class FadingScrollView: UIScrollView {
     let content: any UIView & UIContentView
+    var height: CGFloat = 0 { didSet { if height != oldValue { setNeedsLayout() } } }
     private let fade = CAGradientLayer()
 
     init(_ content: any UIView & UIContentView) {
@@ -93,13 +111,7 @@ private final class FadingScrollView: UIScrollView {
         contentInsetAdjustmentBehavior = .never
         showsVerticalScrollIndicator = false
         layer.mask = fade
-        content.translatesAutoresizingMaskIntoConstraints = false
         addSubview(content)
-        NSLayoutConstraint.activate([
-            content.topAnchor.constraint(equalTo: contentLayoutGuide.topAnchor), content.bottomAnchor.constraint(equalTo: contentLayoutGuide.bottomAnchor),
-            content.leadingAnchor.constraint(equalTo: contentLayoutGuide.leadingAnchor), content.trailingAnchor.constraint(equalTo: contentLayoutGuide.trailingAnchor),
-            content.widthAnchor.constraint(equalTo: frameLayoutGuide.widthAnchor)
-        ])
     }
 
     @available(*, unavailable)
@@ -108,7 +120,13 @@ private final class FadingScrollView: UIScrollView {
     /// Also called for every step of scrolling.
     override func layoutSubviews() {
         super.layoutSubviews()
-        let isAtEnd = bounds.maxY >= contentSize.height - 2
+        let size = CGSize(width: bounds.width, height: height)
+        if contentSize != size {
+            (contentSize, content.frame) = (size, CGRect(origin: .zero, size: size))
+            // Fewer rows than before may not reach as far.
+            contentOffset.y = min(contentOffset.y, max(height - bounds.height, 0))
+        }
+        let isAtEnd = bounds.maxY >= height - 2
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         fade.frame = bounds

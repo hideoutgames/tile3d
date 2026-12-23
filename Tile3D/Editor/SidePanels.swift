@@ -36,6 +36,7 @@ struct SidePanels: View {
                 panel(kind)
                     .background { TypingDetector { isTyping in if isTyping { typing = kind } else if typing == kind { typing = nil } } }
                     .gesture(TouchWatch(change: anchor.noteTouch))
+                    .environment(\.panelHeight, place.height)
                     .frame(width: place.width, height: place.height)
                     .offset(x: place.minX, y: place.minY)
                     // The panel that somebody types into may have to cover the others.

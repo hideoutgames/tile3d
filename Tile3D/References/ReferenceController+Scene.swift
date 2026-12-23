@@ -45,7 +45,7 @@ extension ReferenceController {
         let project = editor.project, model = project.sceneBounds
         var stand = PictureStand(facing: editor.settledCamera)
         stand.size = size(of: reference, behind: model, seenBy: stand)
-        stand.settle(behind: model)
+        settle(&stand, of: reference)
         // Only the model shows pictures in the scene, not the flat sheet.
         if editor.mode == .pixel { editor.pixels.paint(onModel: true) }
         withAnimation(.snappy(duration: 0.3)) {
@@ -57,12 +57,17 @@ extension ReferenceController {
 
     /// Lets a picture in the scene show another side of the model, and turns the camera along with it.
     func turn(_ id: Reference.ID, to direction: PictureStand.Direction) {
-        guard let old = self[id]?.stand, old.direction != direction else { return }
+        guard let reference = self[id], let old = reference.stand, old.direction != direction else { return }
         var stand = PictureStand(direction, facing: editor.settledCamera)
         stand.size = old.size
-        stand.settle(behind: editor.project.sceneBounds)
+        settle(&stand, of: reference)
         update(id) { $0.stand = stand }
         look(at: stand)
+    }
+
+    private func settle(_ stand: inout PictureStand, of reference: Reference) {
+        stand.settle(behind: editor.project.sceneBounds, gap: editor.modeling.tileLength)
+        if exactWidth(of: reference) != nil { stand.align(to: 1 / Float(editor.project.pixelsPerUnit)) }
     }
 
     /// Turns a picture in the scene back into a card, where it was before.

@@ -422,6 +422,30 @@ struct ReferenceTests {
         #expect(dot(editor.settledCamera.back, stand.normal) > 0.999)
     }
 
+    /// Behind a large model, nobody would see a small picture. Its pixels still lie on those of the tiles.
+    @Test func smallPicturesStandNextToALargeModel() async throws {
+        let model = (min: SIMD3<Float>(-2, 0, -1), max: SIMD3<Float>(2, 3, 1))
+        var stand = PictureStand(size: SIMD2(1.5, 2))
+        stand.settle(behind: model)
+        #expect(stand.foot == SIMD3(-3.75, 0, -1))
+        // It only has to look over the model at one end.
+        stand.size = SIMD2(1.5, 3.5)
+        stand.settle(behind: model)
+        #expect(stand.foot == SIMD3(0, 0, -1))
+        var flat = PictureStand(.floor, facing: OrbitCamera(yaw: 0, pitch: 1))
+        flat.size = SIMD2(1, 1)
+        flat.settle(behind: model, gap: 0.5)
+        #expect(simd_distance(flat.middle, SIMD3(-3, 0, 0)) < 1e-5)
+
+        let editor = editor(), references = editor.references!
+        editor.camera = OrbitCamera(yaw: 0.2, pitch: 0.3)
+        let sprite = try await add(Self.quarters(13, 9), to: editor), pixels = Float(editor.project.pixelsPerUnit)
+        references.placeInScene(sprite.id)
+        let placed = try #require(references[sprite.id]?.stand), bounds = try #require(editor.project.sceneBounds), left = placed.bounds.min.x * pixels
+        #expect(placed.size == SIMD2(13, 9) / pixels && abs(left - left.rounded()) < 1e-3)
+        #expect(placed.bounds.max.x < bounds.min.x)
+    }
+
     @Test func picturesStandBehindTheModel() {
         let model = (min: SIMD3<Float>(1, 0, -2), max: SIMD3<Float>(5, 3, 2))
         var front = PictureStand(facing: OrbitCamera(yaw: 0, pitch: 0))
@@ -429,6 +453,7 @@ struct ReferenceTests {
         front.settle(behind: model)
         #expect(front.foot == SIMD3(3, 0, -2) && front.corners[0] == SIMD3(0, 0, -2) && front.corners[2] == SIMD3(6, 4, -2))
         var side = PictureStand(facing: OrbitCamera(yaw: .pi / 2, pitch: 0))
+        side.size = SIMD2(6, 4)
         side.settle(behind: model)
         #expect(side.foot == SIMD3(1, 0, 0))
         var top = PictureStand(facing: OrbitCamera(yaw: 0, pitch: 1.5))

@@ -55,6 +55,17 @@ struct ReferencePictures {
     @Test func first() async throws {
         try await ViewPicture.save("references-first", size: CGSize(width: 340, height: 160), FirstReference(references: try await editor(nil, []).references) { _ in })
     }
+    /// A picture that has to come from far away keeps a place for itself.
+    @Test func waiting() async throws {
+        let editor = try await cards(.model)
+        try await save("references-waiting", editor, size: landscape, wait: .seconds(3)) {
+            try await Task.sleep(for: .seconds(1))
+            editor.references.add([{
+                try? await Task.sleep(for: .seconds(20))
+                return nil
+            }])
+        }
+    }
     @Test func dark() async throws { try await save("references-dark", cards(.animate, selects: true), size: portrait, style: .dark) }
 
     /// More pictures in the scene than its panel has room for.

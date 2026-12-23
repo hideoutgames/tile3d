@@ -72,11 +72,18 @@ nonisolated extension PictureStand {
         }
     }
 
-    /// Puts it on the floor behind a model, or in the middle of an empty scene. A flat one goes below the model.
-    mutating func settle(behind model: (min: SIMD3<Float>, max: SIMD3<Float>)?) {
-        let model = model ?? (.zero, .zero), normal = normal, middle = (model.min + model.max) / 2
+    /// Puts it on the floor behind a model, or in the middle of an empty scene. A flat one goes below the model. When it is so small that
+    /// nobody could see it there, it goes next to the model instead.
+    mutating func settle(behind model: (min: SIMD3<Float>, max: SIMD3<Float>)?, gap: Float = 1) {
+        let model = model ?? (.zero, .zero), normal = normal, middle = (model.min + model.max) / 2, room = covering(model)
         foot = middle + normal * (min(dot(model.min, normal), dot(model.max, normal)) - dot(middle, normal))
         if isFlat { foot -= up * size.y / 2 } else { foot.y = 0 }
+        if size.x < room.x, size.y < (isFlat ? room.y : model.max.y) { foot -= right * (room.x / 2 + gap + size.x / 2) }
+    }
+
+    /// Moves it by less than a pixel, so that its own pixels lie on those of the tiles.
+    mutating func align(to pixel: Float) {
+        for (way, edge) in [(right, dot(foot, right) - size.x / 2), (up, dot(foot, up))] { foot += way * ((edge / pixel).rounded() * pixel - edge) }
     }
 
     /// The width and height that cover a model from here.
