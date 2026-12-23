@@ -470,60 +470,89 @@ nonisolated struct Mesh: Sendable {
 // MARK: Storage
 
 nonisolated extension Mesh: Codable {
-    private enum CodingKeys: String, CodingKey { case positions, bones, weights, corners, faceBones, uvs, tints, sheets, sheetIndices }
-
     init(from decoder: Decoder) throws {
-        let container = try decoder.container(keyedBy: CodingKeys.self)
-        let positions = [Float](bytes: try container.decode(Data.self, forKey: .positions))
-        let bones = [SIMD4<Int32>](bytes: try container.decodeIfPresent(Data.self, forKey: .bones) ?? Data())
-        let weights = [SIMD4<Float>](bytes: try container.decodeIfPresent(Data.self, forKey: .weights) ?? Data())
-        let corners = [SIMD4<Int32>](bytes: try container.decode(Data.self, forKey: .corners))
-        let uvs = [SIMD8<Float>](bytes: try container.decode(Data.self, forKey: .uvs))
-        let tints = [SIMD16<UInt8>](bytes: try container.decodeIfPresent(Data.self, forKey: .tints) ?? Data())
-        let faceBones = [Int32](bytes: try container.decodeIfPresent(Data.self, forKey: .faceBones) ?? Data())
-        let sheets = try container.decode([UUID].self, forKey: .sheets)
-        let sheetIndices = [Int32](bytes: try container.decode(Data.self, forKey: .sheetIndices))
-        let count = positions.count / 3
-        vertices = (0..<count).map { index in
-            var vertex = Vertex(position: SIMD3(positions[index * 3], positions[index * 3 + 1], positions[index * 3 + 2]))
-            if bones.count == count, weights.count == count {
-                vertex.bones = bones[index]
-                vertex.weights = weights[index]
-            }
-            return vertex
-        }
-        guard uvs.count == corners.count, sheetIndices.count == corners.count else {
-            throw DecodingError.dataCorruptedError(forKey: .corners, in: container, debugDescription: "Face data does not match")
-        }
-        faces = corners.indices.compactMap { index in
-            var face = Face(corners: corners[index], uv: uvs[index], sheet: sheets[Int(sheetIndices[index])])
-            if tints.count == corners.count { face.tints = tints[index] }
-            if faceBones.count == corners.count { face.bone = faceBones[index] }
-            return face.indices.allSatisfy { $0 >= 0 && $0 < count } ? face : nil
-        }
+        vertices = try StoredVertices(from: decoder).vertices
+        let count = vertices.count
+        faces = try StoredFaces(from: decoder).faces.filter { $0.indices.allSatisfy { $0 >= 0 && $0 < count } }
     }
 
     func encode(to encoder: Encoder) throws {
-        var container = encoder.container(keyedBy: CodingKeys.self)
-        try container.encode(vertices.flatMap { [$0.position.x, $0.position.y, $0.position.z] }.bytes, forKey: .positions)
-        if vertices.contains(where: \.isWeighted) {
-            try container.encode(vertices.map(\.bones).bytes, forKey: .bones)
-            try container.encode(vertices.map(\.weights).bytes, forKey: .weights)
+        // Both write into the same place.
+        try StoredVertices(vertices).encode(to: encoder)
+        try StoredFaces(faces).encode(to: encoder)
+    }
+
+    /// Whether every corner belongs to a point that is there.
+    var isSound: Bool {
+        let count = Int32(vertices.count)
+        return faces.withUnsafeBufferPointer { faces in
+            faces.allSatisfy { face in
+                let corners = face.corners
+                return corners.x >= 0 && corners.y >= 0 && corners.z >= 0 && corners.x < count && corners.y < count && corners.z < count && corners.w < count
+            }
         }
-        try container.encode(faces.map(\.corners).bytes, forKey: .corners)
-        try container.encode(faces.map(\.uv).bytes, forKey: .uvs)
-        if faces.contains(where: \.isTinted) { try container.encode(faces.map(\.tints).bytes, forKey: .tints) }
-        if faces.contains(where: { $0.bone >= 0 }) { try container.encode(faces.map(\.bone).bytes, forKey: .faceBones) }
-        var sheets: [UUID] = []
-        var lookup: [UUID: Int32] = [:]
-        let indices = faces.map { face -> Int32 in
+    }
+}
+
+/// Points as plain numbers, the way they are saved.
+nonisolated struct StoredVertices: Codable, Sendable {
+    private var positions: Data
+    private var bones: Data?
+    private var weights: Data?
+
+    init(_ vertices: [Vertex]) {
+        positions = vertices.flatMap { [$0.position.x, $0.position.y, $0.position.z] }.bytes
+        guard vertices.contains(where: \.isWeighted) else { return }
+        (bones, weights) = (vertices.map(\.bones).bytes, vertices.map(\.weights).bytes)
+    }
+
+    var vertices: [Vertex] {
+        let places = [Float](bytes: positions), count = places.count / 3
+        let bones = [SIMD4<Int32>](bytes: bones ?? Data()), weights = [SIMD4<Float>](bytes: weights ?? Data())
+        return (0..<count).map { index in
+            var vertex = Vertex(position: SIMD3(places[index * 3], places[index * 3 + 1], places[index * 3 + 2]))
+            if bones.count == count, weights.count == count { (vertex.bones, vertex.weights) = (bones[index], weights[index]) }
+            return vertex
+        }
+    }
+}
+
+/// Faces as plain numbers, the way they are saved.
+nonisolated struct StoredFaces: Codable, Sendable {
+    private var corners: Data
+    private var uvs: Data
+    private var tints: Data?
+    private var faceBones: Data?
+    /// Every sheet once, and which of them each face shows.
+    private var sheets: [UUID]
+    private var sheetIndices: Data
+
+    init(_ faces: [Face]) {
+        (corners, uvs) = (faces.map(\.corners).bytes, faces.map(\.uv).bytes)
+        if faces.contains(where: \.isTinted) { tints = faces.map(\.tints).bytes }
+        if faces.contains(where: { $0.bone >= 0 }) { faceBones = faces.map(\.bone).bytes }
+        var sheets: [UUID] = [], lookup: [UUID: Int32] = [:]
+        sheetIndices = faces.map { face -> Int32 in
             if let known = lookup[face.sheet] { return known }
             let index = Int32(sheets.count)
             sheets.append(face.sheet)
             lookup[face.sheet] = index
             return index
+        }.bytes
+        self.sheets = sheets
+    }
+
+    var faces: [Face] {
+        get throws {
+            let corners = [SIMD4<Int32>](bytes: corners), uvs = [SIMD8<Float>](bytes: uvs), indices = [Int32](bytes: sheetIndices)
+            let tints = [SIMD16<UInt8>](bytes: tints ?? Data()), bones = [Int32](bytes: faceBones ?? Data())
+            guard uvs.count == corners.count, indices.count == corners.count, indices.allSatisfy({ sheets.indices.contains(Int($0)) }) else { throw CocoaError(.fileReadCorruptFile) }
+            return corners.indices.map { index in
+                var face = Face(corners: corners[index], uv: uvs[index], sheet: sheets[Int(indices[index])])
+                if tints.count == corners.count { face.tints = tints[index] }
+                if bones.count == corners.count { face.bone = bones[index] }
+                return face
+            }
         }
-        try container.encode(sheets, forKey: .sheets)
-        try container.encode(indices.bytes, forKey: .sheetIndices)
     }
 }

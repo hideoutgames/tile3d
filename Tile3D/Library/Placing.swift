@@ -25,7 +25,7 @@ extension Editor {
             try Shelf.objects.save(piece, name: name.replacing(/\s\d+$/, with: ""))
             notice = Notice(text: "Saved", symbol: "checkmark")
         } catch {
-            notice = Notice(text: "Could Not Save", symbol: "exclamationmark.triangle")
+            problem = Problem(title: "The object can’t be saved.", error)
         }
     }
 }

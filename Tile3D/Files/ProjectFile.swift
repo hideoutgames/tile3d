@@ -8,18 +8,25 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
     @MainActor let document: ProjectDocument
     /// Called when another device or app has changed the file, after the change has arrived.
     @MainActor var changedOutside: (() -> Void)?
-    @MainActor var saveFailed: (() -> Void)?
+    /// Called with what went wrong, or with nil as soon as everything is safe on disk again.
+    @MainActor var saveEnded: ((SaveProblem?) -> Void)?
+    /// Called when another device has changed the project at the same time. Its version has become a project of its own.
+    @MainActor var foundConflict: ((SavedConflict) -> Void)?
 
-    /// How the tools are right now, which only the editor knows.
+    /// How the tools are right now, and the history that belongs to the project right now. Only the editor knows both.
     @MainActor var currentTools: (() -> ToolMemory?)?
+    @MainActor var currentHistory: (() -> ProjectHistory)?
 
-    private let loaded = Mutex<(project: Project, tools: Data?, references: [Reference])?>(nil)
+    private let loaded = Mutex<SavedProject?>(nil)
+    /// What is on disk, and what will be after the project has been saved.
+    private let inventory = Mutex((now: ProjectPackage.Inventory(), next: ProjectPackage.Inventory()))
     /// The pictures to build from as they are on disk.
     @MainActor private var savedReferences: [Reference] = []
     /// The file on disk has no picture for the main menu yet.
     @MainActor private var needsPicture = false
     @MainActor private var isLeaving = false
     private let access: ScopedAccess
+    private let lastError = Mutex<(any Error)?>(nil)
 
     @MainActor init(_ url: URL) {
         document = ProjectDocument(project: Project(layers: [], sheets: [], palette: []))
@@ -41,27 +48,66 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
         document.references != savedReferences || currentTools?().map { $0 != document.tools } ?? false
     }
 
-    /// Saves what is left to save, with a new picture.
-    @MainActor func closeProject() async {
-        isLeaving = true
-        if needsPicture || hasNewSurroundings { updateChangeCount(.done) }
-        _ = await withCheckedContinuation { answer in close { answer.resume(returning: $0) } }
+    /// Saves what is left to save, with a new picture, and lets go of the file. When it cannot be saved, the project stays open, so
+    /// that nothing is lost.
+    @MainActor func closeProject() async -> Bool {
+        guard await saveNow() else { return false }
+        return await letGo()
     }
 
-    /// Saves everything while the app is on its way to the background. During work the system saves by itself.
-    @MainActor func saveNow() async {
-        guard hasUnsavedChanges || needsPicture || hasNewSurroundings else { return }
+    @MainActor private func letGo() async -> Bool {
+        if let stateObserver { NotificationCenter.default.removeObserver(stateObserver) }
+        stateObserver = nil
+        return await withCheckedContinuation { answer in close { answer.resume(returning: $0) } }
+    }
+
+    /// Gives up everything that could not be saved.
+    @MainActor func closeWithoutSaving() async {
+        // A document that has nothing to save closes without trying to.
+        updateChangeCount(.cleared)
+        _ = await letGo()
+    }
+
+    /// Saves everything while people leave the project or the app. During work the system saves by itself. Returns whether everything is safe.
+    @MainActor @discardableResult
+    func saveNow() async -> Bool {
+        guard hasUnsavedChanges || needsPicture || hasNewSurroundings else { return true }
         isLeaving = true
+        defer { isLeaving = false }
         if needsPicture || hasNewSurroundings { updateChangeCount(.done) }
-        _ = await withCheckedContinuation { answer in autosave { answer.resume(returning: $0) } }
-        isLeaving = false
+        return await withCheckedContinuation { answer in autosave { answer.resume(returning: $0) } }
+    }
+
+    /// Saves to another place and goes on there.
+    @MainActor func moveOn(to url: URL) async -> Bool {
+        isLeaving = true
+        defer { isLeaving = false }
+        return await withCheckedContinuation { answer in save(to: url, for: .forCreating) { answer.resume(returning: $0) } }
+    }
+
+    // MARK: Other devices
+
+    @MainActor private var stateObserver: (any NSObjectProtocol)?
+
+    /// Files in iCloud can be changed on two devices before one hears of the other. The system keeps both versions then, and leaves the
+    /// rest to the app.
+    @MainActor func lookForConflicts(_ store: ProjectStore) {
+        stateObserver = stateObserver ?? NotificationCenter.default.addObserver(forName: UIDocument.stateChangedNotification, object: self, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.lookForConflicts(store) }
+        }
+        guard documentState.contains(.inConflict) else { return }
+        let url = fileURL
+        Task {
+            for conflict in await store.keepOtherVersions(of: url) { foundConflict?(conflict) }
+        }
     }
 
     // MARK: Reading
 
     override func read(from url: URL) throws {
-        let wrapper = try FileWrapper(url: url), project = try ProjectPackage.read(wrapper)
-        loaded.withLock { $0 = (project, ProjectPackage.tools(in: wrapper), ProjectPackage.references(in: wrapper)) }
+        let (saved, inventory) = try ProjectPackage.open(url)
+        loaded.withLock { $0 = saved }
+        self.inventory.withLock { $0 = (inventory, inventory) }
     }
 
     @MainActor private func takeLoadedProject() {
@@ -70,7 +116,7 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
             return value
         }
         guard let found else { return }
-        document.project = found.project
+        (document.project, document.history) = (found.project, found.history)
         (document.references, savedReferences) = (found.references, found.references)
         // Tools that this version does not know are no reason to refuse a project.
         document.tools = found.tools.flatMap { try? JSONDecoder().decode(ToolMemory.self, from: $0) }
@@ -82,7 +128,6 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
             MainActor.assumeIsolated {
                 guard worked else { return }
                 self.takeLoadedProject()
-                self.undoManager.removeAllActions()
                 self.changedOutside?()
             }
             completionHandler?(worked)
@@ -102,18 +147,40 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
             savedReferences = document.references
             return SavedProject(
                 project: project, preview: isLeaving && !project.isSceneEmpty ? Renderer.thumbnail(of: project) : nil, tools: try? JSONEncoder().encode(document.tools),
-                references: savedReferences)
+                references: savedReferences, history: currentHistory?() ?? document.history)
         }
     }
 
     override func writeContents(_ contents: Any, to url: URL, for operation: UIDocument.SaveOperation, originalContentsURL: URL?) throws {
         guard let saved = contents as? SavedProject else { throw CocoaError(.fileWriteUnknown) }
-        try ProjectPackage.write(saved.project, preview: saved.preview, tools: saved.tools, references: saved.references)
-            .write(to: url, options: [], originalContentsURL: nil)
+        let known = inventory.withLock { $0.now }
+        let next = try ProjectPackage.write(saved, to: url, reusing: known, from: originalContentsURL)
+        inventory.withLock { $0.next = next }
+    }
+
+    override func save(to url: URL, for operation: UIDocument.SaveOperation, completionHandler: ((Bool) -> Void)? = nil) {
+        super.save(to: url, for: operation) { worked in
+            MainActor.assumeIsolated {
+                let error = self.lastError.withLock { value in
+                    defer { value = nil }
+                    return value
+                }
+                if worked {
+                    self.inventory.withLock { $0.now = $0.next }
+                    self.document.history.rest()
+                    self.saveEnded?(nil)
+                } else {
+                    // It is still not saved, whatever the system thinks.
+                    self.updateChangeCount(.done)
+                    self.saveEnded?(SaveProblem(error))
+                }
+            }
+            completionHandler?(worked)
+        }
     }
 
     override func handleError(_ error: any Error, userInteractionPermitted: Bool) {
-        Task { @MainActor in saveFailed?() }
+        lastError.withLock { $0 = error }
         finishedHandlingError(error, recovered: false)
     }
 }

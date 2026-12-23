@@ -75,6 +75,9 @@ struct EditorView: View {
             Button("Cancel", role: .cancel) {}
             Button("Save") { saveTemplate() }
         }
+        .alert(
+            Text(editor.problem?.title ?? ""), isPresented: Binding { editor.problem != nil } set: { if !$0 { editor.problem = nil } }, presenting: editor.problem
+        ) { _ in } message: { Text($0.message) }
         .pencilPalette(editor: editor)
         .focusedSceneValue(\.editor, editor)
         .onPencilDoubleTap { _ in
@@ -90,7 +93,7 @@ struct EditorView: View {
             try Shelf.templates.save(editor.project, name: templateName)
             editor.notice = Editor.Notice(text: "Saved", symbol: "checkmark")
         } catch {
-            editor.notice = Editor.Notice(text: "Could Not Save", symbol: "exclamationmark.triangle")
+            editor.problem = Editor.Problem(title: "The template can’t be saved.", error)
         }
     }
 

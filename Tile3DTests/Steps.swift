@@ -4,12 +4,8 @@ import Foundation
 extension Editor {
     /// Does something as one step of the history, the way one touch does it.
     @MainActor func inOneStep(_ body: () -> Void) {
-        if undoManager == nil {
-            undoManager = UndoManager()
-            undoManager?.groupsByEvent = false
-        }
-        undoManager?.beginUndoGrouping()
+        endMoment()
         body()
-        undoManager?.endUndoGrouping()
+        endMoment()
     }
 }
