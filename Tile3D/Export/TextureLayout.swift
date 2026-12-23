@@ -61,7 +61,7 @@ private nonisolated struct LayoutMaker {
         /// The space that it needs on every side. Narrow pieces can do with less, because from far away they are gone before anybody could see
         /// what is next to them.
         func margin(_ border: Int, isTight: Bool) -> Int {
-            hasOwnBorder ? 0 : isTight ? min(max(min(source.width, source.height) / 4, 2), border) : border
+            hasOwnBorder ? 0 : isTight && min(source.width, source.height) < 16 ? min(2, border) : border
         }
     }
 
@@ -82,6 +82,7 @@ private nonisolated struct LayoutMaker {
 
     private let sheet: Sheet
     private let tile: Int
+    private let sizes: [PixelSize]
     private var items: [Item] = []
     /// In the order in which somebody would read the sheet.
     private var groups: [Group] = []
@@ -89,7 +90,7 @@ private nonisolated struct LayoutMaker {
     private var wholeSheet: PixelSize { PixelSize(width: sheet.width, height: sheet.height) }
 
     init(_ sources: [PixelRect], isPlain: [Bool], sheet: Sheet) {
-        self.sheet = sheet
+        (self.sheet, sizes) = (sheet, Self.sizes(for: sheet))
         tile = max(sheet.tileSize, 1)
         items = zip(sources, isPlain).map { Item(source: $0, isPlain: $1) }
         var joined = JoinedAreas(sources.map { [tile] in Self.tiles(of: $0, tile) })
@@ -113,15 +114,14 @@ private nonisolated struct LayoutMaker {
         let stays = inPlace(border: 4)
         // Many models can share a sheet of colors as long as it stays the same.
         if let stays, items.allSatisfy(\.hasOwnBorder) { return stays }
-        let most = max(old * 2, min(max(old * 4, 1 << 14), 1 << 20))
         for border in [max(4, tile / 8), 4, 2, 1] {
-            guard let (least, packed) = smallest(border, upTo: most) else { continue }
+            guard let (least, packed) = smallest(border) else { continue }
             if let stays, stays.cleared.isEmpty, old <= max(least * 4, 1 << 18) { return stays }
             if least > old, let layout = stays ?? inPlace(border: 2) { return layout }
             // What is easy to read may take some room, but no more than the sheet did if there is a way. Small pictures cost next to nothing.
-            for room in [least > old ? min(least * 2, most) : min(least * 4, old), min(old * 4, 1 << 16)] {
+            for room in [least > old ? least * 2 : min(least * 4, old), 1 << 16] {
                 for order in [Order.sheet, .table, .page] {
-                    for size in Self.sizes where size.width * size.height <= room { if let layout = cells(size, order, border: border) { return layout } }
+                    for size in sizes where size.width * size.height <= room { if let layout = cells(size, order, border: border) { return layout } }
                 }
             }
             return packed
@@ -129,22 +129,29 @@ private nonisolated struct LayoutMaker {
         return stays ?? inPlace(border: 2) ?? inPlace(border: 1) ?? untouched
     }
 
-    private func smallest(_ border: Int, upTo most: Int) -> (pixels: Int, layout: TextureLayout)? {
-        for size in Self.sizes {
-            guard size.width * size.height <= most else { return nil }
+    private func smallest(_ border: Int) -> (pixels: Int, layout: TextureLayout)? {
+        for size in sizes {
             if let packed = pack(groups.flatMap(\.items), into: size, border: border, isTight: true) { return (size.width * size.height, layout(size, packed)) }
         }
         return nil
     }
 
     /// Powers of two, because some engines resize everything else, and that blurs every pixel. Small ones come first, and then those that
-    /// are closest to a square. No engine has to take a side that is longer than 8192.
-    private static let sizes: [PixelSize] = {
+    /// are closest to a square.
+    private static let allSizes: [PixelSize] = {
         let sides = (3...13).map { 1 << $0 }
         let all = sides.flatMap { width in sides.filter { max($0, width) <= min($0, width) * 4 }.map { PixelSize(width: width, height: $0) } }
         func shape(_ size: PixelSize) -> Int { max(size.width, size.height) / min(size.width, size.height) }
         return all.sorted { ($0.width * $0.height, shape($0), -$0.width) < ($1.width * $1.height, shape($1), -$1.width) }
     }()
+
+    /// Those that are not too large for a sheet. No side gets more than twice as long as the longer one of the sheet, and large pictures only
+    /// get twice as large as a whole.
+    private static func sizes(for sheet: Sheet) -> [PixelSize] {
+        func rounded(_ side: Int) -> Int { allSizes.lazy.map(\.width).filter { $0 >= side }.min() ?? 8192 }
+        let (width, height) = (rounded(sheet.width), rounded(sheet.height)), longest = min(max(width, height) * 2, 8192), most = max(width * height * 2, min(width * height * 4, 1 << 20))
+        return allSizes.filter { max($0.width, $0.height) <= longest && $0.width * $0.height <= most }
+    }
 
     private func layout(_ size: PixelSize, _ places: [(item: Int, area: TextureLayout.Area)], more: [TextureLayout.Area] = []) -> TextureLayout {
         TextureLayout(size: size, areas: places.sorted { $0.item < $1.item }.map(\.area) + more, border: visibleBorder)
@@ -200,7 +207,9 @@ private nonisolated struct LayoutMaker {
         }
         // Smaller copies of the picture put four or eight pixels together, which should all belong to the same cell.
         pitch = pitch / 8 * 8 >= tile + 2 * border ? pitch / 8 * 8 : (pitch + 3) / 4 * 4
-        let margin = (pitch - tile) / 2, count = PixelSize(width: size.width / pitch, height: size.height / pitch)
+        // The same pixels come together there as on the sheet when tiles begin at a multiple of four.
+        let margin = max((pitch - tile) / 8 * 4, border), count = PixelSize(width: size.width / pitch, height: size.height / pitch)
+        guard groups.reduce(0, { $0 + $1.tiles.width * $1.tiles.height }) <= count.width * count.height else { return nil }
         if order != .page, left.last! > count.width || top.last! > count.height { return nil }
 
         var skyline = Skyline(count), result: [(item: Int, area: TextureLayout.Area)] = []

@@ -117,6 +117,8 @@ nonisolated struct ImportScene: Sendable {
         var image: PixelImage?
         /// Set for a picture that is a finished sheet of tiles already.
         var tileSize: Int?
+        /// Whether it is a sheet of this app that was brought back.
+        var isRestored = false
     }
 
     nonisolated struct Motion: Sendable {

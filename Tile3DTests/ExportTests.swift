@@ -209,10 +209,11 @@ private enum Sample {
 // MARK: Both formats
 
 struct ExportTests {
+    /// Clean edges give the texture another layout, see `EdgeTests`. Without them, files are exactly what the project says.
     @Test(arguments: Format.allCases)
     fileprivate func stillModelKeepsShapeNormalsAndTexture(format: Format) throws {
         let project = Sample.still()
-        let file = try format.read(project)
+        let file = try format.read(project, options: ExportOptions(hasCleanEdges: false))
         let meshes = try file.corners(clip: nil, seconds: 0)
         #expect(Array(meshes.keys) == ["Tower"])
         #expect(file.clips.isEmpty)
@@ -226,6 +227,17 @@ struct ExportTests {
                 #expect(corners.contains {
                     distance($0.position / file.unitsPerMetre, position) < 1e-5 && distance($0.normal, normal) < 1e-5 && distance($0.uv, uv) < 1e-5
                 })
+            }
+        }
+    }
+
+    @Test func bothFormatsHaveTheSameTexture() throws {
+        for project in [Sample.still(), Sample.rigged(), Self.scene()] {
+            let glb = try Format.glb.read(project).corners(clip: nil, seconds: 0), fbx = try Format.fbx.read(project).corners(clip: nil, seconds: 0)
+            #expect(Set(glb.keys) == Set(fbx.keys))
+            for (name, corners) in glb {
+                let others = try #require(fbx[name])
+                #expect(corners.allSatisfy { corner in others.contains { distance($0.position / 100, corner.position) < 1e-4 && distance($0.normal, corner.normal) < 1e-4 && distance($0.uv, corner.uv) < 1e-5 } }, "\(name)")
             }
         }
     }
@@ -550,7 +562,7 @@ struct GLBTests {
 
     @Test func texturesAreUnchangedAndSharp() throws {
         let project = Sample.still()
-        let file = try GLBReader(GLBExporter.data(for: project, name: "Test", options: ExportOptions()))
+        let file = try GLBReader(GLBExporter.data(for: project, name: "Test", options: ExportOptions(hasCleanEdges: false)))
         for (image, sheet) in zip(file.list("images"), project.sheets) {
             #expect(image["name"] as? String == sheet.name)
             let data = file.view(image.int("bufferView")!)
@@ -564,7 +576,7 @@ struct GLBTests {
     /// Engines multiply this picture with 1 and add it to everything else.
     @Test func whatShinesIsEmissive() throws {
         let project = Sample.shining(), sheet = project.sheets[0]
-        let file = try GLBReader(GLBExporter.data(for: project, name: "Test", options: ExportOptions()))
+        let file = try GLBReader(GLBExporter.data(for: project, name: "Test", options: ExportOptions(hasCleanEdges: false)))
         try file.validate()
         let materials = file.list("materials"), shining = try #require(materials.first { $0["name"] as? String == "Blocks" })
         #expect(shining.numbers("emissiveFactor") == [1, 1, 1])
@@ -948,7 +960,7 @@ struct FBXTests {
 
     @Test func texturesAreEmbedded() throws {
         let project = Sample.still()
-        let file = try FBXReader(FBXExporter.data(for: project, name: "Test", options: ExportOptions()))
+        let file = try FBXReader(FBXExporter.data(for: project, name: "Test", options: ExportOptions(hasCleanEdges: false)))
         let videos = file.objects.filter { $0.name == "Video" }, textures = file.objects.filter { $0.name == "Texture" }
         #expect(videos.count == 2 && textures.count == 2)
         for (index, sheet) in project.sheets.enumerated() {
@@ -962,7 +974,7 @@ struct FBXTests {
     /// Unity and Unreal Engine look for a texture that is connected to this property. Unity also wants a factor above zero.
     @Test func lightIsATextureOfItsOwn() throws {
         let project = Sample.shining()
-        let file = try FBXReader(FBXExporter.data(for: project, name: "Test", options: ExportOptions()))
+        let file = try FBXReader(FBXExporter.data(for: project, name: "Test", options: ExportOptions(hasCleanEdges: false)))
         let connection = try #require(file.connections.first { $0.property == "EmissiveColor" })
         #expect(file.connections.count { $0.property == "EmissiveColor" } == 1)
         let material = try #require(file.objects.first { $0.values[0].integer == connection.parent }), texture = try #require(file.objects.first { $0.values[0].integer == connection.child })

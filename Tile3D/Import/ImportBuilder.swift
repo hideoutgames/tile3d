@@ -277,7 +277,10 @@ nonisolated struct ImportBuilder {
         var offset = SIMD3<Float>(0, -low.y, 0)
         // What was made here stands where it belongs already, and a whole scene may well reach below the floor.
         if scene.nodes.contains(where: \.isObject), Self.isNear(low), Self.isNear(high) { return .zero }
-        if scene.isFromHere, low.x <= 0, low.z <= 0, high.x >= 0, high.z >= 0 { return offset }
+        if scene.isFromHere, low.x <= 0, low.z <= 0, high.x >= 0, high.z >= 0 {
+            // Tiles that lie on others stand out a tiny bit in these files, also below. Nothing else has to leave its place for that.
+            return abs(low.y) < 5e-3 ? .zero : offset
+        }
         let isBlock = [size.x, size.z].allSatisfy { $0 > 0.5 && abs($0 - $0.rounded()) < 0.01 } && parts.allSatisfy { $0.skin == nil }
         for axis in [0, 2] {
             if isBlock {

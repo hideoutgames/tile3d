@@ -11,7 +11,7 @@ nonisolated extension ImportScene {
             let lightNotes = lights.map { light in (light, materials.contains { $0.picture == light } ? nil : self.note(of: light)) }
             guard lightNotes.allSatisfy({ $1?.note == note }), let corners = corners(at: users, note) else { continue }
             updateParts { $0.corners = corners[$1] }
-            (pictures[index].image, pictures[index].tileSize) = (note.sheet(from: image, isLight: false), note.tileSize)
+            (pictures[index].image, pictures[index].tileSize, pictures[index].isRestored) = (note.sheet(from: image, isLight: false), note.tileSize, true)
             for (light, found) in lightNotes { pictures[light].image = found.map { note.sheet(from: $0.image, isLight: true) } }
         }
     }

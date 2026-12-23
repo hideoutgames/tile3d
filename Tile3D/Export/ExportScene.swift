@@ -14,6 +14,8 @@ nonisolated struct ExportScene: Sendable {
         var origin: SIMD3<Float>
         /// Nil for a layer that only moves others.
         var mesh: Mesh?
+        /// The same mesh before anything moved by a tiny part of a pixel to look clean. Nil when nothing has.
+        var original: Mesh?
         /// One per face, always of length 1.
         var normals: [SIMD3<Float>] = []
         /// What each face shows, as positions in `looks`.
@@ -159,8 +161,11 @@ nonisolated struct ExportScene: Sendable {
         // Without light from outside everything shows its full color anyway.
         if !options.isUnlit { addGlow(of: project.sheets) }
         nameMaterials()
-        arrangeTextures(of: project.sheets)
-        raiseUpperTiles(pixel: options.scale / Float(max(project.pixelsPerUnit, 1)))
+        if options.hasCleanEdges {
+            for index in parts.indices { parts[index].original = parts[index].mesh }
+            arrangeTextures(of: project.sheets)
+            raiseUpperTiles(pixel: options.scale / Float(max(project.pixelsPerUnit, 1)))
+        }
         addMotions()
     }
 
