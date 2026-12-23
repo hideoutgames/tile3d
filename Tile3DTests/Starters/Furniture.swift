@@ -1,3 +1,4 @@
+import Foundation
 import simd
 @testable import Tile3D
 
@@ -5,7 +6,7 @@ extension Piece {
     // MARK: Parts of a house
 
     /// An arched door in a frame that is a little deeper than the wall around it. The outside is at the front, and the hinges are on the left.
-    static func doorway(wall: Float = 3) -> (frame: Sculptor, door: Sculptor) {
+    static func doorway(wall: Float = 3, isGreen: Bool = false) -> (frame: Sculptor, door: Sculptor) {
         var frame = Sculptor(), door = Sculptor()
         let deep = wall + 2, back = -deep / 2
         for x in [Float(-9), 7] { frame.beam(SIMD3(x, 0, back), SIMD3(2, 28, deep), .dark, without: [.bottom, .top]) }
@@ -17,18 +18,18 @@ extension Piece {
             frame.beam(SIMD3(-7, y, back + 1), SIMD3(wide, 1, wall), .dark, without: [.top, .left])
             frame.beam(SIMD3(7 - wide, y, back + 1), SIMD3(wide, 1, wall), .dark, without: [.top, .right])
         }
-        door.cutout(PixelRect(x: 1, y: 320, width: 14, height: 28), origin: SIMD3(-7, 0, 1), right: .right)
+        door.cutout(isGreen ? PixelRect(x: 49, y: 482, width: 14, height: 28) : PixelRect(x: 1, y: 320, width: 14, height: 28), origin: SIMD3(-7, 0, 1), right: .right)
         return (frame, door)
     }
 
     /// A door that can stand in front of any wall.
-    static func door() -> Sculptor {
-        var part = Sculptor()
-        let parts = doorway()
-        part.add(parts.frame, at: SIMD3(0, 3, -0.5))
-        part.add(parts.door, at: SIMD3(0, 3, -0.5))
-        part.box(SIMD3(-9, 0, -3), SIMD3(18, 2, 8)) { $0 == .bottom ? nil : Tile.stoneCap }
-        return part
+    static func door() -> [Thing.Part] {
+        var frame = Sculptor(), door = Sculptor()
+        let parts = doorway(), place = SIMD3<Float>(0, 3, -0.5)
+        frame.add(parts.frame, at: place)
+        frame.box(SIMD3(-9, 0, -3), SIMD3(18, 2, 8)) { $0 == .bottom ? nil : Tile.stoneCap }
+        door.add(parts.door, at: place)
+        return [.init("Frame", frame), .init("Door", door, hinge: place + SIMD3(-7, 0, 0.5))]
     }
 
     /// The frame of a window that is 16 pixels wide and high. It starts at the wall, whose outside is at zero, and goes through it.
@@ -201,8 +202,8 @@ extension Piece {
         return part
     }
 
-    /// Large leaves that bend down at their tips, in a clay pot.
-    static func pot() -> Sculptor {
+    /// Large leaves in a clay pot. They bend down at their tips, or stay close together to fit into a corner.
+    static func pot(isSlim: Bool = false) -> Sculptor {
         var part = Sculptor()
         func ring(_ y: Float) { part.rim(from: SIMD2(-5, -5), to: SIMD2(5, 5), y: y, inset: 1, x: Art.potRim.x, line: Art.potRim.y) }
         part.box(SIMD3(-5, 0, -5), SIMD3(10, 1, 10), around: .potRim, without: [.bottom, .top])
@@ -212,7 +213,8 @@ extension Piece {
         ring(9)
         part.picture(SIMD3(-4, 8, 4), right: .right, up: -.forward, width: 8, height: 8, Art(Tile.dirt))
         // Three rounds of leaves. The upper ones are steeper.
-        let rounds: [(count: Int, start: Float, steep: Float, bend: Float, y: Float)] = [(5, 0.2, 52, -30, 8), (5, 0.8, 68, -2, 9), (3, 0.4, 80, 36, 11)]
+        let rounds: [(count: Int, start: Float, steep: Float, bend: Float, y: Float)] = isSlim
+            ? [(5, 0.3, 74, 34, 8), (4, 0.8, 80, 56, 11), (3, 0.4, 86, 70, 14)] : [(5, 0.2, 52, -30, 8), (5, 0.8, 68, -2, 9), (3, 0.4, 80, 36, 11)]
         for round in rounds {
             for index in 0..<round.count {
                 let angle = (Float(index) / Float(round.count) + round.start / Float(round.count)) * 2 * .pi, out = SIMD3(sin(angle), 0, cos(angle)), right = SIMD3(cos(angle), 0, -sin(angle))
@@ -225,40 +227,67 @@ extension Piece {
         return part
     }
 
-    /// Everything the library offers.
-    static func object(_ object: StarterObject) -> Sculptor {
+    // MARK: Library
+
+    /// An object of the library as a project of its own. What can move is a part of its own, and may bring a clip along.
+    static func project(_ object: StarterObject) -> Project {
+        let name = String(localized: object.title)
+        var project = Scene.project(object.rawValue, [Thing(name, parts(of: object, name))])
+        project.objects[0].origin = project.objects[0].foot ?? .zero
+        let habit: Habit? = switch object {
+        case .cat: .sleep
+        case .candle: .candle()
+        case .lantern: .sway
+        case .fireplace: .burn()
+        case .campfire: .burn(4, isCrossed: true)
+        default: nil
+        }
+        if let habit { project.teach(name, habit, in: object.rawValue) }
+        return project
+    }
+
+    private static func parts(of object: StarterObject, _ name: String) -> [Thing.Part] {
+        let shape: Sculptor
         switch object {
         case .door: return door()
-        case .window: return window()
-        case .wall: return wall()
-        case .stairs: return stairs()
-        case .fence: return fence()
-        case .lamp: return lamp()
-        case .sign: return sign()
-        case .tree: return tree(radius: 22, salt: 21)
-        case .blossomTree: return tree(blossoms: true, radius: 22, salt: 5)
-        case .pine: return pine([17, 14, 11, 8])
-        case .bush: return bush()
-        case .rock: return rock(2, 2, height: 16, salt: 30)
-        case .mushroom: return mushroom()
-        case .log: return log()
-        case .cloud: return cloud()
-        case .campfire:
-            var part = campfire().base
-            part.add(campfire().flames)
-            return part
-        case .crate: return crate()
-        case .barrel: return barrel()
-        case .chest:
-            var part = chest().body
-            part.add(chest().lid)
-            return part
-        case .pumpkin: return pumpkin()
-        case .table: return table()
-        case .stool: return stool()
-        case .bookshelf: return bookshelf()
-        case .bed: return bed()
-        case .pot: return pot()
+        case .chest: return Thing.chest(at: .zero).parts
+        case .campfire: return campfireParts()
+        case .fireplace: return fireplaceParts(isAlone: true) + fire().map { $0.moved(SIMD3(0, 2, -1)) }
+        case .candle: return candle()
+        case .lantern:
+            let parts = lantern()
+            return [.init("Arm", parts.arm), .init("Light", parts.light, hinge: .zero)]
+        case .cat: return cat()
+        case .window: shape = window()
+        case .wall: shape = wall()
+        case .stairs: shape = stairs()
+        case .fence: shape = fence()
+        case .lamp: shape = lamp()
+        case .sign: shape = sign()
+        case .tree: shape = tree(radius: 22, salt: 21)
+        case .blossomTree: shape = tree(blossoms: true, radius: 22, salt: 5)
+        case .pine: shape = pine([17, 14, 11, 8])
+        case .bush: shape = bush()
+        case .rock: shape = rock(2, 2, height: 16, salt: 30)
+        case .mushroom: shape = mushroom()
+        case .log: shape = log()
+        case .cloud: shape = cloud()
+        case .crate: shape = crate()
+        case .barrel: shape = barrel()
+        case .pumpkin: shape = pumpkin()
+        case .table: shape = table()
+        case .chair: shape = chair()
+        case .stool: shape = stool()
+        case .bookshelf: shape = bookshelf()
+        case .bed: shape = bed()
+        case .rug: shape = rug()
+        case .painting: shape = painting()
+        case .pot: shape = pot()
         }
+        return [.init(name, shape)]
     }
+}
+
+extension Thing.Part {
+    func moved(_ way: SIMD3<Float>) -> Thing.Part { Thing.Part(name, shape.moved(way), hinge: hinge.map { $0 + way }, follows: follows) }
 }

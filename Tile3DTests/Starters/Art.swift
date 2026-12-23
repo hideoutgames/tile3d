@@ -35,12 +35,12 @@ extension Art {
     static let curtain = room(3, 2), curtainEnd = room(3, 2, 7), valance = room(3, 2, 0, 11), cushion = room(6, 1, 0, 6), scarf = room(5, 6), runner = room(7, 4), runnerEnd = room(7, 4, 8)
     // Things
     /// Five covers next to each other, 5 pixels wide
-    static let spines = room(4, 2), covers = room(4, 2, 0, 8), pages = room(5, 2, 9, 8), openBook = room(3, 6)
+    static let spines = room(4, 2), covers = room(4, 2, 0, 8), pages = room(5, 2, 9, 8), openBook = room(5, 6, 5)
     static let landscape = room(6, 2), portrait = room(6, 2, 0, 9), heart = room(3, 3, 9)
     static let jug = room(7, 2), jugTop = room(7, 2, 5), jar = room(7, 2, 10), jarTop = room(7, 2, 10, 5), mug = room(7, 2, 5, 5), mugTop = room(7, 2, 5, 10)
     static let bowl = room(7, 2, 0, 5), bowlTop = room(7, 2, 0, 8)
     // Walls
-    static let plasters = [room(5, 5), room(5, 5).mirrored(), room(6, 5), room(6, 5).mirrored(), Art(Tile.plaster(1, 1))], brokenPlaster = room(7, 5)
+    static let plasters = [room(5, 5), room(5, 5).mirrored(), room(6, 5), room(6, 5).mirrored(), Art(Tile.plaster(1, 1))], bareBricks = room(0, 7), sunflower = room(2, 7)
     static let brace = room(7, 6), floor = room(4, 0)
 }
 

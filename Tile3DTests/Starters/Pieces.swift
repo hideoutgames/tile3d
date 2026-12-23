@@ -152,21 +152,16 @@ enum Piece {
         return part
     }
 
-    /// Stones around crossed logs. The flames are a part of their own, so that they can flicker.
-    static func campfire() -> (base: Sculptor, flames: Sculptor) {
-        var base = Sculptor(), flames = Sculptor()
+    /// Stones around crossed logs, without the flames.
+    static func campfire() -> Sculptor {
+        var base = Sculptor()
         for index in 0..<7 {
             let angle = Float(index) / 7 * 2 * .pi
             base.add(pebble(6, height: 4, salt: UInt64(index) + 60), at: SIMD3(cos(angle) * 9, 0, sin(angle) * 9))
         }
         base.add(log(1, radius: 2.4), at: SIMD3(0, 0, -1))
         base.add(log(1, radius: 2.4), at: SIMD3(0, 1.5, 0), quarters: 1)
-        // Four flames that lean against each other catch more light than upright ones.
-        for side in [BlockSide.front, .right, .back, .left] {
-            let (right, _) = Sculptor.axes(side), out = cross(right, SIMD3(0, 1, 0)), low = out * 5 + SIMD3(0, 2, 0), up = simd_normalize(SIMD3(0, 15, 0) - out * 5) * 16
-            flames.face([low - right * 8, low + right * 8, low + right * 8 + up, low - right * 8 + up], Tile.flame)
-        }
-        return (base, flames)
+        return base
     }
 
     static func sign() -> Sculptor {
