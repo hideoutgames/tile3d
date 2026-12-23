@@ -143,7 +143,7 @@ private struct ModelOptions: View {
         if objects.contains(where: \.hasRig) {
             OptionRow("Rig") { Toggle("Rig", isOn: $export.model.includesRig) }
         }
-        if objects.contains(where: { !$0.clips.isEmpty }) {
+        if objects.contains(where: { !$0.clips.isEmpty }) || !export.plan.tiles.isEmpty {
             OptionRow("Animations") { Toggle("Animations", isOn: $export.model.includesAnimations) }
         }
         if export.project.objects.contains(where: \.hasVisibleCollisions) {
@@ -350,13 +350,13 @@ private struct RenderOptions: View {
         animationRow
         if plan.clip != nil { Divider() }
         OptionRow("Turntable") {
-            if plan.clip == nil || export.turnsClip {
+            if plan.isTurning {
                 Picker("Length", selection: $export.render.turnSeconds) {
                     ForEach(RenderSettings.turnLengths, id: \.self) { Text(Duration.seconds($0), format: .units(allowed: [.seconds], width: .narrow)).tag($0) }
                 }
                 .fixedSize()
             }
-            if plan.clip != nil { Toggle("Turntable", isOn: $export.turnsClip.animation(.snappy(duration: 0.2))) }
+            if plan.isMoving { Toggle("Turntable", isOn: $export.turnsClip.animation(.snappy(duration: 0.2))) }
         }
         OptionRow("Format") {
             Picker("Format", selection: $export.render.videoFormat.animation(.snappy(duration: 0.2))) {
@@ -390,7 +390,7 @@ private struct RenderOptions: View {
             .fixedSize()
         }
         animationRow
-        if plan.clip != nil {
+        if plan.isMoving {
             HStack {
                 Text("Frames per Direction")
                 Spacer()
@@ -400,8 +400,9 @@ private struct RenderOptions: View {
                 .labelsHidden()
                 .fixedSize()
             }
-            .foregroundStyle(.secondary)
-            .frame(height: 40)
+            // It belongs to the animation above, if there is one.
+            .foregroundStyle(plan.clip == nil ? .primary : .secondary)
+            .frame(height: plan.clip == nil ? 48 : 40)
             Divider()
         }
         OptionRow("Size", isLast: true) {

@@ -76,7 +76,7 @@ extension PixelController {
 
     /// The part of the sheet that can be selected right now.
     private var selectable: PixelRegion {
-        let area = sheet.map { sheet in focus.map(sheet.area(ofTile:)) ?? sheet.bounds } ?? PixelRect(x: 0, y: 0, width: 0, height: 0)
+        let area = sheet.map { sheet in focus.map(sheet.workArea(ofTile:)) ?? sheet.bounds } ?? PixelRect(x: 0, y: 0, width: 0, height: 0)
         return PixelRegion(area: area, wraps: focus != nil && isRepeating)
     }
 
@@ -130,7 +130,7 @@ extension PixelController {
     func selectAll() {
         guard let sheet else { return }
         if !tool.selects { tool = .select }
-        selection = PixelMask(focus.map(sheet.area(ofTile:)) ?? sheet.bounds)
+        selection = PixelMask(focus.map(sheet.workArea(ofTile:)) ?? sheet.bounds)
     }
 
     func deselect() { selection = nil }
@@ -159,7 +159,7 @@ extension PixelController {
     /// Copies the selection, or the whole tile or sheet the way it looks.
     func copySelection() {
         guard let sheet, let layer else { return }
-        let area = focus.map(sheet.area(ofTile:)) ?? sheet.bounds
+        let area = focus.map(sheet.workArea(ofTile:)) ?? sheet.bounds
         let image = selection.map(layer.image.cut) ?? sheet.composite.cropped(to: area)
         var item = [Self.pictureType: image.pngData]
         if let glow = sheet.glow?.image { item[Self.glowType] = (selection.map { Lift($0, from: layer.image, glow: glow).glow!.image } ?? glow.cropped(to: area)).pngData }
@@ -186,7 +186,7 @@ extension PixelController {
         if target != nil, focus == nil { selection = nil }
         let tile = focus ?? target ?? selection.map { sheet.tile(at: PixelPoint(x: $0.bounds.x, y: $0.bounds.y)) } ?? visibleTile
         let corner = focus == nil ? selection.map { PixelPoint(x: $0.bounds.x, y: $0.bounds.y) } : nil
-        let area = sheet.area(ofTile: tile), origin = corner ?? PixelPoint(x: area.x, y: area.y)
+        let area = sheet.workArea(ofTile: tile), origin = corner ?? PixelPoint(x: area.x, y: area.y)
         tool = .select
         var glow: (base: PixelImage, image: PixelImage)?
         if light != nil || sheet.glow != nil {

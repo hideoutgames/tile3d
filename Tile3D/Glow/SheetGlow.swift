@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 /// Light that belongs to the pixels of a sheet. People never see it as a layer. They only see what shines.
 nonisolated extension Sheet {
@@ -44,6 +45,22 @@ nonisolated extension Sheet {
                 let color = colors.pixels[index].glowing(glow.image.pixels[index].a)
                 out[index] = RGBA(r: color.r, g: color.g, b: color.b, a: 255)
             }
+        }
+        return result
+    }
+}
+
+nonisolated extension Sheet {
+    /// A part of the sheet for a small picture of it. At night, only what shines keeps its colors, like on the flat sheet.
+    func picture(of area: PixelRect, isNight: Bool) -> PixelImage {
+        var result = composite.cropped(to: area)
+        guard isNight else { return result }
+        let light = glow?.image.cropped(to: area)
+        result.recolor(PixelMask(result.bounds)) { x, y, old in
+            let color = SIMD3(Float(old.r), Float(old.g), Float(old.b)), gray = SIMD3(repeating: dot(color, SIMD3(0.3, 0.59, 0.11)))
+            let dark = simd_mix(color, gray, SIMD3(repeating: 0.4)) * SIMD3(0.24, 0.29, 0.42)
+            let shown = simd_mix(dark, color, SIMD3(repeating: pow(Float(light?[x, y].a ?? 0) / 255, 0.6)))
+            return RGBA(r: UInt8(shown.x), g: UInt8(shown.y), b: UInt8(shown.z), a: old.a)
         }
         return result
     }

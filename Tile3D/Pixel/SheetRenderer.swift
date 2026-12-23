@@ -19,6 +19,8 @@ struct SheetScene {
     var shownScale: CGFloat = 1
     /// From 0 to 1. At night, only what shines keeps its colors.
     var night: Float = 0
+    /// What a moving tile in focus shows.
+    var picture = ShownPicture()
     var traits: UITraitCollection
 }
 
@@ -32,6 +34,8 @@ private nonisolated struct SheetUniforms {
     var lightSquare: SIMD4<Float>
     var darkSquare: SIMD4<Float>
     var frame: SIMD4<Float>
+    var picture: SIMD4<Float>
+    var home: SIMD4<Float>
     var night: Float
 }
 
@@ -82,7 +86,9 @@ final class SheetRenderer {
             focus: focus, look: SIMD4(Float(scene.dimming), Float(scene.repeating), Float(scene.barHeight) * unit, scene.showsGrid ? 1 : 0),
             squares: SIMD4(Float(side), Float(share), 0, 0),
             background: CanvasColors(scene.traits).at(night: scene.night).background, lightSquare: gray(shades.light), darkSquare: gray(shades.dark),
-            frame: gray(isDark || scene.night > 0.5 ? 1 : 0), night: scene.night)
+            frame: gray(isDark || scene.night > 0.5 ? 1 : 0),
+            picture: SIMD4(Float(scene.picture.shift.x), Float(scene.picture.shift.y), Float(scene.picture.ghost.x), Float(scene.picture.ghost.y)),
+            home: SIMD4(Float(scene.picture.home.x), Float(scene.picture.home.y), 0, 0), night: scene.night)
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<SheetUniforms>.stride, index: 0)
         encoder.setFragmentTexture(colors.texture, index: 0)

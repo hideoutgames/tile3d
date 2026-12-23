@@ -20,14 +20,18 @@ extension PixelController {
         selection = nil
     }
 
-    func canStep(x: Int, y: Int) -> Bool {
-        guard let sheet, let focus else { return false }
-        return sheet.contains(tile: PixelPoint(x: focus.x + x, y: focus.y + y))
+    /// The tile next to everything that is in focus. Pictures of a moving tile have the same neighbors as the tile itself.
+    private func neighbor(x: Int, y: Int) -> PixelPoint? {
+        guard let sheet, let focus = focus.map(sheet.home(ofTile:)) else { return nil }
+        let tiles = sheet.tiles(touching: sheet.workArea(ofTile: focus))
+        let next = PixelPoint(x: (x < 0 ? tiles.x : x > 0 ? tiles.maxX - 1 : focus.x) + x, y: (y < 0 ? tiles.y : y > 0 ? tiles.maxY - 1 : focus.y) + y)
+        return sheet.contains(tile: next) ? next : nil
     }
 
+    func canStep(x: Int, y: Int) -> Bool { neighbor(x: x, y: y) != nil }
+
     func step(x: Int, y: Int) {
-        guard let focus, canStep(x: x, y: y) else { return }
-        self.focus(on: PixelPoint(x: focus.x + x, y: focus.y + y))
+        if let next = neighbor(x: x, y: y) { focus(on: next) }
     }
 
     // MARK: Whole tile
@@ -35,7 +39,7 @@ extension PixelController {
     /// Changes the tile in focus on every layer that is not locked.
     private func editTile(_ body: (inout PixelImage, PixelRect) -> Void) {
         guard let sheet, let focus, let index = editor.project.sheetIndex(sheet.id) else { return }
-        let area = sheet.area(ofTile: focus)
+        let area = sheet.workArea(ofTile: focus)
         selection = nil
         editor.change { project in
             project.sheets[index].updateBitmaps { layer in
@@ -85,6 +89,7 @@ nonisolated extension Project {
             layer.image.stamp(two, x: first.x, y: first.y)
             layer.image.stamp(one, x: second.x, y: second.y)
         }
+        sheets[index].exchangePlaces(first, second)
         let offset = SIMD2(Float(second.x - first.x), Float(second.y - first.y))
         for object in objects.indices {
             for layer in objects[object].layers.indices {

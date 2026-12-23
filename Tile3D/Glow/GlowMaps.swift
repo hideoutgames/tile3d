@@ -1,3 +1,4 @@
+import Foundation
 import Metal
 import simd
 
@@ -65,6 +66,8 @@ final class GlowMaps {
     private struct Key: Equatable {
         var surfaces: Revision
         var sheets: [Revision]
+        /// Which pictures moving tiles show.
+        var pictures: [UUID: [Int]]
         var lamps: [LampUniforms]
         var opacities: [Float]
         var window: SceneWindow
@@ -107,10 +110,10 @@ final class GlowMaps {
 
     /// `drawModel` draws the light that everything gives off.
     func update(
-        _ list: [LampUniforms], sheets: [Revision], opacities: [Float], camera: OrbitCamera, window: SceneWindow, size: SIMD2<Int>, matrix: simd_float4x4,
+        _ list: [LampUniforms], sheets: [Revision], pictures: [UUID: [Int]], opacities: [Float], camera: OrbitCamera, window: SceneWindow, size: SIMD2<Int>, matrix: simd_float4x4,
         occlusion: OcclusionMap, lampPlace: FrameMemory.Place, mapView: ViewUniforms, mapMatrix: simd_float4x4, commands: MTLCommandBuffer, drawModel: (MTLRenderCommandEncoder) -> Void
     ) {
-        let key = Key(surfaces: occlusion.revision, sheets: sheets, lamps: list, opacities: opacities, window: window, size: size)
+        let key = Key(surfaces: occlusion.revision, sheets: sheets, pictures: pictures, lamps: list, opacities: opacities, window: window, size: size)
         guard key != self.key else { return }
         self.key = key
         drawLamps(list.count, at: lampPlace, occlusion: occlusion, view: mapView, matrix: mapMatrix, commands: commands)

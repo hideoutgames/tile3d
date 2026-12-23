@@ -30,6 +30,7 @@ private nonisolated struct MeshUniforms {
     var tileSize: Float = 1
     var hasGlass: Int32 = 0
     var hasGlow: Int32 = 0
+    var shift = SIMD2<Float>.zero
 }
 
 private nonisolated struct GridUniforms {
@@ -101,9 +102,11 @@ final class Renderer {
         }
         var tileSize: Int
         var layers: [Layer]
+        var moving: [[PixelRect]]
 
         init(_ sheet: Sheet) {
             tileSize = sheet.tileSize
+            moving = sheet.moving.map(\.areas)
             layers = sheet.layers.map { Layer(image: $0.image.revision, opacity: $0.isVisible ? $0.opacity : 0) }
         }
     }
@@ -138,6 +141,8 @@ final class Renderer {
     private var bones: [UUID: Listed<Int>] = [:]
     private var surfaces = Listed<ListedSheet>()
     private var holes = Listed<ListedSheet>()
+    /// The moving tiles that the latest image shows somewhere.
+    private(set) var movingTiles: [MovingTile] = []
 
     init?() {
         guard let pipelines = RenderPipelines.shared, let queue = pipelines.device.makeCommandQueue(), let shadows = ShadowMaps(pipelines),
@@ -222,6 +227,7 @@ final class Renderer {
             joints += body.joints
         }
         guard let jointPlace = memory.store(joints.isEmpty ? [.identity] : joints) else { return nil }
+        movingTiles = parts.flatMap { self.movingTiles(of: $0.mesh, in: project) }
 
         let window = frame.window ?? SceneWindow(aspect: Float(width) / Float(max(height, 1)))
         let mapWindow = window.expanded(by: mapMargin), mapSize = SIMD2(Float(width), Float(height)) * mapScale * (1 + 2 * mapMargin)
@@ -235,13 +241,17 @@ final class Renderer {
             hasMaps: frame.isLit && !bounds.isEmpty, showsGround: false, lowest: bounds.low.y)
         guard scene.hasMaps else { return scene }
 
+        // Only where a moving tile has holes does another picture let light through at other places.
+        let shifts = parts.flatMap { part in
+            part.mesh.batches.filter { $0.moving != nil && !$0.cutouts.isEmpty }.map { shift($0.moving, of: $0.sheet, in: frame) }
+        }
         scene.showsGround = frame.light.castsShadows && frame.light.shadesGround
             && (frame.camera.isOrthographic ? frame.camera.back.y > 0.02 : frame.camera.position.y > ground)
         for index in scene.parts.indices { scene.parts[index].uniforms.isGrounded = 1 }
         let key = SolidKey(
             parts: scene.parts.map { .init(mesh: $0.revision, matrix: $0.uniforms.transform) },
             joints: scene.parts.contains { $0.mesh.hasJoints } ? joints : [],
-            sheets: holes.revision, light: frame.light, bounds: bounds, ground: ground)
+            sheets: holes.revision, shifts: shifts, light: frame.light, bounds: bounds, ground: ground)
         shadows.update(for: key, size: detail.shadowSize, commands: commands) { drawShape(of: scene, on: $0, tiles: $1, cutouts: $2) }
         scene.light = shadows.light
         var uniforms = uniforms(for: scene, window: mapWindow, width: mapWidth, height: mapHeight, lineScale: 1)
@@ -267,7 +277,8 @@ final class Renderer {
         let share = isPicture ? min(max(256, Float(max(width, height)) / 4), 1024) / Float(max(width, height)) : 0.25
         let size = SIMD2(max(Int(Float(width) * share), 1), max(Int(Float(height) * share), 1)), view = self.uniforms(for: scene, window: scene.window, width: size.x, height: size.y, lineScale: 1)
         scene.occlusion.glow.update(
-            scene.lamps, sheets: glow.revisions, opacities: scene.parts.map(\.uniforms.opacity), camera: scene.frame.camera, window: scene.window, size: size,
+            scene.lamps, sheets: glow.revisions, pictures: scene.frame.pictures.filter { glow[$0.key] != nil }, opacities: scene.parts.map(\.uniforms.opacity),
+            camera: scene.frame.camera, window: scene.window, size: size,
             matrix: view.viewProjection, occlusion: scene.occlusion, lampPlace: place, mapView: scene.mapView, mapMatrix: uniforms.viewProjection, commands: commands
         ) { [scene] in drawGlow(of: scene, on: $0) }
     }
@@ -388,20 +399,20 @@ final class Renderer {
         uniforms.edgeWidth = lineScale * 0.5
         encoder.setDepthStencilState(pipelines.depthWrite)
         if uniforms.opacity >= 1 {
-            draw(part.mesh, \.solid, &uniforms, pipelines.tiles, on: encoder)
+            draw(part.mesh, \.solid, &uniforms, pipelines.tiles, in: scene, on: encoder)
             // Nobody can tell in advance what tiles with holes hide. Those that face the viewer come first, so that the
             // far sides of blocks are already covered when it is their turn.
             for side in [MTLCullMode.back, .front] {
                 encoder.setCullMode(side)
-                draw(part.mesh, \.cutouts, &uniforms, pipelines.cutouts, on: encoder)
+                draw(part.mesh, \.cutouts, &uniforms, pipelines.cutouts, in: scene, on: encoder)
             }
             encoder.setCullMode(.none)
         } else {
-            draw(part.mesh, \.solid, &uniforms, pipelines.ghost, on: encoder)
-            draw(part.mesh, \.cutouts, &uniforms, pipelines.ghost, on: encoder)
+            draw(part.mesh, \.solid, &uniforms, pipelines.ghost, in: scene, on: encoder)
+            draw(part.mesh, \.cutouts, &uniforms, pipelines.ghost, in: scene, on: encoder)
             encoder.setDepthStencilState(pipelines.depthRead)
-            draw(part.mesh, \.solid, &uniforms, pipelines.fadedTiles, on: encoder)
-            draw(part.mesh, \.cutouts, &uniforms, pipelines.fadedCutouts, on: encoder)
+            draw(part.mesh, \.solid, &uniforms, pipelines.fadedTiles, in: scene, on: encoder)
+            draw(part.mesh, \.cutouts, &uniforms, pipelines.fadedCutouts, in: scene, on: encoder)
         }
     }
 
@@ -410,8 +421,8 @@ final class Renderer {
         for part in scene.parts {
             bind(part, joints: scene.jointPlace, on: encoder)
             var uniforms = part.uniforms
-            draw(part.mesh, \.solid, &uniforms, tiles, on: encoder)
-            draw(part.mesh, \.cutouts, &uniforms, cutouts, on: encoder)
+            draw(part.mesh, \.solid, &uniforms, tiles, in: scene, on: encoder)
+            draw(part.mesh, \.cutouts, &uniforms, cutouts, in: scene, on: encoder)
         }
     }
 
@@ -423,7 +434,7 @@ final class Renderer {
         for part in scene.parts {
             bind(part, joints: scene.jointPlace, on: encoder)
             var uniforms = part.uniforms
-            draw(part.mesh, \.cutouts, &uniforms, pipelines.glow.glass, on: encoder)
+            draw(part.mesh, \.cutouts, &uniforms, pipelines.glow.glass, in: scene, on: encoder)
         }
     }
 
@@ -438,13 +449,14 @@ final class Renderer {
 
     private func draw(
         _ mesh: SceneMesh, _ faces: KeyPath<SceneMesh.Batch, Range<Int>>, _ uniforms: inout MeshUniforms, _ pipeline: MTLRenderPipelineState,
-        on encoder: MTLRenderCommandEncoder
+        in scene: Scene, on encoder: MTLRenderCommandEncoder
     ) {
         for batch in mesh.batches {
             let range = batch[keyPath: faces]
             guard !range.isEmpty, let sheet = textures[batch.sheet]?.texture else { continue }
             uniforms.tileSize = Float(sheet.tileSize)
             uniforms.hasGlass = sheet.glass == nil ? 0 : 1
+            uniforms.shift = shift(batch.moving, of: batch.sheet, in: scene.frame)
             shine(batch.sheet, &uniforms, on: encoder)
             encoder.setRenderPipelineState(pipeline)
             encoder.setVertexBytes(&uniforms, length: MemoryLayout<MeshUniforms>.stride, index: 2)
@@ -470,8 +482,22 @@ final class Renderer {
               let mesh = SceneMesh(preview, joints: [:], sheets: sheetTextures(of: scene.frame.project), memory: memory) else { return }
         let part = Part(mesh: mesh, uniforms: MeshUniforms(opacity: overlay.previewOpacity, depthBias: 0.003))
         drawSolid(part, scene, lineScale: lineScale, on: encoder)
-        draw(mesh.glass.map { (0, $0) }, [part], joints: scene.jointPlace, lineScale: lineScale, on: encoder)
+        draw(mesh.glass.map { (0, $0) }, [part], of: scene, lineScale: lineScale, on: encoder)
+        movingTiles += movingTiles(of: mesh, in: scene.frame.project)
         mesh.buffers.forEach(memory.retire)
+    }
+
+    // MARK: Moving tiles
+
+    /// How far away the picture is that a moving tile shows.
+    private func shift(_ moving: Int?, of sheet: UUID, in frame: SceneFrame) -> SIMD2<Float> {
+        guard let moving, let pictures = frame.pictures[sheet], pictures.indices.contains(moving), pictures[moving] > 0,
+              let ways = textures[sheet]?.texture.tiles.moving[moving].ways, pictures[moving] <= ways.count else { return .zero }
+        return ways[pictures[moving] - 1]
+    }
+
+    private func movingTiles(of mesh: SceneMesh, in project: Project) -> [MovingTile] {
+        mesh.batches.compactMap { batch in batch.moving.flatMap { project.sheet(batch.sheet)?.moving[$0] } }
     }
 
     // MARK: Glass
@@ -487,12 +513,12 @@ final class Renderer {
             }
         }
         faces.sort { $0.depth < $1.depth }
-        draw(faces.map { ($0.part, $0.face) }, scene.parts, joints: scene.jointPlace, lineScale: lineScale, on: encoder)
+        draw(faces.map { ($0.part, $0.face) }, scene.parts, of: scene, lineScale: lineScale, on: encoder)
     }
 
     /// Draws sorted faces, with as many as possible at once.
     private func draw(
-        _ faces: [(part: Int, face: SceneMesh.GlassFace)], _ parts: [Part], joints: FrameMemory.Place, lineScale: Float, on encoder: MTLRenderCommandEncoder
+        _ faces: [(part: Int, face: SceneMesh.GlassFace)], _ parts: [Part], of scene: Scene, lineScale: Float, on encoder: MTLRenderCommandEncoder
     ) {
         guard !faces.isEmpty else { return }
         var corners: [UInt32] = [], runs: [(first: Int, corners: Range<Int>)] = []
@@ -500,7 +526,7 @@ final class Renderer {
         for (index, item) in faces.enumerated() {
             let start = corners.count
             SceneMesh.add(item.face.index, isTriangle: item.face.isTriangle) { corners.append($0) }
-            if let run = runs.last, faces[run.first].part == item.part, faces[run.first].face.sheet == item.face.sheet {
+            if let run = runs.last, faces[run.first].part == item.part, faces[run.first].face.sheet == item.face.sheet, faces[run.first].face.moving == item.face.moving {
                 runs[runs.count - 1].corners = run.corners.lowerBound..<corners.count
             } else {
                 runs.append((index, start..<corners.count))
@@ -516,8 +542,9 @@ final class Renderer {
             var uniforms = part.uniforms
             uniforms.edgeWidth = lineScale * 0.5
             uniforms.tileSize = Float(sheet.tileSize)
+            uniforms.shift = shift(faces[run.first].face.moving, of: faces[run.first].face.sheet, in: scene.frame)
             shine(faces[run.first].face.sheet, &uniforms, on: encoder)
-            bind(part, joints: joints, on: encoder)
+            bind(part, joints: scene.jointPlace, on: encoder)
             encoder.setVertexBytes(&uniforms, length: MemoryLayout<MeshUniforms>.stride, index: 2)
             encoder.setFragmentBytes(&uniforms, length: MemoryLayout<MeshUniforms>.stride, index: 2)
             encoder.setFragmentTexture(glass, index: 0)
@@ -690,6 +717,7 @@ final class Renderer {
             let before = cached.texture.tiles
             if let isSolid = cached.texture.update(image, in: area, on: pipelines, commands: commands) {
                 (cached.key, cached.image) = (key, image.revision)
+                cached.texture.move(sheet.moving)
                 if !isSolid { cached.holes = Revision() }
                 if cached.texture.tiles != before { cached.surfaces = Revision() }
                 textures[sheet.id] = cached

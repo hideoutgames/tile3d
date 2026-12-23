@@ -63,18 +63,20 @@ nonisolated struct SurfaceStroke {
         paint(pixels)
     }
 
-    mutating func paint(_ pixels: FacePixels) {
+    mutating func paint(_ pixels: FacePixels, onAllPictures: Bool = true) {
         var changed: [Int: [PixelPoint]] = [:]
         for face in pixels.faces {
             guard let sheet = reach(face), let points = pixels.points[face] else { continue }
             marks[face, default: []].formUnion(points)
             changed[sheet, default: []] += points.map { moved($0, on: face) }
         }
-        for (sheet, points) in changed { draw(points, sheet: sheet) { _ in true } }
+        for (sheet, points) in changed { draw(points, sheet: sheet, onAllPictures: onAllPictures) { _ in true } }
     }
 
-    /// Draws pixels that no face shows at rest, such as the other pictures of something that moves.
-    mutating func paint(_ points: [PixelPoint], sheet: Int) { draw(points, sheet: sheet) { _ in true } }
+    /// Paints on a picture that no face shows at rest.
+    mutating func paint(_ points: [PixelPoint], onSheet id: UUID) {
+        if let sheet = start.sheetIndex(id) { draw(points, sheet: sheet, onAllPictures: false) { _ in true } }
+    }
 
     private mutating func addThin(_ path: [SurfaceSpot?], hand: Int) {
         var changed: [Int: [PixelPoint]] = [:], trail = trails[hand] ?? []
@@ -141,11 +143,19 @@ nonisolated struct SurfaceStroke {
         return PixelPoint(x: point.x + offset.x, y: point.y + offset.y)
     }
 
-    private mutating func draw(_ points: [PixelPoint], sheet: Int, isInked: (PixelPoint) -> Bool) {
+    /// Pictures that somebody drew for a moving tile all get the same stroke, or it would come and go. Others follow later by themselves.
+    private mutating func draw(_ points: [PixelPoint], sheet: Int, onAllPictures: Bool = true, isInked: (PixelPoint) -> Bool) {
         guard let picture = base.sheets[sheet].bitmaps.first(where: { $0.id == pixelLayers[base.sheets[sheet].id] }) else { return }
-        let ink = ink
+        let ink = ink, moving = onAllPictures ? base.sheets[sheet].moving.filter { $0.motion == nil } : []
         project.sheets[sheet].updateBitmaps { layer in
-            if layer.id == picture.id { layer.image.redraw(points, over: picture.image) { isInked($0) ? ink : nil } }
+            guard layer.id == picture.id else { return }
+            layer.image.redraw(points, over: picture.image) { isInked($0) ? ink : nil }
+            for tile in moving {
+                let own = points.filter { tile.area.contains($0.x, $0.y) }
+                for way in own.isEmpty ? [] : tile.ways {
+                    layer.image.redraw(own.map { $0.moved(by: way) }, over: picture.image) { isInked($0.moved(by: PixelPoint(x: -way.x, y: -way.y))) ? ink : nil }
+                }
+            }
         }
     }
 
@@ -161,13 +171,17 @@ private nonisolated extension Project {
     mutating func repeatMove(_ offset: PixelPoint, of id: FaceID, from other: Project) {
         guard let old = face(id), let new = other.face(id), let index = sheetIndex(old.sheet), let owner = place(ofLayer: id.layer),
               let otherIndex = other.sheetIndex(old.sheet) else { return }
-        let grown = other.sheets[otherIndex], size = sheets[index].tileSize
+        let grown = other.sheets[otherIndex], size = sheets[index].tileSize, known = Set(sheets[index].moving.map(\.id))
         if grown.height != sheets[index].height { sheets[index].resize(width: grown.width, height: grown.height) }
         let tiles = sheets[index].tiles(touching: old.pixelArea)
         let target = PixelRect(x: tiles.x * size + offset.x, y: tiles.y * size + offset.y, width: tiles.width * size, height: tiles.height * size)
+        // When the tile moves, its copy came with pictures.
+        let pictures = grown.moving.filter { !known.contains($0.id) }.flatMap(\.areas)
         sheets[index].updateBitmaps { layer in
-            if let source = grown.bitmaps.first(where: { $0.id == layer.id }) { layer.image.restore(target, from: source.image) }
+            guard let source = grown.bitmaps.first(where: { $0.id == layer.id }) else { return }
+            for area in [target] + pictures { layer.image.restore(area, from: source.image) }
         }
+        (sheets[index].moving, sheets[index].ownHeight) = (grown.moving, grown.ownHeight)
         objects[owner.object].layers[owner.layer].mesh.update(face: id.face) { $0 = new }
     }
 }

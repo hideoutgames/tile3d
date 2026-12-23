@@ -83,6 +83,10 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
     private var pace = CanvasPace()
     private var nightfall = Nightfall()
     private var restTimer: Task<Void, Never>?
+    private let tileTimer = TileTimer()
+    /// Whether nothing but the picture of a moving tile is different from the last image.
+    private var isTick = false
+    private var lastKind = CanvasPace.Kind.still
     /// Called with the time at which an image has reached the screen. Only set while the speed is measured.
     static var onPresented: (@Sendable (CFTimeInterval) -> Void)?
     private var touches = TouchTracker()
@@ -107,6 +111,8 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
         addInteraction(editMenu)
         addPointerGestures()
         registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: SceneCanvasView, _) in view.setNeedsDisplay() }
+        // Moving tiles stand still while another app is in front.
+        NotificationCenter.default.addObserver(self, selector: #selector(comeBack), name: UIScene.willEnterForegroundNotification, object: nil)
     }
 
     @available(*, unavailable)
@@ -133,31 +139,57 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { setNeedsDisplay() }
 
+    override func setNeedsDisplay() {
+        isTick = false
+        super.setNeedsDisplay()
+    }
+
     func draw(in view: MTKView) {
         guard bounds.width > 0 else { return }
-        let start = CACurrentMediaTime()
-        let frame = withObservationTracking {
+        let isTick = isTick, time = CACurrentMediaTime()
+        self.isTick = true
+        func next() -> SceneFrame {
             editor.sceneFrame(
-                camera: camera, colors: CanvasColors(dayTraits), size: bounds.size, isPreview: isPreview, night: nightfall.amount(isNight: editor.isNight, at: start))
-        } onChange: { [weak self] in
+                camera: camera, colors: CanvasColors(dayTraits), size: bounds.size, isPreview: isPreview, night: nightfall.amount(isNight: editor.isNight, at: time))
+        }
+        // Everything is watched already as long as nothing has changed. Watching it again for every picture of a tile would pile up.
+        let frame = isTick ? next() : withObservationTracking(next) { [weak self] in
             Task { @MainActor [weak self] in self?.setNeedsDisplay() }
         }
-        if nightfall.isMoving { Task { [weak self] in self?.setNeedsDisplay() } }
-        let isHeld = !touches.active.isEmpty
-        let kind = pace.next(frame.camera, at: start, isHeld: isHeld), detail = pace.detail(for: kind), onPresented = Self.onPresented
+        let start = CACurrentMediaTime(), isHeld = !touches.active.isEmpty
+        // The next picture of a tile is no movement. It gets the same detail as the image before, or the canvas would keep changing between
+        // sharp and soft.
+        let kind = isTick ? lastKind : pace.next(frame.camera, at: start, isHeld: isHeld), detail = pace.detail(for: kind), onPresented = Self.onPresented
+        lastKind = kind
         renderer?.draw(frame, detail: detail, in: self) { [weak self] time, duration in
             onPresented?(time)
             // Images that never made it to the screen have no time.
-            guard kind != .still, time > start else { return }
+            guard kind != .still, !isTick, time > start else { return }
             Task { @MainActor [weak self] in self?.pace.add(delay: time - start, duration: duration, of: kind) }
         }
+        waitForNextPicture(after: time)
+        // Night falls by itself as well, and nothing else changes with it.
+        if nightfall.isMoving { Task { [weak self] in self?.tick() } }
 
+        guard !isTick else { return }
         restTimer?.cancel()
         guard detail != .full else { return }
         restTimer = Task { [weak self] in
             try? await Task.sleep(for: .seconds(CanvasPace.pause(isHeld: isHeld) + 0.01))
             if !Task.isCancelled { self?.setNeedsDisplay() }
         }
+    }
+
+    /// Draws again as soon as a tile in sight shows its next picture, and not before.
+    private func waitForNextPicture(after time: Double) {
+        let next = editor.movesTiles ? renderer?.movingTiles.map { $0.nextChange(after: time) }.min() : nil
+        tileTimer.wake(at: next) { [weak self] in self?.tick() }
+    }
+
+    @objc private func comeBack() { setNeedsDisplay() }
+
+    private func tick() {
+        if let scene = window?.windowScene, scene.activationState != .background { super.setNeedsDisplay() }
     }
 
     // MARK: Touches

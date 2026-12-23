@@ -11,6 +11,7 @@ Tile3D is a SwiftUI app for iPad with a Metal canvas.
 * `ModelLayer` has a `Mesh` of quads and triangles. Vertices are shared, so moving one keeps the surface closed. Texture coordinates are sheet pixels with the origin at the top left.
 * A layer with a `Collision` is a shape for games. `isShown` and `pictureLayers` leave it out of everything that is about how a model looks. Its shapes are parts of the mesh that share no points, so whatever welds points there keeps them apart.
 * `Sheet` is a tile sheet with pixel layers. `Project.pixelsPerUnit` sets how many sheet pixels make one unit in space. `Sheet.glow` is a picture of the same size that tells how strongly each pixel shines.
+* `MovingTile` is a tile that shows several pictures one after another. All of them are ordinary tiles on the same sheet. See below.
 * `Skeleton` keeps bones in model space, parents first. Bone ids never change. Vertices store up to four bone ids with weights that add up to 1.
 * `Clip` has one `Track` per bone or layer. A `Pose` is relative to the model at rest, along the axes of the scene.
 * A layer can follow another one of its object. `Project.layerMatrices` is the only place that works out where layers end up.
@@ -44,7 +45,7 @@ Each mode has a controller and a view. The controller implements `CanvasControll
 
 A `SceneFrame` describes one image with values only, and `Renderer` draws it when something has changed.
 
-* `SceneGeometry` keeps meshes and sheets on the graphics chip. Tiles share no corners, so each knows the exact part of the sheet that it shows and never touches its neighbors. After an edit only the tiles that changed are written again. Clear pixels live in a texture of their own and are drawn last, from back to front.
+* `SceneGeometry` keeps meshes and sheets on the graphics chip. Tiles share no corners, so each knows the exact part of the sheet that it shows and never touches its neighbors. After an edit only the tiles that changed are written again. Clear pixels live in a texture of their own and are drawn last, from back to front. Tiles are sorted by sheet and by moving tile, because all tiles of one draw call show the same picture.
 * `LightMaps` holds the shadow map, a map of what is close to the ground, and a map of how open every visible place is. Each is drawn again only when something it depends on has changed.
 * `Setting.metal` draws everything behind the model in one go: the backdrop, the shadow on the floor and the grid.
 * Colors are drawn exactly as painted without light, and never brighter than that with it.
@@ -63,7 +64,20 @@ What shines keeps the color of its sheet, and `Sheet.glow` only holds a strength
 
 `SceneFrame.night` goes from 0 by day to 1 at night. It changes the sun into a moon, and `CanvasColors.at(night:)` the sky and the floor. `Editor.isNight` decides about it: the switch in the view options, a glow tool in use, or the settings of a picture in Export. `Nightfall` lets the canvas fade from one to the other, and `NightLook` makes the interface dark along with it.
 
-The glow tool is an extension of `PixelController`, and in Model mode one of `ModelingController`. A tap lights everything that looks like one thing. `PixelMask(connectedShadesOf:)` goes by how similar colors look, because lamps and flames are painted in several shades. Something that moves is lit in all of its pictures at once.
+The glow tool is an extension of `PixelController`, and in Model mode one of `ModelingController`. A tap lights everything that looks like one thing. `PixelMask(connectedShadesOf:)` goes by how similar colors look, because lamps and flames are painted in several shades. Something that moves is lit in all of its pictures at once, and strokes on the model reach all of them as well. Its halo changes with the picture that shows, but its lamp has the average of all pictures, so that a fire does not let the whole room flicker.
+
+## Moving tiles
+
+A `MovingTile` lists the places of its pictures on the sheet. Its first picture is the tile itself, and the tiles of the model always point there. Showing another one only takes an offset for the texture, `MeshUniforms.shift`, which engines can do as well. A tile moves when its texture lies inside of the first picture.
+
+* `TileMotion` has the ready made motions. `TileShape` looks at a tile, such as whether it is painted from edge to edge or stands on the ground, and says for every pixel of a picture where it comes from and how many steps lighter it gets. Nothing else can happen, so pixels stay whole. `TileColors` finds these steps, in the tile itself first and then in the palette. As the first picture never changes, movement is measured from there, and light that is added comes after it and is gone before it returns.
+* `MovingTiles` puts pictures on the sheet and keeps them together. New ones go to free places, and the sheet grows by as many rows as they need. `Sheet.ownHeight` remembers how tall it was, so that it shrinks again when nothing is left there. Moving pictures around never changes a mesh, because the first place stays the same and only its content changes.
+* Every change goes through `Project.updatePictures`. Pictures of a ready made motion follow when somebody draws on their tile. Once somebody draws on one of the others, all pictures are theirs, and `MovingTile.motion` is nil.
+* `TileMotionTrial` is open for as long as the gallery is. Every try starts from the project before, so all of them together are one step for undo.
+* On the flat sheet, every picture shows where its tile is, and the sheet around it is the one around the tile. `PixelCanvasView.wayHome` is the way between both. So nothing but the picture changes from one to the next, no matter where it is on the sheet.
+* All moving tiles go by the same clock, on the model, in the gallery and in the Tiles panel, where the system plays them. `Editor.movesTiles` says when they rest, for example while somebody paints on the model.
+
+`SceneCanvasView` sleeps until the next picture of a tile that it shows. Such an image has the same detail as the one before and says nothing about the speed of the chip, so `CanvasPace` never hears of it. Shadows are only drawn again when a moving tile has holes.
 
 ## Modeling
 
@@ -114,9 +128,11 @@ Dragging in the timeline always starts from the clip as it was when the finger c
 
 A material whose tiles shine gets a second image, black wherever there is no light. GLB files also say that this light is twice as bright as white, because engines draw a halo only around what is brighter than that. Files without light have none of this, and neither do unlit ones, which show their full colors anyway.
 
+A moving tile has a material of its own in both. GLB files move its texture from picture to picture, and its light with it, with `KHR_texture_transform` and `KHR_animation_pointer`. FBX has no way to say that and shows the first picture.
+
 Collisions become a `Collider` for each shape, and `CollisionNaming` says how an engine recognizes them. Unreal Engine only takes convex shapes, so others are divided for it. Engines without any rule get see-through meshes with a note in `extras`.
 
-Pictures come from the same renderer as the canvas. A `RenderPlan` says what is shown at every moment and how it looks. It plays whole rounds of every clip, so that all objects are back at the start when a video repeats. The canvas draws it inside the frame, and `RenderWriter` writes a copy of it as a picture, video, GIF or sprite sheet, so both always match.
+Pictures come from the same renderer as the canvas. A `RenderPlan` says what is shown at every moment and how it looks. It plays whole rounds of every clip and every moving tile, so that everything is back at the start when a video repeats. The canvas draws it inside the frame, and `RenderWriter` writes a copy of it as a picture, video, GIF or sprite sheet, so both always match.
 
 ## Interface rules
 

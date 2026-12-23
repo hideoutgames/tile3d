@@ -79,6 +79,8 @@ struct SceneFrame {
     var objectPoses: [UUID: (TrackTarget) -> Pose] = [:]
     /// Shows whole objects somewhere else while they are being dragged.
     var objectTransforms: [UUID: simd_float4x4] = [:]
+    /// The picture that each moving tile of a sheet shows. Sheets without an entry show the first ones.
+    var pictures: [UUID: [Int]] = [:]
     /// Layers other than these are dimmed when set.
     var focusedLayer: UUID?
     /// How strongly the edges of tiles are drawn, from 0 to 1.

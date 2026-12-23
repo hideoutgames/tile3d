@@ -1,0 +1,222 @@
+import Foundation
+import ImageIO
+import simd
+import Testing
+@testable import Tile3D
+
+/// Fire that flickers and gives off light at the same time.
+@MainActor
+struct MovingLightTests {
+    private static let fire = Waterside.fire
+    /// Controllers do not keep their editor alive.
+    private static var editors: [Editor] = []
+
+    /// A meadow with a fire. Its pictures come from a ready made motion, or belong to whoever drew them.
+    private static func project(isDrawn: Bool = false) -> Project {
+        var project = Waterside.project()
+        project.animate(fire, onSheet: 0, with: .flicker)
+        if isDrawn { project.sheets[0].moving[0].motion = nil }
+        return project
+    }
+
+    private func editor(isDrawn: Bool) -> Editor {
+        let editor = Editor(document: ProjectDocument(project: Self.project(isDrawn: isDrawn)))
+        Self.editors.append(editor)
+        editor.mode = .pixel
+        editor.pixels.tool = .glow
+        return editor
+    }
+
+    /// A bright pixel of a flame in some picture.
+    private static func flame(_ project: Project, picture: Int = 0) -> PixelPoint {
+        let sheet = project.sheets[0], area = sheet.moving[0].area(of: picture), image = sheet.composite
+        let points = (area.y..<area.maxY).flatMap { y in (area.x..<area.maxX).map { PixelPoint(x: $0, y: y) } }
+        return points.max { image[$0.x, $0.y].lab.x * Float(image[$0.x, $0.y].a) < image[$1.x, $1.y].lab.x * Float(image[$1.x, $1.y].a) }!
+    }
+
+    /// How many pixels of each picture shine. None of them may be empty.
+    private func light(_ project: Project) -> [Int] {
+        let sheet = project.sheets[0], image = sheet.composite
+        return sheet.moving[0].areas.map { area in
+            (area.y..<area.maxY).reduce(0) { sum, y in
+                sum + (area.x..<area.maxX).count { x in
+                    guard sheet.glow(at: PixelPoint(x: x, y: y)) > 0 else { return false }
+                    #expect(image[x, y].a > 0)
+                    return true
+                }
+            }
+        }
+    }
+
+    private func tap(_ editor: Editor, _ point: PixelPoint) {
+        editor.inOneStep {
+            editor.pixels.begin(at: point, isTap: true)
+            editor.pixels.end()
+        }
+    }
+
+    // MARK: The tool
+
+    @Test(arguments: [false, true]) func oneTapLightsEveryPicture(isDrawn: Bool) {
+        let editor = editor(isDrawn: isDrawn)
+        tap(editor, Self.flame(editor.project))
+        #expect(light(editor.project).allSatisfy { $0 > 5 })
+        // The motion stays what it was, because nobody has drawn a picture.
+        #expect((editor.project.sheets[0].moving[0].motion == nil) == isDrawn)
+        editor.inOneStep {
+            editor.pixels.beginDimming()
+            editor.pixels.dim(to: 0.4)
+            editor.pixels.endDimming()
+        }
+        #expect(Set(editor.project.sheets[0].glow!.image.pixels.map(\.a)) == [0, 102])
+        tap(editor, Self.flame(editor.project))
+        #expect(editor.project.sheets[0].glow == nil)
+        editor.undo()
+        #expect(light(editor.project).allSatisfy { $0 > 5 })
+    }
+
+    /// The same with one of the other pictures in focus, which is what somebody does who comes from the strip.
+    @Test(arguments: [false, true]) func aTapInTheStripLightsEveryPicture(isDrawn: Bool) throws {
+        let editor = editor(isDrawn: isDrawn), pixels = editor.pixels!, sheet = editor.project.sheets[0]
+        pixels.focus(on: sheet.tile(at: Self.fire.corner))
+        pixels.show(picture: 3)
+        #expect(pixels.focusedPicture?.frame == 3)
+        tap(editor, Self.flame(editor.project, picture: 3))
+        #expect(light(editor.project).allSatisfy { $0 > 5 })
+        // The small pictures show what shines, like the sheet above them.
+        let lit = editor.project.sheets[0], point = Self.flame(editor.project, picture: 3), area = lit.moving[0].area(of: 3)
+        let small = lit.picture(of: area, isNight: true), other = sheet.picture(of: area, isNight: true), color = lit.composite[point.x, point.y]
+        #expect(small[point.x - area.x, point.y - area.y] == color && other[point.x - area.x, point.y - area.y].r < color.r / 2)
+        #expect(lit.picture(of: area, isNight: false).pixels == lit.composite.cropped(to: area).pixels)
+        tap(editor, point)
+        #expect(editor.project.sheets[0].glow == nil)
+    }
+
+    /// Light does the same as colors: a stroke on the model reaches all pictures that somebody drew, but only where they have pixels.
+    @Test func aStrokeOnTheModelReachesEveryPicture() throws {
+        var project = Self.project(isDrawn: true)
+        let face = try #require(project.layers[0].mesh.faces.firstIndex { $0.pixelArea == Self.fire }), point = Self.flame(project)
+        project.sheets[0].updateGlow { _ in }
+        let sheet = project.sheets[0], glow = try #require(sheet.glow)
+        var stroke = SurfaceStroke(project, ink: Ink(effect: .set(.glow(200))), pixelLayers: [sheet.id: glow.id])
+        stroke.paint(FacePixels(faces: [FaceID(layer: project.layers[0].id, face: face)], points: [FaceID(layer: project.layers[0].id, face: face): [point]]))
+        var result = stroke.project.sheets[0]
+        #expect(result.moving[0].ways.allSatisfy { result.glow(at: point.moved(by: $0)) == 200 } && result.glow(at: point) == 200)
+        #expect(result.composite.pixels == sheet.composite.pixels)
+        result.dropLostGlow()
+        for way in result.moving[0].ways { #expect((result.glow(at: point.moved(by: way)) > 0) == (result.composite[point.x + way.x, point.y + way.y].a > 0)) }
+    }
+
+    @Test(arguments: [false, true]) func aTapOnTheModelLightsEveryPicture(isDrawn: Bool) throws {
+        let editor = editor(isDrawn: isDrawn), size = CGSize(width: 1000, height: 800)
+        editor.pixels.paintsOnModel = true
+        editor.pixels.tool = .glow
+        // Looks right at the fire, which is made of two pictures that cross.
+        editor.camera = OrbitCamera(target: SIMD3(2.5, 0.5, 1.5), yaw: .pi / 4, pitch: 0.05, distance: 3)
+        let point = Self.flame(editor.project), way = SIMD2(Float(point.x - Self.fire.x) + 0.5, Float(point.y - Self.fire.y) + 0.5) / 16
+        let mesh = editor.project.layers[0].mesh
+        let place = try #require(mesh.faces.indices.first { mesh.faces[$0].pixelArea == Self.fire && abs(dot(mesh.normal(of: $0), editor.camera.back)) > 0.9 }.map { index in
+            let corners = mesh.positions(of: index)
+            return corners[0] + (corners[1] - corners[0]) * way.x + (corners[3] - corners[0]) * (1 - way.y)
+        })
+        editor.inOneStep { editor.pixels.tap(CanvasTouch(location: editor.camera.project(place, in: size)!, size: size, camera: editor.camera)) }
+        #expect(light(editor.project).allSatisfy { $0 > 5 })
+    }
+
+    // MARK: What people see
+
+    private static func lit(isDrawn: Bool = false) -> Project {
+        let editor = Editor(document: ProjectDocument(project: project(isDrawn: isDrawn)))
+        editor.mode = .pixel
+        editor.pixels.tool = .glow
+        editor.inOneStep {
+            editor.pixels.begin(at: flame(editor.project), isTap: true)
+            editor.pixels.end()
+        }
+        return editor.project
+    }
+
+    private func frame(_ project: Project) -> SceneFrame {
+        var frame = Look.frame(project, OrbitCamera(target: SIMD3(2.5, 0.5, 1.5), yaw: 0.4, pitch: 0.2, distance: 4))
+        frame.night = 1
+        return frame
+    }
+
+    /// Every picture shines at night, the halo goes along with it, and nothing of the last one stays behind.
+    @Test func theFireFlickersAtNight() throws {
+        var bright = frame(Self.lit()), dark = frame(Self.project())
+        let sheet = bright.project.sheets[0].id, renderer = try #require(Renderer.pictures)
+        func picture(_ frame: inout SceneFrame, _ index: Int) throws -> PixelImage {
+            frame.pictures[sheet] = [index]
+            return try #require(renderer.picture(of: frame, width: 240, height: 240))
+        }
+        var seen: Set<[RGBA]> = []
+        for index in 0..<bright.project.sheets[0].moving[0].frames.count {
+            let shining = try picture(&bright, index), plain = try picture(&dark, index)
+            func flames(_ image: PixelImage) -> Int { image.pixels.count { $0.r > 200 && $0.g > 120 && $0.a > 0 } }
+            #expect(flames(shining) > flames(plain) + 60, "picture \(index)")
+            seen.insert(shining.pixels)
+        }
+        #expect(seen.count == bright.project.sheets[0].moving[0].frames.count)
+        let third = try picture(&bright, 3)
+        _ = try picture(&bright, 0)
+        #expect(try picture(&bright, 3).pixels == third.pixels)
+        // The light on the ground is the same for all of them, so that the whole room does not flicker.
+        let ground = try [0, 3].map { try picture(&bright, $0)[20, 225] }
+        #expect(ground[0] == ground[1] && ground[0].a > 0)
+    }
+
+    /// A fire whose first picture is dark, and that only lights up later.
+    @Test func laterPicturesShineToo() throws {
+        var project = Self.lit(isDrawn: true)
+        let tile = project.sheets[0].moving[0]
+        project.sheets[0].updateGlow { $0.clear(tile.area) }
+        let light = try #require(SheetLight(project.sheets[0])), face = try #require(project.layers[0].mesh.faces.first { $0.pixelArea == Self.fire })
+        #expect(light.isClose(to: face) && light.part(Self.fire) != nil)
+        #expect(MeshLamps(project.layers[0].mesh, lights: [project.sheets[0].id: light]).lamps.count == 1)
+    }
+
+    // MARK: Files
+
+    @Test func bothPicturesOfAMaterialMoveTogether() throws {
+        let data = try GLBExporter.data(for: Self.lit(), name: "Fire", options: ExportOptions())
+        let length = data.withUnsafeBytes { Int($0.loadUnaligned(fromByteOffset: 12, as: UInt32.self)) }
+        let file = try #require(JSONSerialization.jsonObject(with: data[20..<20 + length]) as? [String: Any])
+        #expect(file["extensionsUsed"] as? [String] == ["KHR_materials_emissive_strength", "KHR_texture_transform", "KHR_animation_pointer"])
+        // Only the fire shines, so the meadow has no light of its own.
+        let materials = try #require(file["materials"] as? [[String: Any]]), shining = materials.indices.filter { materials[$0]["emissiveTexture"] != nil }
+        #expect(materials.count == 2 && shining.count == 1)
+        let light = try #require(materials[shining[0]]["emissiveTexture"] as? [String: Any])
+        #expect(((light["extensions"] as? [String: Any])?["KHR_texture_transform"] as? [String: Any])?["offset"] as? [Double] == [0, 0])
+        let animation = try #require((file["animations"] as? [[String: Any]])?.first), channels = try #require(animation["channels"] as? [[String: Any]])
+        let pointers = channels.compactMap { ((($0["target"] as? [String: Any])?["extensions"] as? [String: Any])?["KHR_animation_pointer"] as? [String: Any])?["pointer"] as? String }
+        #expect(pointers == ["pbrMetallicRoughness/baseColorTexture", "emissiveTexture"].map { "/materials/\(shining[0])/\($0)/extensions/KHR_texture_transform/offset" })
+        #expect(Set(channels.compactMap { $0["sampler"] as? Int }) == [0])
+        // A file without animations shows the first picture, with its light.
+        var options = ExportOptions()
+        options.includesAnimations = false
+        let still = try GLBExporter.data(for: Self.lit(), name: "Fire", options: options), text = String(decoding: still, as: UTF8.self)
+        #expect(text.contains("emissiveTexture") && !text.contains("KHR_texture_transform"))
+    }
+
+    @Test func theFireBurnsInAGIFAtNight() async throws {
+        let editor = Editor(document: ProjectDocument(project: Self.lit())), export = editor.export!
+        editor.mode = .export
+        editor.camera = OrbitCamera(target: SIMD3(2.5, 0.5, 1.5), yaw: 0.4, pitch: 0.2, distance: 4)
+        export.render = RenderSettings()
+        (export.render.videoFormat, export.render.gifSide, export.render.isNight) = (.gif, 240, true)
+        export.kind = .video
+        export.place(CGRect(x: 40, y: 90, width: 560, height: 560), in: CGSize(width: 1000, height: 700))
+        try await Task.sleep(for: .milliseconds(450))
+        let count = export.plan.count
+        export.start(named: "Fire")
+        while export.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(export.errorMessage == nil)
+        let file = try #require(export.sharedFile).url, source = try #require(CGImageSourceCreateWithURL(file as CFURL, nil))
+        #expect(CGImageSourceGetCount(source) == count)
+        let pictures = try (0..<count).map { PixelImage(try #require(CGImageSourceCreateImageAtIndex(source, $0, nil))) }
+        #expect(Set(pictures.map(\.pixels)).count == editor.project.sheets[0].moving[0].frames.count)
+        // Bright flames in every picture, in a dark night.
+        for picture in pictures { #expect(picture.pixels.count { $0.r > 200 && $0.g > 120 } > 40 && picture[4, 4].r < 60) }
+    }
+}

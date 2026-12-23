@@ -84,7 +84,20 @@ nonisolated struct GLTF: Encodable, Sendable {
         }
     }
 
-    nonisolated struct TextureReference: Encodable, Sendable { var index: Int }
+    nonisolated struct TextureReference: Encodable, Sendable {
+        var index: Int
+        var extensions: Extensions?
+
+        /// Moves the texture. Tiles that show several pictures jump from one to the next this way.
+        nonisolated struct Extensions: Encodable, Sendable {
+            static let transformName = "KHR_texture_transform"
+
+            var transform = Transform()
+
+            nonisolated struct Transform: Encodable, Sendable { var offset = [0.0, 0.0] }
+            private enum CodingKeys: String, CodingKey { case transform = "KHR_texture_transform" }
+        }
+    }
 
     nonisolated struct Texture: Encodable, Sendable {
         var sampler = 0
@@ -129,8 +142,19 @@ nonisolated struct GLTF: Encodable, Sendable {
         }
 
         nonisolated struct Target: Encodable, Sendable {
-            var node: Int
+            var node: Int?
             var path: String
+            var extensions: Extensions?
+
+            /// Points to a property that belongs to no node.
+            nonisolated struct Extensions: Encodable, Sendable {
+                static let pointerName = "KHR_animation_pointer"
+
+                var pointer: Pointer
+
+                nonisolated struct Pointer: Encodable, Sendable { var pointer: String }
+                private enum CodingKeys: String, CodingKey { case pointer = "KHR_animation_pointer" }
+            }
         }
 
         nonisolated struct Sampler: Encodable, Sendable {

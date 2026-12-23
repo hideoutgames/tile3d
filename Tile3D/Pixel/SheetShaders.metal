@@ -17,6 +17,10 @@ struct SheetUniforms {
     float4 lightSquare;
     float4 darkSquare;
     float4 frame;
+    /// How far away the picture is that shows instead of the tile in focus, and then the one that shines through it.
+    float4 picture;
+    /// How far away the part of the sheet is that shows around the tile in focus.
+    float4 home;
     /// From 0 by day to 1 at night.
     float night;
 };
@@ -91,17 +95,25 @@ fragment float4 sheetFragment(SheetVaryings in [[stage_in]],
     bool repeats = hasFocus && !inFocus && view.look.y > 0 && all(fromFocus >= -view.focus.zw) && all(fromFocus < 2.0 * view.focus.zw);
 
     float3 color = view.background.rgb;
-    bool isInside = all(point >= 0) && all(point < view.size.xy);
+    float2 place = point + view.home.xy;
+    bool isInside = all(place >= 0) && all(place < view.size.xy);
     if (isInside || repeats) {
-        float squares = mix(checkerboard(point, view.squares.x * 2.0, scale), checkerboard(point, view.squares.x, scale), view.squares.y);
+        float squares = mix(checkerboard(place, view.squares.x * 2.0, scale), checkerboard(place, view.squares.x, scale), view.squares.y);
         color = mix(view.darkSquare.rgb, view.lightSquare.rgb, squares);
         // The focused tile reads across its own border too, so that a seam looks the same from both sides.
         bool wraps = repeats || (inFocus && view.look.y > 0);
-        float4 ink = sheetColor(sheet, point, scale, int4(view.focus), wraps);
+        float2 shift = inFocus || repeats ? view.picture.xy : view.home.xy;
+        float4 ink = sheetColor(sheet, point + shift, scale, int4(view.focus + float4(shift, 0, 0)), wraps);
+        if (inFocus && any(view.picture.zw != 0)) {
+            // Behind clear pixels, the picture before is faint. On top of others, only what is different shows, and even less of it.
+            float4 ghost = sheetColor(sheet, point + view.picture.zw, scale, int4(view.focus + float4(view.picture.zw, 0, 0)), wraps);
+            color = mix(color, ghost.rgb + color * (1.0 - ghost.a), 0.35);
+            ink.rgb = mix(ink.rgb, ghost.rgb * ink.a, 0.18 * ghost.a);
+        }
         color = ink.rgb + color * (1.0 - ink.a);
         if (view.night > 0) {
             // Even a faint light has to be told apart from none at all.
-            float light = pow(sheetColor(glow, point, scale, int4(view.focus), wraps).a, 0.6);
+            float light = pow(sheetColor(glow, point + shift, scale, int4(view.focus + float4(shift, 0, 0)), wraps).a, 0.6);
             float3 dark = mix(color, float3(dot(color, float3(0.3, 0.59, 0.11))), 0.4) * float3(0.24, 0.29, 0.42);
             color = mix(color, mix(dark, color, light), view.night);
         }

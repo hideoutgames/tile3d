@@ -23,11 +23,10 @@ extension PixelController {
     /// Tiles are things of their own, even when they lie next to each other on the sheet. Something that moves gives off light in all of
     /// its pictures, because it would flicker otherwise. The first mask is the one with the pixel.
     func glowMasks(around point: PixelPoint, on sheet: Sheet, in region: PixelRegion, putsOut: Bool) -> [PixelMask] {
-        let image = sheet.composite, glow = sheet.glow?.image
-        let motion = sheet.moving.first { motion in motion.frames.indices.contains { motion.area(of: $0).contains(point.x, point.y) } }
-        let pictures = motion.map { motion in motion.frames.indices.map(motion.area) } ?? [], own = pictures.first { $0.contains(point.x, point.y) }
+        let image = sheet.composite, glow = sheet.glow?.image, own = sheet.workArea(ofTile: sheet.tile(at: point))
+        let pictures = sheet.picture(at: own).map { sheet.moving[$0.tile].areas } ?? []
         var region = region
-        region.area = region.area.intersection(own ?? sheet.area(ofTile: sheet.tile(at: point)))
+        region.area = region.area.intersection(own)
         func shines(_ x: Int, _ y: Int) -> Bool { (glow?[x, y].a ?? 0) > 0 }
         guard let mask = putsOut ? PixelMask(connectedTo: point, inside: region, of: image.bounds, where: shines) : PixelMask(connectedShadesOf: point, in: image, region: region) else { return [] }
         return [mask] + pictures.compactMap { $0 == own ? nil : mask.found(in: $0, of: image, like: image[point.x, point.y]) }
@@ -108,12 +107,12 @@ extension PixelController {
     /// The same as a tap on the flat sheet, in the tile that a face shows.
     func tapGlow(at spot: SurfaceSpot) {
         guard let stroke = surfaceStroke, stroke.marks[spot.face]?.contains(spot.at.pixel) != true, let face = stroke.start.face(spot.face),
-              let index = stroke.start.sheetIndex(face.sheet) else { return }
-        let sheet = stroke.start.sheets[index], pixel = spot.at.pixel
+              let sheet = stroke.start.sheet(face.sheet) else { return }
+        let pixel = spot.at.pixel
         let masks = glowMasks(around: pixel, on: sheet, in: PixelRegion(area: sheet.bounds), putsOut: sheet.glow(at: pixel) > 0)
         guard let mask = masks.first else { return }
-        surfaceStroke?.paint(FacePixels(faces: [spot.face], points: [spot.face: mask.points]))
-        for other in masks.dropFirst() { surfaceStroke?.paint(other.points, sheet: index) }
+        surfaceStroke?.paint(FacePixels(faces: [spot.face], points: [spot.face: mask.points]), onAllPictures: makesUnique)
+        if !makesUnique { for other in masks.dropFirst() { surfaceStroke?.paint(other.points, onSheet: sheet.id) } }
     }
 
     // MARK: Brightness

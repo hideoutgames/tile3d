@@ -10,6 +10,12 @@ struct PixelBar: View {
     var body: some View {
         VStack(spacing: 10) {
             if let offer = pixels.offer { OfferBar(count: offer.bystanders.count, accept: pixels.acceptOffer) }
+            if let (tile, frame) = pixels.focusedPicture {
+                PictureStrip(pixels: pixels, tile: tile, frame: frame)
+                    // In a narrow window the card in the corner is right beside it.
+                    .padding(.trailing, pixels.isNarrow ? PixelStage.cornerSize.width + 12 : 0)
+                    .transition(.scale(scale: 0.9).combined(with: .opacity))
+            }
             GlassEffectContainer(spacing: 12) {
                 HStack(spacing: 12) { content }
             }
@@ -20,6 +26,7 @@ struct PixelBar: View {
         .animation(.snappy(duration: 0.25), value: pixels.swapSource)
         .animation(.snappy(duration: 0.25), value: pixels.offer == nil)
         .animation(.snappy(duration: 0.25), value: pixels.isPicking)
+        .animation(.snappy(duration: 0.25), value: pixels.focusedPicture == nil)
     }
 
     @ViewBuilder private var content: some View {

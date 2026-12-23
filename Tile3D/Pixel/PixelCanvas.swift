@@ -26,6 +26,8 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
 
     private(set) var scale: CGFloat = 1
     private(set) var offset = CGPoint.zero
+    /// The way from the picture in focus to the tile that it belongs to. The sheet around it is the one around that tile.
+    private(set) var wayHome = PixelPoint.zero
     private var dimming: CGFloat = 0
     private var repeating: CGFloat = 0
     /// The tile that is not dimmed. Stays known while it fades back into the sheet.
@@ -39,6 +41,9 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
     private var flight: Flight?
     private var link: CADisplayLink?
     private var nightfall = Nightfall()
+    private let tileTimer = TileTimer()
+    /// Whether nothing but the picture of a moving tile is different from the last image.
+    private var isTick = false
 
     /// What the view was last arranged for. Anything else needs a new place.
     private struct Fitted: Equatable {
@@ -46,6 +51,8 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
         var width: Int
         var height: Int
         var focus: PixelPoint?
+        /// The tile itself while one of its pictures is in focus.
+        var home: PixelPoint?
         var isRepeating: Bool
         var showAllCount: Int
         /// In the corner, the view follows this tile.
@@ -96,25 +103,41 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
 
     func mtkView(_ view: MTKView, drawableSizeWillChange size: CGSize) { setNeedsDisplay() }
 
+    override func setNeedsDisplay() {
+        isTick = false
+        super.setNeedsDisplay()
+    }
+
     func draw(in view: MTKView) {
         guard bounds.width > 0 else { return }
-        withObservationTracking {
-            guard let sheet = controller.shownSheet else { return }
-            arrange(sheet)
-            if let focus { brightArea = sheet.area(ofTile: focus) } else if dimming == 0 { brightArea = nil }
-            let isClean = editor.hidesTools || cornerScale != nil, night = nightfall.amount(isNight: editor.needsNight, at: CACurrentMediaTime())
-            renderer?.draw(SheetScene(
-                sheet: sheet, offset: offset, scale: scale, focus: brightArea, dimming: dimming, repeating: repeating,
-                barHeight: isClean ? 0 : barInsets.top, showsGrid: CanvasSettings.shared.showsGrid && !isClean,
-                showsFrame: !isClean, shownScale: cornerScale ?? 1, night: night, traits: dayTraits), in: self)
-            overlay.update(for: self, sheet: sheet)
-            let area = clearArea, middle = sheet.tile(at: pixel(at: CGPoint(x: area.midX, y: area.midY)))
-            controller.visibleTile = PixelPoint(x: min(max(middle.x, 0), sheet.columns - 1), y: min(max(middle.y, 0), sheet.rows - 1))
-        } onChange: { [weak self] in
+        // Everything is watched already as long as nothing has changed. Watching it again for every picture of a tile would pile up.
+        if isTick { return drawSheet() }
+        isTick = true
+        withObservationTracking(drawSheet) { [weak self] in
             Task { @MainActor [weak self] in self?.setNeedsDisplay() }
         }
-        if nightfall.isMoving { Task { [weak self] in self?.setNeedsDisplay() } }
     }
+
+    private func drawSheet() {
+        guard let sheet = controller.shownSheet else { return }
+        turnPage(to: focus.map(sheet.wayHome(fromTile:)) ?? .zero)
+        arrange(sheet)
+        if let focus { brightArea = sheet.workArea(ofTile: focus) } else if dimming == 0 { brightArea = nil }
+        let isClean = editor.hidesTools || cornerScale != nil, time = CACurrentMediaTime(), night = nightfall.amount(isNight: editor.needsNight, at: time)
+        renderer?.draw(SheetScene(
+            sheet: sheet, offset: offset, scale: scale, focus: brightArea, dimming: dimming, repeating: repeating,
+            barHeight: isClean ? 0 : barInsets.top, showsGrid: CanvasSettings.shared.showsGrid && !isClean,
+            showsFrame: !isClean, shownScale: cornerScale ?? 1, night: night, picture: focus == nil ? ShownPicture() : controller.shownPicture(at: time),
+            traits: dayTraits), in: self)
+        let next = controller.playsPictures ? controller.focusedPicture?.tile.nextChange(after: time) : nil
+        tileTimer.wake(at: next) { [weak self] in self?.tick() }
+        if nightfall.isMoving { Task { [weak self] in self?.tick() } }
+        overlay.update(for: self, sheet: sheet)
+        let area = clearArea, middle = sheet.tile(at: pixel(at: CGPoint(x: area.midX, y: area.midY)))
+        controller.visibleTile = PixelPoint(x: min(max(middle.x, 0), sheet.columns - 1), y: min(max(middle.y, 0), sheet.rows - 1))
+    }
+
+    private func tick() { super.setNeedsDisplay() }
 
     // MARK: Moving the view
 
@@ -130,27 +153,48 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
         let isNarrow = PixelStage.isNarrow(bounds.width)
         var right = CanvasSettings.shared.foldsPanels ? 90 : Metrics.panelWidth + 40
         // Panels in a second column push the sheet aside, as long as enough of it stays in sight.
-        if let edge = controller.sidePanelEdge, edge > 460 { right = max(right, bounds.width - edge + 24) }
+        let panel = controller.sidePanel
+        if let panel, panel.minX > 460 { right = max(right, bounds.width - panel.minX + 24) }
         // The size of the brush keeps its place even while it is not shown, so that the sheet stays where it is.
-        return bounds.inset(by: barInsets).inset(by: UIEdgeInsets(top: isNarrow ? 128 : 66, left: 132, bottom: 86, right: right))
+        var insets = UIEdgeInsets(top: isNarrow ? 128 : 66, left: 132, bottom: 86, right: right)
+        if controller.focusedPicture != nil { insets.bottom += PictureStrip.height + PictureStrip.gap + 8 }
+        var area = bounds.inset(by: barInsets).inset(by: insets)
+        // In a narrow window the second column stands right above the sheet, which goes below it as long as there is room.
+        if let panel, isNarrow, panel.minX < area.maxX, area.maxY - panel.maxY > 250 { (area.origin.y, area.size.height) = (panel.maxY + 8, area.maxY - panel.maxY - 8) }
+        return area
+    }
+
+    /// Pictures of a moving tile can be anywhere on the sheet, but on screen each one takes the place of the one before.
+    private func turnPage(to way: PixelPoint) {
+        guard way != wayHome else { return }
+        let step = wayHome.way(to: way)
+        func moved(_ center: CGPoint) -> CGPoint { CGPoint(x: center.x - CGFloat(step.x), y: center.y - CGFloat(step.y)) }
+        offset = CGPoint(x: offset.x + CGFloat(step.x) * scale, y: offset.y + CGFloat(step.y) * scale)
+        if var flight {
+            (flight.from.center, flight.to.center) = (moved(flight.from.center), moved(flight.to.center))
+            self.flight = flight
+        }
+        brightArea = brightArea?.moved(x: -step.x, y: -step.y)
+        wayHome = way
     }
 
     /// Shows a new sheet at once and flies to a new tile.
     private func arrange(_ sheet: Sheet) {
         let wanted = Fitted(
-            sheet: sheet.id, width: sheet.width, height: sheet.height, focus: focus, isRepeating: controller.isRepeating && focus != nil,
-            showAllCount: controller.showAllCount, marked: cornerScale == nil ? nil : controller.markedTile, isInCorner: cornerScale != nil)
+            sheet: sheet.id, width: sheet.width, height: sheet.height, focus: focus, home: focus.map(sheet.home(ofTile:)),
+            isRepeating: controller.isRepeating && focus != nil, showAllCount: controller.showAllCount, marked: cornerScale == nil ? nil : controller.markedTile, isInCorner: cornerScale != nil)
         let area = clearArea
         guard wanted != fitted || area != fittedArea else { return }
         if area == fittedArea, isInSight(wanted, in: sheet) { return fitted = wanted }
         // Turning the iPad needs a new place at once, while folding a panel or choosing a tile leaves time to follow.
-        let isCalm = fittedSize == bounds.size && fittedInsets == barInsets, isSame = wanted == fitted
-        let isSameSheet = fitted?.sheet == wanted.sheet && fitted?.width == wanted.width
-        let isGrown = isSameSheet && fitted?.height != wanted.height && fitted?.focus == wanted.focus
+        let isCalm = fittedSize == bounds.size && fittedInsets == barInsets, isSameSheet = fitted?.sheet == wanted.sheet && fitted?.width == wanted.width
+        // A tile stays where it is when its sheet gets a few more rows, and when another picture of it comes into focus.
+        var known = fitted ?? wanted
+        if wanted.home != nil, known.home == wanted.home { (known.focus, known.height) = (wanted.focus, wanted.height) }
+        let isSame = fitted != nil && known == wanted, isStill = isSame && area == fittedArea
         let shift = CGPoint(x: area.midX - fittedArea.midX, y: area.midY - fittedArea.midY)
         (fitted, fittedArea, fittedInsets, fittedSize) = (wanted, area, barInsets, bounds.size)
-        // A sheet that got a few more rows stays where it is.
-        if isGrown, wanted.focus != nil { return }
+        if isStill { return }
         var place = place(for: wanted, in: sheet)
         if isSame, isMovedByHand {
             // Keeps the same pixels in the middle of the free area.
@@ -184,7 +228,7 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
         if let cornerScale { return cornerPlace(for: wanted.marked, in: sheet, area: area, tileSize: 18 / cornerScale) }
         var target = CGRect(x: 0, y: 0, width: sheet.width, height: sheet.height)
         if let focus = wanted.focus {
-            target = sheet.area(ofTile: focus).cgRect
+            target = sheet.workArea(ofTile: focus).cgRect
             // Some of the surroundings stay visible: the neighbors to tap on, or the repeats to compare with.
             target = target.insetBy(dx: -target.width * (wanted.isRepeating ? 0.42 : 0.14), dy: -target.height * (wanted.isRepeating ? 0.42 : 0.14))
         }
@@ -271,8 +315,9 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
         guard let sheet = controller.sheet else { return }
         isMovedByHand = true
         let width = CGFloat(sheet.width) * scale, height = CGFloat(sheet.height) * scale, margin: CGFloat = 80
-        offset.x = min(max(offset.x, margin - width), bounds.width - margin)
-        offset.y = min(max(offset.y, margin - height), bounds.height - margin)
+        let away = CGPoint(x: CGFloat(wayHome.x) * scale, y: CGFloat(wayHome.y) * scale)
+        offset.x = min(max(offset.x - away.x, margin - width), bounds.width - margin) + away.x
+        offset.y = min(max(offset.y - away.y, margin - height), bounds.height - margin) + away.y
         if cornerScale == nil {
             let area = clearArea
             controller.views[sheet.id, focus] = SheetViews.View(center: CGPoint(x: (area.midX - offset.x) / scale, y: (area.midY - offset.y) / scale), scale: scale)

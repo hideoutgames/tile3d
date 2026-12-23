@@ -196,6 +196,8 @@ nonisolated struct Sheet: Codable, Identifiable, Sendable {
     var glow: PixelLayer?
     /// Tiles that show several pictures one after another, such as water.
     var moving: [MovingTile] = []
+    /// The height before pictures of moving tiles made the sheet grow. Nil when they did not.
+    var ownHeight: Int?
 
     var columns: Int { max(1, width / tileSize) }
     var rows: Int { max(1, height / tileSize) }
@@ -230,12 +232,8 @@ nonisolated struct Sheet: Codable, Identifiable, Sendable {
     mutating func resize(width: Int, height: Int) {
         (self.width, self.height) = (width, height)
         updateBitmaps { $0.image = $0.image.resized(width: width, height: height) }
-        // Pictures that are cut off have nothing left to show.
-        moving = moving.compactMap { tile in
-            var tile = tile
-            tile.frames.removeAll { $0.x + tile.width > width || $0.y + tile.height > height }
-            return tile.frames.count > 1 ? tile : nil
-        }
+        moving = moving.compactMap { $0.cut(toWidth: width, height: height) }
+        ownHeight = nil
     }
 
     /// Plain color tiles, so that a new model can be built right away.
@@ -255,7 +253,7 @@ nonisolated struct Sheet: Codable, Identifiable, Sendable {
 }
 
 nonisolated extension Sheet {
-    private enum CodingKeys: String, CodingKey { case id, name, tileSize, width, height, layers, glow, moving }
+    private enum CodingKeys: String, CodingKey { case id, name, tileSize, width, height, layers, glow, moving, ownHeight }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -267,6 +265,7 @@ nonisolated extension Sheet {
         layers = try container.decode([PixelLayer].self, forKey: .layers)
         glow = try container.decodeIfPresent(PixelLayer.self, forKey: .glow)
         moving = try container.decodeIfPresent([MovingTile].self, forKey: .moving) ?? []
+        ownHeight = try container.decodeIfPresent(Int.self, forKey: .ownHeight)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -279,6 +278,7 @@ nonisolated extension Sheet {
         try container.encode(layers, forKey: .layers)
         try container.encodeIfPresent(glow, forKey: .glow)
         if !moving.isEmpty { try container.encode(moving, forKey: .moving) }
+        try container.encodeIfPresent(ownHeight, forKey: .ownHeight)
     }
 }
 

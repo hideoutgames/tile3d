@@ -62,16 +62,22 @@ final class PixelController: CanvasController {
     }
     /// There is not enough room for everything in one row.
     var isNarrow = false
-    /// Where the panels at the trailing edge begin that were switched on, in the window.
-    var sidePanelEdge: CGFloat?
+    /// The panel that was switched on beside the colors, in the window.
+    var sidePanel: CGRect?
+    /// It reaches so far that the bar for the tile gets less room than it needs.
+    var isTight: Bool { sidePanel.map { $0.minX < 210 } ?? false }
     var activeLayerID: UUID?
     /// The tile being worked on. Everything else is dimmed and protected.
     var focus: PixelPoint? {
         didSet {
             if let focus, focus != lastTile { lastTile = focus }
+            if focus == nil { playsPictures = false }
+            focusHome = focus.flatMap { sheet?.home(ofTile: $0) }
             if focus != oldValue { views.forgetTile() }
         }
     }
+    /// The tile itself when one of its pictures is in focus.
+    @ObservationIgnored private(set) var focusHome: PixelPoint?
     @ObservationIgnored var views = SheetViews()
     /// The tile that was drawn on or picked last.
     var lastTile: PixelPoint?
@@ -94,6 +100,15 @@ final class PixelController: CanvasController {
     @ObservationIgnored var shownLift: Lift?
     /// The tile in the middle of the view, where pasted pictures land.
     @ObservationIgnored var visibleTile = PixelPoint(x: 0, y: 0)
+
+    // MARK: Moving tiles
+
+    /// Shows the pictures of the tile in focus one after another, until somebody draws.
+    var playsPictures = false
+    /// The picture before the one that is being drawn shines through.
+    var showsGhosts = UserDefaults.standard.object(forKey: "pixel.ghosts") as? Bool ?? true {
+        didSet { UserDefaults.standard.set(showsGhosts, forKey: "pixel.ghosts") }
+    }
 
     // MARK: Work in progress
 
@@ -150,6 +165,7 @@ final class PixelController: CanvasController {
         offer = nil
         hovered = [:]
         guard let sheet else { return }
+        leaveLostPicture()
         if let focus, !sheet.contains(tile: focus) { self.focus = nil }
         if drawingTool.selects, let lift = layer.flatMap({ lifts[$0.image.revision] }) {
             selection = lift.selection
@@ -159,6 +175,7 @@ final class PixelController: CanvasController {
     }
 
     func finish() {
+        playsPictures = false
         if adjustment != nil { finishAdjusting(keeping: true) }
         cancel()
         selection = nil

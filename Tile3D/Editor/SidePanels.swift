@@ -50,7 +50,7 @@ struct SidePanels: View {
         .onChange(of: kinds) { anchor.settle() }
         // Panels may move twice before the next image, and then `onChange` would only hear of the first time.
         .task(id: places + [modePanel].compactMap(\.self)) {
-            editor.pixels.sidePanelEdge = places.map(\.minX).min()
+            editor.pixels.sidePanel = places.min { $0.minX < $1.minX }
             editor.export.sidePanels = places
             editor.panels = places + [modePanel].compactMap(\.self)
         }

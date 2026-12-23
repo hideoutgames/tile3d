@@ -29,6 +29,11 @@ nonisolated struct SheetLight: Sendable {
         glow.pixels.withUnsafeBufferPointer { pixels in
             for index in pixels.indices where pixels[index].a > 0 { shines[index / width / size * columns + index % width / size] = true }
         }
+        // Something that moves shines as soon as one of its pictures does, even when the first one is dark.
+        for tile in sheet.moving {
+            let places = tile.areas.map { sheet.tiles(in: $0).map { $0.y * columns + $0.x }.filter(shines.indices.contains) }
+            if places.contains(where: { $0.contains { shines[$0] } }) { for place in places[0] { shines[place] = true } }
+        }
         (tileSize, self.columns, self.shines) = (size, columns, shines)
     }
 

@@ -137,9 +137,12 @@ private struct MeshWriter {
     let influences: UnsafeMutablePointer<InfluenceData>?
     let joints: [Int32: UInt16]
     let sheets: [(id: UUID, texture: SheetTexture)]
-    /// Every sheet has two groups, one for faces without holes and one for those with them. Faces without a sheet have none.
+    /// Every sheet has two groups, one for faces without holes and one for those with them, and two more for each of its moving tiles.
+    /// Faces without a sheet have none.
     var groups: [UInt16]
     var glass: [SceneMesh.GlassFace]
+    /// Where the groups of each sheet begin, counted in pairs.
+    private let starts: [Int]
     private var sheet = -1
     private var tiles = SheetTexture.Tiles()
 
@@ -150,6 +153,7 @@ private struct MeshWriter {
     ) {
         (self.vertices, self.faces, self.points, self.corners, self.influences) = (vertices, faces, points, corners, influences)
         (self.joints, self.sheets, self.groups, self.glass) = (joints, sheets, groups, glass)
+        starts = sheets.reduce(into: [0]) { $0.append($0.last! + 1 + $1.texture.tiles.moving.count) }
     }
 
     /// Prepares the lists for as many faces as there are now. Those that change are taken out of the glass.
@@ -193,21 +197,24 @@ private struct MeshWriter {
             if sheet >= 0 { tiles = sheets[sheet].texture.tiles }
         }
         guard sheet >= 0 else { return groups[index] = .max }
-        let surface = tiles.surface(from: low, to: high)
-        groups[index] = UInt16(sheet * 2 + (surface == .solid ? 0 : 1)) | (isTriangle ? Self.triangle : 0)
+        let moving = tiles.moving.isEmpty ? nil : tiles.movingTile(from: low, to: high)
+        let surface = moving.map { tiles.surface(ofMoving: $0, from: low, to: high) } ?? tiles.surface(from: low, to: high)
+        groups[index] = UInt16((starts[sheet] + (moving ?? -1) + 1) * 2 + (surface == .solid ? 0 : 1)) | (isTriangle ? Self.triangle : 0)
         guard surface == .glass else { return }
         let vertex = vertices[Int(numbers.x)], slot = (0..<4).max { vertex.weights[$0] < vertex.weights[$1] }!
         glass.append(SceneMesh.GlassFace(
-            index: UInt32(index), isTriangle: isTriangle, sheet: face.sheet, center: isTriangle ? (a + b + c) / 3 : (a + b + c + d) / 4,
+            index: UInt32(index), isTriangle: isTriangle, sheet: face.sheet, moving: moving, center: isTriangle ? (a + b + c) / 3 : (a + b + c + d) / 4,
             joint: vertex.isWeighted ? joints[vertex.bones[slot]].map(Int.init) : nil))
     }
 }
 
 /// A mesh on the graphics chip. Every face has four corners of its own, in the order of the faces.
 struct SceneMesh {
-    /// Numbers of corners, three for every triangle. Faces with the same sheet follow each other.
+    /// Numbers of corners, three for every triangle. Faces with the same sheet and the same moving tile follow each other.
     struct Batch {
         var sheet: UUID
+        /// Its place among the moving tiles of the sheet, or nil for all tiles that stand still.
+        var moving: Int?
         var solid: Range<Int>
         /// Faces with holes take longer to draw.
         var cutouts: Range<Int>
@@ -218,6 +225,7 @@ struct SceneMesh {
         var index: UInt32
         var isTriangle: Bool
         var sheet: UUID
+        var moving: Int?
         var center: SIMD3<Float>
         /// The joint that it follows most.
         var joint: Int?
@@ -288,13 +296,14 @@ struct SceneMesh {
             (order, batches) = (before.order, before.batches)
         } else {
             guard let order = memory.buffer(length: count * 6 * MemoryLayout<UInt32>.stride) else { return nil }
-            (self.order, batches) = (order, Self.write(groups, of: mesh, sheets: sheets.map(\.id), to: order))
+            let places = sheets.flatMap { sheet in [(sheet.id, nil)] + sheet.texture.tiles.moving.indices.map { (sheet.id, $0) } }
+            (self.order, batches) = (order, Self.write(groups, of: mesh, places: places, to: order))
         }
     }
 
     /// Sorts all faces by their group, and tells where each one lies.
-    private static func write(_ groups: [UInt16], of mesh: Mesh, sheets: [UUID], to order: MTLBuffer) -> [Batch] {
-        var sizes = [Int](repeating: 0, count: sheets.count * 2)
+    private static func write(_ groups: [UInt16], of mesh: Mesh, places: [(sheet: UUID, moving: Int?)], to order: MTLBuffer) -> [Batch] {
+        var sizes = [Int](repeating: 0, count: places.count * 2)
         let out = order.contents().assumingMemoryBound(to: UInt32.self)
         return mesh.faces.withUnsafeBufferPointer { faces in
             for (index, group) in groups.enumerated() where group != .max { sizes[Int(group & ~MeshWriter.triangle)] += faces[index].corners.w < 0 ? 3 : 6 }
@@ -310,9 +319,9 @@ struct SceneMesh {
                 }
                 next[number] = place
             }
-            return sheets.indices.compactMap { index in
+            return places.indices.compactMap { index in
                 let start = starts[index * 2], middle = starts[index * 2 + 1], end = starts[index * 2 + 2]
-                return start == end ? nil : Batch(sheet: sheets[index], solid: start..<middle, cutouts: middle..<end)
+                return start == end ? nil : Batch(sheet: places[index].sheet, moving: places[index].moving, solid: start..<middle, cutouts: middle..<end)
             }
         }
     }
@@ -356,6 +365,32 @@ struct SheetTexture {
         var surfaces: [Surface] = []
         var size: Float = 1
         var columns = 0
+        var moving: [Moving] = []
+
+        /// Where a moving tile is at rest, and how far away its other pictures are.
+        struct Moving: Equatable {
+            let low, high: SIMD2<Float>
+            let ways: [SIMD2<Float>]
+
+            init(_ tile: MovingTile) {
+                low = SIMD2(Float(tile.area.x), Float(tile.area.y))
+                high = SIMD2(Float(tile.area.maxX), Float(tile.area.maxY))
+                ways = tile.frames.indices.dropFirst().map(tile.offset)
+            }
+        }
+
+        /// The moving tile that an area of the sheet lies in.
+        func movingTile(from low: SIMD2<Float>, to high: SIMD2<Float>) -> Int? {
+            moving.firstIndex { all(low .>= $0.low - 0.01) && all(high .<= $0.high + 0.01) }
+        }
+
+        /// The most demanding surface that an area shows in any of the pictures.
+        func surface(ofMoving index: Int, from low: SIMD2<Float>, to high: SIMD2<Float>) -> Surface {
+            moving[index].ways.reduce(surface(from: low, to: high)) { most, way in
+                let other = surface(from: low + way, to: high + way)
+                return other.rawValue > most.rawValue ? other : most
+            }
+        }
 
         /// The most demanding surface that an area of the sheet touches.
         func surface(from low: SIMD2<Float>, to high: SIMD2<Float>) -> Surface {
@@ -390,9 +425,12 @@ struct SheetTexture {
         self.solid = solid
         self.tileSize = tileSize
         tiles = Tiles(surfaces: Self.surfaces(of: image, tileSize: tileSize, in: image.bounds), size: Float(tileSize), columns: (image.width + tileSize - 1) / tileSize)
+        tiles.moving = sheet.moving.map { Tiles.Moving($0) }
         glass = tiles.surfaces.contains(.glass) ? texture() : nil
         upload(image, in: image.bounds, on: pipelines, commands: commands)
     }
+
+    mutating func move(_ moving: [MovingTile]) { tiles.moving = moving.map { Tiles.Moving($0) } }
 
     /// Follows a change of a part of the sheet, and tells whether all tiles there were and are without holes.
     /// Returns nil when the whole sheet has to be built again.
