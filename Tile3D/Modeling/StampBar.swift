@@ -10,7 +10,7 @@ struct StampBar: View {
         sourceButton
         HStack(spacing: 2) {
             BarButton(title: "Variation", symbol: "dice", isOn: showsVariation) { showsVariation.toggle() }
-                .popover(isPresented: $showsVariation) { StampVariation(modeling: modeling) }
+                .popover(isPresented: $showsVariation) { StampVariation(modeling: modeling).presentationCompactAdaptation(.popover) }
             BarButton(title: "Linked Copies", symbol: "link", isOn: modeling.stamp.isLinked) { modeling.stamp.isLinked.toggle() }
             BarButton(title: "Erase", symbol: "eraser", isOn: modeling.isErasingStamps) { modeling.isErasingStamps.toggle() }
         }
@@ -39,7 +39,7 @@ struct StampBar: View {
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: .capsule)
         .accessibilityLabel("Paint with")
-        .popover(isPresented: $modeling.showsStampSources) { StampGallery(editor: editor, modeling: modeling) }
+        .popover(isPresented: $modeling.showsStampSources) { StampGallery(editor: editor, modeling: modeling).presentationCompactAdaptation(.popover) }
         .onAppear { if sources.isEmpty { modeling.showsStampSources = true } }
     }
 

@@ -18,8 +18,9 @@ struct ReferenceSwitch: View {
 
     var body: some View {
         Toggle("Pictures", systemImage: "photo", isOn: isOn)
-            .popover(isPresented: $isAsking) {
+            .popover(isPresented: $isAsking, arrowEdge: .top) {
                 FirstReference(references: references) { (next, isAsking) = ($0, false) }
+                    .presentationCompactAdaptation(.popover)
                     .onDisappear {
                         if let next { references.ask(next) }
                         next = nil

@@ -12,7 +12,7 @@ struct MirrorButton<Panel: View>: View {
             isOn = true
             showsPanel.toggle()
         }
-        .popover(isPresented: $showsPanel) { panel }
+        .popover(isPresented: $showsPanel) { panel.presentationCompactAdaptation(.popover) }
         .sensoryFeedback(.selection, trigger: isOn)
     }
 }

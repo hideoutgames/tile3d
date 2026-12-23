@@ -313,6 +313,7 @@ struct ShowAllButton: View {
         }
         .buttonStyle(.plain)
         .glassEffect(.regular.interactive(), in: .capsule)
+        .coversCanvas()
         .hoverEffect(.highlight)
         .keyboardShortcut(.escape, modifiers: [])
     }

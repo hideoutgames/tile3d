@@ -22,6 +22,8 @@ struct EditorView: View {
 
     /// Without room for everything in one row, the modes get a row of their own.
     private var isNarrow: Bool { width < 1000 }
+    /// The system leaves the switches out of its bar when they do not fit. They stand beside the modes then, which fold into a menu.
+    private var isSmall: Bool { width < 600 }
     /// Where the tools and panels begin. In small windows they leave room for whatever stays at the top.
     private var top: CGFloat { (isNarrow ? 66 : 8) + (editor.isTight ? editor.topInset + editor.noteInset : 0) }
 
@@ -66,7 +68,16 @@ struct EditorView: View {
             Color.clear.task(id: cover) { (editor.references.layout.covers, editor.references.bars) = (cover.panels, cover.bars) }
         }
         .overlay(alignment: .top) {
-            if isNarrow, !editor.hidesTools { modePicker.padding(.top, 8) }
+            if isSmall, !editor.hidesTools {
+                HStack {
+                    modeMenu
+                    Spacer()
+                    panelSwitches(height: 50)
+                }
+                .padding([.top, .horizontal], 8)
+            } else if isNarrow, !editor.hidesTools {
+                modePicker.padding(.top, 8)
+            }
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background { KeyboardGuard { editor.keyboardEdge = $0 } }
@@ -141,8 +152,31 @@ struct EditorView: View {
             selection: Bindable(editor).mode, height: isNarrow ? 50 : 44)
     }
 
+    private var modeMenu: some View {
+        Menu {
+            Picker("Mode", selection: Bindable(editor).mode) {
+                ForEach(EditorMode.allCases, id: \.self) { Text($0.title).tag($0) }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(editor.mode.title).foregroundStyle(.tint)
+                Image(systemName: "chevron.up.chevron.down").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+            }
+            .font(.callout.weight(.medium))
+            .padding(.leading, 18)
+            .padding(.trailing, 14)
+            .frame(height: 50)
+            .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .coversCanvas()
+        .accessibilityLabel("Mode")
+        .accessibilityValue(Text(editor.mode.title))
+    }
+
     /// The system fills the switches in its own bar with solid circles. These look like the mode picker beside them.
-    private var panelSwitches: some View {
+    private func panelSwitches(height: CGFloat = 44) -> some View {
         HStack(spacing: 2) {
             Toggle(editor.mode == .pixel ? "Layers" : "Scene", systemImage: "square.3.layers.3d", isOn: $settings.showsLayers)
             if editor.mode == .model {
@@ -157,9 +191,9 @@ struct EditorView: View {
             }
             if editor.references.isAllowed { ReferenceSwitch(references: editor.references) }
             Toggle("View", systemImage: "slider.horizontal.3", isOn: $showsOptions)
-                .popover(isPresented: $showsOptions) { ViewOptions(editor: editor) { setToolsHidden(true) } }
+                .popover(isPresented: $showsOptions, arrowEdge: .top) { ViewOptions(editor: editor) { setToolsHidden(true) }.presentationCompactAdaptation(.popover) }
         }
-        .toggleStyle(BarToggleStyle())
+        .toggleStyle(BarToggleStyle(height: height))
         .padding(.horizontal, 5)
         .glassEffect(.regular.interactive(), in: .capsule)
     }
@@ -191,9 +225,11 @@ struct EditorView: View {
         ToolbarItemGroup(placement: .topBarTrailing) {
             UndoButtons(editor: editor)
         }
-        ToolbarSpacer(.fixed, placement: .topBarTrailing)
-        ToolbarItem(placement: .topBarTrailing) { panelSwitches }
-            .sharedBackgroundVisibility(.hidden)
+        if !isSmall {
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            ToolbarItem(placement: .topBarTrailing) { panelSwitches() }
+                .sharedBackgroundVisibility(.hidden)
+        }
     }
 }
 
