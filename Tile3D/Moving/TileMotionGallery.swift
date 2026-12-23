@@ -16,14 +16,12 @@ extension TileMotion {
 extension TileWay {
     var title: LocalizedStringResource {
         switch self {
+        case .right: "Right"
+        case .down: "Down"
         case .left: "Left"
         case .up: "Up"
-        case .down: "Down"
-        case .right: "Right"
         }
     }
-
-    var symbol: String { "arrow.\(rawValue)" }
 }
 
 /// Shows whether a tile moves, and opens the gallery that lets it.
@@ -184,6 +182,31 @@ private extension View {
     }
 }
 
+/// An arrow that shows where a flow goes. Every tap turns both a quarter further.
+private struct WayButton: View {
+    let trial: TileMotionTrial
+    @State private var turns: Int
+
+    init(trial: TileMotionTrial) {
+        self.trial = trial
+        turns = TileWay.allCases.firstIndex(of: trial.flow) ?? 0
+    }
+
+    var body: some View {
+        Button {
+            withAnimation(.snappy(duration: 0.25)) { turns += 1 }
+            trial.flow = TileWay.allCases[turns % TileWay.allCases.count]
+        } label: {
+            BarSymbol(symbol: "arrow.right").rotationEffect(.degrees(Double(turns) * 90))
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+        .accessibilityLabel("Direction")
+        .accessibilityValue(trial.flow.title)
+        .sensoryFeedback(.selection, trigger: turns)
+    }
+}
+
 /// How fast a tile moves, and where a flow goes.
 private struct MotionControls: View {
     @Bindable var trial: TileMotionTrial
@@ -192,11 +215,7 @@ private struct MotionControls: View {
         let choice = trial.choice
         HStack(spacing: 12) {
             if choice == .ready(.flow) {
-                HStack(spacing: 0) {
-                    ForEach(TileWay.allCases) { way in
-                        BarButton(title: way.title, symbol: way.symbol, isOn: trial.flow == way) { trial.flow = way }
-                    }
-                }
+                WayButton(trial: trial)
             } else if choice == .turns || choice == .own {
                 BarButton(title: "Back and Forth", symbol: "arrow.left.and.right", isOn: trial.swings) { trial.swings.toggle() }
             }

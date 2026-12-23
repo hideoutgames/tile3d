@@ -34,11 +34,10 @@ nonisolated enum TileMotion: String, CaseIterable, Codable, Identifiable, Sendab
     }
 }
 
-/// Where a flow goes on its tile.
-nonisolated enum TileWay: String, CaseIterable, Codable, Identifiable, Sendable {
-    case left, up, down, right
+/// Where a flow goes on its tile, clockwise.
+nonisolated enum TileWay: String, CaseIterable, Codable, Sendable {
+    case right, down, left, up
 
-    var id: Self { self }
     var x: Int { self == .left ? -1 : self == .right ? 1 : 0 }
     var y: Int { self == .up ? -1 : self == .down ? 1 : 0 }
 }
