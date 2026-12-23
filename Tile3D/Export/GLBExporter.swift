@@ -10,11 +10,12 @@ nonisolated enum GLBExporter {
         for material in scene.materials { file.add(material, options: options) }
         for index in scene.parts.indices { file.addPart(index, of: scene) }
         file.addJoints(of: scene)
+        let loose = file.addColliders(of: scene)
         for animation in scene.animations { file.add(animation, of: scene) }
         for motion in scene.motions { file.add(motion, of: scene) }
 
         let roots = scene.parts.indices.filter { scene.parts[$0].parent == nil }
-            + scene.rigs.filter { $0.part == nil }.map { scene.parts.count + $0.joints.lowerBound }
+            + scene.rigs.filter { $0.part == nil }.map { scene.parts.count + $0.joints.lowerBound } + loose
         file.document.scenes = [GLTF.Scene(name: name, nodes: roots)]
         let extensions = (options.isUnlit ? [GLTF.Material.Extensions.unlitName] : [])
             + (scene.motions.isEmpty ? [] : [GLTF.TextureReference.Extensions.transformName, GLTF.Animation.Target.Extensions.pointerName])
@@ -171,6 +172,52 @@ private nonisolated struct GLBFile {
                 name: rig.name, inverseBindMatrices: addFloats(matrices, .matrix4),
                 skeleton: first + rig.joints.lowerBound, joints: rig.joints.map { first + $0 })
         }
+    }
+
+    // MARK: Collisions
+
+    /// Adds a node for every shape that things bump into, after all others. Returns those that belong to no other node.
+    mutating func addColliders(of scene: ExportScene) -> [Int] {
+        var materials: [Collision.Hue: Int] = [:]
+        return scene.colliders.compactMap { collider in
+            let mesh = collider.mesh, normals = mesh.faces.indices.map { mesh.normal(of: $0) }
+            var positions: [Float] = [], directions: [Float] = [], indices: [UInt32] = []
+            for (index, face) in mesh.faces.enumerated() {
+                let first = UInt32(positions.count / 3)
+                for corner in face.indices {
+                    positions += [mesh.position(corner).x, mesh.position(corner).y, mesh.position(corner).z]
+                    directions += [normals[index].x, normals[index].y, normals[index].z]
+                }
+                for (a, b, c) in face.triangles { indices += [first + UInt32(a), first + UInt32(b), first + UInt32(c)] }
+            }
+            let attributes = ["POSITION": addFloats(positions, .vector3, hasBounds: true, target: .vertices), "NORMAL": addFloats(directions, .vector3, target: .vertices)]
+            let order = addAccessor(indices.bytes, .uint32, .scalar, count: indices.count, target: .indices)
+            document.meshes.append(GLTF.Mesh(name: collider.name, primitives: [GLTF.Primitive(attributes: attributes, indices: order, material: material(for: collider, in: &materials))]))
+            var node = GLTF.Node(name: collider.name, mesh: document.meshes.count - 1)
+            node.extras = GLTF.Node.Extras(collision: collider.isConvex ? "convex" : "mesh")
+            document.nodes.append(node)
+            let id = document.nodes.count - 1
+            let parent: Int? = switch collider.parent {
+            case .part(let index): index
+            case .joint(let index): scene.parts.count + index
+            case nil: nil
+            }
+            guard let parent else { return id }
+            document.nodes[parent].children = (document.nodes[parent].children ?? []) + [id]
+            return nil
+        }
+    }
+
+    /// See-through, in the color of its outline. Shapes that nobody ever sees have none.
+    private mutating func material(for collider: ExportScene.Collider, in known: inout [Collision.Hue: Int]) -> Int? {
+        guard collider.isShown else { return nil }
+        if let index = known[collider.hue] { return index }
+        // Colors are stored in linear light, unlike those of textures.
+        let color = collider.hue.color, linear = [color.x, color.y, color.z].map { Double(Self.linear(Float($0))) }
+        document.materials.append(GLTF.Material(
+            name: "Collision \(collider.hue.rawValue.capitalized)", pbrMetallicRoughness: .init(baseColorFactor: linear + [Collision.Hue.opacity]), alphaMode: "BLEND", doubleSided: false))
+        known[collider.hue] = document.materials.count - 1
+        return known[collider.hue]
     }
 
     // MARK: Animations

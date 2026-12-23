@@ -146,6 +146,9 @@ private struct ModelOptions: View {
         if objects.contains(where: { !$0.clips.isEmpty }) || !export.plan.tiles.isEmpty {
             OptionRow("Animations") { Toggle("Animations", isOn: $export.model.includesAnimations) }
         }
+        if export.project.objects.contains(where: \.hasVisibleCollisions) {
+            OptionRow("Collisions") { Toggle("Collisions", isOn: $export.includesCollisions) }
+        }
         // FBX files cannot say this, so the app that opens them decides.
         if export.model.format == .glb {
             OptionRow("Double Sided") { Toggle("Double Sided", isOn: $export.model.isDoubleSided) }
@@ -157,7 +160,7 @@ private struct ModelOptions: View {
             Stepper("Scale", value: $export.model.scale, in: 0.25...16, step: 0.25)
         }
         OptionRow("Triangles", isLast: true) {
-            Text(objects.flatMap(\.layers).filter(\.isVisible).reduce(0) { $0 + $1.mesh.triangleCount }, format: .number)
+            Text(objects.flatMap(\.layers).filter(\.isShown).reduce(0) { $0 + $1.mesh.triangleCount }, format: .number)
                 .monospacedDigit()
                 .foregroundStyle(.secondary)
         }

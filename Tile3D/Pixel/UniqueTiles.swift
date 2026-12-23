@@ -27,7 +27,7 @@ nonisolated extension Project {
     var shownLayers: [(object: SceneObject, layer: ModelLayer)] {
         let active = activeObject
         return ([active] + objects.filter { $0.isVisible && $0.id != active.id }).flatMap { object in
-            object.layers.filter { $0.isVisible && !$0.mesh.isEmpty }.map { (object, $0) }
+            object.layers.filter { $0.isShown && !$0.mesh.isEmpty }.map { (object, $0) }
         }
     }
 }
@@ -41,7 +41,7 @@ nonisolated extension Project {
         guard let face = face(id) else { return [] }
         let area = face.pixelArea
         var result: [FaceID] = []
-        for layer in allLayers {
+        for layer in allLayers where !layer.isCollision {
             for (index, other) in layer.mesh.faces.enumerated() where other.sheet == face.sheet {
                 guard layer.id != id.layer || index != id.face, !other.pixelArea.intersection(area).isEmpty,
                       other.textureOverlaps(face) else { continue }

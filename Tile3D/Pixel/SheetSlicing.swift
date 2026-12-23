@@ -104,7 +104,7 @@ nonisolated extension Project {
     func usedTiles(of sheet: Sheet) -> Set<PixelPoint> {
         var result: Set<PixelPoint> = []
         var last: PixelRect?
-        for layer in allLayers {
+        for layer in allLayers where !layer.isCollision {
             for face in layer.mesh.faces where face.sheet == sheet.id {
                 let area = face.pixelArea
                 if area == last { continue }

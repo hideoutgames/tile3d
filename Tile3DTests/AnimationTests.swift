@@ -560,8 +560,6 @@ struct CoveredCameraTests {
 struct AnimationControllerTests {
     private func editor(isRigged: Bool = true) -> Editor {
         let editor = Editor(document: ProjectDocument(project: Humanoid.project(isRigged: isRigged)))
-        editor.undoManager = UndoManager()
-        editor.undoManager?.groupsByEvent = false
         editor.mode = .animate
         editor.animation.isAutoKeyOn = true
         // Controllers do not keep their editor alive.
@@ -573,9 +571,9 @@ struct AnimationControllerTests {
 
     /// Runs one undoable step the way the main run loop would.
     private func step(_ editor: Editor, _ body: () -> Void) {
-        editor.undoManager?.beginUndoGrouping()
+        editor.endMoment()
         body()
-        editor.undoManager?.endUndoGrouping()
+        editor.endMoment()
     }
 
     private func touch(_ point: SIMD3<Float>, _ editor: Editor, moved: CGPoint = .zero) -> CanvasTouch {
@@ -589,8 +587,6 @@ struct AnimationControllerTests {
     /// The timeline with ready made walking, opened so that all tracks fit.
     private func timeline() -> (KeyTimelineView, AnimationController) {
         let project = RigidPartTests.rigged(Body.grown, .person), editor = Editor(document: ProjectDocument(project: project))
-        editor.undoManager = UndoManager()
-        editor.undoManager?.groupsByEvent = false
         editor.mode = .animate
         Self.editors.append(editor)
         step(editor) { editor.animation.add(.walk) }
@@ -682,7 +678,6 @@ struct AnimationControllerTests {
     @Test func pullingTheEndStretchesTheClip() throws {
         let (view, animation) = timeline(), before = animation.shownClip, frame = view.layout.pointsPerFrame
         let handle = CGPoint(x: view.layout.x(of: 24) + TimelineLayout.endOffset, y: view.layout.middle(of: .summary))
-        let walk = animation.editor.undoManager
         animation.keysFollowLength = true
         animation.setTime(8)
         step(animation.editor) {
@@ -698,7 +693,7 @@ struct AnimationControllerTests {
             #expect(animation.stretch?.text.hasPrefix("18 Frames") == true && animation.stretch?.share == 0.75)
             view.endDrag()
         }
-        #expect(animation.shownClip.frameCount == 18 && animation.time == 6 && animation.stretch == nil && walk?.canUndo == true)
+        #expect(animation.shownClip.frameCount == 18 && animation.time == 6 && animation.stretch == nil && animation.editor.canUndo)
         #expect(animation.shownClip.allKeys == before.resized(to: 18, keysFollow: true).clip.allKeys)
         animation.editor.undo()
         #expect(animation.shownClip.allKeys == before.allKeys && animation.shownClip.frameCount == 24)

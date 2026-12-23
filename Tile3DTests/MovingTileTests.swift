@@ -1051,3 +1051,96 @@ struct MovingPlaceTests {
         #expect(empty.r == empty.g && image[240, 240].r > image[240, 240].g + 30 && image[240, 240].g > 120)
     }
 }
+
+/// Moving tiles together with everything else that objects can do.
+@MainActor
+struct MovingObjectTests {
+    /// The waterside with an exact collision around it.
+    private func withCollision() -> Project {
+        var project = Waterside.project()
+        project.animate(Waterside.water, onSheet: 0, with: .flow)
+        var layer = ModelLayer(name: "Collision")
+        layer.mesh = project.activeObject.collisionMesh(.exact, sheets: project.sheets)
+        layer.collision = Collision()
+        project.layers.append(layer)
+        return project
+    }
+
+    /// Nobody sees a collision, so nothing has to move for it.
+    @Test func collisionsNeverMove() throws {
+        var project = withCollision()
+        #expect(ShownTiles(project).shown.count == 1)
+        let renderer = try #require(Renderer.pictures)
+        _ = renderer.picture(of: Look.frame(project, Look.camera(project)), width: 64, height: 64)
+        #expect(renderer.movingTiles.count == 1)
+        project.layers[0].isVisible = false
+        _ = renderer.picture(of: Look.frame(project, OrbitCamera()), width: 64, height: 64)
+        #expect(ShownTiles(project).isEmpty && renderer.movingTiles.isEmpty)
+        let plan = RenderPlan(kind: .video, settings: RenderSettings(), leader: project.activeObjectID, tiles: ShownTiles(project))
+        #expect(!plan.isMoving && plan.isTurning && plan.count == Int(plan.settings.turnSeconds * 30))
+        // Taking the water off the model leaves nothing on the sheet that anybody uses.
+        project.layers.remove(at: 0)
+        #expect(project.usedTiles(of: project.sheets[0]).isEmpty)
+    }
+
+    @Test func filesWithCollisionsKeepTheMotion() throws {
+        let project = withCollision()
+        var options = ExportOptions()
+        options.collisions = .godot
+        let scene = try ExportScene(project, options: options, rotation: .quaternion)
+        #expect(!scene.colliders.isEmpty && scene.motions.count == 1 && scene.motions[0].materials.count == 1)
+        var hidden = project
+        hidden.layers[0].isVisible = false
+        #expect(try ExportScene(hidden, options: options, rotation: .quaternion).motions.isEmpty)
+    }
+
+    /// Both copies show the same tiles of the same sheet, so they move together, and a tile of its own moves on both.
+    @Test func linkedCopiesMoveTogether() throws {
+        let editor = Editor(document: ProjectDocument(project: Waterside.project()))
+        editor.inOneStep { editor.change { _ = $0.addLinkedCopy(of: $0.activeObjectID, named: "Copy") } }
+        editor.inOneStep { editor.change { $0.animate(Waterside.water, onSheet: 0, with: .flow) } }
+        let water = try #require(editor.project.objects[0].layers[0].mesh.faces.firstIndex { $0.uvBounds.min == SIMD2(48, 0) && $0.uvBounds.max == SIMD2(64, 16) })
+        let id = FaceID(layer: editor.project.objects[0].layers[0].id, face: water)
+        var place: PixelPoint?
+        editor.inOneStep { editor.change { place = $0.makeUnique(id) } }
+        let sheet = editor.project.sheets[0]
+        #expect(place != nil && sheet.moving.count == 2 && sheet.moving[1].motion == .flow)
+        for object in editor.project.objects {
+            #expect(object.layers[0].mesh.faces[water].uvBounds.min == SIMD2(Float(sheet.moving[1].area.x), Float(sheet.moving[1].area.y)))
+        }
+        #expect(ShownTiles(editor.project).shown.count == 2)
+        // Drawing on the tile reaches its pictures, whichever copy it was drawn on.
+        editor.inOneStep { editor.change { $0.sheets[0].layers[0].image[sheet.moving[1].area.x + 1, sheet.moving[1].area.y + 1] = RGBA(r: 1, g: 2, b: 3, a: 255) } }
+        let after = editor.project.sheets[0], picture = after.composite
+        #expect(after.moving[1].motion == .flow && after.moving[1].areas.allSatisfy { area in picture.cropped(to: area).pixels.contains(RGBA(r: 1, g: 2, b: 3, a: 255)) })
+        for _ in 0..<4 { editor.undo() }
+        #expect(editor.project.sheets[0].moving.isEmpty && editor.project.objects.count == 1)
+    }
+
+    /// Sheets from the library bring their motion along, but only once.
+    @Test func sheetsFromElsewhereKeepMoving() {
+        var file = Waterside.project()
+        file.animate(Waterside.water, onSheet: 0, with: .flow)
+        file.animate(Waterside.fire, onSheet: 0, with: .flicker)
+        var project = Project.starter()
+        for _ in 0..<3 { for object in project.adoptObjects(of: file) { project.add(object) } }
+        #expect(project.sheets.count == 2 && project.sheets[1].moving.count == 2 && project.sheets[1].ownHeight == 512)
+        #expect(ShownTiles(project).shown.count == 2)
+        // The same tiles at another speed are another sheet.
+        file.sheets[0].moving[0].rate = 3
+        for object in project.adoptObjects(of: file) { project.add(object) }
+        #expect(project.sheets.count == 3 && ShownTiles(project).shown.count == 4)
+    }
+
+    /// Something that is about to be placed moves in the hand already.
+    @Test func previewsMoveToo() throws {
+        var file = Waterside.project()
+        file.animate(Waterside.water, onSheet: 0, with: .flow)
+        let editor = Editor(document: ProjectDocument(project: .starter())), settings = CanvasSettings.shared, before = settings.movesTiles
+        defer { settings.movesTiles = before }
+        settings.movesTiles = true
+        editor.placing = PlacingPreview(mesh: file.layers[0].mesh, sheets: file.sheets)
+        let frame = editor.sceneFrame(camera: editor.camera, colors: Look.colors(), size: CGSize(width: 800, height: 600), isPreview: false)
+        #expect(frame.pictures[file.sheets[0].id]?.count == 1)
+    }
+}

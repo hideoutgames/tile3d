@@ -151,6 +151,17 @@ nonisolated struct MeshBuilder {
         }
     }
 
+    /// Adds another mesh that shares nothing with what is there, even where both touch.
+    mutating func place(_ other: Mesh) {
+        let first = vertices.count
+        vertices += other.vertices
+        faces += other.faces.map { face in
+            var face = face
+            for corner in 0..<face.count { face[corner] += first }
+            return face
+        }
+    }
+
     mutating func drop(_ face: Int) {
         guard dropped.insert(face).inserted else { return }
         let place = Self.place(of: faces[face])

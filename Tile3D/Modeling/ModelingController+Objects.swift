@@ -38,13 +38,14 @@ struct OriginStroke {
 
 /// Whole objects and whole layers: selecting them, moving them and the point that they turn around.
 extension ModelingController {
-    var selectsObjects: Bool { tool == .select && elementKind == .object }
+    var selectsObjects: Bool { tool == .select && takesWhole }
 
     // MARK: Reaching other objects
 
     /// The closest surface of the whole scene.
     func sceneHit(_ touch: CanvasTouch) -> Hit? {
         let own = hit(touch), ray = touch.ray
+        if editsCollision, !tool.places { return own }
         guard let other = editor.otherObject(hitBy: ray), other.distance < (own?.distance ?? .infinity) - 1e-4 else { return own }
         return Hit(other.layer, of: other.id, face: other.face, at: other.distance, along: ray)
     }
@@ -58,12 +59,15 @@ extension ModelingController {
     }
 
     /// Layers of the whole scene that can be seen, for finding out what hides what.
-    var visibleLayers: [ModelLayer] { editor.project.objects.filter(\.isVisible).flatMap { $0.layers.filter(\.isVisible) } }
+    var visibleLayers: [ModelLayer] {
+        if editsCollision { return editor.project.layers.filter { $0.isVisible && $0.isCollision } }
+        return editor.project.objects.filter(\.isVisible).flatMap { $0.layers.filter(\.isShown) }
+    }
 
     // MARK: Selecting
 
     /// Objects that can be selected. Locked things stay out of the way.
-    private var reachableObjects: [SceneObject] { editor.project.objects.filter { $0.isVisible && $0.layers.contains { $0.isEditable && !$0.mesh.isEmpty } } }
+    private var reachableObjects: [SceneObject] { editor.project.objects.filter { $0.isVisible && $0.layers.contains { $0.isEditable && !$0.isCollision && !$0.mesh.isEmpty } } }
     private var chosenObjects: [SceneObject] { editor.project.objects.filter { selection.objects.contains($0.id) } }
     private var chosenLayers: [ModelLayer] { editor.project.layers.filter { selection.layers.contains($0.id) } }
 
@@ -78,10 +82,15 @@ extension ModelingController {
             return prepare(handle, gizmo, touch.camera)
         }
         guard let hit = sceneHit(touch) else { return clearSelection() }
+        if editsCollision {
+            // Inside of a collision, the next thing to take is one of its shapes.
+            selection = ModelSelection()
+            return select(touch)
+        }
         // One tap takes the whole object, and the next one the layer under the finger, like groups work elsewhere.
         // With only one layer there is nothing to go into.
         let isInside = hit.object == editor.project.activeObjectID && (!selection.layers.isEmpty || selection.objects == [hit.object])
-        if isInside, editor.project.layers.count(where: { $0.isEditable && !$0.mesh.isEmpty }) > 1 {
+        if isInside, editor.project.layers.count(where: { $0.isEditable && !$0.isCollision && !$0.mesh.isEmpty }) > 1 {
             select(layers: [hit.layer])
         } else {
             select(objects: [hit.object])
@@ -103,6 +112,7 @@ extension ModelingController {
         elementKind = .object
         if object.id != editor.project.activeObjectID { editor.activate(object.id) }
         editor.activeLayerID = first
+        if editsCollision { settings.showsCollisions = true }
         guard selection.layers != layers else { return }
         selection = ModelSelection(layers: layers)
         guard let name = object.layers.first(where: { $0.id == first })?.name else { return }
@@ -112,7 +122,7 @@ extension ModelingController {
     /// Where the points of each object are on the screen, for dragging a box over them.
     func objectSpots(_ touch: CanvasTouch) -> [UUID: [CGPoint]] {
         Dictionary(uniqueKeysWithValues: reachableObjects.map { object in
-            (object.id, object.layers.filter(\.isEditable).flatMap { $0.mesh.vertices.compactMap { touch.camera.project($0.position, in: touch.size) } })
+            (object.id, object.layers.filter { $0.isEditable && !$0.isCollision }.flatMap { $0.mesh.vertices.compactMap { touch.camera.project($0.position, in: touch.size) } })
         })
     }
 
@@ -173,7 +183,7 @@ extension ModelingController {
     private var objectShape: ObjectShape {
         let moved = movedLayers
         // Only what can be seen gets an outline. Hiding a layer changes the key as well.
-        let layers = moved.isEmpty ? chosenObjects.flatMap { $0.layers.filter(\.isVisible) } : editor.project.layers.filter { moved.contains($0.id) }
+        let layers = moved.isEmpty ? chosenObjects.flatMap { $0.layers.filter(\.isShown) } : editor.project.layers.filter { moved.contains($0.id) }
         let key = layers.map(\.mesh.revision)
         if let known = cache.objectShape, known.key == key { return known }
         let shape = ObjectShape(key: key, layers: layers)
@@ -291,7 +301,7 @@ extension ModelingController {
     /// long as it is built around it.
     func settleOrigin() {
         let project = editor.project, object = project.activeObject
-        let isOnlyDraft = draft?.base.isEmpty == true && object.layers.count { !$0.mesh.isEmpty } == 1
+        let isOnlyDraft = draft?.base.isEmpty == true && object.pictureLayers.count { !$0.mesh.isEmpty } == 1
         guard editor.projectBeforeChange.activeObject.isEmpty || isOnlyDraft, let bounds = object.bounds else { return }
         var place = SIMD3((bounds.min.x + bounds.max.x) / 2, bounds.min.y, (bounds.min.z + bounds.max.z) / 2)
         if project.objects.count == 1, all(bounds.min .<= tileLength), all(bounds.max .>= -tileLength) { place = .zero }
@@ -304,14 +314,14 @@ extension ModelingController {
 
     // MARK: Actions
 
-    func duplicateWhole() {
+    func duplicateWhole(linked: Bool = false) {
         if !selection.layers.isEmpty {
             let copies = editor.duplicateLayers(selection.layers)
             guard !copies.isEmpty else { return }
             copiedLayers = selection.layers
             select(layers: copies)
         } else if !selection.objects.isEmpty {
-            selection = ModelSelection(objects: editor.duplicateObjects(selection.objects))
+            selection = ModelSelection(objects: editor.duplicateObjects(selection.objects, linked: linked))
         }
     }
 

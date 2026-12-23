@@ -208,6 +208,8 @@ nonisolated struct ModelSettings: Codable, Equatable, Sendable {
     var isDoubleSided = true
     var isUnlit = false
     var scale: Float = 1
+    /// Nil until somebody has decided, which is when it depends on where the model goes.
+    var includesCollisions: Bool?
 
     var options: ExportOptions {
         var options = ExportOptions()
