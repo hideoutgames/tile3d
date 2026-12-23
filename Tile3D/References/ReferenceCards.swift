@@ -145,19 +145,7 @@ private struct ReferenceBar: View {
             }
             Menu { ReferenceSources(references: references) } label: { BarSymbol(symbol: "plus") }
                 .accessibilityLabel("Add Picture")
-            Menu {
-                if let stand = picture.stand {
-                    Picker("Direction", selection: Binding { stand.direction } set: { references.turn(picture.id, to: $0) }) {
-                        Text("Front").tag(PictureStand.Direction.front)
-                        Text("Side").tag(PictureStand.Direction.side)
-                        Text("Floor").tag(PictureStand.Direction.floor)
-                    }
-                    .pickerStyle(.inline)
-                    .labelsHidden()
-                }
-                Menu("Replace", systemImage: "arrow.trianglehead.2.clockwise.rotate.90") { ReferenceSources(references: references, replaced: picture.id) }
-                Button("Remove", systemImage: "trash", role: .destructive) { references.question = .removal }
-            } label: { BarSymbol(symbol: "ellipsis") }
+            Menu { ReferenceMenu(references: references, picture: picture) } label: { BarSymbol(symbol: "ellipsis") }
                 .accessibilityLabel("More")
             // A card is out of hand as soon as somebody touches anything else, but pictures in the scene fill most of the canvas.
             if picture.stand != nil {
@@ -169,6 +157,27 @@ private struct ReferenceBar: View {
         .glassBar()
         // It would run away from itself.
         .transformPreference(CanvasCover.self) { $0 = CanvasCover.defaultValue }
+    }
+}
+
+/// What else can be done with the picture in hand, at its controls and at its row in the Scene panel.
+struct ReferenceMenu: View {
+    let references: ReferenceController
+    let picture: Reference
+
+    var body: some View {
+        if let stand = picture.stand {
+            Button("Focus", systemImage: "camera") { references.focus(on: picture.id) }
+            Picker("Direction", selection: Binding { stand.direction } set: { references.turn(picture.id, to: $0) }) {
+                Text("Front").tag(PictureStand.Direction.front)
+                Text("Side").tag(PictureStand.Direction.side)
+                Text("Floor").tag(PictureStand.Direction.floor)
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+        }
+        Menu("Replace", systemImage: "arrow.trianglehead.2.clockwise.rotate.90") { ReferenceSources(references: references, replaced: picture.id) }
+        Button("Remove", systemImage: "trash", role: .destructive) { references.question = .removal }
     }
 }
 

@@ -57,6 +57,20 @@ struct ReferencePictures {
     }
     @Test func dark() async throws { try await save("references-dark", cards(.animate, selects: true), size: portrait, style: .dark) }
 
+    /// More pictures in the scene than its panel has room for.
+    @Test func many() async throws {
+        let layers = CanvasSettings.shared.showsLayers
+        CanvasSettings.shared.showsLayers = true
+        defer { CanvasSettings.shared.showsLayers = layers }
+        for count in [1, 5] {
+            let editor = try await editor(.hero, Array(repeating: ["Mushroom.png", "Sketch.png"], count: 3).flatMap(\.self).suffix(count))
+            for index in editor.document.references.indices {
+                editor.document.references[index].stand = PictureStand(foot: SIMD3(Float(index) * 4 - 6, 0, -4), size: SIMD2(3, 4))
+            }
+            try await save("references-many-\(count)", editor, size: landscape, wait: .seconds(3))
+        }
+    }
+
     /// A picture that was placed in an empty scene, and the same one behind a finished model.
     @Test func standing() async throws {
         let layers = CanvasSettings.shared.showsLayers

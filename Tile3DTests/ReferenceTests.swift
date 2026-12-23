@@ -374,6 +374,24 @@ struct ReferenceTests {
         #expect(PictureStand(.front, facing: OrbitCamera(yaw: 2.8, pitch: 0.4)).normal == -.forward)
     }
 
+    /// The camera looks the same way as before, and circles the picture from then on.
+    @Test(arguments: [PictureStand(foot: SIMD3(30, 2, -12), size: SIMD2(3, 9)), PictureStand(.floor, facing: OrbitCamera(yaw: 0, pitch: 0.5))])
+    func focusShowsAWholePicture(stand: PictureStand) async throws {
+        let editor = editor(), references = editor.references!, reference = try await add(Self.quarters(40, 30), to: editor)
+        references.update(reference.id) { $0.stand = stand }
+        references.select(reference.id)
+        (editor.camera.yaw, editor.camera.pitch) = (0.6, 0.3)
+        references.focus(on: reference.id)
+        let camera = editor.settledCamera
+        #expect(simd_distance(camera.target, stand.middle) < 1e-4 && camera.yaw == 0.6 && camera.pitch == 0.3)
+        for size in [layout.window, CGSize(width: layout.window.height, height: layout.window.width)] {
+            for corner in stand.corners {
+                #expect(CGRect(origin: .zero, size: size).contains(try #require(camera.project(corner, in: size))))
+            }
+        }
+        #expect(references.selection == reference.id)
+    }
+
     @Test func picturesStandBehindTheModel() {
         let model = (min: SIMD3<Float>(1, 0, -2), max: SIMD3<Float>(5, 3, 2))
         var front = PictureStand(facing: OrbitCamera(yaw: 0, pitch: 0))

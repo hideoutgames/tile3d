@@ -6,6 +6,7 @@ struct ReferenceRows: View {
     private static let height: CGFloat = 44
     private static let edge: CGFloat = 6
     let references: ReferenceController
+    @State private var isAtEnd = true
 
     /// The objects above need most of the room. Half a row more shows that there are others.
     private static func room(for count: Int) -> CGFloat { (count > 3 ? 3.5 : CGFloat(count)) * height + edge }
@@ -20,6 +21,14 @@ struct ReferenceRows: View {
                 }
                 .scrollIndicators(.hidden)
                 .scrollBounceBehavior(.basedOnSize)
+                .onScrollGeometryChange(for: Bool.self) { $0.visibleRect.maxY >= $0.contentSize.height - 2 } action: { isAtEnd = $1 }
+                .mask {
+                    // Fades out like the rows above when there is more to scroll to.
+                    VStack(spacing: 0) {
+                        Rectangle()
+                        LinearGradient(colors: [.black, .black.opacity(isAtEnd ? 1 : 0)], startPoint: .top, endPoint: .bottom).frame(height: 20)
+                    }
+                }
                 .frame(maxHeight: Self.room(for: references.listed.count))
             }
         }
@@ -51,6 +60,13 @@ struct ReferenceRows: View {
                 .contentShape(.rect)
             }
             .accessibilityAddTraits(isSelected ? .isSelected : [])
+            if isSelected {
+                Menu { ReferenceMenu(references: references, picture: reference) } label: {
+                    Image(systemName: "ellipsis").font(.callout).frame(width: 30, height: Self.height).contentShape(.rect)
+                }
+                .menuOrder(.fixed)
+                .accessibilityLabel("Picture Options")
+            }
             Button { references.toggle(reference.id) } label: {
                 Image(systemName: isShown ? "eye" : "eye.slash")
                     .font(.callout)

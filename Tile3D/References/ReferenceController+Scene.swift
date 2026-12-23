@@ -26,8 +26,8 @@ extension ReferenceController {
 
     /// The space that they take up.
     var bounds: (min: SIMD3<Float>, max: SIMD3<Float>)? {
-        let corners = standing.flatMap(\.stand.corners)
-        return corners.first.map { (corners.reduce($0, simd_min), corners.reduce($0, simd_max)) }
+        let all = standing.map(\.stand.bounds)
+        return all.first.map { all.reduce($0) { (simd_min($0.min, $1.min), simd_max($0.max, $1.max)) } }
     }
 
     /// The closest one that a touch meets.
@@ -90,6 +90,12 @@ extension ReferenceController {
         if !isSeen { look(at: stand) }
     }
 
+    /// Moves the camera to a picture, and circles its middle from then on.
+    func focus(on id: Reference.ID) {
+        guard let bounds = self[id]?.stand?.bounds else { return }
+        editor.withCameraAnimation { $0.frame(bounds) }
+    }
+
     /// Pictures with few pixels keep the size of pixels on tiles, so that they can be traced one by one. Others are about as large as
     /// the model, or a few tiles without one.
     private func size(of reference: Reference, behind model: (min: SIMD3<Float>, max: SIMD3<Float>)?, seenBy stand: PictureStand) -> SIMD2<Float> {
@@ -105,7 +111,7 @@ extension ReferenceController {
 
     /// Looks at a picture exactly from the front, together with the model.
     private func look(at stand: PictureStand) {
-        var low = stand.corners.reduce(stand.foot, simd_min), high = stand.corners.reduce(stand.foot, simd_max)
+        var (low, high) = stand.bounds
         if let model = editor.project.sceneBounds { (low, high) = (simd_min(low, model.min), simd_max(high, model.max)) }
         let normal = stand.normal
         editor.withCameraAnimation { camera in

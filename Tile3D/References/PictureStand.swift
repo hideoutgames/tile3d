@@ -42,6 +42,7 @@ nonisolated extension PictureStand {
     enum Direction: Hashable, CaseIterable, Sendable { case front, side, floor }
 
     var direction: Direction { isFlat ? .floor : abs(normal.z) > 0.5 ? .front : .side }
+    var bounds: (min: SIMD3<Float>, max: SIMD3<Float>) { (corners.reduce(foot, simd_min), corners.reduce(foot, simd_max)) }
 
     /// Shows a chosen side of the model, from the half of the scene that a camera is in.
     init(_ direction: Direction, facing camera: OrbitCamera) {
