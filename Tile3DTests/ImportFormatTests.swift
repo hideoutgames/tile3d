@@ -326,6 +326,7 @@ struct ImportFormatTests {
         let files: [(name: String, data: Data)] = [
             ("a.gltf", person.text), ("b.glb", person.glb), ("c.fbx", fbx), ("d.fbx", try ImportSample.fbxText(fbx)), ("e.obj", ImportSample.objCrate()), ("f.stl", ImportSample.stl(sides)),
             ("g.stl", ImportSample.stlText(sides)), ("h.ply", ImportSample.ply(sides, colors: colors)), ("i.ply", ImportSample.ply(sides, colors: colors, format: "binary_little_endian")), ("j.vox", block),
+            ("m.glb", try GLBExporter.data(for: #require(StarterScene.cottage.open()), name: "Scene", options: options)),
             ("k.glb", try GLBExporter.data(for: walls, name: "Walls", options: options)), ("l.fbx", try FBXExporter.data(for: walls, name: "Walls", options: options))
         ]
         let words = ["-1", "0", "3", "1e39", "-1e300", "99999999999999999999", "4294967295", "65535", "0.0000001", "5126", "nan"].map { Data($0.utf8) }

@@ -13,7 +13,8 @@ nonisolated extension ImportBuilder {
             let part = groups[index].parts[0]
             guard parts[part].skin == nil, rig.holds[part].bone < 0, let node = parts[part].node else { continue }
             owners[node] = layers[index].id
-            if simd_distance(places[node].translation, space.translation) > 0.01 { layers[index].pivot = places[node].translation }
+            let place = places[node].translation
+            if simd_distance(place, space.translation) > 0.01, Self.isNear(place) { layers[index].pivot = place }
         }
         var names = UniqueNames(), folders: [(node: Int, layer: ModelLayer)] = []
         for layer in layers { _ = names.next(layer.name, fallback: "") }
@@ -39,7 +40,8 @@ nonisolated extension ImportBuilder {
         }
         let carriers = carriers(of: shown.map { groups[$0].parts })
         for node in holders(of: carriers, rig, besides: Set(owners.keys)) {
-            addFolder(node, pivot: scene.nodes[node].place.translation == .zero ? nil : places[node].translation)
+            let place = places[node].translation
+            addFolder(node, pivot: scene.nodes[node].place.translation == .zero || !Self.isNear(place) ? nil : place)
         }
 
         /// The closest layer above a node.

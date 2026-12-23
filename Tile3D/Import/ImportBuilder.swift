@@ -116,7 +116,7 @@ nonisolated struct ImportBuilder {
         object.skeleton = rig.skeleton
         object.clips = ImportClips.clips(of: scene, named: name, movers: rig.movers, places: places, space: space, size: draft.size)
         if let home {
-            object.origin = places[home].translation
+            object.origin = Self.isNear(places[home].translation) ? places[home].translation : object.foot ?? .zero
             // In a scene, motions have the name of their object in front.
             for index in object.clips.indices where object.clips[index].name.hasPrefix("\(name) ") { object.clips[index].name.removeFirst(name.count + 1) }
         } else if scene.isFromHere {
@@ -259,7 +259,7 @@ nonisolated struct ImportBuilder {
             part.points = part.points.map(move.transform(point:))
             // They do not count for the size, so nothing else keeps them within reach.
             part.polygons.removeAll { polygon in
-                part.corners[Int(polygon.start)..<Int(polygon.start + polygon.count)].contains { !(simd_reduce_max(simd_abs(part.points[Int($0.point)])) < 1e5) }
+                part.corners[Int(polygon.start)..<Int(polygon.start + polygon.count)].contains { !Self.isNear(part.points[Int($0.point)]) }
             }
             colliders[index] = part
         }
@@ -268,12 +268,15 @@ nonisolated struct ImportBuilder {
         return pixels
     }
 
+    /// Whether anybody could ever get there. Farther away, numbers are no longer exact enough for a tile.
+    static func isNear(_ place: SIMD3<Float>) -> Bool { simd_reduce_max(simd_abs(place)) < 1e5 }
+
     /// How far the model has to move to stand on the floor in the middle of the scene.
     private func offset(_ low: SIMD3<Float>, _ high: SIMD3<Float>) -> SIMD3<Float> {
         let size = high - low, middle = (low + high) / 2
         var offset = SIMD3<Float>(0, -low.y, 0)
         // What was made here stands where it belongs already, and a whole scene may well reach below the floor.
-        if scene.nodes.contains(where: \.isObject) { return .zero }
+        if scene.nodes.contains(where: \.isObject), Self.isNear(low), Self.isNear(high) { return .zero }
         if scene.isFromHere, low.x <= 0, low.z <= 0, high.x >= 0, high.z >= 0 { return offset }
         let isBlock = [size.x, size.z].allSatisfy { $0 > 0.5 && abs($0 - $0.rounded()) < 0.01 } && parts.allSatisfy { $0.skin == nil }
         for axis in [0, 2] {

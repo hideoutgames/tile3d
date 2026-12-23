@@ -145,8 +145,9 @@ nonisolated struct ImportRig {
         findStyle(shown)
 
         for node in moving.sorted() {
-            let parent = closest(nodes[node].parent, in: moving)
-            movers.append(Mover(node: node, parent: parent.flatMap { parent in movers.firstIndex { $0.node == parent } }, target: .layer(UUID()), pivot: places[node].translation))
+            let parent = closest(nodes[node].parent, in: moving), pivot = places[node].translation
+            movers.append(Mover(
+                node: node, parent: parent.flatMap { parent in movers.firstIndex { $0.node == parent } }, target: .layer(UUID()), pivot: ImportBuilder.isNear(pivot) ? pivot : .zero))
         }
         layerMovers = loose.map { node in node.flatMap { node in movers.firstIndex { $0.node == node } } }
     }
