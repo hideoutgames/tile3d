@@ -145,11 +145,7 @@ nonisolated struct KeyFinder {
         var track = Track(target: .bone(0))
         track.setKey(Keyframe(frame: 0, pose: poses[0]))
         if !loops { track.setKey(Keyframe(frame: end, pose: poses[end])) }
-        let places = Array(stride(from: 0, to: loops ? end : end + 1, by: step))
-        while let next = worst(track), next.error > 1 {
-            // The closest free frame, because the exact one may be taken or lie between two steps.
-            let free = places.filter { track.key(at: $0) == nil }
-            guard let frame = free.min(by: { abs($0 - next.frame) < abs($1 - next.frame) }), abs(frame - next.frame) <= step else { break }
+        while let frame = missing(in: track) {
             track.setKey(Keyframe(frame: frame, pose: poses[frame]))
             refine(&track)
         }
@@ -158,22 +154,34 @@ nonisolated struct KeyFinder {
             var fewer = track
             fewer.removeKey(at: key.frame)
             refine(&fewer)
-            if worst(fewer)!.error <= 1 { track = fewer }
+            if excess(fewer) <= excess(track) + 1e-3 { track = fewer }
         }
         return track.keys
     }
+
+    /// The free frame closest to where the motion is the furthest off. The very worst place may lie between two keys, and then the
+    /// next one has its turn.
+    private func missing(in track: Track) -> Int? {
+        let free = stride(from: 0, to: loops ? end : end + 1, by: step).filter { track.key(at: $0) == nil }
+        for (frame, _) in errors(track).filter({ $0.error > 1 }).sorted(by: { $0.error > $1.error }) {
+            if let place = free.min(by: { abs($0 - frame) < abs($1 - frame) }), abs(place - frame) <= step { return place }
+        }
+        return nil
+    }
+
+    private func excess(_ track: Track) -> Float { errors(track).reduce(0) { $0 + max($1.error - 1, 0) } }
 
     private func inner(_ track: Track) -> [Keyframe] { track.keys.filter { $0.frame != 0 && (loops || $0.frame != end) } }
 
     /// Moves every key to the frame next to it if that describes the motion better.
     private func refine(_ track: inout Track) {
-        guard var least = worst(track)?.error else { return }
+        var least = worst(track)
         for key in inner(track) {
             for frame in [key.frame - step, key.frame + step] where frame > 0 && frame < end && track.key(at: frame) == nil {
                 var moved = track
                 moved.removeKey(at: key.frame)
                 moved.setKey(Keyframe(frame: frame, pose: poses[frame]))
-                let error = worst(moved)!.error
+                let error = worst(moved)
                 if error < least * 0.98 {
                     (track, least) = (moved, error)
                     break
@@ -182,12 +190,14 @@ nonisolated struct KeyFinder {
         }
     }
 
-    /// The frame where the keys are the furthest from the motion. An error of 1 can just be accepted.
-    private func worst(_ track: Track) -> (frame: Int, error: Float)? {
+    private func worst(_ track: Track) -> Float { errors(track).map(\.error).max() ?? 0 }
+
+    /// How far the keys are from the motion at every frame. An error of 1 can just be accepted.
+    private func errors(_ track: Track) -> [(frame: Int, error: Float)] {
         (0...end).map { frame in
             let pose = track.pose(at: Double(frame), loop: loops ? end : nil), wanted = poses[frame]
             let angle = 2 * acos(min(abs(dot(pose.rotation.vector, wanted.rotation.vector)), 1)) * 180 / .pi
             return (frame, max(angle / turn, simd_distance(pose.translation, wanted.translation) / distance, simd_distance(pose.scale, wanted.scale) / 0.02))
-        }.max { $0.1 < $1.1 }
+        }
     }
 }

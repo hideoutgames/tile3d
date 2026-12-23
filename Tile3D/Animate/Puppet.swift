@@ -59,6 +59,14 @@ nonisolated struct Puppet {
         var canBend: Bool { bones.count > 1 }
     }
 
+    /// Where a foot goes, measured from where it stands at rest. `toes` turns it down in front.
+    struct Footstep {
+        var forward: Float = 0
+        var lift: Float = 0
+        var side: Float = 0
+        var toes: Float = 0
+    }
+
     let skeleton: Skeleton
     private(set) var poses: [Int: Pose] = [:]
     let forward = SIMD3<Float>.forward
@@ -176,19 +184,23 @@ nonisolated struct Puppet {
         return result
     }
 
-    /// Puts a foot somewhere, given as a distance from where it stands at rest. `toes` turns it down in front.
     mutating func step(_ leg: Leg, forward: Float = 0, lift: Float = 0, side: Float = 0, toes: Float = 0) {
-        let turn = rotation(lean: toes)
-        // The lowest corner of the foot touches the ground, not the ankle.
-        func clearance(_ rotation: simd_quatf) -> Float { -leg.sole.map { rotation.act($0 - leg.ankle).y }.min()! }
-        var target = leg.ankle + self.forward * forward + left * side
-        target.y = ground + lift + (leg.foot == nil ? leg.ankle.y - ground : clearance(turn))
-        place(leg, at: target, foot: turn)
+        step(leg, to: Footstep(forward: forward, lift: lift, side: side, toes: toes))
+    }
+
+    mutating func step(_ leg: Leg, to step: Footstep) {
+        let turn = rotation(lean: step.toes)
+        place(leg, at: ankle(of: leg, for: step, turned: leg.foot == nil ? rotation() : turn), foot: turn)
         guard leg.foot == nil, leg.canBend else { return }
-        for _ in 0..<2 {
-            target.y = ground + lift + clearance(matrix(leg.bones.last!.id).turn)
-            place(leg, at: target, foot: turn)
-        }
+        for _ in 0..<2 { place(leg, at: ankle(of: leg, for: step, turned: matrix(leg.bones.last!.id).turn), foot: turn) }
+    }
+
+    /// The lowest corner of a foot touches the ground, not the ankle. It must not slip while the foot rolls over it.
+    private func ankle(of leg: Leg, for step: Footstep, turned rotation: simd_quatf) -> SIMD3<Float> {
+        let corners = leg.sole.map { (rest: $0 - leg.ankle, now: rotation.act($0 - leg.ankle)) }, low = corners.min { $0.now.y < $1.now.y }!
+        var place = leg.ankle + forward * (step.forward + dot(forward, low.rest - low.now)) + left * step.side
+        place.y = ground + step.lift - low.now.y
+        return place
     }
 
     /// Lets a leg hang in the air. `length` is how far it is stretched, from 0 to 1.
@@ -213,13 +225,18 @@ nonisolated struct Puppet {
         if let end = leg.foot { poses[end.id] = Pose(rotation: simd_normalize(parent.inverse * foot)) }
     }
 
-    /// Lowers the body until feet can reach places this far ahead of where they stand.
     mutating func settle(_ steps: [(leg: Leg, forward: Float)], share: Float = 0.985) {
+        settle(steps.map { ($0.leg, Footstep(forward: $0.forward)) }, share: share)
+    }
+
+    /// Lowers the body until feet can reach their places. Those in the air count too, or the body would drop when they land.
+    mutating func settle(_ steps: [(leg: Leg, to: Footstep)], share: Float = 0.985) {
         guard let root else { return }
         var drop: Float = 0
         for step in steps where step.leg.canBend {
             let hip = matrix(step.leg.bones[0].parent).transform(point: step.leg.bones[0].head)
-            let target = step.leg.ankle + forward * step.forward, away = target - hip
+            let turn = rotation(lean: step.leg.foot == nil ? 0 : step.to.toes)
+            let target = ankle(of: step.leg, for: step.to, turned: turn), away = target - hip
             let limit = step.leg.length * share, room = limit * limit - away.x * away.x - away.z * away.z
             drop = max(drop, hip.y - target.y - max(room, 0).squareRoot())
         }
@@ -228,11 +245,18 @@ nonisolated struct Puppet {
 
     /// Moves the body up or down until the lowest of these feet stands on the ground.
     mutating func stand(on legs: [Leg], lift: Float = 0) {
-        guard let root, !legs.isEmpty else { return }
-        let low = legs.map { leg in
-            let matrix = matrix((leg.foot ?? leg.bones.last!).id)
-            return leg.sole.map { matrix.transform(point: $0).y }.min()!
-        }.min()!
+        guard let root, let low = legs.map(lowest).min() else { return }
         poses[root.id, default: .rest].translation.y += ground + lift - low
+    }
+
+    /// The same for legs that walk. The ones in the air count less and less, so that the body never drops at once.
+    mutating func stand(on steps: [(leg: Leg, to: Footstep)]) {
+        guard let root, let low = steps.map({ lowest($0.leg) + $0.to.lift }).min() else { return }
+        poses[root.id, default: .rest].translation.y += ground - low
+    }
+
+    private func lowest(_ leg: Leg) -> Float {
+        let matrix = matrix((leg.foot ?? leg.bones.last!).id)
+        return leg.sole.map { matrix.transform(point: $0).y }.min()!
     }
 }
