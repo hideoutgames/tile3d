@@ -63,7 +63,12 @@ struct RootView: View {
 
     /// Saves a project that is no longer on screen, and lets go of it as soon as everything is safe.
     private func leave(_ session: ProjectSession) {
-        Task { if await !session.close() { unsaved = session } }
+        Task {
+            guard await !session.close() else { return }
+            // The question comes up here, and not once more after going back.
+            session.showsProblem = false
+            unsaved = session
+        }
     }
 
     private func unsavedAlert(isActive: Bool) -> some ViewModifier {

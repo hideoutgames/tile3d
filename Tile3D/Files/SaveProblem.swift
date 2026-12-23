@@ -3,7 +3,9 @@ import SwiftUI
 /// Why a project could not be saved, in words that help.
 nonisolated enum SaveProblem: Equatable, Sendable {
     case noSpace
-    /// The folder is gone, or nobody may write there any more.
+    /// Nobody may change the project, or the folder that it is in.
+    case readOnly
+    /// The folder is gone.
     case outOfReach
     case other(String)
 
@@ -18,8 +20,10 @@ nonisolated enum SaveProblem: Equatable, Sendable {
         let numbers = chain.filter { $0.domain == NSPOSIXErrorDomain }.map { Int32($0.code) }
         if codes.contains(.fileWriteOutOfSpace) || numbers.contains(ENOSPC) || numbers.contains(EDQUOT) {
             self = .noSpace
-        } else if !Set(codes).isDisjoint(with: [.fileNoSuchFile, .fileReadNoSuchFile, .fileWriteNoPermission, .fileReadNoPermission, .fileWriteVolumeReadOnly])
-                    || !Set(numbers).isDisjoint(with: [ENOENT, EACCES, EPERM, EROFS]) {
+        } else if !Set(codes).isDisjoint(with: [.fileWriteNoPermission, .fileReadNoPermission, .fileWriteVolumeReadOnly])
+                    || !Set(numbers).isDisjoint(with: [EACCES, EPERM, EROFS]) {
+            self = .readOnly
+        } else if !Set(codes).isDisjoint(with: [.fileNoSuchFile, .fileReadNoSuchFile]) || numbers.contains(ENOENT) {
             self = .outOfReach
         } else {
             self = .other(error.localizedDescription)
@@ -29,6 +33,7 @@ nonisolated enum SaveProblem: Equatable, Sendable {
     var message: String {
         switch self {
         case .noSpace: String(localized: "There is no space left on this iPad. Make some room, then try again.")
+        case .readOnly: String(localized: "Nothing can be changed where it is stored. Save a copy to keep your work.")
         case .outOfReach: String(localized: "The place where it is stored can’t be reached. Save a copy to keep your work.")
         case .other(let reason): reason
         }

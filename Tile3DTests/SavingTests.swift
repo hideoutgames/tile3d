@@ -40,7 +40,7 @@ struct SavingTests {
         defer { try? setWritable(true) }
         session.editor.change { $0.objects[0].name = "Changed" }
         #expect(await !session.save())
-        #expect(session.problem == .outOfReach && session.showsProblem)
+        #expect(session.problem == .readOnly && session.showsProblem)
         #expect(session.file.hasUnsavedChanges)
         // Leaving does not work either, and nothing is thrown away.
         session.showsProblem = false
@@ -52,6 +52,31 @@ struct SavingTests {
         #expect(await session.close())
         #expect(session.problem == nil)
         #expect(try name(session.item.url) == "Changed again")
+    }
+
+    /// Projects that somebody shares can be looked at only. The system would give up on them without a word, or go on with a copy that nobody
+    /// has asked for.
+    @Test(arguments: [true, false]) func projectsThatNobodyMayChangeAreTold(_ isFolderLocked: Bool) async throws {
+        let session = try await openElsewhere("Shared"), url = session.file.fileURL, path = url.path(percentEncoded: false)
+        try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: path)
+        if isFolderLocked { try setWritable(false) }
+        defer { try? setWritable(true) }
+        // Looking at it is fine.
+        #expect(await session.save())
+        #expect(session.problem == nil)
+        session.editor.change { $0.objects[0].name = "Changed" }
+        // The system is the first to try.
+        #expect(await !withCheckedContinuation { answer in session.file.autosave { answer.resume(returning: $0) } })
+        #expect(session.problem == .readOnly && session.showsProblem)
+        #expect(await !session.close())
+        #expect(session.file.fileURL == url && session.file.hasUnsavedChanges)
+        let before = try name(url)
+        #expect(await session.saveCopy())
+        #expect(session.problem == nil && session.item.name == "Shared" && !session.item.isElsewhere)
+        session.editor.change { $0.objects[0].name = "Changed again" }
+        #expect(await session.close())
+        #expect(try name(session.item.url) == "Changed again")
+        #expect(try name(url) == before)
     }
 
     /// People read it once, and not with every attempt of the system to save.
@@ -77,7 +102,7 @@ struct SavingTests {
         session.editor.change { $0.objects[0].name = "Changed" }
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path(percentEncoded: false))
         #expect(await !session.saveCopy())
-        #expect(session.problem == .outOfReach && session.showsProblem && session.file.hasUnsavedChanges)
+        #expect(session.problem == .readOnly && session.showsProblem && session.file.hasUnsavedChanges)
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path(percentEncoded: false))
         #expect(await session.save())
         #expect(session.problem == nil)
@@ -133,7 +158,7 @@ struct SavingTests {
         func wrapped(_ error: NSError) -> NSError { NSError(domain: NSCocoaErrorDomain, code: CocoaError.fileWriteUnknown.rawValue, userInfo: [NSUnderlyingErrorKey: error]) }
         #expect(SaveProblem(CocoaError(.fileWriteOutOfSpace)) == .noSpace)
         #expect(SaveProblem(wrapped(NSError(domain: NSPOSIXErrorDomain, code: Int(ENOSPC)))) == .noSpace)
-        #expect(SaveProblem(wrapped(NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES)))) == .outOfReach)
+        #expect(SaveProblem(wrapped(NSError(domain: NSPOSIXErrorDomain, code: Int(EACCES)))) == .readOnly)
         #expect(SaveProblem(CocoaError(.fileNoSuchFile)) == .outOfReach)
         #expect(SaveProblem(nil) == .outOfReach)
         if case .other(let reason) = SaveProblem(CocoaError(.coderInvalidValue)) { #expect(!reason.isEmpty) } else { Issue.record("Another reason") }

@@ -27,6 +27,8 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
     @MainActor private var isLeaving = false
     private let access: ScopedAccess
     private let lastError = Mutex<(any Error)?>(nil)
+    /// Counts how often the system came as far as writing, whether that worked or not.
+    @MainActor private var attempts = 0
 
     /// Holds an empty project until it is opened, unless there is a document already.
     @MainActor init(_ url: URL, document: ProjectDocument? = nil) {
@@ -177,9 +179,38 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
         inventory.withLock { $0.next = next }
     }
 
+    /// Whether this is a project that can only be looked at, such as one that somebody shares.
+    private var isReadOnly: Bool {
+        var url = fileURL
+        url.removeAllCachedResourceValues()
+        let values = try? url.resourceValues(forKeys: [.isWritableKey, .ubiquitousSharedItemCurrentUserPermissionsKey])
+        return values?.isWritable == false || values?.ubiquitousSharedItemCurrentUserPermissions == .readOnly
+    }
+
+    /// The system calls this from time to time.
+    ///
+    /// It never tells about a project that nobody may change: it goes on with a copy that nobody has asked for, or gives up. So such a
+    /// project does not get that far.
+    override func autosave(completionHandler: ((Bool) -> Void)? = nil) {
+        if hasUnsavedChanges, isReadOnly {
+            MainActor.assumeIsolated { saveEnded?(.readOnly) }
+            completionHandler?(false)
+            return
+        }
+        let before = MainActor.assumeIsolated { attempts }
+        super.autosave { worked in
+            MainActor.assumeIsolated {
+                // It gave up before it came to writing.
+                if !worked, self.attempts == before { self.saveEnded?(SaveProblem(nil)) }
+            }
+            completionHandler?(worked)
+        }
+    }
+
     override func save(to url: URL, for operation: UIDocument.SaveOperation, completionHandler: ((Bool) -> Void)? = nil) {
         super.save(to: url, for: operation) { worked in
             MainActor.assumeIsolated {
+                self.attempts += 1
                 let error = self.lastError.withLock { value in
                     defer { value = nil }
                     return value
