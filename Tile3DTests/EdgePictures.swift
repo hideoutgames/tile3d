@@ -15,8 +15,9 @@ struct EdgePictures {
         }
     }
 
-    /// Nobody can tell on the canvas whether a model comes from a file with clean edges. Where no tile lies on another one, not a single pixel
-    /// is different. Others stand out by a fiftieth of a pixel, which moves a few edges by less than a pixel of the screen.
+    /// Nobody can tell on the canvas whether a model comes from a file with clean edges. Where no tile lies on another one and nothing shines,
+    /// not a single pixel is different. Tiles that stand out by a fiftieth of a pixel change a few edges and shadows, and light also depends
+    /// a little on tiles of the sheet that nothing shows, which are not in the file.
     @Test(arguments: [EdgeSample.cottage, .tower, .room, .hero, .pond, .litPond, .blocks, .turned]) func importedModelsLookTheSameUpClose(sample: EdgeSample) async throws {
         let project = sample.project
         let new = try await Importing.read(EdgeSample.file(project), "Test.glb"), old = try await Importing.read(EdgeSample.file(project, isClean: false), "Test.glb")
@@ -56,7 +57,7 @@ struct EdgePictures {
     }
 
     /// From far away, a model in an engine is closer to how it really looks than without clean edges.
-    @Test(arguments: [EdgeSample.cottage, .tower, .island, .room, .hero]) func modelsLookCleanerFromFarAway(sample: EdgeSample) throws {
+    @Test(arguments: [EdgeSample.cottage, .tower, .island, .room, .hero, .blocks]) func modelsLookCleanerFromFarAway(sample: EdgeSample) throws {
         let project = sample.project, models = try [false, true].map { isClean in try EdgeSample.model(project, isClean: isClean) { $0.isDoubleSided = true } }
         let side = 240, smooth = EngineFilter(isSmooth: true, hasCopies: true), bounds = try #require(project.sceneBounds)
         var sums = [0.0, 0.0]
@@ -75,7 +76,8 @@ struct EdgePictures {
             }
             report("\(sample.rawValue) at \(closer): \(noises.map { String(format: "%.2f", $0) }) away from the ideal picture")
         }
-        #expect(sums[1] < sums[0] * 0.8)
+        // All of the stones have the same dark outline, so there was less to be seen of their neighbors.
+        #expect(sums[1] < sums[0] * (sample == .blocks ? 1 : 0.8))
     }
 
     private func shrunk(_ image: EngineImage, by side: Int) -> PixelImage { shrunk(image.picture, by: side) }
