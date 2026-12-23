@@ -262,6 +262,37 @@ struct SceneMotionTests {
         #expect(!animation.canPlay)
     }
 
+    @Test func withoutALoopTheClipPlaysOnce() async throws {
+        let (editor, _, friend) = editor(.animate), animation = editor.animation!
+        func wait(_ condition: () -> Bool) async throws { for _ in 0..<200 where !condition() { try await Task.sleep(for: .milliseconds(10)) } }
+        // One round takes a quarter of a second.
+        animation.setSpeed(4)
+        animation.play()
+        try await wait { animation.sceneTime > 0.3 }
+        #expect(animation.isPlaying && animation.time < 24)
+        // Switched off on the way, the round is still played to its end, and then everyone stops.
+        let now = animation.time
+        animation.setLoops(false)
+        #expect(animation.isPlaying && animation.time == now && abs(animation.frame(of: editor.project.objects[0]) - now) < 1e-6)
+        try await wait { !animation.isPlaying }
+        #expect(!animation.isPlaying && animation.time == 24 && animation.frame == 24)
+        let other = animation.frame(of: editor.project.objects[1])
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(animation.frame(of: editor.project.objects[1]) == other)
+        // The next time it begins again.
+        animation.play()
+        #expect(animation.isPlaying && animation.time == 0 && animation.sceneTime == 0)
+        animation.setLoops(true)
+        try await wait { animation.sceneTime > 0.3 }
+        #expect(animation.isPlaying)
+        // Everyone else follows their own clip.
+        editor.updateObject(friend) { $0.clips[0].loops = false }
+        let clip = editor.project.objects[1].clips[0]
+        try await wait { animation.sceneTime > clip.duration + 0.1 }
+        #expect(animation.isPlaying && animation.frame(of: editor.project.objects[1]) == Double(clip.frameCount))
+        animation.pause()
+    }
+
     @Test func everyoneKeepsTheirOwnSpeed() async throws {
         let (editor, hero, friend) = editor(.animate), animation = editor.animation!
         editor.updateObject(friend) { $0.clips[0].speed = 0.5 }

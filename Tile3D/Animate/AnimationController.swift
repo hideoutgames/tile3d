@@ -193,7 +193,6 @@ final class AnimationController: CanvasController {
     }
 
     func renameClip(_ name: String) { changeClip { $0.name = name } }
-    func setLoops(_ loops: Bool) { changeClip { $0.loops = loops } }
     func setFrameRate(_ framesPerSecond: Int) { changeClip { $0.framesPerSecond = framesPerSecond } }
 
     // MARK: Selection

@@ -34,8 +34,18 @@ extension AnimationController {
     func setSpeed(_ speed: Double) {
         guard speed != shownClip.speed else { return }
         changeClip { $0.speed = speed }
-        if isPlaying { starts[editor.project.activeObjectID] = sceneTime - time / shownClip.rate } else { synchronize() }
+        if isPlaying { keepRound() } else { synchronize() }
     }
+
+    /// Without a loop, the clip plays once and stops at its end. A round that is on its way goes on either way.
+    func setLoops(_ loops: Bool) {
+        guard clip != nil else { return }
+        changeClip { $0.loops = loops }
+        if isPlaying { keepRound() }
+    }
+
+    /// Remembers when the round began that the clip in hand is in, so that it stays where it is among the others.
+    private func keepRound() { starts[editor.project.activeObjectID] = sceneTime - time / shownClip.rate }
 
     func step(by frames: Int) { setTime(Double(frame + frames)) }
 

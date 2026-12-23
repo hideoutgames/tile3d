@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import simd
 import Testing
 import UIKit
@@ -742,6 +743,38 @@ struct AnimationControllerTests {
         animation.dragLength(to: 30)
         animation.cancelKeyDrag()
         #expect(animation.time == 8 && animation.shownClip.frameCount == 24 && animation.selectedKeys == animation.shownClip.keys(at: 8))
+    }
+
+    @Test func loopingIsOneStep() {
+        let (_, animation) = timeline(), editor = animation.editor
+        animation.setTime(7)
+        step(editor) { animation.setLoops(false) }
+        #expect(!animation.shownClip.loops && animation.time == 7)
+        editor.undo()
+        #expect(animation.shownClip.loops)
+        // Where nothing moves yet, there is nothing to switch, and no clip appears because of it.
+        let still = self.editor()
+        still.animation.setLoops(false)
+        #expect(still.project.clips.isEmpty)
+    }
+
+    @Test(arguments: [(900.0, 160.0, 356.0), (600, 230, 182), (440, 142, 160)]) func theMiddleGivesWay(width: Double, right: Double, middle: Double) async throws {
+        final class Places { var frames: [Int: CGRect] = [:] }
+        let places = Places(), widths = [160, 188, right]
+        let row = MiddleLayout {
+            ForEach(0..<3, id: \.self) { index in
+                Color.red.frame(width: widths[index], height: 40).onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { places.frames[index] = $0 }
+            }
+        }
+        let host = UIHostingController(rootView: row.frame(width: width, height: 46)), window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: 46))
+        host.safeAreaRegions = []
+        window.rootViewController = host
+        window.isHidden = false
+        for _ in 0..<50 where places.frames.count < 3 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(places.frames[0]?.minX == 0 && places.frames[2]?.maxX == CGFloat(width))
+        // In the middle, or as close to it as the right side allows, but never on top of the left side.
+        #expect(places.frames[1]?.minX == CGFloat(middle))
+        window.isHidden = true
     }
 
     @Test func aDragOnTheSpeedIsOneStep() {
