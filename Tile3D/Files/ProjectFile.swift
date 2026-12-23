@@ -28,8 +28,9 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
     private let access: ScopedAccess
     private let lastError = Mutex<(any Error)?>(nil)
 
-    @MainActor init(_ url: URL, document: ProjectDocument = ProjectDocument(project: Project(layers: [], sheets: [], palette: []))) {
-        self.document = document
+    /// Holds an empty project until it is opened, unless there is a document already.
+    @MainActor init(_ url: URL, document: ProjectDocument? = nil) {
+        self.document = document ?? ProjectDocument(project: Project(layers: [], sheets: [], palette: []))
         access = ScopedAccess(url)
         super.init(fileURL: url)
     }
