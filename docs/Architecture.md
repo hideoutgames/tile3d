@@ -139,7 +139,13 @@ A card remembers its place as a share of the window, so it stays in its corner i
 
 By default every tile follows one bone as a whole, which is `Face.bone`. The mesh that people edit stays closed. Only on the canvas while it moves, and in files, `takenApart` cuts it where two bones meet and covers the open sides. `RigController.updateWeights` works the bones of all tiles out again in the background after every change, until somebody paints. These results are not steps of the history, so they are checked after undo.
 
-`Motion` poses a `Puppet` at every frame of a clip, and `KeyFinder` keeps the few keys that describe the same motion. After that it is a clip like any other. `Skeleton.reach` and `bend` pose limbs that are pulled, and pinned feet are pulled back to where they were.
+Ready made motion goes by what the bones are for, no matter where they come from. `Skeleton.withRoles` finds that out again whenever a bone has changed, and nothing of it is saved. `BoneName` takes a name apart into words, because every app writes them in its own way. Where names say nothing, the shape of the skeleton does: legs come in pairs and reach the ground, and what is left in the middle is the body, a head or a tail. `Skeleton.kind` follows from the roles, and only motions that the bones can do are offered.
+
+`Motion` poses a `Puppet` at every frame of a clip, and `KeyFinder` keeps the few keys that describe the same motion. After that it is a clip like any other. `PersonMotion`, `AnimalMotion` and `BirdMotion` say what happens, in shares of the length of a leg or the size of the body.
+
+Bones do not end where a model touches the ground, so the puppet also knows the outermost points of the tiles that follow each bone. A head that eats, a dog that sits and somebody who falls go on until these points meet the floor. In the end, `clearGround` lifts whatever would still go through it, such as a sword or a tail. A leg without a knee cannot get shorter, so it moves up into the body instead.
+
+`Skeleton.reach` and `bend` pose limbs that are pulled, and pinned feet are pulled back to where they were.
 
 All objects play at the same time. `AnimationController.sceneTime` counts seconds, and every object finds the frame in the clip that it showed last. `Clip.rate` is how many frames really pass in a second. It includes the speed of the clip, so everything that turns frames into seconds has to use it. `Clip.loops` decides whether an object starts over or stays at its end, and playback stops when the clip in hand does. Videos and sprites always show whole rounds.
 

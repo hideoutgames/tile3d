@@ -58,6 +58,8 @@ final class AnimationController: CanvasController {
     var isExpanded = false { didSet { fitScene() } }
     /// Whether the controls of the timeline take up two rows, because the window is small.
     var stacksControls = false { didSet { if stacksControls != oldValue { fitScene() } } }
+    /// What the window leaves above the timeline, which is where the gallery opens.
+    var freeArea = CGSize(width: 1000, height: 1000)
 
     /// Writes a key whenever a pose changes.
     var isAutoKeyOn = stored("autoKey", true) { didSet { Self.store("autoKey", isAutoKeyOn) } }
@@ -173,10 +175,11 @@ final class AnimationController: CanvasController {
 
     func addClip() { add(Clip(name: freeName(String(localized: "Animation"), isNumbered: true))) }
 
-    /// Adds ready made motion as a clip like any other, and plays it.
-    func add(_ motion: Motion) {
-        let project = editor.project, name = freeName(String(localized: motion.title))
-        guard let clip = motion.clip(named: name, skeleton: project.skeleton, meshes: project.activeObject.pictureLayers.map(\.mesh)) else { return }
+    /// Adds ready made motion as a clip like any other, and plays it. The gallery knows the clip already.
+    func add(_ motion: Motion, ready: Clip? = nil) {
+        let project = editor.project
+        guard var clip = ready ?? motion.clip(named: "", skeleton: project.skeleton, meshes: project.activeObject.pictureLayers.map(\.mesh)) else { return }
+        (clip.id, clip.name) = (UUID(), freeName(String(localized: motion.title)))
         select(nil)
         add(clip)
         play()

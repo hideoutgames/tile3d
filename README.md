@@ -11,7 +11,7 @@ Tiles, blocks and shapes take their texture from a tile sheet and snap to its pi
 * **Model** places tiles, blocks and shapes such as planes, stairs and spheres. It edits points, edges, faces, whole layers and whole objects.
 * **Pixel** draws tile sheets, with layers and a palette, next to a live view of the model. It also paints right on the model.
 * **Rig** fits a skeleton into people, animals and birds, or adds single bones, with a mirror for the other side. In the list, a bone that is dragged onto another one hangs from it. What each bone moves is worked out by the app and can be painted by hand, and Auto Weights starts over. Models work without a rig.
-* **Animate** poses bones and layers and sets keys on a timeline. Motions such as walking or jumping are ready to use for rigged models.
+* **Animate** poses bones and layers and sets keys on a timeline. Motions such as walking or jumping are ready to use for rigged models. Animals walk and gallop, and birds fly.
 * **Export** writes a whole scene or single objects as GLB or FBX, with settings for Blender, Godot, Unity, Unreal Engine and Haptic. Tiles get a border in the texture and stand out a tiny bit where they lie on others, so that engines show no lines between them and nothing flickers. Models that should share a texture can keep the whole sheet instead, with a switch under Details. It also renders pictures, videos, GIFs and sprite sheets.
 
 In Model and Pixel, a mirror repeats everything on the other side: left and right, front and back, up and down, or any of them together. It shows where it stands, and a handle moves it.

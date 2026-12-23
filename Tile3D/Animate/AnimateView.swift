@@ -24,6 +24,7 @@ struct AnimateView: View {
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            .onGeometryChange(for: CGSize.self) { $0.size } action: { animation.freeArea = $0 }
             .animation(.snappy(duration: 0.25), value: animation.tools)
             .animation(.snappy(duration: 0.25), value: animation.selection)
             .animation(.snappy(duration: 0.25), value: animation.isPlaying)

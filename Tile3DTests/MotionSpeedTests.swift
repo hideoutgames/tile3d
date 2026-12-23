@@ -78,4 +78,33 @@ struct MotionSpeedTests {
         print("SPEED | \(project.allLayers.reduce(0) { $0 + $1.mesh.faces.count }) tiles in 6 characters")
         try play(project, "crowd")
     }
+
+    /// What the gallery has to know before it can show anything.
+    @Test func readyMadeMotion() throws {
+        for (name, kind, body) in [("many tiles", SkeletonKind.person, Body.dense(tilesAlongSide: 24)), ("dog", .animal, Body.dog()), ("bird", .bird, Body.bird)] {
+            var project = body
+            project.skeleton = Skeleton.fitted(kind, to: project.layers.map(\.mesh), pixel: Figure.pixel)!
+            project.addMissingWeights()
+            let meshes = project.layers.map(\.mesh), skeleton = project.skeleton
+            let puppet = measure("\(name), puppet", runs: 5) { Puppet(skeleton: skeleton, meshes: meshes) }
+            for motion in Motion.all(for: skeleton) { measure("\(name), \(motion)", runs: 5) { motion.clip(named: "", for: puppet) } }
+            // The gallery draws every one of them on the main thread, with a break in between.
+            let walk = try #require(Motion.walk.clip(named: "", for: puppet)), size = MotionGrid.picture
+            var frame = SceneFrame(project: project, camera: OrbitCamera(), plane: WorkPlane(), colors: Look.colors()), time = 0.0
+            measure("\(name), one picture") {
+                time += 1.7
+                frame.apply { walk.pose(of: $0, at: time) }
+                return Renderer.pictures?.picture(of: frame, width: Int(size.width * 2), height: Int(size.height * 2))
+            }
+            // Every touch on a bone makes another skeleton.
+            var shift: Float = 0
+            measure("\(name), roles while a bone is dragged") {
+                var dragged = Skeleton(), ids: [Int: Int] = [:]
+                shift += 1e-3
+                for bone in skeleton.bones { ids[bone.id] = dragged.add(name: "Bone", parent: bone.parent.flatMap { ids[$0] }, head: bone.head + shift, tail: bone.tail) }
+                return dragged.withRoles
+            }
+            measure("\(name), roles of the same skeleton") { skeleton.withRoles }
+        }
+    }
 }

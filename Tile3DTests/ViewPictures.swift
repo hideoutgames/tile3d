@@ -163,11 +163,16 @@ struct ViewPictures {
     @Test func gallery() async throws {
         let editor = self.editor(RigidPartTests.rigged(Body.grown, .person))
         editor.mode = .animate
-        try await ViewPicture.save("view-gallery", size: CGSize(width: 400, height: 460), wait: .seconds(5), MotionGallery(animation: editor.animation) {})
+        try await ViewPicture.save("view-gallery", size: CGSize(width: 410, height: 470), wait: .seconds(5), MotionGallery(animation: editor.animation) {})
+        for (name, body, kind) in [("animal", Body.dog(), SkeletonKind.animal), ("bird", Body.bird, .bird)] {
+            let editor = self.editor(RigidPartTests.rigged(body, kind))
+            editor.mode = .animate
+            try await ViewPicture.save("view-gallery-\(name)", size: CGSize(width: 540, height: 340), wait: .seconds(5), MotionGallery(animation: editor.animation) {})
+        }
         // Somebody who looks the other way still shows the face.
         var turned = RigidPartTests.rigged(Body.armed(), .person)
         turned.updateObject(turned.activeObjectID) { $0.transform(by: simd_float4x4(simd_quatf(angle: 2.6, axis: .up))) }
-        try await ViewPicture.save("view-gallery-turned", size: CGSize(width: 400, height: 460), wait: .seconds(5), MotionGallery(animation: self.editor(turned).animation) {})
+        try await ViewPicture.save("view-gallery-turned", size: CGSize(width: 410, height: 470), wait: .seconds(5), MotionGallery(animation: self.editor(turned).animation) {})
         let plain = self.editor(Body.grown)
         try await ViewPicture.save("view-gallery-start", size: CGSize(width: 440, height: 190), MotionGallery(animation: plain.animation) {})
     }
