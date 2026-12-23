@@ -278,9 +278,22 @@ struct IsolateButton: View {
     }
 }
 
+/// What stays at the top of the canvas, unlike notes: the button that shows everything again, and numbers that can be changed.
+struct TopBars: View {
+    let editor: Editor
+
+    var body: some View {
+        VStack(spacing: 8) {
+            if ShowAllButton.isShown(editor: editor) { ShowAllButton(isolation: editor.isolation).transition(.opacity) }
+            if editor.mode == .model { AmountBar(modeling: editor.modeling) }
+        }
+        .animation(.easeOut(duration: 0.18), value: ShowAllButton.isShown(editor: editor))
+    }
+}
+
 /// Brings back everything that is hidden. It stands over the canvas for as long as something is, so that nobody wonders where the model has gone.
 struct ShowAllButton: View {
-    let editor: Editor
+    let isolation: Isolation
 
     static let height: CGFloat = 44
 
@@ -288,25 +301,19 @@ struct ShowAllButton: View {
     static func isShown(editor: Editor) -> Bool { editor.isolation.isActive && (editor.mode == .model || editor.pixels.paintsOnModel) }
 
     var body: some View {
-        ZStack {
-            if Self.isShown(editor: editor) {
-                Button { editor.isolation.end() } label: {
-                    HStack(spacing: 7) {
-                        Image(systemName: "eye").foregroundStyle(.tint)
-                        Text("Show All")
-                    }
-                    .font(.callout.weight(.medium))
-                    .padding(.horizontal, 18)
-                    .frame(height: Self.height)
-                    .contentShape(.capsule)
-                }
-                .buttonStyle(.plain)
-                .glassEffect(.regular.interactive(), in: .capsule)
-                .hoverEffect(.highlight)
-                .keyboardShortcut(.escape, modifiers: [])
-                .transition(.opacity)
+        Button { isolation.end() } label: {
+            HStack(spacing: 7) {
+                Image(systemName: "eye").foregroundStyle(.tint)
+                Text("Show All")
             }
+            .font(.callout.weight(.medium))
+            .padding(.horizontal, 18)
+            .frame(height: Self.height)
+            .contentShape(.capsule)
         }
-        .animation(.easeOut(duration: 0.18), value: Self.isShown(editor: editor))
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .capsule)
+        .hoverEffect(.highlight)
+        .keyboardShortcut(.escape, modifiers: [])
     }
 }

@@ -56,6 +56,8 @@ final class Editor {
     }
     /// How far notes at the top move away from the middle, because panels are in their way.
     private(set) var noteShift: CGFloat = 0
+    /// Whether there is no room beside the panels, so that they have to make room themselves.
+    private(set) var isTight = false
     @ObservationIgnored private let opened = ContinuousClock.now
 
     /// The mirror for modeling and for painting on the model.
@@ -343,7 +345,8 @@ final class Editor {
     /// gallery covers the canvas from below as well, and Export has a frame for its pictures.
     private func moveAside() {
         guard canvasFrame.width > 0 else { return }
-        noteShift = PanelLayout.noteShift(for: panels, in: canvasFrame.size)
+        isTight = !PanelLayout.hasRoom(beside: panels, inset: topInset + noteInset)
+        noteShift = isTight ? 0 : PanelLayout.noteShift(for: panels, in: canvasFrame.size)
         let aside = mode == .pixel ? 0 : PanelLayout.aside(for: panels, in: canvasFrame.size)
         guard mode != .export, mode != .rig, settledCamera.offset != SIMD2(aside, 0) else { return }
         func move(_ camera: inout OrbitCamera) { (camera.offset, camera.coveredWidth) = (SIMD2(aside, 0), abs(aside)) }

@@ -662,6 +662,41 @@ import UIKit
     // MARK: Speed
 
     /// Every step of a drag finds all hidden tiles again and makes a new picture of what is left.
+    /// A lamp that is out of sight gives off no light, and hidden water wakes nobody up.
+    @Test func lampsAndMovingTilesHideToo() throws {
+        var project = Waterside.project()
+        project.animate(Waterside.fire, onSheet: 0, with: .flicker)
+        project.animate(Waterside.water, onSheet: 0, with: .flow)
+        project.sheets[0].setGlow(255, of: PixelMask(Waterside.fire))
+        let editor = Editor(document: ProjectDocument(project: project)), renderer = try #require(Renderer.pictures), size = 160
+        editor.modeling.tool = .select
+        let camera = OrbitCamera(target: SIMD3(2.5, 0, 1.5), yaw: 0.4, pitch: 0.9, distance: 6), canvas = CGSize(width: size, height: size)
+        /// The moving tiles in sight, and how bright the ground beside the fire is at night.
+        func look() throws -> (moving: Set<PixelRect>, light: Int) {
+            let frame = editor.sceneFrame(camera: camera, colors: CanvasColors(.current), size: canvas, isPreview: true, night: 1)
+            let image = try #require(renderer.picture(of: frame, width: size, height: size)), place = try #require(camera.project(SIMD3(2.7, 0, 1.95), in: canvas))
+            let pixel = image[Int(place.x), Int(place.y)]
+            #expect(pixel.a == 255)
+            return (Set(renderer.movingTiles.map(\.area)), Int(pixel.r) + Int(pixel.g) + Int(pixel.b))
+        }
+        func isolate(_ isShown: (SIMD3<Float>, SIMD3<Float>) -> Bool) {
+            editor.isolation.end()
+            editor.modeling.elementKind = .face
+            editor.modeling.selection = ModelSelection(faces: editor.activeLayer!.mesh.faces(where: isShown))
+            editor.isolation.begin()
+        }
+        let whole = try look()
+        #expect(whole.moving == [Waterside.fire, Waterside.water])
+        isolate { $1.y > 0.5 && $0.y > -0.05 }
+        let ground = try look()
+        #expect(ground.moving.isEmpty && ground.light < whole.light - 30, "\(ground.light) of \(whole.light)")
+        isolate { center, normal in normal.y > 0.5 && center.y > -0.05 || distance(center, SIMD3(2.5, 0.5, 1.5)) < 0.1 }
+        let lit = try look()
+        #expect(lit.moving == [Waterside.fire] && lit.light > ground.light + 30, "\(lit.light) and \(ground.light)")
+        editor.isolation.end()
+        #expect(try look() == whole)
+    }
+
     @Test func largeModelsStayFast() {
         let editor = Editor(document: ProjectDocument(project: Look.hills(tiles: 20_000))), modeling = editor.modeling!, mesh = editor.activeLayer!.mesh
         func measure(_ name: String, _ count: Int = 9, _ body: () -> Void) -> Duration {

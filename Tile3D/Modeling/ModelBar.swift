@@ -23,7 +23,7 @@ struct ModelBar: View {
             .onPreferenceChange(BarEdge.self) { edge = $0 }
         }
         .coordinateSpace(.named("bar"))
-        .onGeometryChange(for: CGSize.self) { $0.size } action: { room = $0 }
+        .onGeometryChange(for: CGSize.self) { $0.size } action: { (room, modeling.barHeight) = ($0, $0.height) }
         .onChange(of: compassInset, initial: true) {
             withAnimation(.snappy(duration: 0.25)) { modeling.bottomInset = compassInset }
         }

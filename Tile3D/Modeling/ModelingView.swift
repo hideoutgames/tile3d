@@ -54,11 +54,6 @@ struct ModelingView: View {
             ModelBar(editor: editor, modeling: modeling)
                 .makesWay(for: editor.references)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
-
-            AmountBar(modeling: modeling)
-                .padding(.top, editor.topInset)
-                .offset(x: editor.noteShift)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .background { shortcuts }
         .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in modeling.canPaste = editor.canPasteObjects || editor.canPasteLayers }
