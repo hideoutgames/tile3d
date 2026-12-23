@@ -22,7 +22,7 @@ A new project starts empty with a palette of plain colors, with one of these tem
 
 The scenes consist of separate objects, so they can be taken apart. Copied objects can be pasted into other projects.
 
-The library holds doors, trees, crates and other things for any model, next to the ones you save yourself. Tap one to place it, or pull it out to where it belongs.
+The library keeps objects that you save, for use in all of your projects. Tap one to place it, or pull it out to where it belongs.
 
 ## Touch
 
@@ -49,7 +49,7 @@ Open `Tile3D.xcodeproj` in Xcode 27 or later and run it on an iPad or simulator 
 
 ## Credits
 
-The tile set, the templates and the library objects were made for Tile3D.
+The tile set and the templates were made for Tile3D.
 
 The palettes PICO-8 by Lexaloffle, Sweetie 16 by GrafxKid, Endesga 32 and Endesga 64 by ENDESGA, DawnBringer 32 by DawnBringer, Resurrect 64 by Kerrie Lake, AAP-64 by Adigun A. Polack and Apollo by AdamCYounis are shared by their authors on [Lospec](https://lospec.com/palette-list).
 

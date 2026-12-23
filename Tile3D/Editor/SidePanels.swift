@@ -9,8 +9,7 @@ struct SidePanels: View {
     @State private var frame = CGRect.zero
     /// The panel with the text field that somebody types into.
     @State private var typing: Kind?
-    /// Where the panel of the mode was last. Some tools have none, and the panels beside it must not jump away under a finger then.
-    @State private var lastModePanel: CGRect?
+    @State private var anchor = PanelAnchor()
 
     private enum Kind { case layers, library }
 
@@ -28,14 +27,14 @@ struct SidePanels: View {
         let kinds = shown
         let frames = PanelLayout.frames(
             for: kinds.map(height), width: Metrics.panelWidth, in: CGRect(origin: .zero, size: frame.size),
-            // Other modes than Model either have a panel or none at all. What slides out while the mode changes does not count.
-            below: (modePanel ?? (editor.mode == .model ? lastModePanel : nil))?.offsetBy(dx: -frame.minX, dy: -frame.minY))
+            below: (modePanel ?? anchor.area)?.offsetBy(dx: -frame.minX, dy: -frame.minY))
         ZStack(alignment: .topLeading) {
             Color.clear
             ForEach(Array(zip(kinds, frames)), id: \.0) { kind, place in
                 let place = typing == kind ? PanelLayout.lifted(place, above: editor.keyboardEdge.map { $0 - PanelLayout.gap - frame.minY }) : place
                 panel(kind)
                     .background { TypingDetector { isTyping in if isTyping { typing = kind } else if typing == kind { typing = nil } } }
+                    .gesture(TouchWatch(change: anchor.noteTouch))
                     .frame(width: place.width, height: place.height)
                     .offset(x: place.minX, y: place.minY)
                     // The panel that somebody types into may have to cover the others.
@@ -44,17 +43,17 @@ struct SidePanels: View {
             }
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
-        .onChange(of: modePanel, initial: true) { if let modePanel { lastModePanel = modePanel } }
-        // Whoever changes the mode, opens or closes a panel, or turns the screen expects them to line up again.
-        .onChange(of: editor.mode) { lastModePanel = nil }
-        .onChange(of: kinds) { lastModePanel = modePanel }
-        .onChange(of: frame.size) { lastModePanel = modePanel }
+        .onChange(of: modePanel, initial: true) { anchor.modePanelMoves(to: modePanel) }
+        // Whoever changes the mode, or opens or closes a panel, expects them to line up right away.
+        .onChange(of: editor.mode) { anchor.settle() }
+        .onChange(of: kinds) { anchor.settle() }
         .onChange(of: frames.map(\.minX).min().map { $0 + frame.minX }, initial: true) { editor.pixels.sidePanelEdge = $1 }
         .onChange(of: frames.map { $0.offsetBy(dx: frame.minX, dy: frame.minY) }, initial: true) { editor.export.sidePanels = $1 }
         .onChange(of: frames.map { $0.offsetBy(dx: frame.minX, dy: frame.minY) } + [modePanel].compactMap(\.self), initial: true) { editor.panels = $1 }
         .onDisappear { editor.export.sidePanels = [] }
         .animation(.snappy(duration: 0.28), value: kinds)
         .animation(.snappy(duration: 0.28), value: modePanel)
+        .animation(.snappy(duration: 0.28), value: anchor.area)
         .animation(.snappy(duration: 0.28), value: settings.foldsPanels)
         .animation(.snappy(duration: 0.28), value: editor.keyboardEdge)
         .animation(.snappy(duration: 0.28), value: typing)
@@ -78,7 +77,7 @@ struct SidePanels: View {
             let ideal = editor.mode == .pixel ? CGFloat(rows) * 44 + 108 : CGFloat(rows) * 44 + 54
             return PanelLayout.Height(least: 170, ideal: min(max(ideal, 170), 420))
         case .library:
-            return PanelLayout.Height(least: 230, ideal: 460)
+            return PanelLayout.Height(least: 230, ideal: min(max(LibraryView.height(for: Shelf.objects.items.count), 230), 460))
         }
     }
 }
@@ -104,6 +103,75 @@ private struct ToolPanel<Content: View>: View {
                     .padding(.trailing, 4)
             }
             .glassPanel()
+    }
+}
+
+/// Remembers where the panel of the mode was when a tap in one of the panels beside it closed it. They take its room as soon as
+/// it is free, but not under a finger: until that has been away for a moment, the next tap has to find what it is meant for.
+@Observable
+final class PanelAnchor {
+    private(set) var area: CGRect?
+    @ObservationIgnored private var modePanel: CGRect?
+    @ObservationIgnored private var isBusy = false
+    @ObservationIgnored private var rest: Task<Void, Never>?
+
+    func modePanelMoves(to area: CGRect?) {
+        modePanel = area
+        if area != nil || !isBusy { self.area = area }
+    }
+
+    func noteTouch(_ isTouched: Bool) {
+        rest?.cancel()
+        isBusy = true
+        guard !isTouched else { return }
+        rest = Task { [weak self] in
+            try? await Task.sleep(for: .seconds(0.8))
+            if !Task.isCancelled { self?.settle() }
+        }
+    }
+
+    func settle() {
+        rest?.cancel()
+        isBusy = false
+        area = modePanel
+    }
+}
+
+/// Notices fingers on a view without taking part in what they do there.
+private struct TouchWatch: UIGestureRecognizerRepresentable {
+    let change: (Bool) -> Void
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        func gestureRecognizer(_ recognizer: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    }
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> TouchWatcher {
+        let watcher = TouchWatcher()
+        watcher.cancelsTouchesInView = false
+        watcher.delaysTouchesEnded = false
+        watcher.delegate = context.coordinator
+        return watcher
+    }
+
+    func updateUIGestureRecognizer(_ watcher: TouchWatcher, context: Context) { watcher.change = change }
+}
+
+/// Never recognizes anything, so that every other gesture goes on as if it was not there.
+private final class TouchWatcher: UIGestureRecognizer {
+    var change: (Bool) -> Void = { _ in }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) { change(true) }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { finish(event) }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { finish(event) }
+
+    private func finish(_ event: UIEvent) {
+        guard event.touches(for: self)?.contains(where: { $0.phase != .ended && $0.phase != .cancelled }) != true else { return }
+        state = .failed
+        change(false)
     }
 }
 

@@ -321,6 +321,7 @@ private struct ObjectMenu: View {
     let id: UUID
 
     var body: some View {
+        FocusButton(editor: editor, item: .object(id))
         Button("Rename", systemImage: "pencil") { list.renaming = id }
         Button("Duplicate", systemImage: "plus.square.on.square") { editor.duplicateObject(id) }
         Section {
@@ -342,6 +343,7 @@ private struct LayerMenu: View {
         let project = editor.project
         if let index = project.layerIndex(id) {
             let layer = project.layers[index]
+            FocusButton(editor: editor, item: .layer(id))
             Button("Rename", systemImage: "pencil") { list.renaming = id }
             if !layer.mesh.isEmpty {
                 Button("Select Contents", systemImage: "checkmark.square") { editor.selectContents(ofLayer: id) }
@@ -364,6 +366,18 @@ private struct LayerMenu: View {
             if project.layers.count > 1 {
                 Section { Button("Delete", systemImage: "trash", role: .destructive) { editor.deleteLayer(id) } }
             }
+        }
+    }
+}
+
+/// Lets the camera circle an object or a layer.
+private struct FocusButton: View {
+    let editor: Editor
+    let item: Project.OutlineRow.Item
+
+    var body: some View {
+        if editor.project.part(item) != nil {
+            Button("Focus", systemImage: "camera.viewfinder") { editor.focus(on: item) }
         }
     }
 }

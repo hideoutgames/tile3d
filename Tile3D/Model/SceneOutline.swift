@@ -35,6 +35,26 @@ nonisolated extension Project {
         }
     }
 
+    /// Only what a row stands for, right where it is: an object, or a layer with everything attached to it.
+    /// Nil when there are no tiles. What is hidden counts when nothing else is there.
+    func part(_ item: OutlineRow.Item) -> Project? {
+        let owner = switch item {
+        case .object(let id): objects.first { $0.id == id }
+        case .layer(let id): object(ofLayer: id)
+        }
+        guard let owner else { return nil }
+        var result = focusing(on: owner.id).solo
+        result.objects[0].isVisible = true
+        var family = Set(owner.layers.map(\.id))
+        if case .layer(let id) = item { family = result.followers(ofLayer: id).union([id]) }
+        let tiles = result.layers.filter { family.contains($0.id) && !$0.mesh.isEmpty }, isHidden = !tiles.contains(where: \.isVisible)
+        guard !tiles.isEmpty else { return nil }
+        for index in result.layers.indices {
+            result.layers[index].isVisible = family.contains(result.layers[index].id) && (isHidden || result.layers[index].isVisible)
+        }
+        return result
+    }
+
     /// The same project with another object in hand.
     func focusing(on object: UUID) -> Project {
         var result = self

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// A large picture with a name below it, for templates and library objects.
+/// A large picture with a name below it, for templates.
 struct ModelCard<Content: View>: View {
     let title: Text
     var shape: CGFloat = 1

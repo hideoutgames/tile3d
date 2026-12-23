@@ -6,7 +6,6 @@ struct ShelfItem: Identifiable, Hashable {
     var name: String
     var url: URL
     var modified: Date
-    var isBuiltIn = false
 
     var id: URL { url }
 }

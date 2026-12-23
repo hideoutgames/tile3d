@@ -289,7 +289,7 @@ final class SkyScene {
 
     /// White on top and tinted by the sky below. The snow of the tile set would look like rock up here.
     private static func cloud(isDark: Bool) -> Project? {
-        guard var cloud = StarterObject.cloud.open(), let bounds = cloud.bounds else { return nil }
+        guard var cloud = StarterFile.open("cloud"), let bounds = cloud.bounds else { return nil }
         let top = isDark ? SIMD3<Float>(116, 128, 186) : SIMD3(255, 255, 255), bottom = isDark ? SIMD3<Float>(72, 82, 138) : SIMD3(190, 214, 240)
         for layer in cloud.layers.indices {
             let mesh = cloud.layers[layer].mesh

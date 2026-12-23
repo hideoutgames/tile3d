@@ -22,11 +22,11 @@ Tile3D is a SwiftUI app for iPad with a Metal canvas.
 
 ## Library and templates
 
-`Shelf` is a folder of saved projects. There is one for templates and one for the library, and both are visible in the Files app. Whatever comes from there becomes an object of its own. `adoptObjects` gives it the pixel density of the project and uses sheets again that are there already. Pasting goes the same way. `Placing.swift` decides where things land: on whatever a ray meets first, or at a free place close to where people look.
+`Shelf` is a folder of saved projects. There is one for templates and one for the library, and both are visible in the Files app. The library is empty until people save objects of their own. Whatever comes from there becomes an object of its own. `adoptObjects` gives it the pixel density of the project and uses sheets again that are there already. Pasting goes the same way. `Placing.swift` decides where things land: on whatever a ray meets first, or at a free place close to where people look.
 
 `TileGrid` finds out how large the tiles in a picture are, and how far apart.
 
-The templates and objects that come with the app are built by code in `Tile3DTests/Starters` and saved as `.starter` files. `StarterTests` checks that both agree, writes the files again, and draws pictures of everything, clips included. The comment at its top tells how. `Sculptor` builds the meshes and counts in pixels of the sheet. Its `face` cuts a flat piece of any shape and direction along the borders of the tiles, so every pixel is a square of the same size, which the tests check as well. `Land` and `Underside` make floating ground, `Piece` holds what several scenes share, and a `Thing` becomes an object of a scene.
+The templates that come with the app, and the clouds in the main menu, are built by code in `Tile3DTests/Starters` and saved as `.starter` files. `StarterTests` checks that both agree, writes the files again, and draws pictures of everything, clips included. The comment at its top tells how. `Sculptor` builds the meshes and counts in pixels of the sheet. Its `face` cuts a flat piece of any shape and direction along the borders of the tiles, so every pixel is a square of the same size, which the tests check as well. `Land` and `Underside` make floating ground, `Piece` holds what several scenes share, and a `Thing` becomes an object of a scene.
 
 ## Editor
 

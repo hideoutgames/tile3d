@@ -65,7 +65,7 @@ struct PlacingTests {
 
     @MainActor @Test func everythingPlacedIsAnObjectOfItsOwn() throws {
         let editor = Editor(document: ProjectDocument(project: .tileSet()))
-        let crate = try #require(StarterObject.crate.open())
+        let crate = SamplePiece.crate.project
         editor.place(crate, name: "Crate")
         // The empty object of a new project makes room.
         #expect(editor.project.objects.map(\.name) == ["Crate"])
@@ -76,7 +76,7 @@ struct PlacingTests {
         // Dropped from above, the second one stands on the first.
         editor.place(crate, name: "Crate", along: Ray(origin: first.origin + SIMD3(0, 9, 0), direction: SIMD3(0, -1, 0)))
         #expect(editor.project.activeObject.origin == first.origin + SIMD3(0, 1, 0))
-        editor.place(try #require(StarterObject.barrel.open()), name: "Barrel")
+        editor.place(SamplePiece.barrel.project, name: "Barrel")
         #expect(editor.project.objects.map(\.name) == ["Crate", "Crate 2", "Barrel"])
         #expect(editor.project.activeObject.name == "Barrel")
         #expect(Set(editor.project.allLayers.map(\.id)).count == 3)
@@ -87,7 +87,7 @@ struct PlacingTests {
     @MainActor @Test(arguments: [Float(0.6), 2.2, 3.9, 5.4]) func tapsPutThingsNextToEachOther(yaw: Float) throws {
         let editor = Editor(document: ProjectDocument(project: .tileSet()))
         editor.camera.yaw = yaw
-        for _ in 0..<5 { editor.place(try #require(StarterObject.tree.open()), name: "Tree") }
+        for _ in 0..<5 { editor.place(SamplePiece.tree.project, name: "Tree") }
         let trees = try editor.project.objects.map { try #require($0.bounds) }
         #expect(trees.count == 5)
         for (index, tree) in trees.enumerated() {
@@ -108,7 +108,7 @@ struct PlacingTests {
         let editor = Editor(document: ProjectDocument(project: try #require(StarterScene.tower.open())))
         let land = editor.project.objects.flatMap(\.layers).compactMap(\.mesh.bounds).map(\.max.y).max()!
         editor.camera.target = SIMD3(0, 1, 0)
-        editor.place(try #require(StarterObject.crate.open()), name: "Crate")
+        editor.place(SamplePiece.crate.project, name: "Crate")
         let crate = try #require(editor.project.activeObject.bounds)
         #expect(crate.min.y > -0.5 && crate.max.y < land)
     }
@@ -117,14 +117,14 @@ struct PlacingTests {
         var project = Project.tileSet()
         project.objects[0].name = "Castle"
         let editor = Editor(document: ProjectDocument(project: project))
-        editor.place(try #require(StarterObject.wall.open()), name: "Wall")
+        editor.place(SamplePiece.wall.project, name: "Wall")
         #expect(editor.project.objects.map(\.name) == ["Castle", "Wall"])
     }
 
     /// What comes from the library goes on moving, and two of a kind do not share their parts.
     @MainActor @Test func thingsBringTheirMotionsAlong() throws {
         let editor = Editor(document: ProjectDocument(project: .tileSet()))
-        for _ in 0..<2 { editor.place(try #require(StarterObject.cat.open()), name: "Cat") }
+        for _ in 0..<2 { editor.place(SamplePiece.cat.project, name: "Cat") }
         #expect(editor.project.objects.count == 2)
         for cat in editor.project.objects {
             let parts = Set(cat.layers.map(\.id)), clip = try #require(cat.clips.first)
@@ -154,8 +154,8 @@ struct PlacingTests {
     }
 
     @MainActor @Test func aSceneKeepsItsArrangement() throws {
-        var scene = try #require(StarterObject.crate.open())
-        var barrel = try #require(StarterObject.barrel.open()).activeObject
+        var scene = SamplePiece.crate.project
+        var barrel = SamplePiece.barrel.project.activeObject
         barrel.name = "Barrel"
         barrel.transform(by: simd_float4x4(translation: SIMD3(3, 0, 0)))
         scene.add(barrel)
@@ -172,7 +172,7 @@ struct PlacingTests {
         project.sheets.append(.tileSet)
         let editor = Editor(document: ProjectDocument(project: project))
         #expect(editor.project.piece(editor.project.activeObjectID) == nil)
-        editor.place(try #require(StarterObject.lamp.open()), name: "Lamp", along: Ray(origin: SIMD3(7, 9, -3), direction: SIMD3(0, -1, 0)))
+        editor.place(SamplePiece.lamp.project, name: "Lamp", along: Ray(origin: SIMD3(7, 9, -3), direction: SIMD3(0, -1, 0)))
         let lamp = try #require(editor.project.piece(editor.project.activeObjectID))
         #expect(lamp.objects.map(\.name) == ["Lamp"] && lamp.sheets.map(\.name) == [Sheet.tileSet.name])
         let foot = try #require(lamp.activeObject.foot)

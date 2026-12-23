@@ -216,10 +216,21 @@ final class ExportController: CanvasController {
         if plan.isTurning { points = (0..<16).flatMap { step in points.map { middle + ($0 - middle).turned(by: Float(step) / 16 * 2 * .pi) } } }
         editor.withCameraAnimation { camera in
             turn(&camera)
-            camera.compose(points, around: middle, in: pictureArea.insetBy(dx: pictureArea.width * 0.1, dy: pictureArea.height * 0.1), of: canvasSize)
+            camera.compose(points, around: middle, in: roomyArea, of: canvasSize)
             fittedCamera = camera
         }
         fitEnd = .now + 0.35
+    }
+
+    /// The picture without a border around it.
+    private var roomyArea: CGRect { pictureArea.insetBy(dx: pictureArea.width * 0.1, dy: pictureArea.height * 0.1) }
+
+    /// Puts only a part of the scene in the middle of the picture. It stays there until somebody moves the view.
+    func focus(on part: Project) {
+        let points = part.outerPoints(at: plan.moments)
+        guard let first = points.first, pictureArea.width > 1 else { return }
+        let middle = (points.reduce(first, simd_min) + points.reduce(first, simd_max)) / 2
+        editor.withCameraAnimation { $0.compose(points, around: middle, in: roomyArea, of: canvasSize) }
     }
 
     // MARK: Playing

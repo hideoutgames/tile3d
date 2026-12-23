@@ -119,29 +119,6 @@ enum Piece {
         return (body, lid)
     }
 
-    /// Two posts with rails for every tile. Lengths line up end to end.
-    static func fence(_ length: Int = 1) -> Sculptor {
-        var part = Sculptor()
-        for index in 0..<length {
-            let left = Float(index - length / 2) * 16 - (length % 2 == 1 ? 8 : 0)
-            for offset in [Float(4), 12] {
-                part.box(SIMD3(left + offset - 1, 0, -1), SIMD3(3, 12, 3)) { $0 == .top || $0 == .bottom ? nil : Tile.fence.at(5, 4) }
-                part.taper(SIMD3(left + offset + 0.5, 12, 0.5), bottom: SIMD2(3, 3), top: SIMD2(1, 1), height: 2, skin: Tile.fence.at(5, 3), cap: Tile.fence.at(5, 2))
-            }
-            for y in [Float(4), 9] {
-                part.box(SIMD3(left, y, 2), SIMD3(16, 3, 1)) { side in
-                    switch side {
-                    case .left: index == 0 ? Tile.planks.at(1, 0) : nil
-                    case .right: index == length - 1 ? Tile.planks.at(1, 0) : nil
-                    case .bottom: Tile.planks.at(0, 3)
-                    default: Tile.planks
-                    }
-                }
-            }
-        }
-        return part
-    }
-
     static func lamp() -> Sculptor {
         var part = Sculptor()
         part.box(SIMD3(-4, 0, -4), SIMD3(8, 3, 8)) { $0 == .bottom ? nil : Tile.stoneCap }
@@ -174,28 +151,6 @@ enum Piece {
             default: Tile.planks
             }
         }
-        return part
-    }
-
-    static func pumpkin() -> Sculptor {
-        var part = Sculptor()
-        part.box(SIMD3(-7, 0, -7), SIMD3(14, 13, 14)) { $0 == .top ? Tile.pumpkinTop.at(1, 1) : $0 == .front ? Tile.pumpkinFace.at(1, 1) : Tile.pumpkin.at(1, 1) }
-        part.taper(SIMD3(0, 13, 0), bottom: SIMD2(4, 4), top: SIMD2(3, 3), height: 3, lean: SIMD2(1, 0), skin: Tile.pumpkinTop.at(6, 6), cap: Tile.pumpkinTop.at(6, 6))
-        return part
-    }
-
-    /// Steps that lead up to the back, one tile high.
-    static func stairs() -> Sculptor {
-        var part = Sculptor()
-        for step in 0..<4 {
-            let height = Float(step + 1) * 4, z = Float(8 - step * 4)
-            part.quad([SIMD3(-8, height - 4, z), SIMD3(8, height - 4, z), SIMD3(8, height, z), SIMD3(-8, height, z)], x: 48, y: 51, width: 16, height: 4)
-            part.quad([SIMD3(-8, height, z), SIMD3(8, height, z), SIMD3(8, height, z - 4), SIMD3(-8, height, z - 4)], x: 48, y: 48, width: 16, height: 4)
-            let near = SIMD3<Float>(8, 0, z), far = SIMD3<Float>(8, 0, z - 4), rise = SIMD3<Float>(0, height, 0), across = SIMD3<Float>(-16, 0, 0)
-            part.quad([near, far, far + rise, near + rise], x: 48 + step * 4, y: 80 - Int(height), width: 4, height: Int(height))
-            part.quad([far + across, near + across, near + across + rise, far + across + rise], x: 60 - step * 4, y: 80 - Int(height), width: 4, height: Int(height))
-        }
-        part.box(SIMD3(-8, 0, -8), SIMD3(repeating: 16)) { $0 == .back ? Tile.stoneBrick : $0 == .bottom ? Tile.cobble : nil }
         return part
     }
 }

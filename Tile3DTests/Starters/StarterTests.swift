@@ -27,13 +27,22 @@ struct StarterTests {
         }
     }
 
-    private func build(_ object: StarterObject) -> Project { Piece.project(object) }
-
     // MARK: Checks
 
-    @Test(arguments: StarterScene.allCases) func sceneIsClean(_ scene: StarterScene) throws { try check(build(scene), scene.rawValue) }
+    @Test(arguments: StarterScene.allCases) func sceneIsClean(_ scene: StarterScene) throws {
+        try check(build(scene), scene.rawValue)
+        try save(build(scene), scene.rawValue)
+    }
 
-    @Test(arguments: StarterObject.allCases) func objectIsClean(_ object: StarterObject) throws { try check(build(object), object.rawValue) }
+    @Test(arguments: SamplePiece.allCases) func sampleIsClean(_ sample: SamplePiece) throws {
+        try check(sample.project, sample.rawValue)
+        if sample == .cloud { try save(sample.project, sample.rawValue) }
+    }
+
+    private func save(_ project: Project, _ name: String) throws {
+        guard let folder = Self.resources else { return }
+        try StarterFile.write(project).write(to: folder.appending(path: "\(name).\(StarterFile.pathExtension)"))
+    }
 
     private func check(_ project: Project, _ name: String) throws {
         let sheets = Dictionary(uniqueKeysWithValues: project.sheets.map { ($0.id, $0) })
@@ -65,7 +74,6 @@ struct StarterTests {
                 #expect(first == last, "\(name) \(layer.name) shows two tiles on one face, from \(area.min) to \(area.max)")
             }
         }
-        if let folder = Self.resources { try StarterFile.write(project).write(to: folder.appending(path: "\(name).\(StarterFile.pathExtension)")) }
         if Self.pictures != nil { try draw(project, name) }
     }
 
@@ -92,10 +100,7 @@ struct StarterTests {
             let saved = try #require(scene.open(), "\(scene.rawValue) is missing")
             expectSame(saved, build(scene), scene.rawValue)
         }
-        for object in StarterObject.allCases {
-            let saved = try #require(object.open(), "\(object.rawValue) is missing")
-            expectSame(saved, build(object), object.rawValue)
-        }
+        expectSame(try #require(StarterFile.open("cloud"), "The cloud is missing"), SamplePiece.cloud.project, "cloud")
     }
 
     private func expectSame(_ saved: Project, _ built: Project, _ name: String) {

@@ -243,6 +243,20 @@ final class Editor {
         withCameraAnimation { $0.frame(modeling.selectionBounds ?? project.sceneBounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2))) }
     }
 
+    /// Moves the camera to an object, or to a layer with everything attached to it, and circles that from then on.
+    func focus(on item: Project.OutlineRow.Item) {
+        guard let part = project.part(item) else { return }
+        if mode == .export, export.tab == .render { return export.focus(on: part) }
+        // Things that move are looked for where they are right now.
+        let active = project.activeObjectID, pose = animation.currentPose, others = animation.otherPoses, isAnimating = mode == .animate
+        let points = part.outerPoints(at: [{ object in
+            guard isAnimating else { return { _ in .rest } }
+            return object.id == active ? pose : others[object.id] ?? { _ in .rest }
+        }])
+        guard let first = points.first else { return }
+        withCameraAnimation { $0.frame((points.reduce(first, simd_min), points.reduce(first, simd_max)), closest: 1) }
+    }
+
     /// Moves the model into the free part of the canvas when panels reach its middle. Rig does that on its own, because its
     /// gallery covers the canvas from below as well, and Export has a frame for its pictures.
     private func moveAside() {

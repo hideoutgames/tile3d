@@ -1,37 +1,6 @@
 import SwiftUI
 
-/// Something the library can place: an object of one's own, or one that comes with the app.
-struct LibraryItem: Identifiable {
-    enum Source {
-        case saved(ShelfItem)
-        case starter(StarterObject)
-    }
-
-    let source: Source
-
-    var id: String {
-        switch source {
-        case .saved(let item): item.url.absoluteString
-        case .starter(let object): object.rawValue
-        }
-    }
-
-    var name: String {
-        switch source {
-        case .saved(let item): item.name
-        case .starter(let object): String(localized: object.title)
-        }
-    }
-
-    func open() -> Project? {
-        switch source {
-        case .saved(let item): try? Shelf.objects.open(item)
-        case .starter(let object): object.open()
-        }
-    }
-}
-
-/// The panel with objects that can be placed into any model. Tap one to place it, or pull it out to where it belongs.
+/// The panel with objects that people have saved, for any of their projects. Tap one to place it, or pull it out to where it belongs.
 ///
 /// It fills the size it is given. The last 44 points of its header stay free for the button that closes the panel.
 struct LibraryView: View {
@@ -43,13 +12,13 @@ struct LibraryView: View {
     @State private var size = CGSize.zero
     @FocusState private var isSearchFocused: Bool
 
-    private var saved: [LibraryItem] { matching(shelf.items.map { LibraryItem(source: .saved($0)) }) }
-    private var starters: [LibraryItem] { matching(StarterObject.allCases.map { LibraryItem(source: .starter($0)) }) }
-
-    private func matching(_ items: [LibraryItem]) -> [LibraryItem] {
+    private var shown: [ShelfItem] {
         let words = search.split(separator: " ")
-        return items.filter { item in words.allSatisfy { item.name.localizedStandardContains($0) } }
+        return shelf.items.filter { item in words.allSatisfy { item.name.localizedStandardContains($0) } }
     }
+
+    /// How tall the panel has to be to show everything, for a panel with three pictures in a row.
+    static func height(for count: Int) -> CGFloat { CGFloat((count + 2) / 3) * 86 + 50 }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -58,12 +27,10 @@ struct LibraryView: View {
                 .padding(.trailing, 44)
                 .frame(height: 46)
             ScrollView {
-                VStack(alignment: .leading, spacing: 14) {
-                    if !saved.isEmpty {
-                        grid(saved)
-                        if !starters.isEmpty { Divider() }
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 62, maximum: 110), spacing: 10)], spacing: 10) {
+                    ForEach(shown) { item in
+                        LibraryCard(item: item, isPulled: pulled?.item == item) { place(item) } pull: { move(item, $0) } drop: { drop(at: $0) }
                     }
-                    if !starters.isEmpty { grid(starters) }
                 }
                 .padding(.horizontal, 12)
                 .padding(.bottom, 14)
@@ -71,7 +38,9 @@ struct LibraryView: View {
             }
             .scrollBounceBehavior(.basedOnSize)
             .overlay {
-                if saved.isEmpty, starters.isEmpty {
+                if shelf.items.isEmpty {
+                    invitation
+                } else if shown.isEmpty {
                     Image(systemName: "magnifyingglass").font(.title2).foregroundStyle(.tertiary).accessibilityLabel("No Results")
                 }
             }
@@ -101,11 +70,19 @@ struct LibraryView: View {
             HStack(spacing: 0) {
                 Text("Library").font(.headline).lineLimit(1).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
-                headerButton("Search", "magnifyingglass") {
-                    isSearching = true
-                    isSearchFocused = true
+                // An empty library has its own button.
+                if !shelf.items.isEmpty {
+                    headerButton("Search", "magnifyingglass") {
+                        isSearching = true
+                        isSearchFocused = true
+                    }
+                    saveButton
+                        .labelStyle(.iconOnly)
+                        .font(.system(size: 15, weight: .semibold))
+                        .buttonStyle(.borderless)
+                        .frame(width: 38, height: 44)
+                        .contentShape(.rect)
                 }
-                saveButton
             }
         }
     }
@@ -123,39 +100,43 @@ struct LibraryView: View {
     @ViewBuilder private var saveButton: some View {
         let object = editor.project.activeObject
         if editor.modeling.selection.faces.isEmpty {
-            headerButton("Save \(object.name)", "plus") { editor.saveToLibrary(object.id) }.disabled(object.isEmpty)
+            Button("Save \(object.name)", systemImage: "plus") { editor.saveToLibrary(object.id) }.disabled(object.isEmpty)
         } else {
             Menu("Save", systemImage: "plus") {
                 Button("Selection", systemImage: "square.dashed") { editor.saveSelectionToLibrary() }
                 Button(object.name, systemImage: "cube") { editor.saveToLibrary(object.id) }
             }
-            .labelStyle(.iconOnly)
-            .font(.system(size: 15, weight: .semibold))
-            .buttonStyle(.borderless)
-            .frame(width: 38, height: 44)
-            .contentShape(.rect)
         }
+    }
+
+    /// Tells what the library is for, and offers to put something in.
+    private var invitation: some View {
+        VStack(spacing: 14) {
+            Image(systemName: "shippingbox").font(.system(size: 32, weight: .light)).foregroundStyle(.tertiary).accessibilityHidden(true)
+            Text("Save objects here to use them in any project.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .multilineTextAlignment(.center)
+            saveButton
+                .lineLimit(1)
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.capsule)
+        }
+        .padding(.horizontal, 24)
+        .padding(.bottom, 16)
     }
 
     // MARK: Objects
 
-    private func grid(_ items: [LibraryItem]) -> some View {
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: 62, maximum: 110), spacing: 10)], spacing: 10) {
-            ForEach(items) { item in
-                LibraryCard(item: item, isPulled: pulled?.item.id == item.id) { place(item) } pull: { move(item, $0) } drop: { drop(at: $0) }
-            }
-        }
-    }
-
-    private func place(_ item: LibraryItem) {
-        guard let object = item.open() else { return }
+    private func place(_ item: ShelfItem) {
+        guard let object = try? shelf.open(item) else { return }
         editor.place(object, name: item.name)
     }
 
     /// Shows the picture under the finger on the panel, and the object itself everywhere else.
     @ViewBuilder private var pulledPicture: some View {
         if let pulled {
-            LibraryPicture(item: pulled.item)
+            SavedPicture(image: shelf.preview(of: pulled.item))
                 .frame(width: 84, height: 84)
                 .position(pulled.location)
                 .opacity(CGRect(origin: .zero, size: size).contains(pulled.location) ? 1 : 0)
@@ -164,9 +145,9 @@ struct LibraryView: View {
         }
     }
 
-    private func move(_ item: LibraryItem, _ touch: PullTouch) {
-        if pulled?.item.id != item.id {
-            guard let object = item.open() else { return }
+    private func move(_ item: ShelfItem, _ touch: PullTouch) {
+        if pulled?.item != item {
+            guard let object = try? shelf.open(item) else { return }
             pulled = PulledObject(item: item, object: object, location: touch.inPanel)
         }
         pulled?.location = touch.inPanel
@@ -188,7 +169,7 @@ struct LibraryView: View {
 private struct PulledObject {
     static let space = "library"
 
-    var item: LibraryItem
+    var item: ShelfItem
     var object: Project
     var location: CGPoint
 }
@@ -199,7 +180,7 @@ private struct PullTouch {
 }
 
 private struct LibraryCard: View {
-    let item: LibraryItem
+    let item: ShelfItem
     let isPulled: Bool
     let place: () -> Void
     let pull: (PullTouch) -> Void
@@ -208,7 +189,7 @@ private struct LibraryCard: View {
     var body: some View {
         Button(action: place) {
             Backdrop()
-                .overlay { LibraryPicture(item: item) }
+                .overlay { SavedPicture(image: Shelf.objects.preview(of: item)) }
                 .aspectRatio(1, contentMode: .fit)
                 .clipShape(.rect(cornerRadius: 15))
                 .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(.primary.opacity(0.06)) }
@@ -217,20 +198,9 @@ private struct LibraryCard: View {
         .buttonStyle(CardButtonStyle())
         .opacity(isPulled ? 0.35 : 1)
         .gesture(PullGesture(moved: pull, ended: drop))
-        .modifier(SavedItemMenu(item: item))
+        .shelfMenu(item, in: .objects)
         .help(item.name)
         .accessibilityLabel(item.name)
-    }
-}
-
-private struct LibraryPicture: View {
-    let item: LibraryItem
-
-    var body: some View {
-        switch item.source {
-        case .saved(let saved): SavedPicture(image: Shelf.objects.preview(of: saved))
-        case .starter(let object): ModelPictureView(key: "object.\(object.rawValue)") { object.open() }
-        }
     }
 }
 
@@ -263,14 +233,6 @@ private struct PullGesture: UIGestureRecognizerRepresentable {
         case .ended: ended(touch)
         default: ended(nil)
         }
-    }
-}
-
-private struct SavedItemMenu: ViewModifier {
-    let item: LibraryItem
-
-    func body(content: Content) -> some View {
-        if case .saved(let saved) = item.source { content.shelfMenu(saved, in: .objects) } else { content }
     }
 }
 

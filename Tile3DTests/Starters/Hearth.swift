@@ -5,9 +5,8 @@ import simd
 extension Piece {
     // MARK: Fireplace
 
-    /// Stands with its back against a wall that is 48 pixels high and 5 thick, and goes on behind and above it. Alone, it ends where the
-    /// wall does and has a back of its own.
-    static func fireplaceParts(isAlone: Bool = false) -> [Thing.Part] {
+    /// Stands with its back against a wall that is 48 pixels high and 5 thick, and goes on behind and above it.
+    static func fireplaceParts() -> [Thing.Part] {
         var stones = Sculptor(), mantel = Sculptor(), chimney = Sculptor()
         // The hearth is one large slab.
         masonry(&stones, SIMD3(-18, 0, -9), SIMD3(36, 2, 18), without: [.back, .bottom, .front, .left, .right])
@@ -30,12 +29,6 @@ extension Piece {
 
         masonry(&chimney, SIMD3(-14, 24, -9), SIMD3(28, 5, 8), shift: 1)
         masonry(&chimney, SIMD3(-11, 29, -9), SIMD3(22, 19, 7))
-        guard !isAlone else {
-            for (y, wide, tall) in [(Float(2), 32, 19), (24, 28, 5), (29, 22, 19)] {
-                chimney.wall(SIMD3(Float(wide) / 2, y, -9), right: -.right, width: wide, height: tall) { column, row in Art(Tile.stoneBrick).mirrored((column + row) % 2 == 1) }
-            }
-            return [.init("Hearth", stones), .init("Mantel", mantel), .init("Chimney", chimney)]
-        }
         // Outside, and above the wall
         masonry(&chimney, SIMD3(-10, -4, -21), SIMD3(20, 52, 7), without: [.front, .bottom], shift: 2)
         masonry(&chimney, SIMD3(-9, 48, -20), SIMD3(18, 7, 16), without: [.top, .bottom])

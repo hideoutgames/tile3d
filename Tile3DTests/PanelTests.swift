@@ -1,4 +1,4 @@
-import CoreGraphics
+import SwiftUI
 import simd
 import Testing
 @testable import Tile3D
@@ -101,5 +101,77 @@ struct PanelTests {
         let result = PanelLayout.frames(for: [tall, small], width: 272, in: area, below: mode)
         #expect(result.allSatisfy { area.contains($0) && !$0.intersects(mode) })
         #expect(!result[0].intersects(result[1]))
+    }
+}
+
+/// The panels on screen, next to a stand in for the panel of the mode.
+@MainActor
+@Suite(.serialized)
+struct SidePanelTests {
+    private let editor = Editor(document: ProjectDocument(project: .starter()))
+    private let window: UIWindow
+    private let host: UIHostingController<SidePanels>
+    /// So tall that nothing fits below it.
+    private static let tiles = CGRect(x: 908, y: 0, width: 272, height: 560)
+
+    init() throws {
+        window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.frame = CGRect(x: 0, y: 0, width: 1180, height: 700)
+        host = UIHostingController(rootView: SidePanels(editor: editor, modePanel: Self.tiles))
+        host.safeAreaRegions = []
+        window.rootViewController = host
+        window.isHidden = false
+    }
+
+    /// Runs while only the scene panel is open, and leaves the settings as they were.
+    private func withScenePanel(_ body: () async throws -> Void) async throws {
+        let settings = CanvasSettings.shared, old = (settings.showsLayers, settings.showsLibrary)
+        defer {
+            (settings.showsLayers, settings.showsLibrary) = old
+            window.isHidden = true
+        }
+        (settings.showsLayers, settings.showsLibrary) = (true, false)
+        try await body()
+    }
+
+    /// The right edge of the scene panel after a while.
+    private func edge(after wait: Duration) async throws -> CGFloat {
+        try await Task.sleep(for: wait)
+        return try #require(editor.panels.first).maxX
+    }
+
+    /// Some tools have a panel and others have none.
+    @Test func panelsGoToTheEdgeAsSoonAsItIsFree() async throws {
+        try await withScenePanel {
+            let first = try await edge(after: .milliseconds(200))
+            host.rootView = SidePanels(editor: editor, modePanel: nil)
+            let free = try await edge(after: .milliseconds(150))
+            host.rootView = SidePanels(editor: editor, modePanel: Self.tiles)
+            let last = try await edge(after: .milliseconds(150))
+            #expect([first, free, last] == [Self.tiles.minX - PanelLayout.gap, 1180, Self.tiles.minX - PanelLayout.gap])
+        }
+    }
+
+    /// A tap on something in a panel can change the tool. The next tap must not miss because of that.
+    @Test func panelsWaitForTheFingerInThem() async throws {
+        let anchor = PanelAnchor()
+        anchor.modePanelMoves(to: Self.tiles)
+        anchor.noteTouch(true)
+        anchor.modePanelMoves(to: nil)
+        #expect(anchor.area == Self.tiles)
+        anchor.noteTouch(false)
+        try await Task.sleep(for: .milliseconds(300))
+        #expect(anchor.area == Self.tiles)
+        try await Task.sleep(for: .milliseconds(900))
+        #expect(anchor.area == nil)
+        // A finger alone moves nothing, and neither does it keep a panel from making room.
+        anchor.noteTouch(true)
+        #expect(anchor.area == nil)
+        anchor.modePanelMoves(to: Self.tiles)
+        #expect(anchor.area == Self.tiles)
+        // Another mode, or another panel, puts everything in order right away.
+        anchor.modePanelMoves(to: nil)
+        anchor.settle()
+        #expect(anchor.area == nil)
     }
 }

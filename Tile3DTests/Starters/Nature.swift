@@ -204,19 +204,6 @@ extension Piece {
         return part
     }
 
-    static func mushroom(_ size: Float = 11) -> Sculptor {
-        var part = Sculptor()
-        let stem = size * 0.17, high = (size * 0.42).rounded()
-        part.band(Sculptor.ring(6, stem * 1.2, y: 0), Sculptor.ring(6, stem, y: high + 1)) { _ in Tile.mushroom.at(5, 11) }
-        let low = Sculptor.ring(8, size * 0.5, y: high), middle = Sculptor.ring(8, size * 0.4, y: high + size * 0.22), top = SIMD3<Float>(0, high + size * 0.38, 0)
-        part.band(low, middle) { Tile.mushroom.at(2 + $0 * 3 % 6, 5) }
-        for side in 0..<8 {
-            part.face([middle[side], middle[(side + 1) % 8], top], Tile.mushroom.at(2 + side * 5 % 6, 3))
-            part.face([low[(side + 1) % 8], low[side], SIMD3(0, high - 0.5, 0)], Tile.plaster(1, 1).at(side, 4))
-        }
-        return part
-    }
-
     /// Flat below, like the clouds of a calm summer day.
     static func cloud() -> Sculptor {
         var part = Sculptor(), dice = Dice(41)
