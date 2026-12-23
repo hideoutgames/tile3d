@@ -367,18 +367,18 @@ extension PixelCanvasView: UIDropInteractionDelegate {
     }
 
     func dropInteraction(_ interaction: UIDropInteraction, performDrop session: any UIDropSession) {
-        let place = session.location(in: self), window = convert(place, to: nil), references = editor.references!
+        let place = session.location(in: self), window = convert(place, to: nil)
         guard isOnSheet(session), let provider = session.items.first?.itemProvider, let sheet = controller.sheet else {
-            return references.add(session.items.map(\.itemProvider), at: window)
+            return editor.references.add(session.items.map(\.itemProvider), at: window)
         }
         let tile = sheet.tile(at: pixel(at: place)), size = PixelSize(width: sheet.width, height: sheet.height)
-        _ = provider.loadDataRepresentation(for: .image) { [weak self] data, _ in
-            guard let data else { return }
-            let isSmall = Reference.size(of: data).map { $0.width <= size.width && $0.height <= size.height } ?? false, image = isSmall ? PixelImage(data: data) : nil
-            Task { @MainActor [weak self] in
-                guard let image else { return references.add([{ data }], at: window) }
-                guard let self, let sheet = controller.sheet else { return }
-                controller.place(image, on: sheet.contains(tile: tile) ? tile : nil)
+        _ = provider.loadDataRepresentation(for: .image) { [weak editor] data, _ in
+            let fits = data.flatMap(Reference.size).map { $0.width <= size.width && $0.height <= size.height } ?? false, image = fits ? data.flatMap(PixelImage.init(data:)) : nil
+            Task { @MainActor [weak editor] in
+                guard let editor else { return }
+                guard let image else { return editor.references.add([{ data }], at: window) }
+                guard let sheet = editor.pixels.sheet else { return }
+                editor.pixels.place(image, on: sheet.contains(tile: tile) ? tile : nil)
             }
         }
     }

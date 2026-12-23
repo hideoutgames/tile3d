@@ -160,6 +160,20 @@ struct ReferenceTests {
         #expect(references.all.count == 1)
     }
 
+    /// A picture from iCloud may take longer than people stay in the project.
+    @Test func picturesMayComeTooLate() async throws {
+        let (answers, answer) = AsyncStream.makeStream(of: Data.self)
+        weak var closed: Editor?
+        do {
+            let editor = editor()
+            closed = editor
+            editor.references.add([{ await answers.first { _ in true } }])
+        }
+        try #require(closed == nil)
+        answer.yield(Self.quarters(8, 8).pngData)
+        try await Task.sleep(for: .milliseconds(200))
+    }
+
     /// Somebody has thought better of replacing a picture, and later adds another one.
     @Test func onlyTheNextPictureReplacesAnother() async throws {
         let editor = editor(), references = editor.references!, first = try await add(Self.quarters(8, 8), to: editor)

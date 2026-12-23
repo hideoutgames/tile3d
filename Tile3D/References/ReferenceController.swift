@@ -111,10 +111,12 @@ final class ReferenceController {
         guard !sources.isEmpty else { return }
         isHidden = false
         waiting += sources.count
-        Task {
+        Task { [weak editor = editor] in
             for (index, source) in sources.enumerated() {
                 let data = await source()
                 let made = if let data { await Reference.make(from: data) } else { nil as (reference: Reference, picture: ReferencePicture)? }
+                // A picture from iCloud may take longer than people stay in the project.
+                guard let editor else { return }
                 waiting -= 1
                 guard let made else {
                     editor.problem = Editor.Problem(title: "The image can’t be opened.", CocoaError(.fileReadCorruptFile))
