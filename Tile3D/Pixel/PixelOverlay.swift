@@ -220,7 +220,7 @@ final class PixelOverlay {
         used.isHidden = sheet == nil
         guard let sheet else { return }
         let project = view.editor.project
-        let key = project.allLayers.map { AnyHashable($0.mesh.revision) } + [sheet.id, sheet.tileSize, sheet.width, sheet.height]
+        let key = project.allLayers.map { AnyHashable($0.mesh.revision) } + [sheet.id, sheet.tileSize, sheet.width, sheet.height] + sheet.moving.map { AnyHashable($0.areas) }
         if usedTiles?.key != key { usedTiles = (key, project.usedTiles(of: sheet)) }
         let path = CGMutablePath(), side = min(CGFloat(sheet.tileSize) * view.scale * 0.3, 14)
         for tile in usedTiles?.tiles ?? [] {
@@ -273,7 +273,8 @@ final class PixelOverlay {
             let place = CGPoint(
                 x: x == 0 ? frame.midX : x < 0 ? frame.minX - 34 : frame.maxX + 34,
                 y: y == 0 ? frame.midY : y < 0 ? frame.minY - 34 : frame.maxY + 34)
-            let isShown = controller.canStep(x: x, y: y) && !isBusy && area.contains(place)
+            let isCovered = controller.sidePanel?.insetBy(dx: -22, dy: -22).contains(place) ?? false
+            let isShown = controller.canStep(x: x, y: y) && !isBusy && area.contains(place) && !isCovered
             if button.isHidden == isShown { button.isHidden = !isShown }
             button.center = place
         }

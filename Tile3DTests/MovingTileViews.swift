@@ -19,7 +19,7 @@ struct MovingTileViews {
         let editor = editor(project)
         let trial = try #require(TileMotionTrial(editor, area: area))
         choose(trial)
-        try await ViewPicture.save(name, size: CGSize(width: 372, height: trial.row.isEmpty ? 300 : 400), style: style, TileMotionGallery(trial: trial) {})
+        try await ViewPicture.save(name, size: CGSize(width: 372, height: (trial.row.isEmpty ? 300 : 400) + (CanvasSettings.shared.movesTiles ? 0 : 60)), style: style, TileMotionGallery(trial: trial) {})
         trial.finish()
     }
 
@@ -34,6 +34,11 @@ struct MovingTileViews {
         try await gallery("gallery-plain", PixelRect(x: 0, y: 32, width: 16, height: 16), of: .starter()) { $0.choose(.ready(.ripple)) }
         try await gallery("gallery-banner", tile(1, 20, 1, 2)) { $0.choose(.ready(.sway)) }
         try await gallery("gallery-row", tile(0, 24, 3, 1)) { $0.choose(.turns) }
+        // With tiles that rest, the gallery has the switch that lets them go on.
+        let settings = CanvasSettings.shared, before = settings.movesTiles
+        defer { settings.movesTiles = before }
+        settings.movesTiles = false
+        try await gallery("gallery-resting", tile(6, 4)) { $0.choose(.ready(.sway)) }
     }
 
     /// Projects to open in the simulator, one in which nothing moves yet and one with everything.

@@ -13,7 +13,7 @@ nonisolated struct MovingTile: Codable, Identifiable, Equatable, Sendable {
     /// The top left pixel of every picture, in the order they are shown. Never empty.
     var frames: [PixelPoint]
     /// Pictures in a second.
-    var rate = 8.0
+    var rate = usualRate
     /// Goes back the way it came instead of starting over.
     var swings = false
     /// The ready made motion that the pictures come from. They follow when the first one changes. Nil once somebody has drawn them.
@@ -24,6 +24,8 @@ nonisolated struct MovingTile: Codable, Identifiable, Equatable, Sendable {
     var added: [PixelPoint] = []
 
     static let rates = 1.0...24.0
+    /// For pictures that somebody drew.
+    static let usualRate = 8.0
 
     /// What the model shows at rest.
     var area: PixelRect { area(of: 0) }
@@ -55,7 +57,7 @@ nonisolated struct MovingTile: Codable, Identifiable, Equatable, Sendable {
     }
 
     /// How far all other pictures are away from the first one.
-    var ways: [PixelPoint] { frames.dropFirst().map { PixelPoint(x: $0.x - frames[0].x, y: $0.y - frames[0].y) } }
+    var ways: [PixelPoint] { frames.dropFirst().map(frames[0].way) }
 
     /// How far the texture of the model has to move to show a picture, in pixels.
     func offset(to frame: Int) -> SIMD2<Float> { SIMD2(Float(frames[frame].x - frames[0].x), Float(frames[frame].y - frames[0].y)) }
@@ -80,7 +82,7 @@ nonisolated extension MovingTile {
         frames = try container.decode([PixelPoint].self, forKey: .frames)
         guard !frames.isEmpty, width > 0, height > 0 else { throw CocoaError(.fileReadCorruptFile) }
         let rate = try container.decode(Double.self, forKey: .rate)
-        self.rate = rate.isFinite ? min(max(rate, Self.rates.lowerBound), Self.rates.upperBound) : 8
+        self.rate = rate.isFinite ? min(max(rate, Self.rates.lowerBound), Self.rates.upperBound) : Self.usualRate
         swings = try container.decode(Bool.self, forKey: .swings)
         // A motion that this version does not know leaves its pictures behind.
         motion = try? container.decodeIfPresent(TileMotion.self, forKey: .motion)

@@ -760,6 +760,12 @@ struct MovingEditorTests {
         #expect(count(3, 0, 1, 1) == 0 && count(0, 3, 3, 3) == 0 && count(0, 24, 3, 1) == 3 && count(0, 16, 4, 2) == 4)
         // Top, side and bottom of a block are no pictures of one thing, but a long strip is.
         #expect(count(0, 0, 1, 3) == 0 && count(3, 3, 1, 5) == 5)
+        // Tiles of the model that show them side by side have to stay the way they are.
+        let editor = editor(), row = PixelRect(x: 0, y: 384, width: 48, height: 16)
+        #expect(TileMotionTrial(editor, area: row)?.row.count == 3)
+        editor.modeling.tool = .select
+        editor.modeling.selection.faces = [0]
+        #expect(editor.modeling.editsTexture && TileMotionTrial(editor, area: row)?.row.isEmpty == true)
     }
 
     @Test func drawnPicturesComeBackInTheGallery() throws {
@@ -844,12 +850,68 @@ struct MovingEditorTests {
         #expect(moving(editor).isEmpty && pixels.focusedPicture == nil && pixels.focus == PixelPoint(x: 7, y: 21) && editor.project.sheets[0].height == 512)
     }
 
+    /// Whatever takes a picture away while it is in focus leads back to the tile, and never to an empty place on the sheet.
+    @Test func lostPicturesLeadHome() throws {
+        let editor = drawing(), pixels = editor.pixels!, home = PixelPoint(x: 7, y: 21)
+        pixels.show(picture: 5)
+        editor.undo()
+        #expect(moving(editor).isEmpty && pixels.focus == home)
+        editor.redo()
+        pixels.show(picture: 5)
+        let trial = try #require(TileMotionTrial(editor, area: pixels.motionArea!))
+        trial.choose(.ready(.pulse))
+        #expect(pixels.focusedPicture?.frame == 5)
+        trial.choose(.none)
+        #expect(pixels.focus == home)
+        trial.finish()
+        editor.undo()
+        // A new picture is gone as well when it is taken back.
+        editor.inOneStep { pixels.duplicatePicture(0) }
+        #expect(pixels.focusedPicture?.frame == 1)
+        editor.undo()
+        #expect(pixels.focus == home && pixels.focusedPicture?.frame == 0)
+    }
+
+    @Test func comingBackToTheSameMotionIsNoChange() throws {
+        let editor = drawing(), count = editor.changeCount
+        let trial = try #require(TileMotionTrial(editor, area: Waterside.fire))
+        trial.choose(.ready(.sway))
+        trial.choose(.ready(.flicker))
+        trial.finish()
+        #expect(editor.changeCount == count && moving(editor)[0].motion == .flicker)
+    }
+
+    /// In the strip, a picture that was dragged somewhere stays the same one, even when it was the first.
+    @Test func picturesKeepTheirNames() {
+        let editor = drawing(), pixels = editor.pixels!, names = PictureNames()
+        func shown() -> [Int] { names.names(of: moving(editor)[0].frames) }
+        let before = shown(), pictures = moving(editor)[0].areas.map(editor.project.sheets[0].composite.cropped)
+        #expect(Set(before).count == 8)
+        for (from, to) in [(0, 3), (5, 1), (2, 0), (7, 0)] {
+            let last = shown()
+            editor.inOneStep { pixels.movePicture(from, to: to) }
+            names.move(from, to: to, among: moving(editor)[0].frames)
+            #expect(shown()[to] == last[from])
+        }
+        // Every name still belongs to what was on its picture.
+        let sheet = editor.project.sheets[0].composite
+        for (index, name) in shown().enumerated() {
+            #expect(sheet.cropped(to: moving(editor)[0].area(of: index)).pixels == pictures[before.firstIndex(of: name)!].pixels)
+        }
+        editor.inOneStep { pixels.duplicatePicture(2) }
+        #expect(shown().count == 9 && Set(shown()).isSuperset(of: before) && !before.contains(shown()[3]))
+    }
+
     @Test func theFirstTouchStopsThePictures() {
         let editor = drawing(), pixels = editor.pixels!, before = editor.project.sheets[0].composite.pixels
         pixels.playsPictures = true
         #expect((0..<20).contains { pixels.shownPicture(at: Double($0) / 10).shift != PixelPoint(x: 0, y: 0) })
         #expect(pixels.shownPicture(at: 0).ghost == PixelPoint(x: 0, y: 0))
-        dot(editor, at: PixelPoint(x: Waterside.fire.x + 8, y: Waterside.fire.y + 8))
+        editor.inOneStep {
+            pixels.begin(at: PixelPoint(x: Waterside.fire.x + 8, y: Waterside.fire.y + 8))
+            pixels.move(to: PixelPoint(x: Waterside.fire.x + 2, y: Waterside.fire.y + 3))
+            pixels.end()
+        }
         #expect(!pixels.playsPictures && editor.project.sheets[0].composite.pixels == before)
         // While somebody draws, the picture before shines through. Before the first one comes the last one.
         let tile = moving(editor)[0], ghosts = pixels.showsGhosts

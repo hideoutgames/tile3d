@@ -61,6 +61,7 @@ A `MovingTile` lists the places of its pictures on the sheet. Its first picture 
 * `MovingTiles` puts pictures on the sheet and keeps them together. New ones go to free places, and the sheet grows by as many rows as they need. `Sheet.ownHeight` remembers how tall it was, so that it shrinks again when nothing is left there. Moving pictures around never changes a mesh, because the first place stays the same and only its content changes.
 * Every change goes through `Project.updatePictures`. Pictures of a ready made motion follow when somebody draws on their tile. Once somebody draws on one of the others, all pictures are theirs, and `MovingTile.motion` is nil.
 * `TileMotionTrial` is open for as long as the gallery is. Every try starts from the project before, so all of them together are one step for undo.
+* On the flat sheet, every picture shows where its tile is, and the sheet around it is the one around the tile. `PixelCanvasView.wayHome` is the way between both. So nothing but the picture changes from one to the next, no matter where it is on the sheet.
 * All moving tiles go by the same clock, on the model, in the gallery and in the Tiles panel, where the system plays them. `Editor.movesTiles` says when they rest, for example while somebody paints on the model.
 
 `SceneCanvasView` sleeps until the next picture of a tile that it shows. Such an image has the same detail as the one before and says nothing about the speed of the chip, so `CanvasPace` never hears of it. Shadows are only drawn again when a moving tile has holes.

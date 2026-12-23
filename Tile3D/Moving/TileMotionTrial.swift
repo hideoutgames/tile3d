@@ -34,7 +34,8 @@ final class TileMotionTrial {
         guard let sheet = editor.activeSheet, !area.isEmpty else { return nil }
         let known = sheet.picture(at: area).map { sheet.moving[$0.tile] }, area = known?.area ?? area, tile = sheet.composite.cropped(to: area)
         (self.editor, sheetID, self.area) = (editor, sheet.id, area)
-        row = known == nil ? sheet.row(in: area) : []
+        // Selected tiles of the model show these places side by side, and that is how they should stay.
+        row = known == nil && !(editor.mode == .model && editor.modeling.editsTexture) ? sheet.row(in: area) : []
         own = known.flatMap { $0.motion == nil ? $0 : nil }
         isWhole = TileShape(tile).isWhole
         way = known?.way ?? .right
@@ -99,6 +100,7 @@ final class TileMotionTrial {
             }
         }
         if !hasRoom { editor.notice = .sheetIsFull }
+        editor.pixels.leaveLostPicture()
     }
 
     private func begin() {
@@ -107,7 +109,8 @@ final class TileMotionTrial {
     }
 
     private func update(_ body: (inout MovingTile) -> Void) {
-        guard let id = tile?.id, let index = editor.project.sheetIndex(sheetID), let place = editor.project.sheets[index].moving.firstIndex(where: { $0.id == id }) else { return }
+        guard let id = tile?.id, let index = editor.project.sheetIndex(sheetID),
+              let place = editor.project.sheets[index].moving.firstIndex(where: { $0.id == id }) else { return }
         begin()
         editor.change { body(&$0.sheets[index].moving[place]) }
     }
@@ -142,9 +145,12 @@ final class TileMotionTrial {
     func finish() {
         guard isOpen else { return }
         isOpen = false
-        if editor.projectBeforeChange.sheet(sheetID)?.moving == sheet?.moving { editor.cancelChange() } else { editor.endChange() }
+        let before = editor.projectBeforeChange.sheet(sheetID)?.moving ?? [], after = sheet?.moving ?? []
+        if before.elementsEqual(after, by: { $0.isSame(as: $1) }) { editor.cancelChange() } else { editor.endChange() }
         // From now on, the first tile stands for all of them.
-        if choice == .turns, let sheet, let first = row.first { editor.modeling.brush.area = sheet.tiles(touching: first) }
+        guard choice == .turns, let sheet, let first = row.first else { return }
+        editor.modeling.brush.area = sheet.tiles(touching: first)
+        (editor.pixels.selection, editor.pixels.lastTile) = (nil, sheet.tile(at: first.corner))
     }
 
     // MARK: Drawing
@@ -153,17 +159,20 @@ final class TileMotionTrial {
     func draw() {
         if tile == nil {
             begin()
+            var hasRoom = true
             editor.change { project in
-                if let index = project.sheetIndex(sheetID) { project.addPictures(to: area, onSheet: index) }
+                if let index = project.sheetIndex(sheetID) { hasRoom = project.addPictures(to: area, onSheet: index) }
             }
+            if !hasRoom { editor.notice = .sheetIsFull }
         }
+        // The new picture is the one to draw on.
         let first = tile?.area ?? area, next = tile.flatMap { $0.motion == nil && own == nil && $0.frames.count == 2 ? $0.area(of: 1) : nil }
         finish()
         editor.activeSheetID = sheetID
         editor.mode = .pixel
         editor.pixels.paintsOnModel = false
         guard let sheet else { return }
-        editor.pixels.focus(on: sheet.tile(at: PixelPoint(x: (next ?? first).x, y: (next ?? first).y)))
+        editor.pixels.focus(on: sheet.tile(at: (next ?? first).corner))
     }
 }
 

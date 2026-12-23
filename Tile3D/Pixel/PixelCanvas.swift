@@ -119,7 +119,7 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
 
     private func drawSheet() {
         guard let sheet = controller.shownSheet else { return }
-        turnPage(to: focus.map { $0.way(to: sheet.home(ofTile: $0)) }.map { PixelPoint(x: $0.x * sheet.tileSize, y: $0.y * sheet.tileSize) } ?? .zero)
+        turnPage(to: focus.map(sheet.wayHome(fromTile:)) ?? .zero)
         arrange(sheet)
         if let focus { brightArea = sheet.workArea(ofTile: focus) } else if dimming == 0 { brightArea = nil }
         let isClean = editor.hidesTools || cornerScale != nil, time = CACurrentMediaTime()
@@ -158,7 +158,7 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
         if controller.focusedPicture != nil { insets.bottom += PictureStrip.height + PictureStrip.gap + 8 }
         var area = bounds.inset(by: barInsets).inset(by: insets)
         // In a narrow window the second column stands right above the sheet, which goes below it as long as there is room.
-        if let panel, isNarrow, area.maxY - panel.maxY > 250 { (area.origin.y, area.size.height) = (panel.maxY + 8, area.maxY - panel.maxY - 8) }
+        if let panel, isNarrow, panel.minX < area.maxX, area.maxY - panel.maxY > 250 { (area.origin.y, area.size.height) = (panel.maxY + 8, area.maxY - panel.maxY - 8) }
         return area
     }
 
@@ -179,8 +179,8 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
     /// Shows a new sheet at once and flies to a new tile.
     private func arrange(_ sheet: Sheet) {
         let wanted = Fitted(
-            sheet: sheet.id, width: sheet.width, height: sheet.height, focus: focus, home: focus.map(sheet.home(ofTile:)), isRepeating: controller.isRepeating && focus != nil,
-            showAllCount: controller.showAllCount, marked: cornerScale == nil ? nil : controller.markedTile, isInCorner: cornerScale != nil)
+            sheet: sheet.id, width: sheet.width, height: sheet.height, focus: focus, home: focus.map(sheet.home(ofTile:)),
+            isRepeating: controller.isRepeating && focus != nil, showAllCount: controller.showAllCount, marked: cornerScale == nil ? nil : controller.markedTile, isInCorner: cornerScale != nil)
         let area = clearArea
         guard wanted != fitted || area != fittedArea else { return }
         if area == fittedArea, isInSight(wanted, in: sheet) { return fitted = wanted }

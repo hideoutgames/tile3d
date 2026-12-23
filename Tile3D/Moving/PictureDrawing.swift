@@ -25,6 +25,12 @@ extension PixelController {
         return ShownPicture(ghost: showsGhosts ? way(to: tile.frame(before: frame)) : .zero, home: way(to: 0))
     }
 
+    /// The picture in focus may be gone, for example after undo. Its tile is still there.
+    func leaveLostPicture() {
+        guard let sheet, let focus, let focusHome, focusHome != focus, sheet.home(ofTile: focus) == focus, sheet.contains(tile: focusHome) else { return }
+        self.focus = focusHome
+    }
+
     /// The middle of a picture that is larger than a tile, in half pixels. Smaller ones have the same middle as their tile.
     func pictureMiddle(_ axis: Int) -> Int? {
         guard let sheet, let focus, case let area = sheet.workArea(ofTile: focus), area != sheet.area(ofTile: focus) else { return nil }

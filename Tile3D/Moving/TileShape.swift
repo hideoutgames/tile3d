@@ -76,7 +76,8 @@ nonisolated struct TileShape: Sendable {
             while next < piece.count {
                 let index = piece[next], x = index % width
                 next += 1
-                for (other, isInside) in [(index - 1, x > 0), (index + 1, x < width - 1), (index - width, index >= width), (index + width, index + width < filled.count)] where isInside && open[other] {
+                let neighbors = [(index - 1, x > 0), (index + 1, x < width - 1), (index - width, index >= width), (index + width, index + width < filled.count)]
+                for (other, isInside) in neighbors where isInside && open[other] {
                     open[other] = false
                     piece.append(other)
                 }
@@ -173,7 +174,8 @@ nonisolated struct TileShape: Sendable {
 
     /// Two drops fall one after the other, and their rings spread. Everything around them wobbles a little.
     func ripple() -> [PictureChange] {
-        let size = (isWhole ? 0.72 : 1) * pixel, drops = [(calmest(around: place(0.3, 0.3)), 1), (calmest(around: place(0.8, 0.8)), 4)], rings = [0, 1.2, 3, 4.6, 5.8]
+        let size = (isWhole ? 0.72 : 1) * pixel, rings = [0, 1.2, 3, 4.6, 5.8]
+        let drops = [(calmest(around: place(0.3, 0.3)), 1), (calmest(around: place(0.8, 0.8)), 4)]
         func lean(_ y: Int, _ time: Double) -> Double { size * wave(time + Double(y) / Double(height)) }
         return pictures { picture, time in
             change { x, y in

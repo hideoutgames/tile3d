@@ -68,9 +68,12 @@ final class PixelController: CanvasController {
         didSet {
             if let focus, focus != lastTile { lastTile = focus }
             if focus == nil { playsPictures = false }
+            focusHome = focus.flatMap { sheet?.home(ofTile: $0) }
             if focus != oldValue { views.forgetTile() }
         }
     }
+    /// The tile itself when one of its pictures is in focus.
+    @ObservationIgnored private(set) var focusHome: PixelPoint?
     @ObservationIgnored var views = SheetViews()
     /// The tile that was drawn on or picked last.
     var lastTile: PixelPoint?
@@ -158,6 +161,7 @@ final class PixelController: CanvasController {
         offer = nil
         hovered = [:]
         guard let sheet else { return }
+        leaveLostPicture()
         if let focus, !sheet.contains(tile: focus) { self.focus = nil }
         if drawingTool.selects, let lift = layer.flatMap({ lifts[$0.image.revision] }) {
             selection = lift.selection

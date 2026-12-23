@@ -11,6 +11,7 @@ struct PictureStrip: View {
     let pixels: PixelController
     let tile: MovingTile
     let frame: Int
+    @State private var names = PictureNames()
 
     var body: some View {
         HStack(spacing: 2) {
@@ -26,28 +27,29 @@ struct PictureStrip: View {
     }
 
     private var pictures: some View {
-        let sheet = pixels.shownSheet, picture = sheet?.composite
+        let sheet = pixels.shownSheet?.composite, names = names.names(of: tile.frames)
         return ScrollViewReader { scroll in
             ScrollView(.horizontal) {
                 HStack(spacing: Self.spacing) {
-                    ForEach(tile.frames, id: \.self) { place in
-                        let index = tile.frames.firstIndex(of: place) ?? 0
-                        PictureButton(
-                            picture: picture?.cropped(to: tile.area(of: index)), number: index + 1, isChosen: index == frame, side: Self.side) { pixels.show(picture: index) }
-                            .contentShape(.contextMenuPreview, .rect(cornerRadius: 10))
-                            .contextMenu {
-                                Button("Duplicate", systemImage: "plus.square.on.square") { pixels.duplicatePicture(index) }
-                                Button("Delete", systemImage: "trash", role: .destructive) { pixels.deletePicture(index) }
-                            }
+                    ForEach(names, id: \.self) { name in
+                        let index = names.firstIndex(of: name) ?? 0
+                        PictureButton(picture: sheet?.cropped(to: tile.area(of: index)), number: index + 1, isChosen: index == frame, side: Self.side) {
+                            pixels.show(picture: index)
+                        }
+                        .contentShape(.contextMenuPreview, .rect(cornerRadius: 10))
+                        .contextMenu {
+                            Button("Duplicate", systemImage: "plus.square.on.square") { pixels.duplicatePicture(index) }
+                            Button("Delete", systemImage: "trash", role: .destructive) { pixels.deletePicture(index) }
+                        }
                     }
                     .reorderable()
                 }
-                .reorderContainer(for: PixelPoint.self, itemID: \.self) { difference in
-                    guard let place = difference.sources.first, let from = tile.frames.firstIndex(of: place) else { return }
-                    let others = tile.frames.filter { $0 != place }
+                .reorderContainer(for: Int.self, itemID: \.self) { difference in
+                    guard let name = difference.sources.first, let index = names.firstIndex(of: name) else { return }
+                    let others = names.filter { $0 != name }
                     switch difference.destination.position {
-                    case .before(let other): pixels.movePicture(from, to: others.firstIndex(of: other) ?? others.count)
-                    case .end: pixels.movePicture(from, to: others.count)
+                    case .before(let other): move(index, to: others.firstIndex(of: other) ?? others.count)
+                    case .end: move(index, to: others.count)
                     }
                 }
                 .padding(.horizontal, 7)
@@ -56,10 +58,42 @@ struct PictureStrip: View {
             .scrollIndicators(.hidden)
             .scrollBounceBehavior(.basedOnSize)
             // As wide as all pictures, as long as there is room for them.
-            .frame(maxWidth: CGFloat(tile.frames.count) * (Self.side + Self.spacing) - Self.spacing + 14)
-            .onChange(of: frame, initial: true) { withAnimation(.snappy(duration: 0.25)) { scroll.scrollTo(tile.frames[frame], anchor: .center) } }
+            .frame(maxWidth: CGFloat(names.count) * (Self.side + Self.spacing) - Self.spacing + 14)
+            .onChange(of: frame, initial: true) { withAnimation(.snappy(duration: 0.25)) { scroll.scrollTo(names[frame], anchor: .center) } }
         }
-        .animation(.snappy(duration: 0.25), value: tile.frames)
+        .animation(.snappy(duration: 0.25), value: names)
+    }
+
+    private func move(_ index: Int, to target: Int) {
+        pixels.movePicture(index, to: target)
+        if let frames = pixels.focusedPicture?.tile.frames { names.move(index, to: target, among: frames) }
+    }
+}
+
+/// Names that stay with pictures while their order changes. Places on the sheet cannot do that, because the first picture is always the tile
+/// itself, and only what is on it changes.
+final class PictureNames {
+    private var places: [PixelPoint] = []
+    private var names: [Int] = []
+    private var last = 0
+
+    func names(of frames: [PixelPoint]) -> [Int] {
+        guard frames != places else { return names }
+        let known = Dictionary(zip(places, names)) { first, _ in first }
+        names = frames.map { place in
+            if let name = known[place] { return name }
+            last += 1
+            return last
+        }
+        places = frames
+        return names
+    }
+
+    /// Goes along with a picture that has got another place in the order.
+    func move(_ index: Int, to target: Int, among frames: [PixelPoint]) {
+        guard frames.count == names.count, names.indices.contains(index), names.indices.contains(target) else { return }
+        names.insert(names.remove(at: index), at: target)
+        places = frames
     }
 }
 

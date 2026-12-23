@@ -396,8 +396,9 @@ private struct RenderOptions: View {
                 .labelsHidden()
                 .fixedSize()
             }
-            .foregroundStyle(.secondary)
-            .frame(height: 40)
+            // It belongs to the animation above, if there is one.
+            .foregroundStyle(plan.clip == nil ? .primary : .secondary)
+            .frame(height: plan.clip == nil ? 48 : 40)
             Divider()
         }
         OptionRow("Size", isLast: true) {
