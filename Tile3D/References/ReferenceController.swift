@@ -122,7 +122,7 @@ final class ReferenceController {
                 guard let editor else { return }
                 waiting -= 1
                 guard let made else {
-                    editor.problem = Editor.Problem(title: "The image can’t be opened.", CocoaError(.fileReadCorruptFile))
+                    editor.problem = Editor.Problem(title: "The image can’t be opened.", CocoaError(data == nil ? .fileReadUnknown : .fileReadCorruptFile))
                     continue
                 }
                 if let replaced, index == 0, self[replaced] != nil {

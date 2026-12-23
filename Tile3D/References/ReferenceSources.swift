@@ -41,11 +41,10 @@ struct FirstReference: View {
                 tile("Photos", "photo.on.rectangle") { go(.photos) }
                 tile("Files", "folder") { go(.files) }
                 if CameraPicker.isAvailable { tile("Camera", "camera") { go(.camera) } }
-                tile("Paste", "doc.on.clipboard") {
-                    references.paste()
+                PasteTile {
+                    references.add($0)
                     go(nil)
                 }
-                .disabled(!UIPasteboard.general.hasImages)
             }
         }
         .padding(20)
@@ -60,7 +59,6 @@ struct FirstReference: View {
     private struct TileLabel: View {
         let title: LocalizedStringKey
         let symbol: String
-        @Environment(\.isEnabled) private var isEnabled
 
         var body: some View {
             VStack(spacing: 6) {
@@ -70,10 +68,58 @@ struct FirstReference: View {
                     .background(.quaternary.opacity(0.7), in: .rect(cornerRadius: 16))
                 Text(title).font(.caption).foregroundStyle(.secondary)
             }
-            .opacity(isEnabled ? 1 : 0.35)
             .contentShape(.rect)
         }
     }
+
+    /// Only a button of the system gets the clipboard of another app without a question. It looks like the other tiles.
+    private struct PasteTile: View {
+        let paste: ([NSItemProvider]) -> Void
+
+        var body: some View {
+            let isEmpty = !UIPasteboard.general.hasImages
+            VStack(spacing: 6) {
+                PasteControl(paste: paste)
+                    .frame(width: 76, height: 52)
+                    .background(.quaternary.opacity(isEmpty ? 0.7 : 0), in: .rect(cornerRadius: 16))
+                Text("Paste").font(.caption).foregroundStyle(.secondary).accessibilityHidden(true)
+            }
+            .opacity(isEmpty ? 0.35 : 1)
+            .allowsHitTesting(!isEmpty)
+        }
+    }
+}
+
+private struct PasteControl: UIViewRepresentable {
+    let paste: ([NSItemProvider]) -> Void
+
+    final class Coordinator: NSObject, UIPasteConfigurationSupporting {
+        var pasteConfiguration: UIPasteConfiguration? = UIPasteConfiguration(acceptableTypeIdentifiers: [UTType.image.identifier])
+        var take: ([NSItemProvider]) -> Void = { _ in }
+
+        func canPaste(_ itemProviders: [NSItemProvider]) -> Bool { itemProviders.contains { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) } }
+        func paste(itemProviders: [NSItemProvider]) { take(itemProviders) }
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator() }
+
+    func makeUIView(context: Context) -> UIPasteControl {
+        let configuration = UIPasteControl.Configuration()
+        configuration.displayMode = .iconOnly
+        configuration.cornerStyle = .fixed
+        configuration.cornerRadius = 16
+        // It would show without the transparency of other fills.
+        configuration.baseBackgroundColor = .systemGray5
+        configuration.baseForegroundColor = .label
+        let control = UIPasteControl(configuration: configuration)
+        control.target = context.coordinator
+        // Makes the symbol as large as those next to it. The system refuses to paste when the button itself is scaled.
+        control.traitOverrides.preferredContentSizeCategory = .extraExtraExtraLarge
+        return control
+    }
+
+    func updateUIView(_ control: UIPasteControl, context: Context) { context.coordinator.take = paste }
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView: UIPasteControl, context: Context) -> CGSize? { proposal.replacingUnspecifiedDimensions() }
 }
 
 /// All places that a picture can come from, for a menu.
