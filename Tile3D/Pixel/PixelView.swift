@@ -41,6 +41,7 @@ struct PixelView: View {
                     .frame(maxHeight: .infinity, alignment: .top)
                 CornerTitle(pixels: pixels)
             }
+            .padding(.top, editor.panelInset)
             .padding(.bottom, barSpace)
             .frame(maxWidth: .infinity, alignment: .trailing)
 

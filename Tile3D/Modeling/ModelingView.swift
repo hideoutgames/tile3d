@@ -22,9 +22,9 @@ struct ModelingView: View {
     private var showsTiles: Bool { modeling.showsTiles }
     /// How tall the sheet may get. It leaves enough room for the scene panel below it, which would cover the model otherwise.
     private var sheetHeight: CGFloat {
-        let half = size.height * 0.5
+        let height = size.height - editor.panelInset, half = height * 0.5
         guard settings.showsLayers else { return max(half, 160) }
-        return max(min(half, size.height - 424), 160)
+        return max(min(half, height - 424), 160)
     }
 
     /// For a connected keyboard. The menu bar has the ones that work in several modes.
@@ -47,6 +47,7 @@ struct ModelingView: View {
 
             if showsTiles {
                 TilePanel(editor: editor, modeling: modeling, maxHeight: sheetHeight)
+                    .padding(.top, editor.panelInset)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
