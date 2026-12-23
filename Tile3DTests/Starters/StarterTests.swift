@@ -37,8 +37,7 @@ struct StarterTests {
 
     /// Every pixel is a square of the same size. These are not done yet.
     private static let uneven: Set<String> = [
-        "island Boat", "island Island", "island Palm", "island Palm 2",
-        "room Fireplace"
+        "island Boat", "island Island", "island Palm", "island Palm 2"
     ]
 
     @Test(arguments: StarterScene.allCases) func sceneIsClean(_ scene: StarterScene) throws { try check(build(scene), scene.rawValue) }
