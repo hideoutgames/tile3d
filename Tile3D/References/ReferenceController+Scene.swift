@@ -85,15 +85,17 @@ extension ReferenceController {
         select(id)
         guard let stand = self[id]?.stand else { return }
         let view = CGRect(origin: .zero, size: editor.canvasFrame.size).insetBy(dx: 40, dy: 40)
-        let isTurned = dot(stand.normal, editor.camera.directionToViewer(from: stand.middle)) < 0.3
-        let isSeen = !isTurned && editor.camera.project(stand.middle, in: editor.canvasFrame.size).map(view.contains) ?? false
+        let isSeen = editor.camera.canSee(stand) && editor.camera.project(stand.middle, in: editor.canvasFrame.size).map(view.contains) ?? false
         if !isSeen { look(at: stand) }
     }
 
     /// Moves the camera to a picture, and circles its middle from then on.
     func focus(on id: Reference.ID) {
-        guard let bounds = self[id]?.stand?.bounds else { return }
-        editor.withCameraAnimation { $0.frame(bounds) }
+        guard let stand = self[id]?.stand else { return }
+        editor.withCameraAnimation { camera in
+            camera.frame(stand.bounds)
+            if !camera.canSee(stand) { camera.face(stand) }
+        }
     }
 
     /// Pictures with few pixels keep the size of pixels on tiles, so that they can be traced one by one. Others are about as large as
@@ -113,13 +115,8 @@ extension ReferenceController {
     private func look(at stand: PictureStand) {
         var (low, high) = stand.bounds
         if let model = editor.project.sceneBounds { (low, high) = (simd_min(low, model.min), simd_max(high, model.max)) }
-        let normal = stand.normal
         editor.withCameraAnimation { camera in
-            if stand.isFlat {
-                (camera.pitch, camera.yaw) = (normal.y * (.pi / 2 - 0.001), atan2(-stand.right.z, stand.right.x))
-            } else {
-                (camera.pitch, camera.yaw) = (0, atan2(normal.x, normal.z))
-            }
+            camera.face(stand)
             camera.frame((low, high), space: 1.1)
         }
     }
@@ -166,6 +163,17 @@ extension ReferenceController {
     /// Seen from the front, nobody can tell how far away a picture is, so there is nothing to take hold of.
     private func depthHandle(of stand: PictureStand, _ camera: OrbitCamera) -> SIMD3<Float>? {
         abs(dot(stand.normal, camera.directionToViewer(from: stand.handle))) < 0.97 ? stand.handle : nil
+    }
+}
+
+private extension OrbitCamera {
+    /// From the side, a picture is not more than a line, and from behind only its outline shows.
+    func canSee(_ stand: PictureStand) -> Bool { dot(stand.normal, directionToViewer(from: stand.middle)) > 0.25 }
+
+    /// Looks at a picture exactly from the front.
+    mutating func face(_ stand: PictureStand) {
+        let normal = stand.normal
+        (pitch, yaw) = stand.isFlat ? (normal.y * (.pi / 2 - 0.001), atan2(-stand.right.z, stand.right.x)) : (0, atan2(normal.x, normal.z))
     }
 }
 
