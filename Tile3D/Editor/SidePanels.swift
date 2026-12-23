@@ -234,14 +234,17 @@ nonisolated struct PanelLayout {
         return Float((tools + edge) / size.width) - 1
     }
 
+    /// Panels that begin farther down are not in the way of anything at the top of the canvas.
+    private static let reach: CGFloat = 270
+
     /// How far a note at the top of the canvas moves to the side, so that it stays above the model and touches no panel.
     static func noteShift(for panels: [CGRect], in size: CGSize) -> CGFloat {
-        let edge = panels.filter { $0.minY < 200 }.map(\.minX).min() ?? .infinity
+        let edge = panels.filter { $0.minY < reach }.map(\.minX).min() ?? .infinity
         return min(CGFloat(aside(for: panels, in: size)) / 2 * size.width, edge - 120 - size.width / 2, 0)
     }
 
-    /// Whether a note fits beside the panels. `inset` is how far they have moved down already to make room.
-    static func hasRoom(beside panels: [CGRect], inset: CGFloat) -> Bool { panels.allSatisfy { $0.minX >= 240 || $0.minY >= 200 + inset } }
+    /// Whether a note fits beside the panels. `moved` is how far they have made room for others already.
+    static func hasRoom(beside panels: [CGRect], moved: CGFloat) -> Bool { panels.allSatisfy { $0.minX >= 240 || $0.minY - moved >= reach } }
 
     /// Moves a panel up, and makes it shorter when it has to be, so that the keyboard does not cover it.
     static func lifted(_ frame: CGRect, above edge: CGFloat?) -> CGRect {

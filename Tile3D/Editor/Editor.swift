@@ -341,7 +341,7 @@ final class Editor {
     /// gallery covers the canvas from below as well, and Export has a frame for its pictures.
     private func moveAside() {
         guard canvasFrame.width > 0 else { return }
-        isTight = !PanelLayout.hasRoom(beside: panels, inset: topInset + noteInset)
+        isTight = !PanelLayout.hasRoom(beside: panels, moved: isTight ? topInset + noteInset : 0)
         noteShift = isTight ? 0 : PanelLayout.noteShift(for: panels, in: canvasFrame.size)
         let aside = mode == .pixel ? 0 : PanelLayout.aside(for: panels, in: canvasFrame.size)
         guard mode != .export, mode != .rig, settledCamera.offset != SIMD2(aside, 0) else { return }

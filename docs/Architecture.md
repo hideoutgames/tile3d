@@ -158,5 +158,6 @@ Nothing in a file can be trusted. `ByteReader`, `TextReader` and `JSONValue` nev
 
 * Native controls and Liquid Glass. Shared pieces are in `GlassControls.swift`.
 * The canvas fills the window. Tools float at the leading edge, a panel at the top trailing corner, and a bar at the bottom.
+* Whatever stays at the top of the canvas for a while goes into `TopBars`, and notes appear below it. In small windows there is no room for that beside the panels (`Editor.isTight`), so tools and panels begin farther down.
 * Symbols with accessibility labels instead of text where the meaning is clear. As little text as possible.
 * Text uses plain punctuation. No em dashes, emoji or dots as separators.
