@@ -28,6 +28,21 @@ private nonisolated struct Outermost<Value> {
 }
 
 nonisolated extension Project {
+    /// The model without layers that can only be seen through, such as smoke. In a picture they would make everything else small.
+    var withoutHaze: Project {
+        let pictures = Dictionary(uniqueKeysWithValues: sheets.map { ($0.id, $0.composite) })
+        var result = self
+        result.layers.removeAll { layer in
+            !layer.mesh.isEmpty && layer.mesh.faces.allSatisfy { face in
+                guard let picture = pictures[face.sheet] else { return false }
+                let middle = (face.uvBounds.min + face.uvBounds.max) / 2, x = Int(middle.x), y = Int(middle.y)
+                guard x >= 0, y >= 0, x < picture.width, y < picture.height else { return false }
+                return (1..<250).contains(picture[x, y].a)
+            }
+        }
+        return result.isEmpty ? self : result
+    }
+
     /// A few points that tell how much room the visible model needs in some poses, seen from any side.
     func outerPoints(_ poses: [(TrackTarget) -> Pose]) -> [SIMD3<Float>] {
         // Everything that follows the same bone keeps its shape, so only its own outermost points matter.

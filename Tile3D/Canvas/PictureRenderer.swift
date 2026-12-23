@@ -277,12 +277,12 @@ extension Renderer {
 
     /// A small picture of a whole project, or of its first sheet when there is no model yet.
     static func thumbnail(of project: Project, size: Int = 512) -> PixelImage? {
-        let project = project.merged()
-        guard let bounds = project.bounds else { return project.sheets.first.map(\.composite) }
+        let project = project.merged(), solid = project.withoutHaze
+        guard let bounds = solid.bounds else { return project.sheets.first.map(\.composite) }
         var camera = OrbitCamera()
         let square = CGSize(width: size, height: size), margin = CGFloat(size) * 0.09
         camera.fit(
-            project.outerPoints([{ _ in .rest }]), around: (bounds.min + bounds.max) / 2, into: CGRect(origin: .zero, size: square).insetBy(dx: margin, dy: margin), of: square)
+            solid.outerPoints([{ _ in .rest }]), around: (bounds.min + bounds.max) / 2, into: CGRect(origin: .zero, size: square).insetBy(dx: margin, dy: margin), of: square)
         var frame = SceneFrame(project: project, camera: camera, plane: WorkPlane(), colors: CanvasColors(.current))
         // The edge of a small picture would cut the shadow off.
         frame.light.shadesGround = false
