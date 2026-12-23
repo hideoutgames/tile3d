@@ -46,8 +46,8 @@ final class ExportController: CanvasController {
         set { modelSettings[destination] = newValue == destination.settings ? nil : newValue }
     }
     var includesCollisions: Bool {
-        get { model.includesCollisions ?? destination.takesCollisions }
-        set { model.includesCollisions = newValue == destination.takesCollisions ? nil : newValue }
+        get { model.includesCollisions ?? true }
+        set { model.includesCollisions = newValue ? nil : false }
     }
     var hasCleanEdges: Bool {
         get { model.hasCleanEdges ?? true }

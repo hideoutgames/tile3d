@@ -19,9 +19,6 @@ extension ModelDestination {
         case .blender, .unity, .haptic: .plain
         }
     }
-
-    /// Whether collisions are a part of the file unless somebody says otherwise. Haptic makes its own from every model.
-    nonisolated var takesCollisions: Bool { self != .haptic }
 }
 
 nonisolated extension ExportScene {

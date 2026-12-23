@@ -1410,8 +1410,20 @@ struct ColliderTests {
         #expect([1, 0.5, 0.25, 0.1, 1.3].map(ExportScale.smaller) == [0.75, 0.25, 0.125, 0.05, 1.25])
     }
 
-    @Test func theSettingDependsOnWhereItGoes() throws {
-        #expect(ModelDestination.allCases.filter { !$0.takesCollisions } == [.haptic])
+    @MainActor @Test func everyAppGetsThemUnlessSomebodySaysOtherwise() throws {
+        let export = Editor(document: ProjectDocument(project: Look.cube())).export!, before = export.destination
+        defer { export.destination = before }
+        for destination in ModelDestination.allCases {
+            export.destination = destination
+            let kept = export.model
+            defer { export.model = kept }
+            export.model = destination.settings
+            #expect(export.includesCollisions, "\(destination)")
+            export.includesCollisions = false
+            #expect(!export.includesCollisions && export.model.includesCollisions == false)
+            export.includesCollisions = true
+            #expect(export.includesCollisions && export.model == destination.settings)
+        }
         // Settings from before there were collisions still open.
         let old = Data(#"{"format":"glb","includesRig":true,"includesAnimations":false,"isDoubleSided":true,"isUnlit":false,"scale":2}"#.utf8)
         let settings = try JSONDecoder().decode(ModelSettings.self, from: old)

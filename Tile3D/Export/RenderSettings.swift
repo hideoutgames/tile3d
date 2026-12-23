@@ -248,7 +248,7 @@ nonisolated struct ModelSettings: Codable, Equatable, Sendable {
     var isDoubleSided = true
     var isUnlit = false
     var scale: Float = 1
-    /// Nil until somebody has decided, which is when it depends on where the model goes.
+    /// Nil means true, which is also what settings from before there were collisions say.
     var includesCollisions: Bool?
     /// False for people who want to share the texture between models, which only works with the whole sheet. Nil means true.
     var hasCleanEdges: Bool?
