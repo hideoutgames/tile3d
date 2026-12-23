@@ -40,6 +40,8 @@ struct MeshUniforms {
     float tileSize;
     /// Whether the sheet has pixels that let light through.
     int hasGlass;
+    /// How far away the picture is that a moving tile shows, in pixels of the sheet.
+    float2 shift;
 };
 
 static float3 place(uint id, constant MeshUniforms &mesh, const device Point *points, const device float4x4 *joints,
@@ -170,8 +172,8 @@ vertex MeshVaryings meshVertex(uint id [[vertex_id]],
     out.position.z -= mesh.depthBias * uniforms.depthUnit;
     out.seen = seen(uniforms.view, at);
     out.normal = half3(length_squared(normal) > 0 ? normalize(normal) : float3(0, 1, 0));
-    out.uv = corner.uv;
-    out.area = corner.area;
+    out.uv = corner.uv + mesh.shift;
+    out.area = corner.area + mesh.shift.xyxy;
     out.tint = half3(corner.tint.rgb) / 255;
     // Corners go around from the lower left. The third side of a triangle runs back to where it began.
     constexpr float2 grid[4] = { {0, 0}, {1, 0}, {1, 1}, {0, 1} };
@@ -350,7 +352,7 @@ vertex CutoutVaryings cutoutVertex(uint id [[vertex_id]],
                                    const device Influences *influences [[buffer(4)]],
                                    const device Corner *corners [[buffer(5)]]) {
     float3 at = place(id, mesh, points, joints, influences);
-    return { matrix * float4(at, 1), at, corners[id].uv, corners[id].area };
+    return { matrix * float4(at, 1), at, corners[id].uv + mesh.shift, corners[id].area + mesh.shift.xyxy };
 }
 
 static half4 texelAt(texture2d<half> sheet, float2 uv, float4 area) {

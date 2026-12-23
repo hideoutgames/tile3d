@@ -54,6 +54,15 @@ nonisolated struct ExportScene: Sendable {
         /// The position of the sheet in `images`.
         var image: Int
         var alpha: Alpha
+        /// Set when it is only for a tile that moves, because all tiles with one material move together.
+        var moving: MovingTile?
+    }
+
+    /// A tile that shows several pictures one after another, and all materials that have it.
+    nonisolated struct Motion: Sendable {
+        var name: String
+        var tile: MovingTile
+        var materials: [Int]
     }
 
     nonisolated struct Picture: Sendable {
@@ -83,6 +92,7 @@ nonisolated struct ExportScene: Sendable {
     private(set) var images: [Picture] = []
     private(set) var materials: [Material] = []
     private(set) var animations: [Animation] = []
+    private(set) var motions: [Motion] = []
 
     /// Positions in `images`.
     private var imageIndices: [UUID: Int] = [:]
@@ -101,8 +111,10 @@ nonisolated struct ExportScene: Sendable {
     private var node: Int?
     private var root = 0
     private var place = SIMD3<Float>.zero
+    private let movesTiles: Bool
 
     init(_ project: Project, options: ExportOptions, rotation: ExportCurve.RotationStyle) throws {
+        movesTiles = options.includesAnimations
         let shown = project.objects.filter(\.hasVisibleTiles)
         if shown.count == 1 {
             // On its own, an object stands in the middle, no matter where it is in the scene.
@@ -118,6 +130,7 @@ nonisolated struct ExportScene: Sendable {
         }
         guard parts.contains(where: { $0.mesh != nil }) else { throw ExportError.nothingVisible }
         nameMaterials()
+        addMotions()
     }
 
     /// Adds the active object of a project. With a name, the object gets a part of its own that holds everything in it.
@@ -268,7 +281,7 @@ nonisolated struct ExportScene: Sendable {
             return normal == .zero ? .up : normal
         }
         var placed = mesh
-        let materials = addMaterials(for: mesh.faces, sheets: project.sheets)
+        let materials = addMaterials(for: mesh.faces, sheets: project.sheets, movesTiles: movesTiles)
         if isSkinned {
             let rig = movers.isEmpty
                 ? (base: root, bones: bones)
@@ -287,20 +300,25 @@ nonisolated struct ExportScene: Sendable {
     // MARK: Materials
 
     /// Returns the material of each face.
-    private mutating func addMaterials(for faces: [Face], sheets: [Sheet]) -> [Int] {
-        var seen: [Look: Alpha] = [:]
-        var result: [(image: Int, alpha: Alpha)] = []
+    private mutating func addMaterials(for faces: [Face], sheets: [Sheet], movesTiles: Bool) -> [Int] {
+        var seen: [Look: (alpha: Alpha, moving: MovingTile?)] = [:]
+        var result: [(image: Int, alpha: Alpha, moving: MovingTile?)] = []
         for face in faces {
-            let image = imageIndices[face.sheet] ?? addImage(sheets.first { $0.id == face.sheet }!)
+            let sheet = sheets.first { $0.id == face.sheet }!, image = imageIndices[face.sheet] ?? addImage(sheet)
             let look = Look(image: image, uv: face.uv, isQuad: face.count == 4)
-            let alpha = seen[look] ?? Self.alpha(of: images[image].image, shownBy: face)
-            seen[look] = alpha
-            result.append((image, alpha))
+            let known = seen[look] ?? {
+                let area = face.pixelArea, moving = movesTiles ? sheet.moving.first { $0.area.intersection(area) == area } : nil
+                // What a tile lets through depends on all of its pictures.
+                let shifts = [.zero] + (moving?.ways ?? []).map { SIMD2(Float($0.x), Float($0.y)) }
+                return (shifts.map { Self.alpha(of: images[image].image, shownBy: face, movedBy: $0) }.max()!, moving)
+            }()
+            seen[look] = known
+            result.append((image, known.alpha, known.moving))
         }
         // Holes are cheap, so tiles with and without them share a material.
-        let hasHoles = Set(result.filter { $0.alpha == .mask }.map(\.image))
-        return result.map { image, alpha in
-            material(image: image, alpha: alpha == .opaque && hasHoles.contains(image) ? .mask : alpha)
+        let hasHoles = Set(result.filter { $0.alpha == .mask && $0.moving == nil }.map(\.image))
+        return result.map { image, alpha, moving in
+            material(image: image, alpha: alpha == .opaque && moving == nil && hasHoles.contains(image) ? .mask : alpha, moving: moving)
         }
     }
 
@@ -316,20 +334,20 @@ nonisolated struct ExportScene: Sendable {
         return images.count - 1
     }
 
-    private mutating func material(image: Int, alpha: Alpha) -> Int {
+    private mutating func material(image: Int, alpha: Alpha, moving: MovingTile?) -> Int {
         let isClear = alpha == .blend
-        if let known = materials.firstIndex(where: { $0.image == image && ($0.alpha == .blend) == isClear }) {
+        if let known = materials.firstIndex(where: { $0.image == image && ($0.alpha == .blend) == isClear && $0.moving?.id == moving?.id }) {
             materials[known].alpha = max(materials[known].alpha, alpha)
             return known
         }
-        materials.append(Material(name: "", image: image, alpha: alpha))
+        materials.append(Material(name: "", image: image, alpha: alpha, moving: moving))
         return materials.count - 1
     }
 
     /// Only looks at pixels that the face shows, because the empty tiles of a sheet do not matter.
-    private static func alpha(of image: PixelImage, shownBy face: Face) -> Alpha {
+    private static func alpha(of image: PixelImage, shownBy face: Face, movedBy shift: SIMD2<Float> = .zero) -> Alpha {
         let size = SIMD2(Float(image.width), Float(image.height))
-        let corners = (0..<face.count).map { simd_clamp(face.uv(at: $0), .zero, size) }
+        let corners = (0..<face.count).map { simd_clamp(face.uv(at: $0) + shift, .zero, size) }
         var result = Alpha.opaque
         for (a, b, c) in face.triangles {
             let area = PixelTriangle(a: corners[a], b: corners[b], c: corners[c])
@@ -350,9 +368,21 @@ nonisolated struct ExportScene: Sendable {
     private mutating func nameMaterials() {
         var names = UniqueNames()
         for index in materials.indices {
-            let image = materials[index].image
-            let isSecond = materials[index].alpha == .blend && materials.contains { $0.image == image && $0.alpha != .blend }
-            materials[index].name = names.next(images[image].name + (isSecond ? " Clear" : ""), fallback: "Sheet")
+            let image = materials[index].image, moving = materials[index].moving
+            let isSecond = materials[index].alpha == .blend && materials.contains { $0.image == image && $0.alpha != .blend && $0.moving?.id == moving?.id }
+            materials[index].name = names.next(images[image].name + (moving == nil ? "" : " Motion") + (isSecond ? " Clear" : ""), fallback: "Sheet")
+        }
+    }
+
+    /// Every tile moves on its own, so each of them gets an animation. They share the names of clips.
+    private mutating func addMotions() {
+        for index in materials.indices {
+            guard let tile = materials[index].moving else { continue }
+            if let known = motions.firstIndex(where: { $0.tile.id == tile.id && materials[$0.materials[0]].image == materials[index].image }) {
+                motions[known].materials.append(index)
+            } else {
+                motions.append(Motion(name: clipNames.next(images[materials[index].image].name, fallback: "Sheet"), tile: tile, materials: [index]))
+            }
         }
     }
 

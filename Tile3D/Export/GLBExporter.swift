@@ -11,11 +11,14 @@ nonisolated enum GLBExporter {
         for index in scene.parts.indices { file.addPart(index, of: scene) }
         file.addJoints(of: scene)
         for animation in scene.animations { file.add(animation, of: scene) }
+        for motion in scene.motions { file.add(motion, of: scene) }
 
         let roots = scene.parts.indices.filter { scene.parts[$0].parent == nil }
             + scene.rigs.filter { $0.part == nil }.map { scene.parts.count + $0.joints.lowerBound }
         file.document.scenes = [GLTF.Scene(name: name, nodes: roots)]
-        if options.isUnlit { file.document.extensionsUsed = [GLTF.Material.Extensions.unlitName] }
+        let extensions = (options.isUnlit ? [GLTF.Material.Extensions.unlitName] : [])
+            + (scene.motions.isEmpty ? [] : [GLTF.TextureReference.Extensions.transformName, GLTF.Animation.Target.Extensions.pointerName])
+        if !extensions.isEmpty { file.document.extensionsUsed = extensions }
         return try file.encoded()
     }
 }
@@ -68,7 +71,7 @@ private nonisolated struct GLBFile {
         case .blend: "BLEND"
         }
         document.materials.append(GLTF.Material(
-            name: material.name, pbrMetallicRoughness: .init(baseColorTexture: .init(index: material.image)),
+            name: material.name, pbrMetallicRoughness: .init(baseColorTexture: .init(index: material.image, extensions: material.moving == nil ? nil : .init())),
             alphaMode: mode, alphaCutoff: material.alpha == .mask ? 0.5 : nil,
             doubleSided: options.isDoubleSided, extensions: options.isUnlit ? .init() : nil))
     }
@@ -194,6 +197,24 @@ private nonisolated struct GLBFile {
             }
             result.channels.append(.init(sampler: result.samplers.count, target: .init(node: node, path: name)))
             result.samplers.append(.init(input: input, interpolation: curve.isStepped ? "STEP" : "LINEAR", output: output))
+        }
+        document.animations = (document.animations ?? []) + [result]
+    }
+
+    /// Moves the texture from picture to picture in all materials of a tile.
+    mutating func add(_ motion: ExportScene.Motion, of scene: ExportScene) {
+        let tile = motion.tile, image = scene.images[scene.materials[motion.materials[0]].image].image
+        let steps = 0...tile.count, size = SIMD2(Float(image.width), Float(image.height))
+        let input = addFloats(steps.map { Float(Double($0) / tile.rate) }, .scalar, hasBounds: true)
+        let output = addFloats(steps.flatMap { step in
+            let offset = tile.offset(to: tile.frame(atStep: step)) / size
+            return [offset.x, offset.y]
+        }, .vector2)
+        var result = GLTF.Animation(name: motion.name, extras: .init(loop: true))
+        result.samplers = [.init(input: input, interpolation: "STEP", output: output)]
+        result.channels = motion.materials.map { material in
+            let place = "/materials/\(material)/pbrMetallicRoughness/baseColorTexture/extensions/\(GLTF.TextureReference.Extensions.transformName)/offset"
+            return .init(sampler: 0, target: .init(path: "pointer", extensions: .init(pointer: .init(pointer: place))))
         }
         document.animations = (document.animations ?? []) + [result]
     }

@@ -106,8 +106,12 @@ final class ExportController: CanvasController {
         }
     }
 
+    @ObservationIgnored private let tileFinder = ShownTileFinder()
+
     var plan: RenderPlan {
-        var plan = RenderPlan(kind: kind, settings: render, leader: project.activeObjectID, clipFrame: clipFrame, turnsClip: turnsClip)
+        let project = project
+        var plan = RenderPlan(
+            kind: kind, settings: render, leader: project.activeObjectID, clipFrame: clipFrame, tiles: tileFinder.tiles(of: project), turnsClip: turnsClip)
         guard isMoving else { return plan }
         for object in movingObjects { plan.clips[object.id] = editor.animation.clip(of: object) }
         return plan

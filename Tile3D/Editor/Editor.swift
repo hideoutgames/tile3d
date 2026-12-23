@@ -93,6 +93,7 @@ final class Editor {
         let before = document.project
         var next = before
         body(&next)
+        next.updatePictures(since: before)
         document.project = next
         if openChange == nil { registerUndo(before) }
     }
@@ -234,6 +235,7 @@ final class Editor {
         frame.tileLength = activeSheet.map(project.tileLength) ?? 1
         frame.overlay.showsGrid = settings.showsGrid && !isPreview
         frame.showsVerticalGrid = settings.showsVerticalGrid
+        if movesTiles { frame.showPictures(at: CACurrentMediaTime()) }
         if isPreview { pixels.decoratePreview(&frame, size: size) }
         if !isPreview { canvasController?.decorate(&frame, size: size) }
         if hidesTools {
@@ -367,6 +369,12 @@ final class CanvasSettings {
     var showsShadows = CanvasSettings.stored("canvas.shadows", true) { didSet { store("canvas.shadows", showsShadows) } }
     var showsEdges = CanvasSettings.stored("canvas.edges", true) { didSet { store("canvas.edges", showsEdges) } }
     var showsGrid = CanvasSettings.stored("canvas.grid", true) { didSet { store("canvas.grid", showsGrid) } }
+    /// Water flows and fire flickers. Whoever asks for less motion has to switch it on.
+    var movesTiles: Bool {
+        get { chosenTileMotion ?? !UIAccessibility.isReduceMotionEnabled }
+        set { chosenTileMotion = newValue }
+    }
+    private var chosenTileMotion = UserDefaults.standard.object(forKey: "canvas.movingTiles") as? Bool { didSet { store("canvas.movingTiles", movesTiles) } }
     /// Grids that stand on the floor, in addition to the floor itself.
     /// In Rig and Animate. Without them nothing covers the model, and parts are chosen by a tap on the model itself.
     var showsBones = CanvasSettings.stored("canvas.bones", true) { didSet { store("canvas.bones", showsBones) } }

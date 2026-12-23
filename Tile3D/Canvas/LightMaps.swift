@@ -96,6 +96,8 @@ struct SolidKey: Equatable {
     var joints: [simd_float4x4]
     /// Changes when a sheet gets other holes. Colors make no difference.
     var sheets: Revision
+    /// Where moving tiles with holes take their picture from.
+    var shifts: [SIMD2<Float>]
     var light: SceneLight
     var bounds: Bounds
     var ground: Float

@@ -35,7 +35,7 @@ extension PixelController {
     /// Changes the tile in focus on every layer that is not locked.
     private func editTile(_ body: (inout PixelImage, PixelRect) -> Void) {
         guard let sheet, let focus, let index = editor.project.sheetIndex(sheet.id) else { return }
-        let area = sheet.area(ofTile: focus)
+        let area = sheet.workArea(ofTile: focus)
         selection = nil
         editor.change { project in
             project.sheets[index].updateBitmaps { layer in
@@ -84,6 +84,7 @@ nonisolated extension Project {
             layer.image.stamp(two, x: first.x, y: first.y)
             layer.image.stamp(one, x: second.x, y: second.y)
         }
+        sheets[index].exchangePlaces(first, second)
         let offset = SIMD2(Float(second.x - first.x), Float(second.y - first.y))
         for object in objects.indices {
             for layer in objects[object].layers.indices {

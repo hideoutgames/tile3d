@@ -100,7 +100,7 @@ nonisolated extension Face {
 }
 
 nonisolated extension Project {
-    /// The tiles of a sheet that any object shows.
+    /// The tiles of a sheet that any object shows, with all pictures of those that move.
     func usedTiles(of sheet: Sheet) -> Set<PixelPoint> {
         var result: Set<PixelPoint> = []
         var last: PixelRect?
@@ -115,6 +115,7 @@ nonisolated extension Project {
                 }
             }
         }
+        for tile in sheet.moving where !result.isDisjoint(with: sheet.tiles(in: tile.area)) { result.formUnion(tile.areas.flatMap(sheet.tiles(in:))) }
         return result
     }
 }

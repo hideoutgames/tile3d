@@ -69,12 +69,15 @@ nonisolated extension Project {
         objects[owner.object].layers[owner.layer].mesh.update(face: id.face) { face in
             for corner in 0..<face.count { face.setUV(face.uv(at: corner) + SIMD2(Float(offset.x), Float(offset.y)), at: corner) }
         }
+        copyMotion(of: source, by: offset, onSheet: index)
         return offset
     }
 
-    /// The first tiles that are empty on every layer and not used by any object.
-    private mutating func freePlace(for size: PixelSize, sheet index: Int) -> PixelPoint? {
-        let used = usedTiles(of: sheets[index])
+    /// The first tiles that are empty on every layer and not used by any object or by something that moves.
+    ///
+    /// A full sheet grows by a good piece, so that it does not happen again with the very next tile, or by as many rows as asked for.
+    mutating func freePlace(for size: PixelSize, sheet index: Int, growsBy added: Int? = nil) -> PixelPoint? {
+        let used = usedTiles(of: sheets[index]).union(sheets[index].pictureTiles)
         func find(from firstRow: Int) -> PixelPoint? {
             let sheet = sheets[index]
             for y in stride(from: firstRow, through: sheet.rows - size.height, by: 1) {
@@ -88,10 +91,10 @@ nonisolated extension Project {
             return nil
         }
         if let place = find(from: 0) { return place }
-        // Grow by a good piece, so that it does not happen again with the very next tile.
-        let sheet = sheets[index], rows = sheet.rows + max(size.height, (sheet.rows + 3) / 4)
+        let sheet = sheets[index], rows = sheet.rows + (added ?? max(size.height, (sheet.rows + 3) / 4))
         guard rows * sheet.tileSize <= Self.largestSheet else { return nil }
         sheets[index].resize(width: sheet.width, height: rows * sheet.tileSize)
+        sheets[index].ownHeight = sheet.ownHeight
         return find(from: max(sheet.rows - size.height, 0))
     }
 }
