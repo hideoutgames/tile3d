@@ -120,16 +120,17 @@ final class ReferenceController {
                 let made = if let data { await Reference.make(from: data) } else { nil as (reference: Reference, picture: ReferencePicture)? }
                 // A picture from iCloud may take longer than people stay in the project.
                 guard let editor else { return }
-                waiting -= 1
-                guard let made else {
-                    editor.problem = Editor.Problem(title: "The image can’t be opened.", CocoaError(data == nil ? .fileReadUnknown : .fileReadCorruptFile))
-                    continue
+                withAnimation(.snappy(duration: 0.3)) {
+                    if let made, let replaced, index == 0, self[replaced] != nil {
+                        replace(replaced, with: made)
+                    } else if let made {
+                        insert(made, around: point.map { CGPoint(x: $0.x + CGFloat(index) * 28, y: $0.y + CGFloat(index) * 28) }, isAlone: sources.count == 1)
+                    }
+                    // Comes last. When something else changes before an animation, SwiftUI looks again while the picture is only announced,
+                    // and nobody would tell it when the picture is there.
+                    waiting -= 1
                 }
-                if let replaced, index == 0, self[replaced] != nil {
-                    replace(replaced, with: made)
-                } else {
-                    insert(made, around: point.map { CGPoint(x: $0.x + CGFloat(index) * 28, y: $0.y + CGFloat(index) * 28) }, isAlone: sources.count == 1)
-                }
+                if made == nil { editor.problem = Editor.Problem(title: "The image can’t be opened.", CocoaError(data == nil ? .fileReadUnknown : .fileReadCorruptFile)) }
             }
         }
     }
@@ -139,11 +140,9 @@ final class ReferenceController {
         if let point { place = layout.free(CGRect(x: point.x - place.width / 2, y: point.y - place.height / 2, width: place.width, height: place.height), around: bars) }
         layout.put(&card, at: place)
         loaded[card.id] = Loaded(made.picture)
-        withAnimation(.snappy(duration: 0.3)) {
-            all.append(card)
-            // Shows what can be done with it.
-            selection = isAlone ? card.id : nil
-        }
+        all.append(card)
+        // Shows what can be done with it.
+        selection = isAlone ? card.id : nil
     }
 
     /// The new picture keeps everything but the shape of the old one.

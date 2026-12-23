@@ -118,6 +118,7 @@ Pictures come from the same renderer as the canvas. A `RenderPlan` says what is 
 
 * Native controls and Liquid Glass. Shared pieces are in `GlassControls.swift`.
 * The canvas fills the window. Tools float at the leading edge, a panel at the top trailing corner, and a bar at the bottom.
+* What changes together changes in one `withAnimation`. When something else has changed right before it, SwiftUI looks at everything again while the next change is only announced, and a view that reads both never hears that it has happened.
 * The switches in the bar at the top open popovers instead of menus. A menu there would take the place of all of them.
 * Symbols with accessibility labels instead of text where the meaning is clear. As little text as possible.
 * Text uses plain punctuation. No em dashes, emoji or dots as separators.

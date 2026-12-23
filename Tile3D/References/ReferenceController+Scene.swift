@@ -46,9 +46,9 @@ extension ReferenceController {
         var stand = PictureStand(facing: editor.settledCamera)
         stand.size = size(of: reference, behind: model, seenBy: stand)
         settle(&stand, of: reference)
-        // Only the model shows pictures in the scene, not the flat sheet.
-        if editor.mode == .pixel { editor.pixels.paint(onModel: true) }
         withAnimation(.snappy(duration: 0.3)) {
+            // Only the model shows pictures in the scene, not the flat sheet.
+            if editor.mode == .pixel { editor.pixels.paintsOnModel = true }
             update(id) { $0.stand = stand }
             selection = id
         }

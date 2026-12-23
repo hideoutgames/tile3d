@@ -2,6 +2,7 @@ import CoreGraphics
 import Foundation
 import ImageIO
 import simd
+import SwiftUI
 import Testing
 import UIKit
 import UniformTypeIdentifiers
@@ -646,6 +647,34 @@ struct ReferenceTests {
         #expect(pixels.canGrab(green))
         pixels.tap(try touch(SIMD3(-1, 2, -0.5)))
         #expect(pixels.color == Self.red)
+    }
+
+    // MARK: Views
+
+    /// Looks again at the very moment that a change is announced, and so still sees what was there before.
+    private final class HastyView {
+        private let references: ReferenceController
+        private(set) var cards = 0
+
+        init(_ references: ReferenceController) {
+            self.references = references
+            look()
+        }
+
+        private func look() {
+            withObservationTracking {
+                _ = references.waiting
+                cards = references.cards.count
+            } onChange: { [weak self] in MainActor.assumeIsolated { self?.look() } }
+        }
+    }
+
+    /// SwiftUI does that when something else has changed before an animation. Nobody would ever see the first card then, if it was the
+    /// last thing to change.
+    @Test func theFirstCardIsNeverMissed() async throws {
+        let editor = editor(), view = HastyView(editor.references)
+        _ = try await add(Self.quarters(4, 4), to: editor)
+        #expect(view.cards == 1)
     }
 
     // MARK: Speed
