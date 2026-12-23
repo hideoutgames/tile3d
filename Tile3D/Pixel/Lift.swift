@@ -11,18 +11,27 @@ nonisolated struct Lift: Sendable {
     var mask: PixelMask
     /// Where they are on the sheet, and how large.
     var frame: PixelRect
+    /// The light of the sheet without the floating pixels, and what they bring along. Nil when neither shines.
+    var glow: (base: PixelImage, image: PixelImage)?
 
-    init(base: PixelImage, image: PixelImage, mask: PixelMask, frame: PixelRect) {
-        (self.base, self.image, self.mask, self.frame) = (base, image, mask, frame)
+    init(base: PixelImage, image: PixelImage, mask: PixelMask, frame: PixelRect, glow: (base: PixelImage, image: PixelImage)? = nil) {
+        (self.base, self.image, self.mask, self.frame, self.glow) = (base, image, mask, frame, glow)
     }
 
-    /// Cuts the selected pixels out of a layer.
-    init(_ selection: PixelMask, from layer: PixelImage) {
+    /// Cuts the selected pixels out of a layer, together with their light.
+    init(_ selection: PixelMask, from layer: PixelImage, glow light: PixelImage? = nil) {
         image = layer.cut(selection)
         base = layer
         base.clear(selection)
         mask = selection.moved(x: -selection.bounds.x, y: -selection.bounds.y)
         frame = selection.bounds
+        guard let light else { return }
+        // Where the layer is empty, the light belongs to something below it.
+        let place = selection.bounds, pixels = image
+        var own = light.cut(selection), rest = light
+        own.recolor(PixelMask(own.bounds)) { x, y, old in pixels[x, y].a > 0 ? old : .clear }
+        rest.recolor(selection) { x, y, old in pixels[x - place.x, y - place.y].a > 0 ? .clear : old }
+        glow = (rest, own)
     }
 
     /// The selection at the place and size that the pixels have now.
@@ -31,12 +40,14 @@ nonisolated struct Lift: Sendable {
     mutating func flip(horizontally: Bool) {
         image = image.flipped(horizontally: horizontally)
         mask = mask.flipped(horizontally: horizontally)
+        glow = glow.map { ($0.base, $0.image.flipped(horizontally: horizontally)) }
     }
 
     /// Turns everything a quarter clockwise around its middle.
     mutating func turn() {
         image = image.turned
         mask = mask.turned
+        glow = glow.map { ($0.base, $0.image.turned) }
         let shift = frame.width - frame.height
         frame = PixelRect(x: frame.x + shift / 2, y: frame.y - shift / 2, width: frame.height, height: frame.width)
     }
@@ -56,6 +67,29 @@ nonisolated struct Lift: Sendable {
                     let color = scaled.pixels[y * scaled.width + x]
                     guard color.a > 0, let place = region.place(frame.x + x, frame.y + y), base.contains(place.x, place.y) else { continue }
                     out[place.y * width + place.x] = color.over(out[place.y * width + place.x])
+                }
+            }
+        }
+        return result
+    }
+
+    /// Whether a sheet still shines the way it did when the pixels were put down.
+    func matches(_ light: PixelImage?, in region: PixelRegion) -> Bool {
+        let own = glow(in: region)?.pixels ?? []
+        return own.contains { $0.a > 0 } ? own == light?.pixels : light == nil
+    }
+
+    /// The light of the sheet with the pixels put down on it. They also cover the light of whatever they lie on.
+    func glow(in region: PixelRegion) -> PixelImage? {
+        guard let glow else { return nil }
+        let pixels = image.scaled(width: frame.width, height: frame.height), light = glow.image.scaled(width: frame.width, height: frame.height)
+        var result = glow.base
+        let width = result.width, bounds = result.bounds
+        result.edit(in: region.wraps ? region.area : frame) { out in
+            for y in 0..<frame.height {
+                for x in 0..<frame.width where pixels[x, y].a > 0 {
+                    guard let place = region.place(frame.x + x, frame.y + y), bounds.contains(place.x, place.y) else { continue }
+                    out[place.y * width + place.x] = light[x, y]
                 }
             }
         }

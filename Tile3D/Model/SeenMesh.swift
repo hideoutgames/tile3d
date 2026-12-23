@@ -134,7 +134,7 @@ nonisolated final class HiddenTiles {
         var gone = isHidden.indices.filter { isHidden[$0] && !isTaken[$0] }
         // Where nearly everything is another tile, there is nothing to find, and looking for it would take long.
         guard !gone.isEmpty, !open.isEmpty, gone.count * open.count < 4_000_000 else { return (HiddenTiles(next, result), gone.count) }
-        let old = gone.map { TileShape(mesh, $0) }, new = open.map { TileShape(next, $0) }
+        let old = gone.map { TileOutline(mesh, $0) }, new = open.map { TileOutline(next, $0) }
         var isFound = [Bool](repeating: false, count: gone.count)
         for (index, piece) in zip(open, new) {
             if let whole = old.firstIndex(where: { $0.holds(piece) }) { (result[index], isFound[whole]) = (true, true) }
@@ -143,7 +143,7 @@ nonisolated final class HiddenTiles {
         for (index, whole) in zip(open, new) where !result[index] {
             let pieces = old.indices.filter { !isFound[$0] && whole.holds(old[$0]) }
             // Whoever could see one of the pieces wants to see all of it.
-            guard !pieces.isEmpty, !isHidden.indices.contains(where: { !isHidden[$0] && !isTaken[$0] && whole.holds(TileShape(mesh, $0)) }) else { continue }
+            guard !pieces.isEmpty, !isHidden.indices.contains(where: { !isHidden[$0] && !isTaken[$0] && whole.holds(TileOutline(mesh, $0)) }) else { continue }
             result[index] = true
             for piece in pieces { isFound[piece] = true }
         }
@@ -157,7 +157,7 @@ nonisolated final class HiddenTiles {
 }
 
 /// Where a tile is, for finding out whether another one is a piece of it.
-private nonisolated struct TileShape {
+private nonisolated struct TileOutline {
     private let corners: [SIMD3<Float>]
     private let normal: SIMD3<Float>
     private let triangles: [(corner: SIMD3<Float>, sides: (SIMD3<Float>, SIMD3<Float>), across: SIMD3<Float>)]
@@ -179,7 +179,7 @@ private nonisolated struct TileShape {
     }
 
     /// Whether another tile lies on this one and looks the same way.
-    func holds(_ other: TileShape) -> Bool {
+    func holds(_ other: TileOutline) -> Bool {
         guard all(other.low .>= low - slack), all(other.high .<= high + slack), dot(other.normal, normal) > 0 else { return false }
         return other.corners.allSatisfy { point in
             triangles.contains { corner, sides, across in

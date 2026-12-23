@@ -1,0 +1,34 @@
+import Foundation
+import simd
+import Testing
+import UIKit
+@testable import Tile3D
+
+/// The pictures in the README. They are only drawn when TILE3D_PICTURES names a folder.
+@MainActor
+@Suite(.enabled(if: ViewPicture.folder != nil))
+struct ReadmePictures {
+    /// The same castle by day and at night, side by side.
+    @Test func castle() throws {
+        let side = 800, folder = URL(filePath: ViewPicture.folder!), project = Castle.lit().merged(), size = CGSize(width: side, height: side)
+        let bounds = try #require(project.bounds), renderer = try #require(Renderer.pictures)
+        var camera = OrbitCamera(), both = PixelImage(width: side * 2, height: side)
+        (camera.yaw, camera.pitch) = (0.52, 0.42)
+        camera.fit(project.outerPoints([{ _ in .rest }]), around: (bounds.min + bounds.max) / 2, into: CGRect(origin: .zero, size: size).insetBy(dx: 40, dy: 40), of: size)
+        let skies: [[SIMD3<Float>]] = [[SIMD3(0.72, 0.85, 0.97), SIMD3(0.97, 0.95, 0.90)], [SIMD3(0.03, 0.05, 0.15), SIMD3(0.18, 0.24, 0.42)]]
+        for (half, night) in [Float(0), 1].enumerated() {
+            var frame = SceneFrame(project: project, camera: camera, plane: WorkPlane(), isLit: true, night: night, colors: CanvasColors(UITraitCollection(userInterfaceStyle: .light)).at(night: night))
+            frame.overlay.showsGrid = false
+            let picture = try #require(renderer.picture(of: frame, width: side, height: side))
+            both.edit { pixels in
+                for y in 0..<side {
+                    let color = simd_mix(skies[half][0], skies[half][1], SIMD3(repeating: Float(y) / Float(side))) * 255
+                    let sky = RGBA(r: UInt8(color.x), g: UInt8(color.y), b: UInt8(color.z), a: 255)
+                    for x in 0..<side { pixels[y * side * 2 + half * side + x] = picture[x, y].over(sky) }
+                }
+            }
+        }
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try both.pngData.write(to: folder.appending(path: "Castle.png"))
+    }
+}

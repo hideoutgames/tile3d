@@ -60,6 +60,8 @@ nonisolated struct Ink {
         /// Leaves gaps in a regular pattern. The level counts how many of four pixels are drawn.
         case dither(RGBA, level: Int)
         case shade(PaletteSteps, lighter: Bool)
+        /// Replaces whatever was there, also with something see through.
+        case set(RGBA)
     }
 
     var effect: Effect
@@ -72,6 +74,7 @@ nonisolated struct Ink {
         case .erase: RGBA.clear
         case .dither(let color, let level): Self.isDithered(x, y, level: level) ? color.over(old) : old
         case .shade(let steps, let lighter): steps.step(from: old, lighter: lighter)
+        case .set(let color): color
         }
         if locksAlpha {
             guard new.a > 0 else { return old }

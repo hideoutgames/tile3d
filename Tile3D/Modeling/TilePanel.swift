@@ -33,7 +33,8 @@ struct TilePanel: View {
             sheet: sheet, fit: fit, area: modeling.brush.area,
             texture: isEditing ? modeling.textureArea : nil,
             outlines: isEditing ? modeling.textureOutlines : [],
-            pick: { modeling.brush.area = $0 },
+            movesTiles: CanvasSettings.shared.movesTiles,
+            pick: { modeling.brush.area = sheet.tiles(chosenBy: $0) },
             endPicking: { if modeling.editsTexture { modeling.paintSelection() } },
             beginDrag: { modeling.beginTextureDrag() },
             drag: { modeling.dragTexture(from: $0, to: $1) },
@@ -59,6 +60,7 @@ struct TilePanel: View {
             .buttonStyle(.plain)
             .menuActionDismissBehavior(.disabled)
             .accessibilityLabel("Random")
+            TileMotionButton(editor: editor, area: sheet.area(ofTiles: modeling.brush.area))
             Spacer(minLength: 0)
             BrushPreview(sheet: sheet, brush: modeling.brush)
                 .frame(width: 32, height: 32)
@@ -78,6 +80,7 @@ struct TilePanel: View {
             BarButton(title: "Flip Vertically", symbol: "arrow.up.and.down.righttriangle.up.righttriangle.down") {
                 modeling.mirrorTexture(vertically: true)
             }
+            TileMotionButton(editor: editor, area: modeling.textureTiles)
             Spacer(minLength: 0)
             BarButton(title: "Fit Whole Tiles", symbol: "arrow.up.left.and.arrow.down.right") { modeling.fitTexture() }
             BarButton(title: "Match Pixel Size", symbol: "squareshape.split.3x3") { modeling.matchTexture() }

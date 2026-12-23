@@ -47,7 +47,7 @@ extension PixelController {
             return endPicking(keeping: true)
         }
         if tool == .move, !touch.isPencil { return pickTile(touch) }
-        startPainting(touch)
+        startPainting(touch, isTap: true)
         endStroke()
     }
 
@@ -69,7 +69,7 @@ extension PixelController {
     var turnsWithTwoFingers: Bool { true }
     /// The view compass makes room for the sheet in the corner.
     var trailingInset: CGFloat { PixelStage.cornerSize.width + 12 }
-    var bottomInset: CGFloat { isNarrow ? PixelStage.barHeight : 0 }
+    var bottomInset: CGFloat { isNarrow ? PixelStage.barHeight * (offer == nil ? 1 : 2) : 0 }
 
     /// Points out the tile below the finger on the small sheet, without changing anything.
     private func pickTile(_ touch: CanvasTouch) {
@@ -94,6 +94,8 @@ extension PixelController {
         if isPicking { return pickOnModel(touch) }
         modelTouch = ModelTouch(waiting: touch)
         guard !touch.isPencil else { return hasPencil = true }
+        // Nobody needs a color to light a lamp.
+        guard drawingTool != .glow else { return }
         modelTouch.holdTimer = Task { [weak self] in
             try? await Task.sleep(for: Self.holdDelay)
             guard !Task.isCancelled, let self, modelTouch.waiting != nil else { return }
@@ -125,11 +127,12 @@ extension PixelController {
         modelTouch.holdTimer?.cancel()
         if endMovingMirror() { return editor.mirror.end() }
         if isPicking { return endPicking(keeping: true) }
-        if let start = modelTouch.waiting { startPainting(start) }
+        if let start = modelTouch.waiting { startPainting(start, isTap: true) }
         guard let stroke = surfaceStroke else { return }
-        let isNew = commit()
+        let before = editor.project, isNew = commit()
         guard isNew else { return }
         if drawingTool.usesColor { noteUse(of: color) }
+        if drawingTool == .glow { noteGlow(since: before) }
         if !makesUnique { offerUniqueTiles(after: stroke) }
     }
 
@@ -171,7 +174,7 @@ extension PixelController {
         return hand == 0 ? surface.spot(ray) : surface.reflection(ray, modelTouch.reflections[hand - 1])
     }
 
-    private func startPainting(_ touch: CanvasTouch) {
+    private func startPainting(_ touch: CanvasTouch, isTap: Bool = false) {
         modelTouch.holdTimer?.cancel()
         modelTouch.waiting = nil
         offer = nil
@@ -179,17 +182,23 @@ extension PixelController {
         updateSurface()
         guard adjustment == nil, let spot = surface.spot(touch.ray) else { return }
         if editor.activeSheet?.id != spot.sheet { editor.activeSheetID = spot.sheet }
-        guard checkLayer(layer) else { return }
+        guard drawingTool == .glow || checkLayer(layer) else { return }
         modelTouch.reflections = reflections(at: spot)
         // The mirror that shows is the one of the object that is being painted.
         if editor.mirror.isOn, let object = editor.project.object(ofLayer: spot.layer) { editor.activate(object.id) }
-        let project = editor.project
-        let layers = project.sheets.compactMap { sheet in
-            sheet.drawingLayer(sheet.id == spot.sheet ? activeLayerID : nil).flatMap { $0.isVisible && !$0.isLocked ? (sheet.id, $0.id) : nil }
+        if drawingTool == .glow {
+            beginGlowing(on: spot, pressure: touch.pressure)
+            noteTile(of: spot)
+            if isTap { return hands.forEach { if let spot = find(touch.location, touch, hand: $0) { tapGlow(at: spot) } } }
+        } else {
+            let project = editor.project
+            let layers = project.sheets.compactMap { sheet in
+                sheet.drawingLayer(sheet.id == spot.sheet ? activeLayerID : nil).flatMap { $0.isVisible && !$0.isLocked ? (sheet.id, $0.id) : nil }
+            }
+            surfaceStroke = SurfaceStroke(
+                project, ink: ink, tip: tip(pressure: touch.pressure), isThin: brushSize == 1,
+                pixelLayers: Dictionary(uniqueKeysWithValues: layers), makesUnique: makesUnique)
         }
-        surfaceStroke = SurfaceStroke(
-            project, ink: ink, tip: tip(pressure: touch.pressure), isThin: brushSize == 1,
-            pixelLayers: Dictionary(uniqueKeysWithValues: layers), makesUnique: makesUnique)
         if !drawingTool.isFreehand { return fillOnModel(touch) }
         modelTouch.location = touch.location
         for hand in hands {
@@ -209,7 +218,19 @@ extension PixelController {
             let region = PixelRegion(area: face.pixelArea), pixel = spot.at.pixel
             let mask = drawingTool == .replace ? PixelMask(image[pixel.x, pixel.y], of: image, in: region) : PixelMask(connectedTo: pixel, of: image, in: region)
             guard let mask else { continue }
-            surfaceStroke?.paint(FacePixels(faces: [spot.face], points: [spot.face: mask.points.filter(face.shows)]))
+            surfaceStroke?.paint(FacePixels(faces: [spot.face], points: [spot.face: mask.points.filter(face.shows)]), onAllPictures: false)
+            fillOtherPictures(at: pixel, of: spot.face, showing: face, sheet: sheet, image: image)
+        }
+    }
+
+    /// The same color may lie somewhere else in the other pictures of a moving tile.
+    private func fillOtherPictures(at pixel: PixelPoint, of id: FaceID, showing face: Face, sheet: Sheet, image: PixelImage) {
+        guard let tile = sheet.moving.first(where: { $0.motion == nil && $0.area.contains(pixel.x, pixel.y) }) else { return }
+        for (index, way) in tile.ways.enumerated() {
+            let place = pixel.moved(by: way), region = PixelRegion(area: face.pixelArea.moved(x: way.x, y: way.y))
+            guard image[place.x, place.y] == image[pixel.x, pixel.y],
+                  let mask = drawingTool == .replace ? PixelMask(image[place.x, place.y], of: image, in: region) : PixelMask(connectedTo: place, of: image, in: region) else { continue }
+            surfaceStroke?.paint(mask.points.filter { face.shows($0.moved(by: PixelPoint(x: -way.x, y: -way.y))) }, onPicture: index + 1, of: id)
         }
     }
 
@@ -241,7 +262,9 @@ extension PixelController {
         for face in offer.stroke.marks.keys {
             if let tile = offer.stroke.start.face(face).map(TileArea.init) { passedOffers[tile] = nil }
         }
+        let before = editor.project
         editor.change { $0.takePictures(from: offer.stroke.withUniqueTiles()) }
+        if drawingTool == .glow { noteGlow(since: before) }
     }
 
     // MARK: Hovering
@@ -312,14 +335,19 @@ private nonisolated extension Project {
         for index in sheets.indices {
             guard let sheet = other.sheet(sheets[index].id) else { continue }
             (sheets[index].width, sheets[index].height) = (sheet.width, sheet.height)
+            (sheets[index].moving, sheets[index].ownHeight) = (sheet.moving, sheet.ownHeight)
             sheets[index].updateBitmaps { layer in
                 if let old = sheet.bitmaps.first(where: { $0.id == layer.id }) { layer.image = old.image }
             }
+            sheets[index].glow = sheet.glow
+            sheets[index].dropLostGlow()
         }
     }
+}
 
+nonisolated extension Project {
     /// Changes whenever a tile or the shape of the model changes.
     var pictureKey: [AnyHashable] {
-        allLayers.flatMap { [AnyHashable($0.id), AnyHashable($0.mesh.revision)] } + sheets.flatMap(\.contentKey)
+        allLayers.flatMap { [AnyHashable($0.id), AnyHashable($0.mesh.revision)] } + sheets.flatMap(\.contentKey) + sheets.compactMap { $0.glow?.image.revision }
     }
 }

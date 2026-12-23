@@ -23,6 +23,8 @@ nonisolated struct PictureStyle: Equatable, Sendable {
     var isPixelated = false
     /// Lets shadows end softly before they reach the edge, for pictures that are placed on top of something else.
     var fadesShadows = false
+    /// Every pixel is either there or not, so light in the air only shows where something is behind it.
+    var hasHardEdges = false
 }
 
 /// A picture that takes the place of the scene in a part of the canvas.
@@ -166,6 +168,7 @@ extension Renderer {
             encoder.setFragmentBytes(&uniforms, length: MemoryLayout<PieceUniforms>.stride, index: 0)
             drawFullscreen(model, on: encoder)
         }
+        drawHalo(scene, keepsEmpty: style.hasHardEdges, tones: style.isPixelated ? 10 : 0, width: width, height: height, on: encoder)
         encoder.endEncoding()
         return true
     }

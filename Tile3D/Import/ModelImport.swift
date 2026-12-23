@@ -17,6 +17,11 @@ nonisolated struct ModelSource: Identifiable, Sendable {
 nonisolated struct ImportedModel: Sendable {
     var name: String
     var project: Project
+    /// Textures that the file speaks of, but that were not there. The model has plain colors instead.
+    var missing: [String] = []
+
+    /// Tells how to bring them along. Nil when nothing is missing.
+    var note: String? { missing.first.map { String(localized: "The texture “\($0)” is missing. Choose the whole folder to bring it along.") } }
 }
 
 /// Says in plain words why a file did not become a model.
@@ -26,27 +31,87 @@ nonisolated enum ImportError: LocalizedError, Equatable {
     case empty
     /// More triangles than the app can work with.
     case tooLarge
+    /// The triangles are packed in a way that only some apps can read.
+    case compressed
+    /// A model is of no use without this file.
+    case missing(String)
 
     var errorDescription: String? {
         switch self {
         case .unreadable: String(localized: "The file can’t be read.")
         case .empty: String(localized: "There is no model in the file.")
         case .tooLarge: String(localized: "The model has too many triangles.")
+        case .compressed: String(localized: "The model is compressed. Export it again without compression.")
+        case .missing(let name): String(localized: "The model needs the file “\(name)”. Choose both together.")
         }
     }
 }
 
 /// Turns 3D files into projects.
 nonisolated enum ModelImport {
-    /// Everything that can be chosen in a file picker. Folders are fine too, for files that lie next to their textures.
-    static let contentTypes: [UTType] = ["glb", "gltf", "obj", "fbx", "usdz", "stl"].compactMap { UTType(filenameExtension: $0) } + [.folder]
+    /// Every kind of file that can become a model. When a folder has the same model in several of them, the first one wins.
+    private static let formats = ["glb", "gltf", "fbx", "usdz", "usd", "usdc", "usda", "vox", "obj", "ply", "stl"]
 
-    static func isModel(_ url: URL) -> Bool { ["glb", "gltf", "obj", "fbx", "usdz", "stl"].contains(url.pathExtension.lowercased()) }
+    /// Everything that can be chosen in a file picker. Folders are fine too, for files that lie next to their textures.
+    static let contentTypes: [UTType] = formats.compactMap { UTType(filenameExtension: $0) } + [.folder]
+
+    static func isModel(_ url: URL) -> Bool { formats.contains(url.pathExtension.lowercased()) }
 
     /// Finds all models among files and folders that were chosen together.
     @concurrent static func sources(in urls: [URL]) async -> [ModelSource] {
-        urls.filter(isModel).map { ModelSource(file: $0, companions: urls.filter { !isModel($0) }, access: urls.map(ScopedAccess.init)) }
+        let access = urls.map(ScopedAccess.init)
+        var models: [URL] = [], others: [URL] = []
+        for url in urls {
+            let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true, files = isFolder ? files(in: url) : [url]
+            let found = files.filter(isModel)
+            models += isFolder ? best(of: found, in: url) : found
+            others += files.filter { !isModel($0) }
+        }
+        var seen: Set<URL> = []
+        return models.filter { seen.insert($0).inserted }.map { ModelSource(file: $0, companions: others, access: access) }
     }
 
-    @concurrent static func read(_ source: ModelSource) async throws -> ImportedModel { throw ImportError.unreadable }
+    /// Everything in a folder and the folders in it, up to a number that no kit of models has.
+    private static func files(in folder: URL) -> [URL] {
+        let options: FileManager.DirectoryEnumerationOptions = [.skipsHiddenFiles, .skipsPackageDescendants]
+        guard let content = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isRegularFileKey], options: options) else { return [] }
+        var result: [URL] = []
+        for case let url as URL in content where result.count < 50_000 {
+            if (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true { result.append(url) }
+        }
+        return result
+    }
+
+    /// Kits often bring every model in several formats, with a folder for each. Nobody wants to have them all.
+    private static func best(of models: [URL], in folder: URL) -> [URL] {
+        let words = Set(formats + ["dae", "blend", "blends", "unity", "unreal", "godot"]), start = folder.standardizedFileURL.pathComponents.count
+        func key(_ model: URL) -> String {
+            let folders = model.standardizedFileURL.pathComponents.dropFirst(start).dropLast().map { $0.lowercased() }.filter { name in
+                words.isDisjoint(with: name.split { !$0.isLetter && !$0.isNumber }.map(String.init))
+            }
+            return (folders + [model.deletingPathExtension().lastPathComponent.lowercased()]).joined(separator: "/")
+        }
+        func rank(_ model: URL) -> Int { formats.firstIndex(of: model.pathExtension.lowercased()) ?? formats.count }
+        let sorted = models.sorted { a, b in rank(a) == rank(b) ? a.path().localizedStandardCompare(b.path()) == .orderedAscending : rank(a) < rank(b) }
+        var seen: Set<String> = []
+        return sorted.filter { seen.insert(key($0)).inserted }.sorted { $0.path().localizedStandardCompare($1.path()) == .orderedAscending }
+    }
+
+    @concurrent static func read(_ source: ModelSource) async throws -> ImportedModel {
+        let files = ImportFiles(source)
+        guard let data = ImportFiles.read(source.file) else { throw ImportError.unreadable }
+        var scene = switch source.file.pathExtension.lowercased() {
+        case "glb", "gltf": try GLTFReader.read(data, files: files)
+        case "fbx": try FBXReader.read(data, files: files)
+        case "usdz", "usd", "usdc", "usda": try USDReader.read(source.file)
+        case "obj": try OBJReader.read(data, files: files)
+        case "stl": try STLReader.read(data)
+        case "ply": try PLYReader.read(data, files: files)
+        case "vox": try VOXReader.read(data)
+        default: throw ImportError.unreadable
+        }
+        try Task.checkCancellation()
+        scene.addLoosePictures(from: files)
+        return ImportedModel(name: source.name, project: try ImportBuilder.project(from: scene, named: source.name), missing: scene.missingPictures)
+    }
 }

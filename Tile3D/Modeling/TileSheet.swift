@@ -11,6 +11,7 @@ struct TileSheet: UIViewRepresentable {
     /// What the selected tiles of the model show. Nil while drawing.
     var texture: TextureArea?
     var outlines: [[SIMD2<Float>]] = []
+    var movesTiles = false
     let pick: (PixelRect) -> Void
     var endPicking: () -> Void = {}
     var beginDrag: () -> Void = {}
@@ -30,6 +31,8 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
 
     private let content = UIView()
     private let imageLayer = CALayer()
+    private let movingLayer = MovingTileLayer()
+    private let markLayer = CAShapeLayer()
     private let gridLayer = CAShapeLayer()
     private let shadowLayer = CAShapeLayer()
     private let lineLayer = CAShapeLayer()
@@ -41,6 +44,7 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
     private var shownSheet: UUID?
     private var shownFit: SheetFit?
     private var imageKey: [AnyHashable] = []
+    private var image: CGImage?
     private var fittedSize = CGSize.zero
     private var shownLines: Lines?
     /// Where the finger came down. A drag only begins some points later, and by then it may be over another tile.
@@ -56,6 +60,7 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
         var area: PixelRect
         var texture: TextureArea?
         var outlines: [[SIMD2<Float>]]
+        var moving: [PixelRect]
     }
 
     private enum Grip {
@@ -74,10 +79,12 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
         let still = Dictionary(uniqueKeysWithValues: ["contents", "bounds", "position", "path", "lineWidth", "hidden", "colors", "locations"].map {
             ($0, NSNull() as CAAction)
         })
-        for layer in [imageLayer, gridLayer, shadowLayer, lineLayer, knobLayer] {
+        for layer in [imageLayer, movingLayer, gridLayer, markLayer, shadowLayer, lineLayer, knobLayer] {
             layer.actions = still
             content.layer.addSublayer(layer)
         }
+        movingLayer.masksToBounds = true
+        MovingTileMark.style(markLayer)
         for layer in [gridLayer, shadowLayer, lineLayer] {
             layer.fillColor = nil
             layer.lineJoin = .round
@@ -122,7 +129,11 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
         let sheet = source.sheet
         if sheet.contentKey != imageKey {
             imageKey = sheet.contentKey
-            imageLayer.contents = sheet.composite.cgImage
+            image = sheet.composite.cgImage
+            imageLayer.contents = image
+        }
+        if let image, movingLayer.show(sheet, picture: image, isPlaying: source.movesTiles) {
+            imageLayer.mask = movingLayer.mask(CGSize(width: sheet.width, height: sheet.height))
         }
         if shownSheet != sheet.id || shownFit != source.fit {
             (shownSheet, shownFit, fittedSize) = (sheet.id, source.fit, .zero)
@@ -141,7 +152,7 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
         maximumZoomScale = 100
         zoomScale = 1
         content.frame = CGRect(origin: .zero, size: fit.pixels)
-        for layer in [imageLayer, gridLayer, shadowLayer, lineLayer, knobLayer] { layer.frame = content.bounds }
+        for layer in [imageLayer, movingLayer, gridLayer, markLayer, shadowLayer, lineLayer, knobLayer] { layer.frame = content.bounds }
         // Pixels that do not make up a whole tile stay out.
         imageLayer.contentsRect = CGRect(
             x: 0, y: 0, width: fit.pixels.width / CGFloat(sheet.width), height: fit.pixels.height / CGFloat(sheet.height))
@@ -213,7 +224,8 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
         guard let source, let fit = shownFit else { return }
         // This is asked for after every change of the model, and most of those change nothing here.
         let next = Lines(
-            tileSize: source.sheet.tileSize, fit: fit, zoom: zoomScale, area: source.area, texture: source.texture, outlines: source.outlines)
+            tileSize: source.sheet.tileSize, fit: fit, zoom: zoomScale, area: source.area, texture: source.texture, outlines: source.outlines,
+            moving: source.sheet.moving.map(\.area))
         guard next != shownLines else { return }
         shownLines = next
         let sheet = source.sheet, point = 1 / max(zoomScale, 0.001), tile = CGFloat(sheet.tileSize)
@@ -224,13 +236,15 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
                 grid.move(to: CGPoint(x: CGFloat(column) * tile, y: 0))
                 grid.addLine(to: CGPoint(x: CGFloat(column) * tile, y: fit.pixels.height))
             }
-            for row in 0..<sheet.rows where row > 0 {
+            for row in 0..<rows where row > 0 {
                 grid.move(to: CGPoint(x: 0, y: CGFloat(row) * tile))
                 grid.addLine(to: CGPoint(x: fit.pixels.width, y: CGFloat(row) * tile))
             }
         }
         gridLayer.path = grid.cgPath
         gridLayer.lineWidth = 0.5 * point
+        markLayer.path = MovingTileMark.path(next.moving.map(\.cgRect), unit: point)
+        markLayer.shadowRadius = 1.2 * point
 
         let lines = UIBezierPath(), knobs = UIBezierPath()
         if let texture = source.texture {
@@ -267,8 +281,11 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
         let tile = CGFloat(sheet.tileSize)
         return PixelPoint(
             x: min(max(Int((place.x / tile).rounded(.down)), 0), sheet.columns - 1),
-            y: min(max(Int((place.y / tile).rounded(.down)), 0), sheet.rows - 1))
+            y: min(max(Int((place.y / tile).rounded(.down)), 0), rows - 1))
     }
+
+    /// Only those that are shown.
+    private var rows: Int { shownFit.map { Int($0.pixels.height) / max(source?.sheet.tileSize ?? 1, 1) } ?? 1 }
 
     private func pick(from start: CGPoint, to end: CGPoint) {
         guard let source, let first = cell(at: start), let last = cell(at: end) else { return }

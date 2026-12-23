@@ -26,11 +26,12 @@ struct EditorView: View {
     var body: some View {
         ZStack {
             ZStack {
+                // Without the priority, VoiceOver would find these below every finger instead of the buttons on top of them.
                 if editor.mode == .pixel {
                     // It is there at once, below the model that fades out, because views that fade in take no touches yet.
-                    PixelStage(editor: editor).ignoresSafeArea().transition(.asymmetric(insertion: .identity, removal: .opacity))
+                    PixelStage(editor: editor).ignoresSafeArea().accessibilitySortPriority(1).transition(.asymmetric(insertion: .identity, removal: .opacity))
                 } else {
-                    SceneCanvas(editor: editor).placesDroppedObjects(editor).ignoresSafeArea().zIndex(1)
+                    SceneCanvas(editor: editor).placesDroppedObjects(editor).ignoresSafeArea().accessibilitySortPriority(1).zIndex(1)
                 }
             }
             if editor.mode == .export, editor.export.tab == .render { PictureFrame(export: editor.export) }
@@ -42,7 +43,7 @@ struct EditorView: View {
                         .padding(.top, isNarrow ? 66 : 8)
                         // Several changes may happen before the next image, and `onPreferenceChange` would miss the last one.
                         .backgroundPreferenceValue(ModePanelFrame.self) { frame in Color.clear.task(id: frame) { modePanel = frame } }
-                    if !showsFlatSheet { CanvasNavigator(editor: editor).padding(Metrics.margin) }
+                    if !showsFlatSheet { CanvasNavigator(editor: editor, panel: editor.hasModePanel ? modePanel : nil).padding(Metrics.margin) }
                     SidePanels(editor: editor, modePanel: editor.hasModePanel ? modePanel : nil)
                         .padding(.horizontal, Metrics.margin)
                         .padding(.top, isNarrow ? 66 : 8)
@@ -61,6 +62,7 @@ struct EditorView: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background { KeyboardGuard { editor.keyboardEdge = $0 } }
+        .background { NightLook(isDark: editor.isInTheDark) }
         .overlay(alignment: .top) { CanvasLabel(editor: editor).padding(.top, (isNarrow ? 70 : 12) + editor.topInset).offset(x: editor.noteShift) }
         .toolbar { toolbar }
         .toolbarRole(.editor)

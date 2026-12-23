@@ -17,6 +17,10 @@ struct SheetScene {
     var showsFrame = true
     /// How much smaller than it is the view looks on screen.
     var shownScale: CGFloat = 1
+    /// From 0 to 1. At night, only what shines keeps its colors.
+    var night: Float = 0
+    /// What a moving tile in focus shows.
+    var picture = ShownPicture()
     var traits: UITraitCollection
 }
 
@@ -30,6 +34,9 @@ private nonisolated struct SheetUniforms {
     var lightSquare: SIMD4<Float>
     var darkSquare: SIMD4<Float>
     var frame: SIMD4<Float>
+    var picture: SIMD4<Float>
+    var home: SIMD4<Float>
+    var night: Float
 }
 
 /// Draws a sheet with its grid. A stroke only sends the pixels that it changed to the graphics chip.
@@ -40,8 +47,8 @@ final class SheetRenderer {
     let device: MTLDevice
     private let queue: MTLCommandQueue
     private let pipeline: MTLRenderPipelineState
-    private var texture: MTLTexture?
-    private var shown: Revision?
+    private var colors = SheetPixels()
+    private var glow = SheetPixels()
 
     init?() {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue(), let library = device.makeDefaultLibrary() else { return nil }
@@ -54,7 +61,7 @@ final class SheetRenderer {
     }
 
     func draw(_ scene: SheetScene, in view: MTKView) {
-        update(scene.sheet.composite)
+        update(scene.sheet)
         guard let descriptor = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
               let commands = queue.makeCommandBuffer(), let encoder = commands.makeRenderCommandEncoder(descriptor: descriptor) else { return }
         encode(scene, pointScale: view.contentScaleFactor, into: encoder)
@@ -78,15 +85,31 @@ final class SheetRenderer {
             size: SIMD4(Float(scene.sheet.width), Float(scene.sheet.height), Float(scene.sheet.tileSize), scene.showsFrame ? 1 : 0),
             focus: focus, look: SIMD4(Float(scene.dimming), Float(scene.repeating), Float(scene.barHeight) * unit, scene.showsGrid ? 1 : 0),
             squares: SIMD4(Float(side), Float(share), 0, 0),
-            background: CanvasColors(scene.traits).background, lightSquare: gray(shades.light), darkSquare: gray(shades.dark),
-            frame: gray(isDark ? 1 : 0))
+            background: CanvasColors(scene.traits).at(night: scene.night).background, lightSquare: gray(shades.light), darkSquare: gray(shades.dark),
+            frame: gray(isDark || scene.night > 0.5 ? 1 : 0),
+            picture: SIMD4(Float(scene.picture.shift.x), Float(scene.picture.shift.y), Float(scene.picture.ghost.x), Float(scene.picture.ghost.y)),
+            home: SIMD4(Float(scene.picture.home.x), Float(scene.picture.home.y), 0, 0), night: scene.night)
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<SheetUniforms>.stride, index: 0)
-        encoder.setFragmentTexture(texture, index: 0)
+        encoder.setFragmentTexture(colors.texture, index: 0)
+        encoder.setFragmentTexture(glow.texture, index: 1)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
     }
 
-    func update(_ image: PixelImage) {
+    func update(_ sheet: Sheet) {
+        colors.show(sheet.composite, on: device)
+        glow.show(sheet.glow?.image ?? Self.dark, on: device)
+    }
+
+    private static let dark = PixelImage(width: 1, height: 1)
+}
+
+/// A picture on the graphics chip that follows its changes.
+private struct SheetPixels {
+    private(set) var texture: MTLTexture?
+    private var shown: Revision?
+
+    mutating func show(_ image: PixelImage, on device: MTLDevice) {
         if texture?.width != image.width || texture?.height != image.height {
             let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: .rgba8Unorm, width: image.width, height: image.height, mipmapped: false)
             descriptor.usage = .shaderRead

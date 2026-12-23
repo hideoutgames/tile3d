@@ -19,14 +19,19 @@ struct ExportView: View {
             .frame(height: 46)
             .padding(.bottom, 4)
 
-            VStack(spacing: 0) {
-                if export.hasChoice { subjectRow }
-                switch export.kind {
-                case .model: ModelOptions(export: export)
-                case .picture, .video, .sprites: RenderOptions(export: export)
+            FittingHeight {
+                ScrollView {
+                    VStack(spacing: 0) {
+                        if export.hasChoice { subjectRow }
+                        switch export.kind {
+                        case .model: ModelOptions(export: export)
+                        case .picture, .video, .sprites: RenderOptions(export: export)
+                        }
+                    }
+                    .padding(.horizontal, 16)
                 }
+                .scrollBounceBehavior(.basedOnSize)
             }
-            .padding(.horizontal, 16)
 
             exportButton
                 .padding(.horizontal, 12)
@@ -94,23 +99,26 @@ private struct ModelOptions: View {
 
     var body: some View {
         VStack(spacing: 2) {
-            ForEach(ModelDestination.allCases) { destination in
-                let isChosen = export.destination == destination
-                Button { withAnimation(.snappy(duration: 0.2)) { export.destination = destination } } label: {
-                    HStack {
-                        Text(destination.title).fontWeight(isChosen ? .semibold : .regular)
-                        Spacer()
-                        if isChosen { Text(export.model.format.title).font(.footnote).foregroundStyle(.secondary) }
-                        Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(.tint).opacity(isChosen ? 1 : 0)
+            if showsDetails {
+                // One row is enough here, so that there is room for the details.
+                Menu {
+                    Picker("App", selection: $export.destination) {
+                        ForEach(ModelDestination.allCases) { Text($0.title).tag($0) }
                     }
-                    .padding(.horizontal, 14)
-                    .frame(height: 44)
-                    .background { if isChosen { RoundedRectangle(cornerRadius: 14).fill(.tint.opacity(0.14)) } }
-                    .contentShape(.rect(cornerRadius: 14))
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                } label: {
+                    row(export.destination, symbol: "chevron.up.chevron.down")
                 }
                 .buttonStyle(.plain)
                 .hoverEffect(.highlight)
-                .accessibilityAddTraits(isChosen ? .isSelected : [])
+            } else {
+                ForEach(ModelDestination.allCases) { destination in
+                    Button { withAnimation(.snappy(duration: 0.2)) { export.destination = destination } } label: { row(destination, symbol: "checkmark") }
+                        .buttonStyle(.plain)
+                        .hoverEffect(.highlight)
+                        .accessibilityAddTraits(export.destination == destination ? .isSelected : [])
+                }
             }
         }
         .padding(.horizontal, -6)
@@ -131,6 +139,23 @@ private struct ModelOptions: View {
         if showsDetails { details.padding(.horizontal, 8) }
     }
 
+    private func row(_ destination: ModelDestination, symbol: String) -> some View {
+        let isChosen = export.destination == destination
+        return HStack {
+            Text(destination.title).fontWeight(isChosen ? .semibold : .regular)
+            Spacer()
+            if isChosen { Text(export.model.format.title).font(.footnote).foregroundStyle(.secondary) }
+            Image(systemName: symbol)
+                .font(symbol == "checkmark" ? .body.weight(.semibold) : .footnote.weight(.semibold))
+                .foregroundStyle(.tint)
+                .opacity(isChosen ? 1 : 0)
+        }
+        .padding(.horizontal, 14)
+        .frame(height: 44)
+        .background { if isChosen { RoundedRectangle(cornerRadius: 14).fill(.tint.opacity(0.14)) } }
+        .contentShape(.rect(cornerRadius: 14))
+    }
+
     @ViewBuilder private var details: some View {
         OptionRow("Format") {
             Picker("Format", selection: $export.model.format.animation(.snappy(duration: 0.2))) {
@@ -143,7 +168,7 @@ private struct ModelOptions: View {
         if objects.contains(where: \.hasRig) {
             OptionRow("Rig") { Toggle("Rig", isOn: $export.model.includesRig) }
         }
-        if objects.contains(where: { !$0.clips.isEmpty }) {
+        if objects.contains(where: { !$0.clips.isEmpty }) || !export.plan.tiles.isEmpty {
             OptionRow("Animations") { Toggle("Animations", isOn: $export.model.includesAnimations) }
         }
         if export.project.objects.contains(where: \.hasVisibleCollisions) {
@@ -287,10 +312,11 @@ private struct RenderOptions: View {
 
     private var light: some View {
         HStack(spacing: 18) {
-            SunDial(yaw: $export.render.sunYaw, pitch: $export.render.sunPitch, isOn: export.render.isLit)
-            VStack(spacing: 14) {
+            SunDial(yaw: $export.render.sunYaw, pitch: $export.render.sunPitch, isOn: export.render.isLit, isNight: plan.isNight)
+            VStack(spacing: 9) {
                 Toggle("Light", isOn: $export.render.isLit)
                 Toggle("Shadow", isOn: $export.render.hasShadow).disabled(!export.render.isLit)
+                Toggle("Night", isOn: $export.render.isNight.animation(.easeInOut(duration: 0.35))).disabled(!export.render.isLit)
             }
         }
         .frame(height: 124)
@@ -335,13 +361,13 @@ private struct RenderOptions: View {
             switch plan.backgroundKind {
             case .none: EmptyView()
             case .color:
-                ForEach(Self.plainColors, id: \.self) { color in
+                ForEach(plan.isNight ? Self.plainNights : Self.plainColors, id: \.self) { color in
                     Chip(colors: [color], isChosen: export.render.plainColor == color) { export.render.plainColor = color }
                 }
                 Spacer(minLength: 0)
                 ColorWell("Color", color: $export.render.plainColor)
             case .gradient:
-                ForEach(Self.gradients, id: \.self) { colors in
+                ForEach(plan.isNight ? Self.nights : Self.gradients, id: \.self) { colors in
                     Chip(colors: colors, isChosen: [export.render.topColor, export.render.bottomColor] == colors) {
                         (export.render.topColor, export.render.bottomColor) = (colors[0], colors[1])
                     }
@@ -356,6 +382,9 @@ private struct RenderOptions: View {
 
     private static let plainColors = [0xFFFFFF, 0xFFF1D6, 0xCFE6FF, 0xD5F0D2, 0x24222E].map(RGBA.init(hex:))
     private static let gradients = [[0xBEDCFF, 0xFAF0E1], [0xFFD9B8, 0xFF9FA8], [0xD9CCFF, 0x9FD8F5], [0x3C3F63, 0x16161F]].map { $0.map(RGBA.init(hex:)) }
+    /// The same for the other time of day.
+    private static let plainNights = [0x181C30, 0x0C1024, 0x271B36, 0x10262E, 0xFFFFFF].map(RGBA.init(hex:))
+    private static let nights = [[0x090E26, 0x2D3C68], [0x120C26, 0x5A3058], [0x07161F, 0x1F5660], [0x16161F, 0x3C3F63]].map { $0.map(RGBA.init(hex:)) }
 
     // MARK: Result
 
@@ -375,13 +404,13 @@ private struct RenderOptions: View {
         animationRow
         if plan.clip != nil { Divider() }
         OptionRow("Turntable") {
-            if plan.clip == nil || export.turnsClip {
+            if plan.isTurning {
                 Picker("Length", selection: $export.render.turnSeconds) {
                     ForEach(RenderSettings.turnLengths, id: \.self) { Text(Duration.seconds($0), format: .units(allowed: [.seconds], width: .narrow)).tag($0) }
                 }
                 .fixedSize()
             }
-            if plan.clip != nil { Toggle("Turntable", isOn: $export.turnsClip.animation(.snappy(duration: 0.2))) }
+            if plan.isMoving { Toggle("Turntable", isOn: $export.turnsClip.animation(.snappy(duration: 0.2))) }
         }
         OptionRow("Format") {
             Picker("Format", selection: $export.render.videoFormat.animation(.snappy(duration: 0.2))) {
@@ -415,7 +444,7 @@ private struct RenderOptions: View {
             .fixedSize()
         }
         animationRow
-        if plan.clip != nil {
+        if plan.isMoving {
             HStack {
                 Text("Frames per Direction")
                 Spacer()
@@ -425,8 +454,9 @@ private struct RenderOptions: View {
                 .labelsHidden()
                 .fixedSize()
             }
-            .foregroundStyle(.secondary)
-            .frame(height: 40)
+            // It belongs to the animation above, if there is one.
+            .foregroundStyle(plan.clip == nil ? .primary : .secondary)
+            .frame(height: plan.clip == nil ? 48 : 40)
             Divider()
         }
         OptionRow("Size", isLast: true) {

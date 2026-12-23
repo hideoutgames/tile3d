@@ -80,6 +80,7 @@ struct PixelLayersView: View {
         case .delete:
             change { sheet in
                 if sheet.layers.count > 1 { sheet.layers.removeAll { $0.id == layer.id } }
+                sheet.dropLostGlow()
             }
         }
     }

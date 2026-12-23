@@ -20,20 +20,24 @@ nonisolated extension Skeleton {
         return roles.contains(.link) ? .chain : .object
     }
 
-    /// Bones that were placed by hand get their roles from their names.
+    /// Bones that were placed by hand, or come from another app, get their roles from their names.
     var withRoles: Skeleton {
         guard !bones.contains(where: { $0.role != nil }) else { return self }
         let words: [(BoneRole, [String])] = [
-            (.frontShin, ["front shin", "front lower"]), (.frontThigh, ["front leg", "front thigh", "foreleg", "front upper"]),
-            (.forearm, ["forearm", "lower arm", "lowerarm", "elbow"]), (.upperArm, ["arm"]),
-            (.shin, ["shin", "calf", "lower leg", "lowerleg", "knee"]), (.foot, ["foot", "toe"]), (.thigh, ["thigh", "leg"]),
-            (.wingTip, ["wing tip"]), (.wing, ["wing"]), (.tail, ["tail"]), (.neck, ["neck"]), (.head, ["head"]),
+            (.frontShin, ["frontshin", "frontlower"]), (.frontThigh, ["frontleg", "frontthigh", "foreleg", "frontupper"]),
+            (.forearm, ["forearm", "lowerarm", "elbow"]), (.upperArm, ["arm"]),
+            (.shin, ["shin", "calf", "lowerleg", "knee"]), (.foot, ["foot", "toe"]), (.thigh, ["thigh", "leg"]),
+            (.wingTip, ["wingtip"]), (.wing, ["wing"]), (.tail, ["tail"]), (.neck, ["neck"]), (.head, ["head"]),
             (.hips, ["hip", "pelvis", "body"]), (.spine, ["spine", "chest", "torso"]), (.link, ["link", "chain", "rope"])
         ]
         var result = self
         for bone in bones {
-            let name = bone.name.lowercased()
-            guard let role = words.first(where: { $0.1.contains { name.contains($0) } })?.0 else { continue }
+            let name = bone.name.lowercased().filter(\.isLetter).replacing("armature", with: "")
+            guard var role = words.first(where: { $0.1.contains { name.contains($0) } })?.0 else { continue }
+            // Some apps call the upper part of a leg just that, and the lower one the leg.
+            let above = result.path(toRootFrom: bone.id).dropFirst().compactMap { result.bone($0)?.role }
+            if role == .thigh, above.contains(.thigh) { role = .shin }
+            if role == .upperArm, above.contains(.upperArm) { role = .forearm }
             result.update(bone.id) { $0.role = role }
         }
         return result

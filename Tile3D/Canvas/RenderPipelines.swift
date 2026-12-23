@@ -29,6 +29,7 @@ final class RenderPipelines {
     // Pictures are put together from finished layers, so these need no depth.
     let pictureGradient, pictureGround, piece, pixel, rowDistance, columnDistance, outline, pixelOutline, copy: MTLRenderPipelineState
     let canvasCopy, canvasChecker, enlarge: MTLRenderPipelineState
+    let glow: GlowPipelines
 
     let depthWrite, depthRead, depthOff: MTLDepthStencilState
 
@@ -116,6 +117,7 @@ final class RenderPipelines {
             canvasCopy = try pipeline("coverVertex", "copyFragment")
             canvasChecker = try pipeline("coverVertex", "checkerFragment")
             enlarge = try pipeline("fullscreenVertex", "enlargeFragment", samples: 1, hasDepth: false, blends: false)
+            glow = try GlowPipelines(device, library)
         } catch {
             assertionFailure("Pipelines failed to build: \(error)")
             return nil

@@ -68,6 +68,10 @@ struct Uniforms {
     float depthUnit;
     /// Limits light to this many tones when above zero.
     float tones;
+    /// From 0 by day to 1 at night.
+    float night;
+    /// Whether anything shines by itself, so that the map of its light has to be read.
+    float hasLamps;
 };
 
 struct FullscreenVaryings {
@@ -125,16 +129,21 @@ struct Plane {
     }
 };
 
-/// Reads how open a surface is and how much sun it gets, from places on the same surface only.
+/// Reads how open a surface is and how much sun it gets, from places on the same surface only. `lamps` is the light of everything that
+/// shines close by.
 static inline half2 readOcclusion(float2 pixel, float3 seen, float3 across, float3 down, bool onGround, constant Uniforms &uniforms,
-                                  constant View &view, texture2d<half> occlusionMap, texture2d<float> distanceMap, texture2d<uint> facingMap) {
+                                  constant View &view, texture2d<half> occlusionMap, texture2d<float> distanceMap, texture2d<uint> facingMap,
+                                  texture2d<half> lampMap, thread half3 &lamps) {
     constexpr sampler smooth(filter::linear, address::clamp_to_edge, coord::pixel);
     constexpr sampler exact(filter::nearest, address::clamp_to_edge, coord::pixel);
     float2 at = uniforms.occlusionArea.xy + pixel * uniforms.occlusionArea.zw;
     // Every pixel of the map stands for its upper left corner, because the blur covers an even number of pixels.
     half4 even = occlusionMap.sample(smooth, at + 0.5);
     // Most places have nothing but their own surface around them.
-    if (even.b > 0.99h) return even.rg;
+    if (even.b > 0.99h) {
+        if (uniforms.hasLamps > 0) lamps = lampMap.sample(smooth, at).rgb;
+        return even.rg;
+    }
 
     // The closest four pixels at once, in the order that the graphics chip gives them.
     float2 base = floor(at - 0.5), part = at - 0.5 - base, middle = base + 1, last = view.size - 1;
@@ -148,6 +157,10 @@ static inline half2 readOcclusion(float2 pixel, float3 seen, float3 across, floa
     float4 away = abs(Plane(view, seen, normal).above(view, x, y, distanceMap.gather(exact, middle)));
     float4 weights = 1e-3 + select(float4(0), share, same) * saturate(1.5 - away / (0.004 + unitsPerPixel(view, -seen.z) * 0.75));
     half4 parts = half4(weights / dot(weights, 1));
+    if (uniforms.hasLamps > 0) {
+        lamps = half3(dot(lampMap.gather(smooth, middle, int2(0), component::x), parts), dot(lampMap.gather(smooth, middle, int2(0), component::y), parts),
+                      dot(lampMap.gather(smooth, middle, int2(0), component::z), parts));
+    }
     return half2(dot(occlusionMap.gather(smooth, middle, int2(0), component::x), parts), dot(occlusionMap.gather(smooth, middle, int2(0), component::y), parts));
 }
 
@@ -159,13 +172,16 @@ static inline half3 withTones(half3 light, float tones) {
     return light * (max(round(strength * half(tones)), 1.0h) / half(tones) / strength);
 }
 
-/// The light that reaches a surface, as a factor for colors on screen.
-static inline half3 daylight(half3 normal, constant Light &light, half3 openness, half sun) {
+/// The light that reaches a surface, as a factor for colors on screen. At night, the moon stands where the sun was.
+static inline half3 daylight(half3 normal, constant Light &light, half3 openness, half sun, half night, half3 lamps) {
     half sky = normal.y * 0.5h + 0.5h;
     half fill = max(dot(normal, half3(light.fill.xyz)), 0.0h);
     half key = max(dot(normal, half3(light.sun.xyz)), 0.0h) * sun;
     half3 ambient = half3(0.94h, 0.98h, 1.08h) * (0.22h + 0.24h * sky + 0.16h * fill) * openness;
     // Corners stay readable in bright light, because the openness also weighs a little on the sun.
     half3 direct = half3(1.05h, 1.0h, 0.93h) * 0.70h * key * (0.5h + 0.5h * openness);
-    return min(pow(ambient + direct, 1.0h / 2.2h), 1.0h);
+    half3 all = ambient * mix(half3(1), half3(0.068h, 0.1h, 0.185h), night) + direct * mix(half3(1), half3(0.12h, 0.2h, 0.36h), night);
+    // Close to a lamp there is more light than a color can take. It keeps its hue when all parts of it give way together.
+    lamps *= (0.4h + 0.6h * openness) / (1 + max(lamps.r, max(lamps.g, lamps.b)));
+    return min(pow(all + lamps, 1.0h / 2.2h), 1.0h);
 }

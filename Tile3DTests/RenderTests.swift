@@ -131,8 +131,10 @@ struct RenderTests {
     }
 
     /// The frame on the canvas has to look like the file, with a pattern where the file is empty.
-    @Test(arguments: ["gradient", "color", "none", "outline", "low sun", "pixels", "flat"]) func canvasShowsWhatIsSaved(look: String) async throws {
-        let editor = makeEditor(moving()), export = editor.export!, colors = Look.colors()
+    @Test(arguments: ["gradient", "color", "none", "outline", "low sun", "pixels", "flat", "night", "clear night", "pixels at night"]) func canvasShowsWhatIsSaved(look: String) async throws {
+        var project = moving()
+        if look.contains("night") { project.sheets[0].setGlow(255, of: PixelMask(PixelRect(x: 4, y: 4, width: 8, height: 8))) }
+        let editor = makeEditor(project), export = editor.export!, colors = Look.colors()
         export.clipID = editor.project.clips[0].id
         export.clipFrame = 4
         export.render.pictureSide = 1024
@@ -143,6 +145,9 @@ struct RenderTests {
         case "low sun": (export.render.sunYaw, export.render.sunPitch) = (1.8, 0.4)
         case "pixels": (export.render.isPixelated, export.render.hasOutline) = (true, true)
         case "flat": export.render.isLit = false
+        case "night": export.render.isNight = true
+        case "clear night": (export.render.isNight, export.render.background) = (true, .none)
+        case "pixels at night": (export.render.isNight, export.render.isPixelated) = (true, true)
         default: break
         }
         let area = CGRect(x: 40, y: 90, width: 512, height: 512)
@@ -157,7 +162,7 @@ struct RenderTests {
         #expect(saved.width == 1024 && saved.height == 1024)
 
         func byte(_ color: SIMD4<Float>) -> RGBA { RGBA(r: UInt8(color.x * 255), g: UInt8(color.y * 255), b: UInt8(color.z * 255), a: 255) }
-        let empty = [byte(colors.empty.0), byte(colors.empty.1)]
+        let shownColors = colors.at(night: look.contains("night") ? 1 : 0), empty = [byte(shownColors.empty.0), byte(shownColors.empty.1)]
         var different = 0
         for y in 0..<1024 {
             for x in 0..<1024 {

@@ -40,6 +40,8 @@ final class RigController: CanvasController {
     /// The bone whose name is being edited.
     var renaming: Int?
     var dragLabel: String?
+    /// Set by the view when the bar at the bottom reaches the corner of the compass.
+    var bottomInset: CGFloat = 0
 
     /// What covers the canvas at its trailing edge, and along the bottom.
     @ObservationIgnored var panels: [CGRect] = [] { didSet { if canvasSize != .zero { fitScene() } } }

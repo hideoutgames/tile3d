@@ -26,23 +26,26 @@ struct SidePanels: View {
     }
 
     var body: some View {
-        let kinds = shown
-        let frames = PanelLayout.frames(
-            for: kinds.map(height), width: Metrics.panelWidth, in: CGRect(origin: .zero, size: frame.size),
+        let all = shown, frames = PanelLayout.frames(
+            for: all.map(height), width: Metrics.panelWidth, in: CGRect(origin: .zero, size: frame.size),
             below: (modePanel ?? anchor.held)?.offsetBy(dx: -frame.minX, dy: -frame.minY))
-        let places = frames.map { $0.offsetBy(dx: frame.minX, dy: frame.minY) }
-        ZStack(alignment: .topLeading) {
-            Color.clear
-            ForEach(Array(zip(kinds, frames)), id: \.0) { kind, place in
-                let place = typing == kind ? PanelLayout.lifted(place, above: editor.keyboardEdge.map { $0 - PanelLayout.gap - frame.minY }) : place
-                panel(kind)
-                    .background { TypingDetector { isTyping in if isTyping { typing = kind } else if typing == kind { typing = nil } } }
-                    .gesture(TouchWatch(change: anchor.noteTouch))
-                    .frame(width: place.width, height: place.height)
-                    .offset(x: place.minX, y: place.minY)
-                    // The panel that somebody types into may have to cover the others.
-                    .zIndex(typing == kind ? 1 : 0)
-                    .transition(.scale(scale: 0.94, anchor: .topTrailing).combined(with: .opacity))
+        // A window can be too small for all of them. The others come back as soon as the panel of the mode is folded.
+        let visible = zip(all, frames).filter { $1.minX >= 0 }, kinds = visible.map(\.0)
+        let places = visible.map { $1.offsetBy(dx: frame.minX, dy: frame.minY) }
+        // The panels are on top of what is measured, because one that is still too tall would make the room look larger than it is.
+        Color.clear.overlay(alignment: .topLeading) {
+            ZStack(alignment: .topLeading) {
+                ForEach(visible, id: \.0) { kind, place in
+                    let place = typing == kind ? PanelLayout.lifted(place, above: editor.keyboardEdge.map { $0 - PanelLayout.gap - frame.minY }) : place
+                    panel(kind)
+                        .background { TypingDetector { isTyping in if isTyping { typing = kind } else if typing == kind { typing = nil } } }
+                        .gesture(TouchWatch(change: anchor.noteTouch))
+                        .frame(width: place.width, height: place.height)
+                        .offset(x: place.minX, y: place.minY)
+                        // The panel that somebody types into may have to cover the others.
+                        .zIndex(typing == kind ? 1 : 0)
+                        .transition(.scale(scale: 0.94, anchor: .topTrailing).combined(with: .opacity))
+                }
             }
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
@@ -52,7 +55,7 @@ struct SidePanels: View {
         .onChange(of: kinds) { anchor.settle() }
         // Panels may move twice before the next image, and then `onChange` would only hear of the first time.
         .task(id: places + [modePanel].compactMap(\.self)) {
-            editor.pixels.sidePanelEdge = places.map(\.minX).min()
+            editor.pixels.sidePanel = places.min { $0.minX < $1.minX }
             editor.export.sidePanels = places
             editor.panels = places + [modePanel].compactMap(\.self)
         }
