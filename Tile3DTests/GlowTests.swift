@@ -310,6 +310,44 @@ struct GlowTests {
         #expect(count(editor) == 64)
     }
 
+    // MARK: In Model mode
+
+    @Test func modelModeLightsLampsToo() {
+        let editor = makeEditor(), modeling = editor.modeling!
+        editor.mode = .model
+        modeling.tool = .shade(.glow)
+        #expect(editor.isNight)
+        editor.inOneStep { modeling.tap(touch(SIMD3(0.5, 0.5, 1), editor)) }
+        #expect(count(editor) == 64)
+        editor.inOneStep {
+            editor.pixels.beginDimming()
+            editor.pixels.dim(to: 0.6)
+            editor.pixels.endDimming()
+        }
+        #expect(glow(editor, 5, 5) == 153)
+        // Next to the model, on the frame, and on the lamp once more.
+        editor.undoManager?.groupsByEvent = false
+        modeling.tap(touch(SIMD3(3, 0.5, 1), editor))
+        #expect(count(editor) == 64)
+        editor.inOneStep { modeling.tap(touch(SIMD3(0.5, 0.5, 1), editor)) }
+        #expect(sheet(editor).glow == nil)
+        editor.undo()
+        editor.undo()
+        #expect(glow(editor, 5, 5) == 255)
+        // A drag goes from one thing to the next, and never touches one of them twice.
+        editor.undo()
+        editor.inOneStep {
+            modeling.beginStroke(touch(SIMD3(0.5, 0.5, 1), editor))
+            for x in stride(from: Float(0.5), through: 0.95, by: 0.05) { modeling.moveStroke(touch(SIMD3(x, 0.5, 1), editor)) }
+            modeling.endStroke()
+        }
+        #expect(count(editor) == 256)
+        modeling.beginStroke(touch(SIMD3(0.5, 0.5, 1), editor))
+        #expect(count(editor) < 256)
+        modeling.cancelStroke()
+        #expect(count(editor) == 256)
+    }
+
     // MARK: Lamps
 
     @Test func aLampIsOneLightInItsMiddle() throws {
@@ -319,33 +357,40 @@ struct GlowTests {
         let sheet = project.sheets[0], light = [sheet.id: try #require(SheetLight(sheet))]
         var mesh = Mesh()
         mesh.addBlock(at: SIMD3(2, 3, 4), size: 0.5, uv: { _ in Look.tile(0, 0) }, sheet: sheet.id)
-        let block = mesh.lamps(light).lamps
+        let block = MeshLamps(mesh, lights: light).lamps
         #expect(block.count == 1)
         #expect(simd_distance(block[0].place, SIMD3(2.25, 3.25, 4.25)) < 0.01 && simd_length(block[0].facing) < 0.01)
         #expect(block[0].power.x > block[0].power.z)
-        #expect(mesh.lamps(light).faces.count == 6)
+        #expect(MeshLamps(mesh, lights: light).faces.count == 6)
         // A window in a wall shines to the outside, and a tile on its own to both sides.
         mesh = Mesh()
         for x in 0..<3 { for y in 0..<3 {
             let corner = SIMD3(Float(x), Float(y), 0), isWindow = x == 1 && y == 1
             mesh.setFace([corner, corner + .right, corner + .right + .up, corner + .up], uv: isWindow ? Look.tile(0, 0) : Look.tile(1, 0), sheet: sheet.id)
         } }
-        let window = mesh.lamps(light).lamps
+        let window = MeshLamps(mesh, lights: light).lamps
         #expect(window.count == 1 && simd_distance(window[0].place, SIMD3(1.5, 1.5, 0)) < 0.05 && window[0].facing.z > 0.99)
         mesh = Mesh()
         mesh.setFace([.zero, .right, .right + .up, .up], uv: Look.tile(0, 0), sheet: sheet.id)
-        #expect(mesh.lamps(light).lamps.first?.facing == .zero)
+        #expect(MeshLamps(mesh, lights: light).lamps.first?.facing == .zero)
+        // Moving something else changes nothing, and moving the lamp does.
+        let before = MeshLamps(mesh, lights: light)
+        mesh.updateVertices([0]) { $1.position.y -= 0.5 }
+        #expect(MeshLamps(mesh, lights: light, after: before).lamps == MeshLamps(mesh, lights: light).lamps)
+        #expect(MeshLamps(mesh, lights: light, after: before).lamps != before.lamps)
+        mesh = Mesh()
+        mesh.setFace([.zero, .right, .right + .up, .up], uv: Look.tile(0, 0), sheet: sheet.id)
         // Four times the size gives off four times the light.
-        #expect(abs(block[0].power.x / 6 * 4 - mesh.lamps(light).lamps[0].power.x) < 0.001)
+        #expect(abs(block[0].power.x / 6 * 4 - MeshLamps(mesh, lights: light).lamps[0].power.x) < 0.001)
     }
 
     @Test func largeFieldsBecomeAFewLights() throws {
         var project = Look.hills(tiles: 20_000)
         project.sheets[0].setGlow(255, of: PixelMask(project.sheets[0].bounds))
         let light = [project.sheets[0].id: try #require(SheetLight(project.sheets[0]))], mesh = project.layers[0].mesh
-        let lamps = mesh.lamps(light).lamps
+        let lamps = MeshLamps(mesh, lights: light).lamps
         #expect((4...16).contains(lamps.count) && lamps.allSatisfy { $0.facing.y > 0.5 })
-        #expect(mesh.lamps(light).lamps == lamps)
+        #expect(MeshLamps(mesh, lights: light).lamps == lamps)
     }
 
     /// A lamp in a room must not light the floor outside. One on a post does.

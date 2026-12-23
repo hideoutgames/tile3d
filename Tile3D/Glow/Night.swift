@@ -43,7 +43,8 @@ extension Editor {
     var needsNight: Bool {
         switch mode {
         case .pixel: pixels.shownTool == .glow
-        case .model, .rig, .animate, .export: false
+        case .model: modeling.tool == .shade(.glow)
+        case .rig, .animate, .export: false
         }
     }
 

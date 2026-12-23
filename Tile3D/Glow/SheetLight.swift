@@ -4,7 +4,7 @@ import simd
 /// Where a sheet shines, and how much light every part of it gives off.
 nonisolated struct SheetLight: Sendable {
     /// The light of whatever one tile of the model shows.
-    struct Part {
+    struct Part: Equatable {
         /// Linear, added up over all pixels.
         var color: SIMD3<Float>
         /// The place on the sheet that most of it comes from.
@@ -34,10 +34,12 @@ nonisolated struct SheetLight: Sendable {
 
     /// Whether a face shows a tile that shines. This is asked for every face, so it does not look at single pixels.
     func isClose(to face: Face) -> Bool {
-        let bounds = face.uvBounds, size = Float(tileSize), rows = shines.count / columns
+        var x = face.uv.evenHalf, y = face.uv.oddHalf
+        if face.corners.w < 0 { (x.w, y.w) = (x.z, y.z) }
+        let size = Float(tileSize), rows = shines.count / columns
         func tile(_ place: Float, _ count: Int) -> Int { min(max(Int((place / size).rounded(.down)), 0), count - 1) }
-        let left = tile(bounds.min.x + 0.01, columns), right = max(tile(bounds.max.x - 0.01, columns), left)
-        let top = tile(bounds.min.y + 0.01, rows), bottom = max(tile(bounds.max.y - 0.01, rows), top)
+        let left = tile(x.min() + 0.01, columns), right = max(tile(x.max() - 0.01, columns), left)
+        let top = tile(y.min() + 0.01, rows), bottom = max(tile(y.max() - 0.01, rows), top)
         for row in top...bottom { for column in left...right where shines[row * columns + column] { return true } }
         return false
     }

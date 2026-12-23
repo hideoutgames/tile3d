@@ -60,17 +60,43 @@ nonisolated struct Lamp: Equatable, Sendable {
 
     /// Turns everything that is connected into one light. Large areas such as a lake of lava become several, and lamps that are almost in
     /// the same place, such as the flames of a fire, only one.
-    static func gathered(_ things: [[Lamp]], reach: Float = 1.5) -> [Lamp] {
+    static func gathered(_ things: [[Lamp]]) -> [Lamp] {
+        // Models follow a grid. A distance that is no part of it never leaves two equal choices, which would let the light flicker.
+        var result = things.flatMap { divided($0, reach: 1.53) }.compactMap(joined), reach: Float = 0.53
+        repeat {
+            result = result.count > 100 ? sorted(result, reach: reach) : merged(result, reach: reach)
+            reach *= 1.87
+        } while result.count > most && reach < 1e6
+        return result
+    }
+
+    private static func merged(_ lamps: [Lamp], reach: Float) -> [Lamp] {
         var result: [Lamp] = []
-        for part in things.flatMap({ divided($0, reach: reach) }) {
-            guard let lamp = joined(part) else { continue }
-            if let near = result.firstIndex(where: { $0.bone == lamp.bone && distance_squared($0.place, lamp.place) < reach * reach / 9 }) {
+        for lamp in lamps {
+            if let near = result.firstIndex(where: { $0.bone == lamp.bone && distance_squared($0.place, lamp.place) < reach * reach }) {
                 result[near] = joined([result[near], lamp]) ?? lamp
             } else {
                 result.append(lamp)
             }
         }
-        return result.count > most ? gathered(things, reach: reach * 1.5) : result
+        return result
+    }
+
+    /// Does the same for very many, without comparing every one with all others.
+    private static func sorted(_ lamps: [Lamp], reach: Float) -> [Lamp] {
+        struct Cell: Hashable {
+            var place: SIMD3<Float>
+            var bone: Int32?
+        }
+        var places: [Cell: Int] = [:], groups: [[Lamp]] = []
+        for lamp in lamps {
+            let cell = Cell(place: (lamp.place / reach).rounded(.down), bone: lamp.bone)
+            if let known = places[cell] { groups[known].append(lamp) } else {
+                places[cell] = groups.count
+                groups.append([lamp])
+            }
+        }
+        return groups.compactMap(joined)
     }
 
     /// Cuts something large into even pieces.
@@ -91,62 +117,108 @@ nonisolated struct Lamp: Equatable, Sendable {
     }
 }
 
-nonisolated extension Mesh {
-    /// Everything that shines on this mesh, and the faces that do. Most meshes have nothing of that kind, so finding that out has to be quick.
-    func lamps(_ lights: [UUID: SheetLight]) -> (lamps: [Lamp], faces: Set<Int>) {
-        var shining: [(face: Int, light: SheetLight.Part)] = [], known: [TileArea: SheetLight.Part?] = [:], sheet: UUID?, light: SheetLight?
-        for (index, face) in faces.enumerated() {
-            // Neighbors usually share a sheet.
-            if face.sheet != sheet { (sheet, light) = (face.sheet, lights[face.sheet]) }
-            guard let light, light.isClose(to: face) else { continue }
-            let tile = TileArea(face), part = known[tile] ?? light.part(tile.area)
-            known[tile] = .some(part)
-            if let part { shining.append((index, part)) }
+/// The lamps of a mesh, and what they were made from.
+nonisolated struct MeshLamps: Sendable {
+    /// Every face that shines, in order, with the light of what it shows.
+    private let shining: [(face: Int, light: SheetLight.Part)]
+    private let mesh: Mesh
+    let lamps: [Lamp]
+    var faces: Set<Int> { Set(shining.map(\.face)) }
+
+    /// Most meshes have nothing that shines, so finding that out has to be quick. While somebody works on another part of the mesh, the
+    /// lamps from before are still right.
+    init(_ mesh: Mesh, lights: [UUID: SheetLight], after old: MeshLamps? = nil) {
+        self.mesh = mesh
+        shining = mesh.shiningFaces(lights)
+        if let old, old.isSame(as: shining, on: mesh) { lamps = old.lamps } else { lamps = shining.isEmpty ? [] : Lamp.gathered(mesh.things(shining)) }
+    }
+
+    private func isSame(as other: [(face: Int, light: SheetLight.Part)], on newer: Mesh) -> Bool {
+        guard mesh.faces.count == newer.faces.count, shining.count == other.count else { return false }
+        return shining.indices.allSatisfy { index in
+            let (face, light) = other[index]
+            return shining[index].face == face && shining[index].light == light && newer.hasSameFace(face, as: mesh)
         }
-        guard !shining.isEmpty else { return ([], []) }
+    }
+}
+
+private nonisolated extension Mesh {
+    func shiningFaces(_ lights: [UUID: SheetLight]) -> [(face: Int, light: SheetLight.Part)] {
+        var result: [(face: Int, light: SheetLight.Part)] = [], known: [TileArea: SheetLight.Part?] = [:], sheet: UUID?, light: SheetLight?
+        faces.withUnsafeBufferPointer { faces in
+            for index in faces.indices {
+                // Neighbors usually share a sheet.
+                if faces[index].sheet != sheet { (sheet, light) = (faces[index].sheet, lights[faces[index].sheet]) }
+                guard let light, light.isClose(to: faces[index]) else { continue }
+                let tile = TileArea(faces[index]), part = known[tile] ?? light.part(tile.area)
+                known[tile] = .some(part)
+                if let part { result.append((index, part)) }
+            }
+        }
+        return result
+    }
+
+    func hasSameFace(_ index: Int, as other: Mesh) -> Bool {
+        let face = faces[index]
+        return face == other.faces[index] && (0..<face.count).allSatisfy { vertices[face[$0]] == other.vertices[face[$0]] }
+    }
+
+    /// Everything that shines, with tiles that share a corner as one thing.
+    func things(_ shining: [(face: Int, light: SheetLight.Part)]) -> [[Lamp]] {
         let table = VertexTable(self)
-        // Tiles that share a corner belong to the same thing.
-        var things: [[Lamp]] = [], thingOfVertex: [Int: Int] = [:], thingOfFace = [Int: SheetLight.Part](uniqueKeysWithValues: shining.map { ($0.face, $0.light) })
-        for (start, _) in shining where thingOfFace[start] != nil {
+        var result: [[Lamp]] = [], seen: Set<Int> = [], left = Dictionary(uniqueKeysWithValues: shining.map { ($0.face, $0.light) })
+        for (start, _) in shining where left[start] != nil {
             var thing: [Lamp] = [], queue = [start]
             while let index = queue.popLast() {
-                guard let light = thingOfFace.removeValue(forKey: index) else { continue }
+                guard let light = left.removeValue(forKey: index) else { continue }
                 if let lamp = lamp(on: index, light, table) { thing.append(lamp) }
-                for corner in faces[index].indices where thingOfVertex.updateValue(things.count, forKey: corner) == nil {
-                    queue += table.faces(of: corner).lazy.map(Int.init).filter { thingOfFace[$0] != nil }
+                for corner in 0..<faces[index].count where seen.insert(faces[index][corner]).inserted {
+                    for other in table.faces(of: faces[index][corner]) where left[Int(other)] != nil { queue.append(Int(other)) }
                 }
             }
-            if !thing.isEmpty { things.append(thing) }
+            if !thing.isEmpty { result.append(thing) }
         }
-        return (Lamp.gathered(things), Set(shining.map(\.face)))
+        return result
     }
 
-    private func lamp(on index: Int, _ light: SheetLight.Part, _ table: VertexTable) -> Lamp? {
-        let face = faces[index]
-        // How large a pixel of the sheet is in space.
-        var area: Float = 0, pixels: Float = 0
-        for (a, b, c) in face.triangles {
-            area += simd_length(cross(position(face[b]) - position(face[a]), position(face[c]) - position(face[a]))) / 2
-            pixels += abs(cross(face.uv(at: b) - face.uv(at: a), face.uv(at: c) - face.uv(at: a)).z) / 2
-        }
+    /// The light of a single face. There can be thousands, so everything happens at once and without lists.
+    func lamp(on index: Int, _ light: SheetLight.Part, _ table: VertexTable) -> Lamp? {
+        let face = faces[index], isTriangle = face.corners.w < 0, first = vertices[face[0]]
+        // The last corner of a triangle is there twice.
+        let last = isTriangle ? 2 : 3, a = first.position, b = position(face[1]), c = position(face[2]), d = position(face[last])
+        let start = face.uv(at: 0), right = face.uv(at: 1), corner = face.uv(at: 2), left = face.uv(at: last)
+        let across = cross(c - a, d - b), area = simd_length(across) / 2, pixels = abs(cross(corner - start, left - right).z) / 2
         guard area > 0, pixels > 0.01 else { return nil }
-        let size = face.uvBounds.max - face.uvBounds.min, share = min(pixels / max(size.x * size.y, 0.01), 1), pixel = area / pixels
+        // How large a pixel of the sheet is in space, and how much of the rectangle around it the face covers.
+        let pixel = area / pixels, size = face.uvBounds.max - face.uvBounds.min, share = min(pixels / max(size.x * size.y, 0.01), 1)
+
+        /// The place of the light on one of the two triangles.
+        func place(_ uv: SIMD2<Float>, _ other: SIMD2<Float>, _ p: SIMD3<Float>, _ q: SIMD3<Float>) -> (point: SIMD3<Float>, isInside: Bool) {
+            let u = uv - start, v = other - start, way = light.middle - start, size = u.x * v.y - u.y * v.x
+            guard abs(size) > 1e-4 else { return (simd_mix(a, c, SIMD3(repeating: 0.5)), false) }
+            let along: Float = (way.x * v.y - way.y * v.x) / size, beside: Float = (u.x * way.y - u.y * way.x) / size
+            let first = (p - a) * along, second = (q - a) * beside
+            return (a + first + second, along >= 0 && beside >= 0)
+        }
+        let near = place(right, corner, b, c)
+        let middle: SIMD3<Float> = isTriangle || near.isInside ? near.point : place(corner, left, c, d).point
         var tint = SIMD3<Float>.zero
-        for corner in 0..<face.count { tint += face.tint(at: corner).linear / Float(face.count) }
-        let middle = light.middle.rounded(.down), inside = light.middle - middle
-        let place = corners(of: PixelPoint(x: Int(middle.x), y: Int(middle.y)), on: index).map { $0[0] + ($0[1] - $0[0]) * inside.x + ($0[3] - $0[0]) * inside.y } ?? center(of: index)
-        let vertex = vertices[face[0]], slot = (0..<4).max { vertex.weights[$0] < vertex.weights[$1] }!
+        for corner in 0..<face.count { tint += face.isTinted ? face.tint(at: corner).linear : .one }
+        tint /= Float(face.count)
+        let slot = (0..<4).max { first.weights[$0] < first.weights[$1] }!
         return Lamp(
-            place: place, width: light.count * share * pixel / .pi, power: light.color * tint * share * pixel,
+            place: middle, width: light.count * share * pixel / .pi, power: light.color * tint * share * pixel,
             // A thin tile that nothing continues at its sides, such as a flame, is seen from both sides.
-            facing: isThin(index, table) ? .zero : normal(of: index), bone: vertex.isWeighted ? vertex.bones[slot] : nil)
+            facing: isThin(index, table) ? .zero : across / (area * 2), bone: first.isWeighted ? first.bones[slot] : nil)
     }
 
+    /// Whether most sides of a face are open.
     private func isThin(_ index: Int, _ table: VertexTable) -> Bool {
-        let face = faces[index]
-        let open = (0..<face.count).count { corner in
-            let next = face[(corner + 1) % face.count]
-            return !table.faces(of: face[corner]).contains { $0 != Int32(index) && faces[Int($0)].indices.contains(next) }
+        let face = faces[index], count = face.count
+        var open = 0
+        for corner in 0..<count {
+            let next = face.corners[(corner + 1) % count]
+            if !table.faces(of: face[corner]).contains(where: { $0 != index && any(faces[Int($0)].corners .== next) }) { open += 1 }
         }
         return open > 1
     }

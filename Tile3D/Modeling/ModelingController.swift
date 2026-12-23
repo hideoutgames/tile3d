@@ -98,6 +98,7 @@ final class ModelingController: CanvasController {
         case faces([UUID: Set<Int>])
         case cut
         case shade(ShadeStroke)
+        case light(LightingStroke)
         case marquee(from: CGPoint, to: CGPoint, kept: ModelSelection, map: ScreenMap?)
         case transform(Transformation, from: Ray)
         case origin(OriginStroke)
@@ -200,6 +201,7 @@ final class ModelingController: CanvasController {
             stroke = .faces([:])
             if tool.usesBrush { noteTile() }
             applyToFaces(touch)
+        case .shade(.glow): beginLighting(touch)
         case .shade: beginShading(touch)
         }
     }
@@ -214,6 +216,7 @@ final class ModelingController: CanvasController {
         case .faces: applyToFaces(touch)
         case .cut: planCut(touch)
         case .shade(let shading): moveShading(shading, touch)
+        case .light(let lighting): moveLighting(lighting, touch)
         case .marquee(let from, _, let kept, let map): moveMarquee(from: from, kept: kept, map: map, touch)
         case .transform(let transformation, let start): moveTransforming(transformation, from: start, touch)
         case .origin(let moving): moveOrigin(moving, touch)
@@ -237,6 +240,7 @@ final class ModelingController: CanvasController {
             settleOrigin()
             endChange()
         case .faces, .shade: endChange()
+        case .light(let lighting): endLighting(lighting)
         }
         stroke = .none
         dragLabel = nil

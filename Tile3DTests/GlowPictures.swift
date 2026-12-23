@@ -123,6 +123,45 @@ struct GlowPictures {
         }
     }
 
+    /// What light costs in a large model and in a small one with many lamps, next to the same scene without any.
+    @Test func speed() throws {
+        var lines: [String] = []
+        func measure(_ name: String, _ project: Project, night: Float, camera: OrbitCamera, _ change: (inout SceneFrame) -> Void) throws {
+            var frame = Look.frame(project, camera), gpu: [Double] = [], cpu: [Double] = []
+            frame.night = night
+            frame.overlay.showsGrid = true
+            for _ in 0..<40 {
+                change(&frame)
+                let start = ContinuousClock.now
+                let commands = try Look.encode(frame, detail: ImageDetail(isFine: false)).commands
+                cpu.append((ContinuousClock.now - start) / .milliseconds(1))
+                commands.commit()
+                commands.waitUntilCompleted()
+                gpu.append((commands.gpuEndTime - commands.gpuStartTime) * 1000)
+            }
+            func text(_ values: [Double]) -> String { values.sorted()[values.count / 2].formatted(.number.precision(.fractionLength(2))) }
+            lines.append("\(name): graphics \(text(gpu)) ms, processor \(text(cpu)) ms")
+        }
+        let hills = Look.hills(tiles: 20_000), room = try scene(.room)
+        var field = hills
+        // One tile of the sheet, which shows on every sixteenth tile of the ground.
+        field.sheets[0].setGlow(255, of: PixelMask(PixelRect(x: 22, y: 22, width: 6, height: 6)))
+        for (name, project, camera) in [("20000 tiles", hills, Look.camera(hills)), ("room", room, camera(room))] {
+            let lit = name == "room" ? Look.lit(project) : field
+            try measure("\(name), turning, dark sheet", project, night: 0, camera: camera) { $0.camera.yaw += 0.03 }
+            try measure("\(name), turning, by day", lit, night: 0, camera: camera) { $0.camera.yaw += 0.03 }
+            try measure("\(name), turning, at night", lit, night: 1, camera: camera) { $0.camera.yaw += 0.03 }
+            try measure("\(name), moving a point, dark sheet", project, night: 0, camera: camera) { $0.project.objects[0].layers[0].mesh.updateVertices([0]) { $1.position.y += 0.01 } }
+            try measure("\(name), moving a point, at night", lit, night: 1, camera: camera) { $0.project.objects[0].layers[0].mesh.updateVertices([0]) { $1.position.y += 0.01 } }
+            var strength: UInt8 = 100
+            try measure("\(name), painting light, at night", lit, night: 1, camera: camera) { frame in
+                strength += 1
+                frame.project.sheets[0].setGlow(strength, of: PixelMask(PixelRect(x: 22, y: 22, width: 6, height: 6)))
+            }
+        }
+        try lines.joined(separator: "\n").write(to: #require(Look.folder).appending(path: "glow-speed.txt"), atomically: true, encoding: .utf8)
+    }
+
     @Test func lamps() throws {
         for (name, project) in [("lava", Look.lava()), ("lantern", Look.lantern())] {
             let lit = name == "lava" ? Look.lit(project) : project

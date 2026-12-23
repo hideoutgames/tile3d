@@ -71,7 +71,7 @@ private struct GlowTexture {
 final class SceneGlow {
     private let pipelines: RenderPipelines
     private var sheets: [UUID: GlowTexture] = [:]
-    private var lamps: [UUID: (mesh: Revision, sheets: [Revision], found: (lamps: [Lamp], faces: Set<Int>))] = [:]
+    private var lamps: [UUID: (mesh: Revision, sheets: [Revision], found: MeshLamps)] = [:]
     /// Stands for sheets without any light.
     let dark: MTLTexture
 
@@ -102,10 +102,13 @@ final class SceneGlow {
 
     /// How much of the floor each lamp can see. Without this, a lamp in a room would light the floor outside.
     ///
-    /// Asking takes a while with a large model, so while something moves the last answer has to do.
+    /// Asking takes a while with a large model, so while something moves the last answer has to do, from whichever lamp was closest.
     func views(of lamps: [Lamp], over floor: Float, past layers: [(layer: ModelLayer, matrix: simd_float4x4)], isFine: Bool) -> [Float] {
         let key = ViewKey(lamps: lamps, meshes: layers.map(\.layer.mesh.revision), matrices: layers.map(\.matrix), floor: floor)
-        if key == views.key || !isFine && views.found.count == lamps.count { return views.found }
+        if key == views.key { return views.found }
+        if !isFine, !views.found.isEmpty {
+            return lamps.map { lamp in views.found[views.key.lamps.indices.min { distance_squared(views.key.lamps[$0].place, lamp.place) < distance_squared(views.key.lamps[$1].place, lamp.place) }!] }
+        }
         let tree = TriangleTree(layers.map { layer, matrix in
             let shining = self.lamps[layer.id]?.found.faces ?? [], mesh = layer.mesh
             guard matrix != .identity || !shining.isEmpty else { return mesh }
@@ -129,8 +132,9 @@ final class SceneGlow {
     /// Everything that shines on a layer, where it is at rest.
     func lamps(of layer: ModelLayer) -> [Lamp] {
         guard !isDark else { return [] }
-        if let known = lamps[layer.id], known.mesh == layer.mesh.revision, known.sheets == revisions { return known.found.lamps }
-        let found = layer.mesh.lamps(sheets.mapValues(\.light))
+        let known = lamps[layer.id]
+        if let known, known.mesh == layer.mesh.revision, known.sheets == revisions { return known.found.lamps }
+        let found = MeshLamps(layer.mesh, lights: sheets.mapValues(\.light), after: known?.found)
         lamps[layer.id] = (layer.mesh.revision, revisions, found)
         return found.lamps
     }

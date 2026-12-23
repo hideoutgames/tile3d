@@ -14,12 +14,12 @@ struct GlowTouch {
 
 /// Letting pixels shine by themselves.
 extension PixelController {
-    private var glowLevel: UInt8 { UInt8((min(max(glowStrength, 0), 1) * 255).rounded()) }
+    var glowLevel: UInt8 { UInt8((min(max(glowStrength, 0), 1) * 255).rounded()) }
 
     func glowInk(putsOut: Bool) -> Ink { Ink(effect: putsOut ? .erase : .set(.glow(glowLevel))) }
 
     /// Everything around a pixel that a tap lights, or puts out: what looks like one thing, or what shines already.
-    private func glowMask(around point: PixelPoint, on sheet: Sheet, in region: PixelRegion, putsOut: Bool) -> PixelMask? {
+    func glowMask(around point: PixelPoint, on sheet: Sheet, in region: PixelRegion, putsOut: Bool) -> PixelMask? {
         guard putsOut, let glow = sheet.glow?.image else { return PixelMask(connectedShadesOf: point, in: sheet.composite, region: region) }
         return PixelMask(connectedTo: point, inside: region, of: glow.bounds) { glow[$0, $1].a > 0 }
     }
