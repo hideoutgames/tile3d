@@ -22,6 +22,11 @@ nonisolated extension Mesh {
         let before = old.positions(of: index), after = positions(of: index), count = before.count
         let isFixed = before.indices.map { before[$0] == after[$0] }, normal = old.normal(of: index), next = self.normal(of: index)
         guard isFixed.contains(false), normal != .zero, next != .zero, dot(normal, next) > -0.999 else { return nil }
+        // A tile that was only moved or turned takes its picture along, even around one of its own corners.
+        let hasSameShape = (1..<count).allSatisfy { a in
+            (0..<a).allSatisfy { b in abs(simd_distance(before[a], before[b]) - simd_distance(after[a], after[b])) < 1e-4 }
+        }
+        guard !hasSameShape else { return nil }
 
         // Folds the new tile onto the plane of the old one. What has not moved stays where it is.
         func middle(_ points: [SIMD3<Float>]) -> SIMD3<Float> { points.reduce(.zero, +) / Float(points.count) }
@@ -32,7 +37,7 @@ nonisolated extension Mesh {
         let old2D = before.map { flat($0 - to) }
         var new2D = after.map { flat(unfold.act($0 - from)) }
         if fixed.isEmpty {
-            // A tile that was turned as a whole takes its picture along.
+            // The same for one that also became larger or smaller.
             let angle = atan2(zip(new2D, old2D).reduce(0) { $0 + $1.0.x * $1.1.y - $1.0.y * $1.1.x }, zip(new2D, old2D).reduce(0) { $0 + dot($1.0, $1.1) })
             let turn = simd_float2x2(SIMD2(cos(angle), sin(angle)), SIMD2(-sin(angle), cos(angle)))
             new2D = new2D.map { turn * $0 }
