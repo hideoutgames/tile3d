@@ -14,6 +14,7 @@ struct EditorView: View {
     @State private var isSavingTemplate = false
     @State private var templateName = ""
     @State private var showsOptions = false
+    @State private var titleField = TitleField()
     @Environment(\.preferredPencilDoubleTapAction) private var pencilTap
 
     init(editor: Editor, share: URL, warn: (() -> Void)? = nil, close: @escaping () -> Void) {
@@ -79,6 +80,7 @@ struct EditorView: View {
         }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
         .background { KeyboardGuard { editor.keyboardEdge = $0 } }
+        .background { TitleField.Finder(field: titleField) }
         .background { NightLook(isDark: editor.isInTheDark) }
         .overlay(alignment: .top) { CanvasLabel(editor: editor).padding(.top, (isNarrow ? 70 : 12) + editor.topInset) }
         .toolbar { toolbar }
@@ -91,7 +93,8 @@ struct EditorView: View {
         .statusBarHidden(editor.hidesTools)
         .navigationBarTitleDisplayMode(.inline)
         .toolbarTitleMenu {
-            RenameButton()
+            // The button of the system has no icon in this menu.
+            Button("Rename", systemImage: "pencil", action: titleField.open)
             ShareLink(item: share)
             Button("Save as Template", systemImage: "doc.badge.plus") { isSavingTemplate = true }
         }

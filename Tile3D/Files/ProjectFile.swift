@@ -20,6 +20,8 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
     private let loaded = Mutex<SavedProject?>(nil)
     /// What is on disk, and what will be after the project has been saved.
     private let inventory = Mutex((now: ProjectPackage.Inventory(), next: ProjectPackage.Inventory()))
+    /// What the file looked like from outside after this document has read or saved it.
+    private let known = Mutex(FileLook())
     /// The pictures to build from as they are on disk.
     @MainActor private var savedReferences: [Reference] = []
     /// The file on disk has no picture for the main menu yet.
@@ -31,6 +33,9 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
     private let lastError = Mutex<(any Error)?>(nil)
     /// Counts how often the system came as far as writing, whether that worked or not.
     @MainActor private var attempts = 0
+    /// How many times the project is being saved right now, and what has to wait until the file is in its new place.
+    @MainActor private var savesRunning = 0
+    @MainActor private var waiting: [() -> Void]?
 
     /// Holds an empty project until it is opened, unless there is a document already.
     @MainActor init(_ url: URL, document: ProjectDocument? = nil) {
@@ -131,9 +136,10 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
     // MARK: Reading
 
     override func read(from url: URL) throws {
-        let (saved, inventory) = try ProjectPackage.open(url)
+        let look = FileLook(url), (saved, inventory) = try ProjectPackage.open(url)
         loaded.withLock { $0 = saved }
         self.inventory.withLock { $0 = (inventory, inventory) }
+        known.withLock { $0 = look }
     }
 
     @MainActor private func takeLoadedProject() {
@@ -149,6 +155,12 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
     }
 
     override func revert(toContentsOf url: URL, completionHandler: ((Bool) -> Void)? = nil) {
+        // The system also asks for this after a save or a move of this very document. Nothing is new then, and everything that people have
+        // done meanwhile would be gone.
+        guard FileLook(url) != known.withLock({ $0 }) else {
+            completionHandler?(true)
+            return
+        }
         super.revert(toContentsOf: url) { worked in
             // The system answers on the main thread.
             MainActor.assumeIsolated {
@@ -212,15 +224,45 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
         }
     }
 
+    /// Moves the file while the project is open.
+    ///
+    /// The system decides at the beginning of a save where that goes. When the file moves meanwhile, it is back in its old place afterward.
+    /// So the move waits until everything is saved, and saving waits until the file has arrived.
+    @MainActor func move(_ body: () async throws -> ProjectItem) async throws -> ProjectItem {
+        while savesRunning > 0 { try await Task.sleep(for: .milliseconds(20)) }
+        waiting = []
+        defer {
+            let saves = waiting ?? []
+            waiting = nil
+            saves.forEach { $0() }
+        }
+        let item = try await body()
+        // The system tells the document about its new place in its own time.
+        for _ in 0..<50 where fileURL.standardizedFileURL != item.url.standardizedFileURL { try await Task.sleep(for: .milliseconds(20)) }
+        return item
+    }
+
     override func save(to url: URL, for operation: UIDocument.SaveOperation, completionHandler: ((Bool) -> Void)? = nil) {
+        // The system only calls this on the main thread, and expects the answer there.
+        nonisolated(unsafe) let completionHandler = completionHandler
+        let isMoving = MainActor.assumeIsolated {
+            guard waiting != nil else { return false }
+            waiting?.append { self.save(to: self.fileURL, for: operation, completionHandler: completionHandler) }
+            return true
+        }
+        guard !isMoving else { return }
+        MainActor.assumeIsolated { savesRunning += 1 }
         super.save(to: url, for: operation) { worked in
             MainActor.assumeIsolated {
+                self.savesRunning -= 1
                 self.attempts += 1
                 let error = self.lastError.withLock { value in
                     defer { value = nil }
                     return value
                 }
                 if worked {
+                    let look = FileLook(url)
+                    self.known.withLock { $0 = look }
                     self.inventory.withLock { $0.now = $0.next }
                     self.document.history.rest()
                     self.saveEnded?(nil)
@@ -237,6 +279,22 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
     override func handleError(_ error: any Error, userInteractionPermitted: Bool) {
         lastError.withLock { $0 = error }
         finishedHandlingError(error, recovered: false)
+    }
+}
+
+/// The names, sizes and dates of everything in a package. They change with every save, no matter who saves.
+nonisolated struct FileLook: Equatable, Sendable {
+    private struct Entry: Hashable { var name: String, size: Int, date: Date }
+    private var entries: Set<Entry> = []
+
+    init() {}
+
+    init(_ package: URL) {
+        let keys: Set<URLResourceKey> = [.fileSizeKey, .contentModificationDateKey]
+        for file in (FileManager.default.enumerator(at: package, includingPropertiesForKeys: Array(keys))?.compactMap { $0 as? URL } ?? []) {
+            guard let values = try? file.resourceValues(forKeys: keys) else { continue }
+            entries.insert(Entry(name: file.lastPathComponent, size: values.fileSize ?? 0, date: values.contentModificationDate ?? .distantPast))
+        }
     }
 }
 

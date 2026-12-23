@@ -147,6 +147,8 @@ final class ProjectStore {
         var problem: NSError?, moved: Result<Void, any Error> = .success(())
         let coordinator = NSFileCoordinator()
         coordinator.coordinate(writingItemAt: url, options: .forMoving, writingItemAt: next, options: .forReplacing, error: &problem) { old, new in
+            // On an iPad, a file that moves to where it is already stands in its own way.
+            guard old.standardizedFileURL != new.standardizedFileURL else { return }
             moved = Result {
                 try FileManager.default.moveItem(at: old, to: new)
                 coordinator.item(at: old, didMoveTo: new)

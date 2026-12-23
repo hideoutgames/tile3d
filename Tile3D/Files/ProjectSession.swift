@@ -46,16 +46,21 @@ final class ProjectSession: Identifiable, Equatable {
 
     /// Shows a new name right away, while the file still moves.
     private var newName: String?
+    @ObservationIgnored private var renaming: Task<Void, Never>?
 
     var name: String {
         get { newName ?? item.name }
         set {
+            // The field at the title hands over every name twice.
+            guard newValue != name else { return }
             newName = newValue
-            Task {
-                do { item = try await store.rename(item, to: newValue) } catch {
+            // A file can only move once the last move is over, because nobody knows before where it is.
+            renaming = Task { [before = renaming] in
+                await before?.value
+                do { item = try await file.move { try await store.rename(item, to: newValue) } } catch {
                     editor.problem = Editor.Problem(title: "The project can’t be renamed.", error)
                 }
-                newName = nil
+                if newName == newValue { newName = nil }
             }
         }
     }
