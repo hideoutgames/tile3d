@@ -102,6 +102,10 @@ nonisolated struct BlurUniforms {
     var spokes: Int32
     var hasOutline: Int32 = 0
 
+    /// How far around a piece the picture has to be drawn, so that everything is there that may reach into it. All pieces begin at a whole pixel of
+    /// the smallest copy, or their copies would differ a little where they meet.
+    var margin: Int { Int((widest * 1.25 + 2) / Float(BlurTarget.step)) * BlurTarget.step + BlurTarget.step }
+
     /// Says which part of the picture an image shows.
     mutating func place(_ area: CGRect) {
         origin = SIMD2(Float(area.minX), Float(area.minY))
@@ -161,7 +165,7 @@ struct DepthPipelines {
 struct BlurTarget {
     /// Every level has half the size of the one before. Both sides are a multiple of the smallest pixel, which has to be as large as the gaps
     /// between samples in the widest blur of the largest picture.
-    nonisolated static let levels = 7
+    nonisolated static let levels = 6
     nonisolated static let step = 1 << (levels - 1)
     nonisolated static let tile = 16
 

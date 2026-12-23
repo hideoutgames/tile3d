@@ -349,10 +349,10 @@ private struct RenderOptions: View {
                         .frame(width: 32, height: 40)
                         .transition(.opacity)
                 }
-                Slider(value: $export.render.fog, in: 0...1) { Text("Fog") }.frame(width: takesColor ? width - 36 : width)
+                Slider(value: $export.render.fog, in: 0...1) { Text("Fog") }.frame(width: takesColor ? width - 44 : width)
                 if takesColor {
                     ColorWell("Fog", color: Binding { plan.fogColor } set: { export.render.fogColor = $0 })
-                        .frame(width: 28)
+                        .frame(width: 36)
                         .opacity(showsColor ? 1 : 0)
                         .disabled(!showsColor)
                 }

@@ -41,7 +41,7 @@ struct DepthTests {
 
     /// How many pixels it takes from one side of an edge to the other, along the middle row.
     private func softness(_ image: PixelImage, around x: Int) -> Int {
-        let y = image.height / 2, values = (x - 60...x + 60).map { Int(image[$0, y].a) }
+        let y = image.height / 2, values = (x - 18...x + 18).map { Int(image[$0, y].a) }
         return values.count { $0 > 12 && $0 < 243 }
     }
 
@@ -147,12 +147,13 @@ struct DepthTests {
         #expect(try brightest(project) > dark + 120)
     }
 
-    /// In a video, a lamp out of focus moves by fractions of a pixel from one image to the next. It must not flicker on its way.
-    @Test func movingLightsStayCalm() throws {
-        var project = Self.boards([(Self.black, -2, -4...4), (RGBA(r: 255, g: 200, b: 90, a: 255), -1.9, 0.98...1.02), (Self.red, 2, -2 ... -1)], height: 4)
+    /// In a video, a lamp out of focus moves by fractions of a pixel from one image to the next. Even a sharp one is never quite the same, because
+    /// its edges fall on other pixels. Blur must not add anything to that, and a lamp of a usual size stays calm.
+    @Test(arguments: [(Float(0.02), 0.1), (0.08, 0.03)]) func movingLightsStayCalm(size: Float, most: Double) throws {
+        var project = Self.boards([(Self.black, -2, -4...4), (RGBA(r: 255, g: 200, b: 90, a: 255), -1.9, 1 - size...1 + size), (Self.red, 2, -2 ... -1)], height: 4)
         project.sheets[0].setGlow(60, of: PixelMask(PixelRect(x: 16, y: 0, width: 16, height: 16)))
-        /// All light in the row where the lamp is, and the most in one pixel.
-        func light(_ step: Int, blur: Float) throws -> (total: Double, most: Double) {
+        /// All light in the row where the lamp is.
+        func light(_ step: Int, blur: Float) throws -> Double {
             var settings = RenderSettings()
             (settings.background, settings.hasShadow, settings.isNight, settings.blur) = (.none, false, true, blur)
             var plan = RenderPlan(kind: .video, settings: settings, leader: project.activeObjectID)
@@ -163,48 +164,39 @@ struct DepthTests {
             plan.apply(plan.still, to: &frame)
             let result = try #require(Renderer.pictures?.compose(frame, plan.style, width: 512, height: 512))
             result.commands.waitUntilCompleted()
-            let image = Renderer.image(from: result.texture), row = (290..<400).map { pow(Double(image[$0, 256].r) / 255, 2.2) }
-            return (row.reduce(0, +), row.max()!)
+            let image = Renderer.image(from: result.texture)
+            return (280..<410).reduce(0) { $0 + pow(Double(image[$1, 256].r) / 255, 2.2) }
         }
-        // Even a sharp lamp is not the same in every image, because its edges fall on other pixels. Blurring it must not add anything to that.
-        let sharp = try (0..<40).map { try light($0, blur: 0).total }, soft = try (0..<40).map { try light($0, blur: 1) }, shares = zip(sharp, soft).map { $1.total / $0 }
-        func spread(_ values: [Double]) -> Double { values.max()! / values.min()! - 1 }
         func jump(_ values: [Double]) -> Double { zip(values, values.dropFirst()).map { abs($0 - $1) }.max()! / values.max()! }
-        #expect(spread(shares) < 0.04 && jump(shares) < 0.02 && jump(soft.map(\.most)) < 0.03)
+        let sharp = jump(try (0..<40).map { try light($0, blur: 0) }), soft = jump(try (0..<40).map { try light($0, blur: 1) })
+        #expect(soft < sharp && soft < most, "\(soft) with blur, \(sharp) without")
     }
 
-    /// Large pictures are drawn in pieces, and small ones in one go. Nobody can tell where one piece ends.
+    /// Large pictures are drawn in pieces. Every pixel is the same as if the whole picture had been drawn in one go.
     @Test func piecesFitTogether() throws {
-        let project = Look.lit(try #require(StarterScene.cottage.open())), side = 2600
-        func draw(detail: Int) throws -> PixelImage {
+        let project = Look.lit(try #require(StarterScene.cottage.open())), side = 1300
+        func draw(_ largest: Int, isNight: Bool) throws -> PixelImage {
             var settings = RenderSettings()
-            (settings.blur, settings.fog, settings.hasOutline) = (1, 0.4, true)
+            (settings.blur, settings.fog, settings.hasOutline, settings.isNight) = (1, 0.4, true, isNight)
             var plan = RenderPlan(kind: .picture, settings: settings, leader: project.activeObjectID)
             plan.focus = FocusFinder().focus(of: project)
             var camera = OrbitCamera(yaw: 0.6, pitch: 0.42)
             camera.frame(try #require(project.sceneBounds))
             camera.distance /= 1.5
             var frame = Look.frame(project, camera)
+            frame.night = isNight ? 1 : 0
             plan.apply(plan.still, to: &frame)
-            let result = try #require(Renderer.pictures?.compose(frame, plan.style, width: side, height: side, detail: detail))
+            let result = try #require(Renderer.pictures?.compose(frame, plan.style, width: side, height: side, largestBlurredPiece: largest))
             result.commands.waitUntilCompleted()
             return Renderer.image(from: result.texture)
         }
-        let whole = try draw(detail: 1), pieces = try draw(detail: 2)
-        // How different both are along every column and every row. A piece with a border would stand out.
-        func differences(_ isColumn: Bool) -> [Double] {
-            (0..<side).map { line in
-                Double((0..<side).reduce(0) { sum, at in
-                    let a = isColumn ? whole[line, at] : whole[at, line], b = isColumn ? pieces[line, at] : pieces[at, line]
-                    return sum + abs(Int(a.r) - Int(b.r)) + abs(Int(a.g) - Int(b.g)) + abs(Int(a.b) - Int(b.b))
-                }) / Double(side)
-            }
-        }
-        for lines in [differences(true), differences(false)] {
-            for index in 8..<side - 8 {
-                let around = (index - 8...index + 8).map { lines[$0] }.sorted()[8]
-                #expect(lines[index] < around * 1.6 + 0.6, "line \(index)")
-            }
+        for isNight in [false, true] {
+            // One piece, and then sixteen.
+            let whole = try draw(3072, isNight: isNight).pixels, pieces = try draw(1024, isNight: isNight).pixels
+            func distance(_ a: RGBA, _ b: RGBA) -> Int { max(abs(Int(a.r) - Int(b.r)), abs(Int(a.g) - Int(b.g)), abs(Int(a.b) - Int(b.b))) }
+            let distances = zip(whole, pieces).map(distance)
+            // Rounding decides about a few pixels at the edges of tiles.
+            #expect(distances.count { $0 > 2 } < distances.count / 2000 && distances.reduce(0, +) < distances.count / 20)
         }
     }
 

@@ -160,7 +160,7 @@ Pictures and videos can have a `PictureDepth`. Nothing else in the app knows abo
 * Wide blurs look at few places in smaller copies of the image. A pixel of such a copy never mixes sharp and blurred things. There is no chance in any of this, so the images of a video do not flicker.
 * Colors add up as light, and what shines is brighter than white there. That turns lamps into bright discs.
 
-Large pictures are drawn in pieces. With blur, each piece has a margin as wide as the widest blur.
+Large pictures are drawn in pieces. With blur, each piece has a margin wider than the widest blur, and all of them share one grid for their smaller copies. So every pixel is the same as if the picture had been drawn in one go.
 
 ## Import
 

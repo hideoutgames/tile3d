@@ -79,13 +79,12 @@ fragment BlurSource blurSourceFragment(FullscreenVaryings in [[stage_in]], const
                                        texture2d<float> model [[texture(0)]], depth2d<float> depths [[texture(1)]], texture2d<float> under [[texture(2)]],
                                        texture2d<float> distances [[texture(3)]], texture2d<float> shine [[texture(4)]], depth2d<float> glass [[texture(5)]]) {
     uint2 pixel = uint2(in.position.xy);
-    float4 below = under.read(pixel), sum = 0, sharp = 0;
+    float4 below = under.read(pixel), light = 0, sharp = 0;
     float lower = nothing;
     if (below.a > 0.002) {
         float2 line = blur.hasOutline != 0 ? outlined(in.position.xy, outline, distances) : 0;
         lower = width(line.x > 0.05 ? line.y : floorDistance(uniforms.view, in.position.xy, blur.ground), blur);
     }
-    float3 light = 0;
     float front = nothing, back = -nothing, clear = 0, pane = glass.read(pixel);
     for (int index = 0; index < blur.detail * blur.detail; index++) {
         uint2 at = pixel * blur.detail + uint2(index % blur.detail, index / blur.detail);
@@ -93,15 +92,14 @@ fragment BlurSource blurSourceFragment(FullscreenVaryings in [[stage_in]], const
         // Glass counts as soon as nothing solid is behind it.
         float depth = depths.read(at) < 1 || color.a <= 0 ? depths.read(at) : pane, own = depth < 1 ? width(away(depth, lens), blur) : lower, clarity = ::clarity(own);
         color += below * (1 - color.a);
-        sum += color;
-        light += shine.read(at).rgb;
+        light += toLight(color) + float4(shine.read(at).rgb * blur.shine, 0);
         sharp += color * clarity;
         clear += clarity;
         front = min(front, own);
         back = max(back, own);
     }
     float share = 1.0 / (blur.detail * blur.detail);
-    return { sharp * share, toLight(sum * share) + float4(light * share * blur.shine, 0), front < nothing ? float4(front, 1, front * front, 0) : float4(0), float2(back, clear * share) };
+    return { sharp * share, light * share, front < nothing ? float4(front, 1, front * front, 0) : float4(0), float2(back, clear * share) };
 }
 
 struct BlurLevel {

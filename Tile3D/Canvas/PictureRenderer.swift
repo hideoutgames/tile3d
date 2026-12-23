@@ -44,7 +44,7 @@ extension Renderer {
     private static let shadow = SIMD4<Float>(0.05, 0.07, 0.16, 1)
     private static let largestPiece = 4096
     /// Blurring needs several more images of the same size.
-    private static let largestBlurredPiece = 3072
+    static let largestBlurredPiece = 3072
     private static let largestMap: Float = 3072
 
     // MARK: Pictures
@@ -70,7 +70,8 @@ extension Renderer {
     /// `detail` is the number of samples per pixel and direction, on top of the ones that smooth every edge. A preview that moves blurs with
     /// fewer samples when it is not fine.
     func compose(
-        _ frame: SceneFrame, _ style: PictureStyle, width: Int, height: Int, scale: Int = 1, detail: Int = 2, isFine: Bool = true, into target: (any MTLTexture)? = nil
+        _ frame: SceneFrame, _ style: PictureStyle, width: Int, height: Int, scale: Int = 1, detail: Int = 2, isFine: Bool = true, into target: (any MTLTexture)? = nil,
+        largestBlurredPiece: Int = largestBlurredPiece
     ) -> (texture: any MTLTexture, commands: any MTLCommandBuffer)? {
         let limit = 16384, longSide = max(width, height)
         guard min(width, height) > 0, longSide * scale <= limit, var commands = makeCommandBuffer(),
@@ -81,7 +82,7 @@ extension Renderer {
         frame.fog = frame.depth?.sceneFog(frame.camera, over: style.background)
         let mapScale = min(style.isPixelated ? 4 : 1, Self.largestMap / Float(longSide))
         guard let scene = prepare(frame, width: width, height: height, mapScale: mapScale, mapMargin: 0.15, isPicture: true, commands: commands) else { return nil }
-        var picture = Picture(scene: scene, style: style, target: target, detail: detail, lens: frame.camera.lens(frame.window!), hasOwnFog: frame.fog?.colors != nil && frame.depth?.fogColor != nil)
+        var picture = Picture(scene: scene, style: style, target: target, detail: detail, lens: frame.camera.lens(frame.window!), largestBlurredPiece: largestBlurredPiece, hasOwnFog: frame.fog?.colors != nil && frame.depth?.fogColor != nil)
         // Hard pixels are never out of focus.
         if !style.isPixelated { picture.blur = frame.depth?.blurUniforms(frame.camera, longSide: longSide, ground: scene.ground, detail: detail, isFine: isFine) }
         picture.blur?.shine = scene.brightness * 5
@@ -126,6 +127,7 @@ extension Renderer {
         let target: MTLTexture
         let detail: Int
         let lens: SIMD4<Float>
+        let largestBlurredPiece: Int
         /// Whether somebody chose a color for the fog, so that it shows in front of the background as well.
         let hasOwnFog: Bool
         var outline: OutlineUniforms?
@@ -137,14 +139,12 @@ extension Renderer {
         var size: CGSize { CGSize(width: target.width, height: target.height) }
         /// Pixel art gets by with a few tones of light.
         var tones: Float { style.isPixelated ? 6 : 0 }
-        /// What is this close to a piece may still reach into it.
-        var margin: Int { blur.map { Int($0.widest.rounded(.up)) + 2 } ?? 0 }
-        /// The longest side of a piece, without the margin.
-        var side: Int { blur == nil ? Renderer.largestPiece / detail : Renderer.largestBlurredPiece / detail / BlurTarget.step * BlurTarget.step - margin * 2 }
+        /// The longest side of a piece, without the margin that blur needs.
+        var side: Int { blur.map { largestBlurredPiece / detail / BlurTarget.step * BlurTarget.step - $0.margin * 2 } ?? Renderer.largestPiece / detail }
 
         /// The part of the picture that is drawn for a piece. All of them are equally large, so that they can share a target.
         func area(of piece: MTLScissorRect) -> CGRect {
-            let step = blur == nil ? 1 : BlurTarget.step
+            let step = blur == nil ? 1 : BlurTarget.step, margin = blur?.margin ?? 0
             func length(_ whole: Int) -> Int { (min(whole, side) + margin * 2 + step - 1) / step * step }
             return CGRect(x: piece.x - margin, y: piece.y - margin, width: length(target.width), height: length(target.height))
         }

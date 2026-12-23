@@ -125,6 +125,29 @@ struct DepthSpeedTests {
                 print("SPEED \(name) at \(side): graphics \(middle(graphics)) ms, everything \(middle(whole)) ms")
             }
         }
+        // One image of a video, the way it is written into a file.
+        let cottage = Look.lit(try #require(StarterScene.cottage.open()))
+        for (name, project) in [("20,000 tiles", project), ("the cottage", cottage)] {
+            for (look, blur, fog, isNight) in [("nothing", Float(0), Float(0), false), ("blur", 1, 0, false), ("blur and fog at night", 1, 1, true)] {
+                for (width, height) in [(1920, 1080), (3840, 2160)] {
+                    var settings = RenderSettings(), whole: [Double] = []
+                    (settings.blur, settings.fog, settings.isNight) = (blur, fog, isNight)
+                    var plan = RenderPlan(kind: .video, settings: settings, leader: project.activeObjectID)
+                    plan.focus = finder.focus(of: project)
+                    for step in 0..<9 {
+                        var camera = OrbitCamera(yaw: 0.6 + Float(step) * 0.05, pitch: 0.5)
+                        camera.frame(try #require(project.sceneBounds))
+                        var frame = Look.frame(project, camera)
+                        frame.night = isNight ? 1 : 0
+                        plan.apply(plan.still, to: &frame)
+                        let start = clock.now, result = try #require(renderer.compose(frame, plan.style, width: width, height: height))
+                        result.commands.waitUntilCompleted()
+                        whole.append(Double((clock.now - start).components.attoseconds) / 1e15)
+                    }
+                    print("SPEED a video of \(name) with \(look) at \(width) x \(height): \(whole.sorted()[4].formatted(.number.precision(.fractionLength(1)))) ms per image")
+                }
+            }
+        }
         var frame = Look.frame(project, OrbitCamera())
         frame.camera.frame(try #require(project.sceneBounds))
         print("SPEED a tap: \(milliseconds(clock.measure { _ = frame.place(at: CGPoint(x: 500, y: 500), in: CGSize(width: 1000, height: 1000)) }))")
