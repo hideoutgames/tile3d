@@ -92,7 +92,8 @@ struct LevelPictures {
             frame.isLit = name != "above"
             frame.light.castsShadows = frame.isLit
             frame.overlay.showsGrid = true
-            if name == "above" { frame.overlay.still.append(LevelContour.lines(of: project.objects[0].levelStack([0, 1]), frame.colors)) }
+            var contour = LevelContour()
+            if name == "above" { frame.overlay.still += contour.overlays(of: project.objects[0].levelStack([0, 1]), frame.colors) }
             try Look.save(Look.canvas(frame), "level-\(name)")
         }
         let project = Self.village(shades: false)
@@ -141,7 +142,7 @@ struct LevelSpeed {
             editor.change { $0.layers[0].level![SIMD2(1, 1)].setHeight(1) }
             editor.mode = .level
             _ = try Look.canvas(Look.frame(editor.project, Look.camera(editor.project)))
-            var changes: [Double] = [], images: [Double] = []
+            var changes: [Double] = [], images: [Double] = [], marks: [Double] = []
             editor.beginChange()
             for step in 0..<12 {
                 let start = ContinuousClock.now
@@ -149,13 +150,17 @@ struct LevelSpeed {
                 let changed = ContinuousClock.now
                 let (_, commands) = try Look.encode(Look.frame(editor.project, Look.camera(editor.project)))
                 images.append((ContinuousClock.now - changed) / .milliseconds(1))
+                // What the map shows on top of that.
+                let marked = ContinuousClock.now
+                _ = editor.sceneFrame(camera: editor.levels.mapCamera, colors: Look.colors(), size: CGSize(width: 1194, height: 834), isPreview: false, isMap: true)
+                marks.append((ContinuousClock.now - marked) / .milliseconds(1))
                 changes.append((changed - start) / .milliseconds(1))
                 commands.commit()
                 commands.waitUntilCompleted()
             }
             editor.endChange()
             func middle(_ times: [Double]) -> String { times.sorted()[times.count / 2].formatted(.number.precision(.fractionLength(1))) }
-            print("LEVEL \(side) one step: \(middle(changes)) ms to change, \(middle(images)) ms for an image")
+            print("LEVEL \(side) one step: \(middle(changes)) ms to change, \(middle(images)) ms for an image, \(middle(marks)) ms for the marks of the map")
         }
     }
 }

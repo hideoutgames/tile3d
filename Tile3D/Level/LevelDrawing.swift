@@ -56,7 +56,7 @@ extension LevelController {
         frame.edgeOpacity = CanvasSettings.shared.showsEdges ? (isMapInFront ? 0.1 : 0.12) : 0
         if isMapInFront {
             frame.isLit = false
-            drawContours(stack, into: &frame)
+            frame.overlay.still += contour.overlays(of: stack, frame.colors)
         }
         if tool.isMark { drawMarks(stack, layer, into: &frame) }
         drawHover(stack, layer, into: &frame)
@@ -76,13 +76,6 @@ extension LevelController {
             if var slope { slope.isStairs = false; rise = slope.height(at: corner) }
             return matrix.transform(point: SIMD3(Float(place.x) + corner.x, level + rise, Float(place.y) + corner.y))
         }
-    }
-
-    /// Lines between cells of different heights, because from above both look the same.
-    private func drawContours(_ stack: LevelStack, into frame: inout SceneFrame) {
-        let key = LevelContour.Key(revisions: stack.maps.map(\.revision), place: stack.maps[0].placement.matrix, isDark: frame.colors.label.x > 0.5)
-        if contours?.key != key { contours = (key, LevelContour.lines(of: stack, frame.colors)) }
-        if let contours { frame.overlay.still.append(contours.overlay) }
     }
 
     private func drawMarks(_ stack: LevelStack, _ layer: Int, into frame: inout SceneFrame) {
@@ -183,104 +176,5 @@ extension LevelController {
             frame.overlay.line(start, end, color, width: 2.5)
             frame.overlay.line(start, end, color.opacity(0.35), width: 1.5, onTop: true)
         }
-    }
-}
-
-/// The lines on a map where the ground gets higher.
-nonisolated enum LevelContour {
-    struct Key: Equatable {
-        var revisions: [Revision]
-        var place: simd_float4x4
-        var isDark: Bool
-    }
-
-    /// Pieces of a line that can be drawn in one go.
-    private struct Row: Hashable {
-        var side: LevelSide
-        /// How far it is from the middle of the scene, along the side.
-        var place: Int
-        var height: Int
-        var style: Style
-    }
-
-    /// The step at a door is only hinted at, like the gap in a floor plan.
-    private enum Style { case step, end, gap }
-
-    /// An opening in a wall. The wall above it hides it from above.
-    private struct Opening {
-        var isDoor: Bool
-        var steps: UInt64
-    }
-
-    private static func openings(in stack: LevelStack) -> [SIMD2<Int>: Opening] {
-        var result: [SIMD2<Int>: Opening] = [:]
-        for (layer, map) in stack.maps.enumerated() {
-            map.forEachCell { place, cell in
-                let gap = LevelCell.steps(cell.height) & ~cell.solid
-                guard cell.solid != 0, gap != 0 else { return }
-                result[place] = Opening(isDoor: gap & 1 != 0, steps: LevelStack.bits(gap, from: stack.base(of: layer, at: place).height))
-            }
-        }
-        return result
-    }
-
-    static func lines(of stack: LevelStack, _ colors: CanvasColors) -> SceneOverlay {
-        var overlay = SceneOverlay(), cells: [SIMD2<Int>: LevelStack.Base] = [:]
-        for map in stack.maps { map.forEachCell { place, cell in if cell.exists { cells[place] = stack.top(at: place) } } }
-        let matrix = stack.fromGrid, color = colors.label.opacity(0.75), openings = openings(in: stack)
-        /// Whether somebody could look into an opening from this side.
-        func isOpen(_ opening: Opening, _ place: SIMD2<Int>, _ side: LevelSide) -> Bool { stack.column(at: place &+ side.way).solid & opening.steps == 0 }
-        var rows: [Row: [Int]] = [:]
-        for (place, base) in cells {
-            for side in LevelSide.allCases {
-                // The higher one of two cells has the line. A slope that ends there is no step.
-                let other = cells[place &+ side.way] ?? .init(), next = other.height
-                guard base.height > next || base.height == next && base.slope != nil && other.slope == nil && base.slope?.side == side.opposite else { continue }
-                if let slope = other.slope, slope.side == side.opposite, next + (slope.part + 1 == slope.count ? 1 : 0) == base.height { continue }
-                if base.slope?.side == side, base.height == next { continue }
-                var style: Style = base.height > next ? .step : .end
-                if let opening = openings[place], opening.isDoor, isOpen(opening, place, side) { style = .gap }
-                let isAcross = side.way.x == 0
-                rows[Row(side: side, place: isAcross ? place.y : place.x, height: base.height, style: style), default: []].append(isAcross ? place.x : place.y)
-            }
-        }
-        for (row, places) in rows {
-            let isAcross = row.side.way.x == 0, edge = Float(row.place) + 0.5 + Float(isAcross ? row.side.way.y : row.side.way.x) / 2, height = Float(row.height) + 0.02
-            func add(_ from: Int, _ to: Int) {
-                let ends = [Float(from), Float(to + 1)].map { matrix.transform(point: isAcross ? SIMD3($0, height, edge) : SIMD3(edge, height, $0)) }
-                overlay.line(ends[0], ends[1], row.style == .gap ? color.opacity(0.3) : color, width: row.style == .step ? 2 : 1)
-            }
-            var start: Int?, last = 0
-            for place in places.sorted() {
-                if let first = start, place > last + 1 { add(first, last) }
-                if start == nil || place > last + 1 { start = place }
-                last = place
-            }
-            if let start { add(start, last) }
-        }
-        for (place, opening) in openings {
-            let sides = LevelSide.allCases.filter { isOpen(opening, place, $0) }
-            guard let height = cells[place].map({ Float($0.height) + 0.02 }), let way = sides.first else { continue }
-            let middle = SIMD2<Float>(place) + 0.5, across = SIMD2<Float>(way.right.way) / 2, along = SIMD2<Float>(way.way) / 2
-            func point(_ place: SIMD2<Float>) -> SIMD3<Float> { matrix.transform(point: SIMD3(place.x, height, place.y)) }
-            if opening.isDoor {
-                // The way through, with the wall ending on both sides of it.
-                overlay.fill([middle - across + along, middle + across + along, middle + across - along, middle - across - along].map(point), colors.background.opacity(0.45))
-                for side in [across, -across] where stack.column(at: place &+ (side == across ? way.right.way : way.right.opposite.way)).solid & opening.steps != 0 {
-                    overlay.line(point(middle + side - along), point(middle + side + along), color, width: 2)
-                }
-            } else {
-                for shift in [-0.12, 0.12] as [Float] { overlay.line(point(middle - across + along * shift * 2), point(middle + across + along * shift * 2), color, width: 1.5) }
-            }
-        }
-        // An arrow tells which way a ramp leads up.
-        for (place, base) in cells {
-            guard let slope = base.slope else { continue }
-            let middle = SIMD2<Float>(place) + 0.5, way = SIMD2<Float>(slope.side.way), across = SIMD2(-way.y, way.x), height = Float(base.height) + slope.high + 0.05
-            func point(_ place: SIMD2<Float>) -> SIMD3<Float> { matrix.transform(point: SIMD3(place.x, height, place.y)) }
-            let tip = middle + way * 0.28
-            for (start, end) in [(middle - way * 0.28, tip), (tip - way * 0.22 + across * 0.2, tip), (tip - way * 0.22 - across * 0.2, tip)] { overlay.line(point(start), point(end), color, width: 2) }
-        }
-        return overlay
     }
 }
