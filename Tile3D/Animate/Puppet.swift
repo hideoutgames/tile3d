@@ -225,10 +225,6 @@ nonisolated struct Puppet {
         if let end = leg.foot { poses[end.id] = Pose(rotation: simd_normalize(parent.inverse * foot)) }
     }
 
-    mutating func settle(_ steps: [(leg: Leg, forward: Float)], share: Float = 0.985) {
-        settle(steps.map { ($0.leg, Footstep(forward: $0.forward)) }, share: share)
-    }
-
     /// Lowers the body until feet can reach their places. Those in the air count too, or the body would drop when they land.
     mutating func settle(_ steps: [(leg: Leg, to: Footstep)], share: Float = 0.985) {
         guard let root else { return }

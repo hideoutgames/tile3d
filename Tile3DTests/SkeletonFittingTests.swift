@@ -585,6 +585,12 @@ struct MotionTests {
         }
     }
 
+    /// He is the first one that people try this with. His run is over in 16 frames and has no time to give away.
+    @Test(arguments: ["Idle", "Walk", "Jump", "Strike"]) func theHeroGetsShorterToo(name: String) throws {
+        let clip = try #require(StarterScene.hero.open()?.clips.first { $0.name == name }), half = clip.retimed([], by: 0.5)
+        #expect(Double(half.length) < Double(clip.frameCount) * 0.85 && half.clip.allKeys.count == clip.allKeys.count)
+    }
+
     @Test func turnedModelsMoveTheSameWay() throws {
         let front = RigidPartTests.rigged(Body.dog(), .animal), side = RigidPartTests.rigged(Body.dog(facing: .right), .animal)
         let a = try clip(.walk, front), b = try clip(.walk, side)

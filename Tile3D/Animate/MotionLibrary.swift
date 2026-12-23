@@ -19,16 +19,19 @@ private nonisolated struct Stride {
     /// How far everything is behind. Runners land close below the body, and push off far behind it.
     var back: Float = 0
 
-    /// `phase` is 0 when the foot touches the ground in front. A leap takes the foot along as soon as it is in the air.
+    /// How far a runner has come between two steps, from 0 to 1. Nobody touches the ground then. It is 0 while one foot stands.
+    func flight(_ phase: Float) -> Float { max((share(phase * 2) - 2 * ground) / (1 - 2 * ground), 0) }
+
+    /// `phase` is 0 when the foot touches the ground in front. A leap takes the foot along while it is in the air.
     func step(_ phase: Float, leap: Float = 0) -> Puppet.Footstep {
         let phase = share(phase)
         if phase < ground {
             let u = phase / ground
             return Puppet.Footstep(forward: length * (1 - 2 * u) - back, toes: Course((0, heel), (0.16, 0), (0.62, 0), (1, push))[u])
         }
-        let u = (phase - ground) / (1 - ground), height = Course((0, 0), (0.42, 1), (1, 0))[u]
+        let u = (phase - ground) / (1 - ground)
         return Puppet.Footstep(
-            forward: -length + 2 * length * smooth(u) - back, lift: lift * height + max(leap, 0) * min(height * 3, 1),
+            forward: -length + 2 * length * smooth(u) - back, lift: lift * Course((0, 0), (0.42, 1), (1, 0))[u] + leap,
             toes: Course((0, push), (0.25, push * 1.2), (0.72, heel * 0.4), (1, heel))[u])
     }
 }
@@ -91,7 +94,8 @@ nonisolated extension Puppet {
         let stride = Stride(
             length: reach * (waddles ? 0.8 : hasFeet ? 0.56 : 0.48), lift: reach * 0.42, ground: 0.36, heel: -8, push: 46, back: reach * (hasFeet ? 0.14 : 0.04))
         guard waddles else {
-            let steps = legs.map { (leg: $0, to: stride.step(phase + ($0.isLeft ? 0 : 0.5), leap: hop * beat)) }
+            let flight = stride.flight(phase), leap = hop * 4 * flight * (1 - flight)
+            let steps = legs.map { (leg: $0, to: stride.step(phase + ($0.isLeft ? 0 : 0.5), leap: leap)) }
             settle(steps)
             for (leg, place) in steps { step(leg, to: place) }
             return
@@ -221,7 +225,10 @@ nonisolated extension Puppet {
         let stride = Stride(length: reach * 0.8, lift: reach * 0.36, ground: 0.34)
         for (leg, start) in legs.map({ ($0, $0.isLeft ? Float(0) : -0.09) }) + frontLegs.map({ ($0, $0.isLeft ? Float(-0.5) : -0.59) }) {
             if leg.canBend {
-                step(leg, to: stride.step(phase + start, leap: hop * swing(phase - 0.42)))
+                // A gallop has one leap per round, and every foot joins it when it leaves the ground.
+                var place = stride.step(phase + start)
+                place.lift += max(hop * swing(phase - 0.42), 0) * min(place.lift / stride.lift * 3, 1)
+                step(leg, to: place)
             } else {
                 step(leg, forward: stride.length * swing(phase + start - 0.05))
             }
