@@ -45,6 +45,13 @@ struct GlowPipelines {
     }
 }
 
+/// The layout that `Mesh.metal` reads.
+nonisolated struct GlowView {
+    var matrix: simd_float4x4
+    var away: SIMD4<Float>
+    var fog = FogUniforms()
+}
+
 /// The layouts that `Glow.metal` reads.
 private nonisolated struct HaloStep {
     var size: SIMD2<Float>
@@ -72,6 +79,7 @@ final class GlowMaps {
         var opacities: [Float]
         var window: SceneWindow
         var size: SIMD2<Int>
+        var fog: FogUniforms
     }
 
     /// One size of the halo.
@@ -110,14 +118,14 @@ final class GlowMaps {
 
     /// `drawModel` draws the light that everything gives off.
     func update(
-        _ list: [LampUniforms], sheets: [Revision], pictures: [UUID: [Int]], opacities: [Float], camera: OrbitCamera, window: SceneWindow, size: SIMD2<Int>, matrix: simd_float4x4,
+        _ list: [LampUniforms], sheets: [Revision], pictures: [UUID: [Int]], opacities: [Float], camera: OrbitCamera, window: SceneWindow, size: SIMD2<Int>, view: GlowView,
         occlusion: OcclusionMap, lampPlace: FrameMemory.Place, mapView: ViewUniforms, mapMatrix: simd_float4x4, commands: MTLCommandBuffer, drawModel: (MTLRenderCommandEncoder) -> Void
     ) {
-        let key = Key(surfaces: occlusion.revision, sheets: sheets, pictures: pictures, lamps: list, opacities: opacities, window: window, size: size)
+        let key = Key(surfaces: occlusion.revision, sheets: sheets, pictures: pictures, lamps: list, opacities: opacities, window: window, size: size, fog: view.fog)
         guard key != self.key else { return }
         self.key = key
         drawLamps(list.count, at: lampPlace, occlusion: occlusion, view: mapView, matrix: mapMatrix, commands: commands)
-        drawHalo(camera: camera, window: window, size: size, matrix: matrix, commands: commands, drawModel: drawModel)
+        drawHalo(camera: camera, window: window, size: size, view: view, commands: commands, drawModel: drawModel)
     }
 
     private func drawLamps(_ count: Int, at place: FrameMemory.Place, occlusion: OcclusionMap, view: ViewUniforms, matrix: simd_float4x4, commands: MTLCommandBuffer) {
@@ -135,7 +143,7 @@ final class GlowMaps {
         encoder.endEncoding()
     }
 
-    private func drawHalo(camera: OrbitCamera, window: SceneWindow, size: SIMD2<Int>, matrix: simd_float4x4, commands: MTLCommandBuffer, drawModel: (MTLRenderCommandEncoder) -> Void) {
+    private func drawHalo(camera: OrbitCamera, window: SceneWindow, size: SIMD2<Int>, view glow: GlowView, commands: MTLCommandBuffer, drawModel: (MTLRenderCommandEncoder) -> Void) {
         if levels.first?.light.width != size.x || levels.first?.light.height != size.y {
             levels = (0..<8).compactMap { step in
                 let width = (size.x + (1 << step) - 1) >> step, height = (size.y + (1 << step) - 1) >> step
@@ -160,8 +168,8 @@ final class GlowMaps {
         pass.depthAttachment.clearDepth = 1
         pass.depthAttachment.storeAction = .dontCare
         guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
-        var matrix = matrix
-        encoder.setVertexBytes(&matrix, length: MemoryLayout<simd_float4x4>.stride, index: 1)
+        var glow = glow
+        encoder.setVertexBytes(&glow, length: MemoryLayout<GlowView>.stride, index: 1)
         drawModel(encoder)
         encoder.endEncoding()
 
@@ -181,10 +189,12 @@ final class GlowMaps {
         }
     }
 
+    static func brightness(night: Float) -> Float { 0.12 + 0.88 * night }
+
     /// Lays the halo over an image. By day hardly anything is left of it.
     func encodeHalo(_ pipeline: MTLRenderPipelineState, width: Int, height: Int, night: Float, tones: Float = 0, on encoder: MTLRenderCommandEncoder) {
         guard let halo else { return }
-        var uniforms = HaloUniforms(size: SIMD2(Float(width), Float(height)), strength: 0.12 + 0.88 * night, tones: tones)
+        var uniforms = HaloUniforms(size: SIMD2(Float(width), Float(height)), strength: Self.brightness(night: night), tones: tones)
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<HaloUniforms>.stride, index: 0)
         encoder.setFragmentTexture(halo, index: 0)

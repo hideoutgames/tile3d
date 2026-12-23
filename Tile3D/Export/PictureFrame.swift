@@ -9,6 +9,8 @@ struct PictureFrame: View {
             GeometryReader { content(size: $0.size, insets: safe.safeAreaInsets) }.ignoresSafeArea()
         }
         .animation(.easeOut(duration: 0.2), value: export.isFitted)
+        .animation(.easeOut(duration: 0.25), value: export.focusMark == nil)
+        .sensoryFeedback(.selection, trigger: export.focus)
     }
 
     @ViewBuilder private func content(size: CGSize, insets: EdgeInsets) -> some View {
@@ -27,6 +29,13 @@ struct PictureFrame: View {
             .accessibilityHidden(true)
             .onChange(of: Place(area: area, size: size), initial: true) { export.place(area, in: size) }
             .task(id: export.turning) { await export.keepFitted() }
+
+            if let mark = export.focusMark, let point = export.focusPoint {
+                FocusSquare()
+                    .id(mark)
+                    .position(point)
+                    .transition(.opacity)
+            }
 
             if !export.isFitted, !export.isEmpty {
                 Button("Fit", systemImage: "arrow.up.left.and.arrow.down.right") { export.fitPicture() }
@@ -56,6 +65,24 @@ struct PictureFrame: View {
         let edges = CGRect(x: Metrics.margin, y: 0, width: size.width - insets.trailing - Metrics.margin * 2, height: size.height - insets.bottom - Metrics.margin)
         let corner = CompassPlace.place(in: edges, beside: panel)
         return PicturePlace.largest(aspect: export.plan.aspect, in: space, around: [panel, corner ?? .zero] + export.sidePanels, gap: 20)
+    }
+}
+
+/// Closes in on what is sharp, the way a camera shows it.
+private struct FocusSquare: View {
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
+    @State private var isSet = false
+
+    var body: some View {
+        RoundedRectangle(cornerRadius: 9)
+            .strokeBorder(.yellow, lineWidth: 1.5)
+            .frame(width: 70, height: 70)
+            .shadow(color: .black.opacity(0.45), radius: 1.5)
+            .scaleEffect(isSet || reducesMotion ? 1 : 1.45)
+            .opacity(isSet ? 1 : 0.2)
+            .onAppear { withAnimation(.snappy(duration: 0.28)) { isSet = true } }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
     }
 }
 

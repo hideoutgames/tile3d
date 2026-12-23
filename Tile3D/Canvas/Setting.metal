@@ -48,12 +48,19 @@ static half3 pool(half3 lamps, float2 pixel, float tones) {
     return light * (floor(max(bright * steps - 1, 0.0h) + half(spread(uint2(pixel)))) / steps / max(bright, 0.001h));
 }
 
+/// Where a whole picture lies in this image, and how softly shadows end at its edges.
+struct PictureEdge {
+    float2 origin;
+    float2 size;
+    float fade;
+};
+
 /// Darkens whatever is behind the ground. Nothing else of the ground shows.
 fragment half4 groundFragment(GroundVaryings in [[stage_in]],
                               constant Uniforms &uniforms [[buffer(1)]],
                               constant float4 &tone [[buffer(2)]],
                               constant View &view [[buffer(3)]],
-                              constant float &fade [[buffer(4)]],
+                              constant PictureEdge &edge [[buffer(4)]],
                               texture2d<half> occlusionMap [[texture(2)]],
                               texture2d<float> distanceMap [[texture(3)]],
                               texture2d<uint> facingMap [[texture(4)]],
@@ -62,13 +69,18 @@ fragment half4 groundFragment(GroundVaryings in [[stage_in]],
     half3 lamps = 0;
     half shade = groundShade(in.position.xy, in.place, uniforms, view, occlusionMap, distanceMap, facingMap, contactMap, lampMap, lamps) * half(tone.a);
     // Pictures without a background must not cut a shadow off at their edge.
-    if (fade > 0) {
-        float2 inside = min(in.position.xy, uniforms.viewport - in.position.xy) / (uniforms.viewport * fade);
+    if (edge.fade > 0) {
+        float2 at = in.position.xy - edge.origin, inside = min(at, edge.size - at) / (edge.size * edge.fade);
         shade *= half(smoothstep(0.0, 1.0, min(inside.x, inside.y)));
+    }
+    if (uniforms.fog.range.z > 0) {
+        half clear = half(1 - lost(-seen(uniforms.view, in.place).z, uniforms.fog, uniforms.tones));
+        shade *= clear;
+        lamps *= clear;
     }
     half4 dark = half4(half3(tone.rgb), 1) * shade;
     // Without a background there is no floor that light could fall on.
-    if (uniforms.hasLamps <= 0 || fade > 0) return dark;
+    if (uniforms.hasLamps <= 0 || edge.fade > 0) return dark;
     half3 light = pool(lamps, in.position.xy, uniforms.tones);
     half bright = max(light.r, max(light.g, light.b));
     return half4(light, bright) + dark * (1 - bright);

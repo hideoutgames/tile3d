@@ -55,6 +55,16 @@ struct Light {
     float occlusionRadius;
 };
 
+/// The air between the viewer and far places. Only finished pictures have any.
+struct Fog {
+    /// The distance where it begins, one divided by how far it is from there to the end of the model, and how thick it is. The last number
+    /// is 1 when far places vanish, because there is nothing behind them that they could turn into.
+    float4 range;
+    /// Its color at the top and at the bottom of this image.
+    float4 top;
+    float4 bottom;
+};
+
 struct Uniforms {
     float4x4 viewProjection;
     View view;
@@ -72,16 +82,59 @@ struct Uniforms {
     float night;
     /// Whether anything shines by itself, so that the map of its light has to be read.
     float hasLamps;
+    Fog fog;
 };
 
 struct FullscreenVaryings {
     float4 position [[position]];
 };
 
+// MARK: Pictures
+
+/// Turns depth back into a distance from the viewer.
+struct Lens {
+    float4 parts;
+};
+
+static inline float away(float depth, constant Lens &lens) { return (lens.parts.x + lens.parts.y * depth) / (lens.parts.z + lens.parts.w * depth); }
+
+struct OutlineUniforms {
+    float4 color;
+    /// The size of the whole picture, and where this image begins in it.
+    float2 size;
+    float2 origin;
+    /// In pixels of the distance map.
+    float width;
+};
+
+/// How much of a pixel the outline covers, and how far away the part of the model is that it belongs to.
+static inline float2 outlined(float2 pixel, constant OutlineUniforms &outline, texture2d<float> distances) {
+    constexpr sampler linearSampler(filter::linear, address::clamp_to_edge);
+    float3 distance = distances.sample(linearSampler, (pixel + outline.origin) / outline.size).xyz;
+    float perPixel = distances.get_width() / outline.size.x;
+    return float2(saturate((outline.width - distance.x) / max(perPixel, 0.5) + 0.5) * saturate(3 - distance.y), distance.z);
+}
+
 /// Sixteen evenly spread values that repeat every four pixels.
 static inline float spread(uint2 pixel) {
     constexpr float values[16] = { 0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5 };
     return (values[(pixel.y & 3) * 4 + (pixel.x & 3)] + 0.5) / 16;
+}
+
+// MARK: Fog
+
+/// How much of a place is lost at this distance.
+static inline float lost(float distance, constant Fog &fog, float tones) {
+    float way = max((distance - fog.range.x) * fog.range.y, 0.0) * fog.range.z, share = 1 - exp(-way * way);
+    return tones > 0 ? round(share * tones) / tones : share;
+}
+
+/// Something at a place in the fog. The color is multiplied with its alpha, and `height` goes from 0 at the top of the image to 1.
+static inline half4 inFog(half4 color, float distance, float height, constant Fog &fog, float tones) {
+    if (fog.range.z <= 0) return color;
+    half share = half(lost(distance, fog, tones));
+    if (fog.range.w > 0) return color * (1 - share);
+    return half4(mix(color.rgb, half3(mix(fog.top.rgb, fog.bottom.rgb, height)) * color.a, share), color.a);
 }
 
 // MARK: Surfaces
