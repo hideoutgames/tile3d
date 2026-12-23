@@ -33,6 +33,7 @@ private nonisolated struct SheetUniforms {
     var darkSquare: SIMD4<Float>
     var frame: SIMD4<Float>
     var picture: SIMD4<Float>
+    var home: SIMD4<Float>
 }
 
 /// Draws a sheet with its grid. A stroke only sends the pixels that it changed to the graphics chip.
@@ -83,7 +84,8 @@ final class SheetRenderer {
             squares: SIMD4(Float(side), Float(share), 0, 0),
             background: CanvasColors(scene.traits).background, lightSquare: gray(shades.light), darkSquare: gray(shades.dark),
             frame: gray(isDark ? 1 : 0),
-            picture: SIMD4(Float(scene.picture.shift.x), Float(scene.picture.shift.y), Float(scene.picture.ghost.x), Float(scene.picture.ghost.y)))
+            picture: SIMD4(Float(scene.picture.shift.x), Float(scene.picture.shift.y), Float(scene.picture.ghost.x), Float(scene.picture.ghost.y)),
+            home: SIMD4(Float(scene.picture.home.x), Float(scene.picture.home.y), 0, 0))
         encoder.setRenderPipelineState(pipeline)
         encoder.setFragmentBytes(&uniforms, length: MemoryLayout<SheetUniforms>.stride, index: 0)
         encoder.setFragmentTexture(texture, index: 0)

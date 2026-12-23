@@ -9,6 +9,15 @@ nonisolated extension Sheet {
         return nil
     }
 
+    /// Where the model shows what is in an area. For every picture of a moving tile, that is the tile itself.
+    func home(of area: PixelRect) -> PixelRect {
+        guard let (index, frame) = picture(at: area) else { return area }
+        let tile = moving[index]
+        return area.moved(x: tile.frames[0].x - tile.frames[frame].x, y: tile.frames[0].y - tile.frames[frame].y)
+    }
+
+    func home(ofTile tile: PixelPoint) -> PixelPoint { self.tile(at: home(of: area(ofTile: tile)).corner) }
+
     /// What people work on at once: a tile, or the whole picture when it belongs to a larger one that moves.
     func workArea(ofTile tile: PixelPoint) -> PixelRect {
         let area = area(ofTile: tile)
@@ -59,7 +68,16 @@ nonisolated extension Sheet {
 }
 
 nonisolated extension PixelPoint {
+    static let zero = PixelPoint(x: 0, y: 0)
+
     func moved(by way: PixelPoint) -> PixelPoint { PixelPoint(x: x + way.x, y: y + way.y) }
+    /// The way from here to another place.
+    func way(to other: PixelPoint) -> PixelPoint { PixelPoint(x: other.x - x, y: other.y - y) }
+}
+
+nonisolated extension PixelRect {
+    var corner: PixelPoint { PixelPoint(x: x, y: y) }
+    func moved(by way: PixelPoint) -> PixelRect { moved(x: way.x, y: way.y) }
 }
 
 nonisolated extension PixelImage {

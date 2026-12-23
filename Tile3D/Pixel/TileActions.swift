@@ -20,11 +20,11 @@ extension PixelController {
         selection = nil
     }
 
-    /// The tile next to everything that is in focus.
+    /// The tile next to everything that is in focus. Pictures of a moving tile have the same neighbors as the tile itself.
     private func neighbor(x: Int, y: Int) -> PixelPoint? {
-        guard let sheet, let focus else { return nil }
+        guard let sheet, let focus = focus.map(sheet.home(ofTile:)) else { return nil }
         let tiles = sheet.tiles(touching: sheet.workArea(ofTile: focus))
-        let next = PixelPoint(x: x == 0 ? focus.x : x < 0 ? tiles.x - 1 : tiles.maxX, y: y == 0 ? focus.y : y < 0 ? tiles.y - 1 : tiles.maxY)
+        let next = PixelPoint(x: (x < 0 ? tiles.x : x > 0 ? tiles.maxX - 1 : focus.x) + x, y: (y < 0 ? tiles.y : y > 0 ? tiles.maxY - 1 : focus.y) + y)
         return sheet.contains(tile: next) ? next : nil
     }
 

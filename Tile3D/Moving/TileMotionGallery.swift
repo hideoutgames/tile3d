@@ -31,11 +31,12 @@ struct TileMotionButton: View {
     let editor: Editor
     /// The chosen piece of the active sheet, in pixels.
     let area: PixelRect?
-    var edge = SwiftUI.Edge.leading
+    /// Where the arrow is. In the Tiles panel, the gallery covers the sheet that way and leaves the model in sight.
+    var edge = SwiftUI.Edge.bottom
     @State private var trial: TileMotionTrial?
 
     var body: some View {
-        let isMoving = area.flatMap { editor.activeSheet?.picture(at: $0) } != nil
+        let isMoving = trial.map { $0.tile != nil } ?? (area.flatMap { editor.activeSheet?.picture(at: $0) } != nil)
         BarButton(title: "Motion", symbol: "water.waves", isOn: isMoving) { trial = area.flatMap { TileMotionTrial(editor, area: $0) } }
             .disabled(area == nil)
             .popover(isPresented: Binding { trial != nil } set: { if !$0 { close() } }, arrowEdge: edge) {
@@ -123,8 +124,7 @@ private struct TileCard<Picture: View>: View {
                     .clipShape(.rect(cornerRadius: CardSize.radius))
                     .ring(isChosen)
                 Text(title)
-                    .font(.caption.weight(.medium))
-                    .foregroundStyle(isChosen ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                    .font(.caption.weight(isChosen ? .bold : .medium))
                     .lineLimit(1)
                     .minimumScaleFactor(0.8)
             }
@@ -149,8 +149,7 @@ private struct TurnsCard: View {
                     .frame(width: CardSize.side, height: CardSize.side)
                 VStack(alignment: .leading, spacing: 8) {
                     Text("Play in Turn")
-                        .font(.callout.weight(.medium))
-                        .foregroundStyle(isChosen ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+                        .font(.callout.weight(isChosen ? .bold : .medium))
                     HStack(spacing: 4) {
                         ForEach(pictures.prefix(8).indices, id: \.self) { index in
                             Image(decorative: pictures[index].cgImage, scale: 1)

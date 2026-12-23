@@ -58,8 +58,10 @@ final class PixelController: CanvasController {
     }
     /// There is not enough room for everything in one row.
     var isNarrow = false
-    /// Where the panels at the trailing edge begin that were switched on, in the window.
-    var sidePanelEdge: CGFloat?
+    /// The panel that was switched on beside the colors, in the window.
+    var sidePanel: CGRect?
+    /// It reaches so far that the bar for the tile gets less room than it needs.
+    var isTight: Bool { sidePanel.map { $0.minX < 210 } ?? false }
     var activeLayerID: UUID?
     /// The tile being worked on. Everything else is dimmed and protected.
     var focus: PixelPoint? {

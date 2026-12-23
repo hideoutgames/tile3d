@@ -224,7 +224,7 @@ final class PixelOverlay {
         if usedTiles?.key != key { usedTiles = (key, project.usedTiles(of: sheet)) }
         let path = CGMutablePath(), side = min(CGFloat(sheet.tileSize) * view.scale * 0.3, 14)
         for tile in usedTiles?.tiles ?? [] {
-            let frame = view.rect(sheet.area(ofTile: tile))
+            let frame = view.rect(sheet.area(ofTile: tile).moved(x: -view.wayHome.x, y: -view.wayHome.y))
             guard frame.intersects(view.bounds) else { continue }
             path.addLines(between: [CGPoint(x: frame.minX, y: frame.minY), CGPoint(x: frame.minX + side, y: frame.minY), CGPoint(x: frame.minX, y: frame.minY + side)])
             path.closeSubpath()

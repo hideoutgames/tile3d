@@ -68,7 +68,7 @@ private struct TileBar: View {
             BarButton(
                 title: pixels.focus == nil ? "Work on One Tile" : "Show All Tiles",
                 symbol: pixels.focus == nil ? "plus.magnifyingglass" : "square.grid.3x3") { pixels.toggleFocus() }
-            if pixels.focus != nil {
+            if pixels.focus != nil, !pixels.isTight {
                 BarButton(title: "Repeat Tile", symbol: "repeat", isOn: pixels.isRepeating) { pixels.isRepeating.toggle() }
             }
             if let area = pixels.motionArea { TileMotionButton(editor: pixels.editor, area: area, edge: .top) }
@@ -82,10 +82,11 @@ private struct TileBar: View {
 
 /// Everything that can be done with the whole tile in focus.
 private struct TileMenu: View {
-    let pixels: PixelController
+    @Bindable var pixels: PixelController
 
     var body: some View {
         Menu {
+            if pixels.isTight { Toggle("Repeat Tile", systemImage: "repeat", isOn: $pixels.isRepeating) }
             Section {
                 Button("Copy", systemImage: "doc.on.doc") {
                     pixels.deselect()

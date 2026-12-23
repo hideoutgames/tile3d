@@ -1,10 +1,13 @@
 import SwiftUI
 
-/// What the flat canvas shows in the place of the tile in focus, as ways to other pictures of it.
+/// What the flat canvas shows while a picture of a moving tile is in focus, as ways to other places on the sheet.
 struct ShownPicture {
-    var shift = PixelPoint(x: 0, y: 0)
+    /// The picture that takes the place of the one in focus while all of them play.
+    var shift = PixelPoint.zero
     /// The one that shines through.
-    var ghost = PixelPoint(x: 0, y: 0)
+    var ghost = PixelPoint.zero
+    /// The tile itself. What is around it shows around every picture, so that nothing else changes from one to the next.
+    var home = PixelPoint.zero
 }
 
 /// Drawing the pictures of a moving tile.
@@ -17,9 +20,9 @@ extension PixelController {
 
     func shownPicture(at seconds: Double) -> ShownPicture {
         guard let (tile, frame) = focusedPicture else { return ShownPicture() }
-        func way(to other: Int) -> PixelPoint { PixelPoint(x: tile.frames[other].x - tile.frames[frame].x, y: tile.frames[other].y - tile.frames[frame].y) }
-        if playsPictures { return ShownPicture(shift: way(to: tile.frame(at: seconds))) }
-        return ShownPicture(ghost: showsGhosts ? way(to: tile.frame(before: frame)) : PixelPoint(x: 0, y: 0))
+        func way(to other: Int) -> PixelPoint { tile.frames[frame].way(to: tile.frames[other]) }
+        if playsPictures { return ShownPicture(shift: way(to: tile.frame(at: seconds)), home: way(to: 0)) }
+        return ShownPicture(ghost: showsGhosts ? way(to: tile.frame(before: frame)) : .zero, home: way(to: 0))
     }
 
     /// The middle of a picture that is larger than a tile, in half pixels. Smaller ones have the same middle as their tile.
@@ -49,6 +52,12 @@ extension PixelController {
     }
 
     // MARK: Pictures
+
+    func togglePlaying() {
+        // What is selected belongs to one picture only.
+        if !playsPictures { deselect() }
+        playsPictures.toggle()
+    }
 
     func show(picture frame: Int) {
         guard let (tile, _) = focusedPicture, let sheet, tile.frames.indices.contains(frame) else { return }

@@ -86,11 +86,7 @@ nonisolated extension Sheet {
     }
 
     /// What somebody means by some tiles. Any picture of a moving tile stands for the tile itself.
-    func tile(chosenBy tiles: PixelRect) -> PixelRect {
-        guard let (index, frame) = picture(at: area(ofTiles: tiles)), frame > 0 else { return tiles }
-        let tile = moving[index], away = tile.ways[frame - 1]
-        return tiles.moved(x: -away.x / tileSize, y: -away.y / tileSize)
-    }
+    func tiles(chosenBy tiles: PixelRect) -> PixelRect { self.tiles(touching: home(of: area(ofTiles: tiles))) }
 }
 
 extension ModelingController {

@@ -34,7 +34,7 @@ struct TilePanel: View {
             texture: isEditing ? modeling.textureArea : nil,
             outlines: isEditing ? modeling.textureOutlines : [],
             movesTiles: CanvasSettings.shared.movesTiles,
-            pick: { modeling.brush.area = sheet.tile(chosenBy: $0) },
+            pick: { modeling.brush.area = sheet.tiles(chosenBy: $0) },
             endPicking: { if modeling.editsTexture { modeling.paintSelection() } },
             beginDrag: { modeling.beginTextureDrag() },
             drag: { modeling.dragTexture(from: $0, to: $1) },

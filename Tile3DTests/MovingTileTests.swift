@@ -1,6 +1,8 @@
 import Foundation
+import Metal
 import simd
 import Testing
+import UIKit
 @testable import Tile3D
 
 /// Tiles for trying out how things move, with their places on the tile set.
@@ -781,8 +783,8 @@ struct MovingEditorTests {
         project.animate(Waterside.water, onSheet: 0, with: .flow)
         let sheet = project.sheets[0]
         #expect(sheet.rows == 33 && sheet.rowsToChoose == 32)
-        #expect(sheet.tile(chosenBy: PixelRect(x: 4, y: 32, width: 1, height: 1)) == PixelRect(x: 3, y: 0, width: 1, height: 1))
-        #expect(sheet.tile(chosenBy: PixelRect(x: 4, y: 0, width: 1, height: 1)) == PixelRect(x: 4, y: 0, width: 1, height: 1))
+        #expect(sheet.tiles(chosenBy: PixelRect(x: 4, y: 32, width: 1, height: 1)) == PixelRect(x: 3, y: 0, width: 1, height: 1))
+        #expect(sheet.tiles(chosenBy: PixelRect(x: 4, y: 0, width: 1, height: 1)) == PixelRect(x: 4, y: 0, width: 1, height: 1))
         // Whoever draws something else down there can choose it.
         project.sheets[0].layers[0].image[127, 520] = .black
         #expect(project.sheets[0].rowsToChoose == 33)
@@ -916,5 +918,136 @@ struct MovingEditorTests {
         var next = other.project
         next.updatePictures(since: project)
         #expect(next.sheets[0].composite.pixels.count { $0 == color } == 8)
+    }
+}
+
+/// Pictures of a moving tile on the flat sheet.
+@MainActor
+struct MovingPlaceTests {
+    private let editor: Editor
+    private let view: PixelCanvasView
+    private var pixels: PixelController { editor.pixels }
+
+    init() {
+        editor = Editor(document: ProjectDocument(project: Waterside.project()))
+        editor.mode = .pixel
+        editor.change { $0.animate(Waterside.fire, onSheet: 0, with: .flicker) }
+        view = PixelCanvasView(editor: editor)
+        view.frame = CGRect(x: 0, y: 0, width: 1180, height: 820)
+        view.draw(in: view)
+    }
+
+    /// Where the picture in focus is on screen.
+    private var place: [CGFloat] {
+        let area = view.rect(editor.project.sheets[0].workArea(ofTile: pixels.focus!))
+        return [area.minX, area.minY, area.width].map { ($0 * 10).rounded() / 10 }
+    }
+
+    @Test func everyPictureShowsInTheSamePlace() {
+        let whole = view.offset
+        pixels.focus(on: PixelPoint(x: 7, y: 21))
+        view.draw(in: view)
+        let first = place
+        for frame in [3, 1, 7] {
+            pixels.show(picture: frame)
+            view.draw(in: view)
+            #expect(place == first && view.wayHome != .zero)
+        }
+        // It stays there after somebody has moved it, and new pictures come up there too.
+        view.zoom(by: 1.7, at: CGPoint(x: 420, y: 300))
+        view.pan(by: CGPoint(x: 31, y: -12))
+        view.draw(in: view)
+        let moved = place
+        #expect(moved != first)
+        pixels.show(picture: 0)
+        view.draw(in: view)
+        #expect(place == moved && view.wayHome == .zero)
+        pixels.duplicatePicture(0)
+        view.draw(in: view)
+        #expect(place == moved && pixels.focusedPicture?.frame == 1)
+        pixels.deletePicture(1)
+        view.draw(in: view)
+        #expect(place == moved)
+        // The way back leads to the whole sheet, wherever the picture was.
+        pixels.show(picture: 5)
+        view.draw(in: view)
+        pixels.leaveFocus()
+        view.draw(in: view)
+        #expect(view.wayHome == .zero && abs(view.offset.x - whole.x) < 0.1 && abs(view.offset.y - whole.y) < 0.1)
+    }
+
+    @Test func picturesHaveTheNeighborsOfTheirTile() {
+        pixels.focus(on: PixelPoint(x: 7, y: 21))
+        pixels.show(picture: 4)
+        #expect(pixels.focus!.y > 21 && !pixels.canStep(x: 1, y: 0))
+        pixels.step(x: -1, y: 0)
+        #expect(pixels.focus == PixelPoint(x: 6, y: 21))
+    }
+
+    /// Adding the first picture gives the strip its room, and the sheet more rows.
+    @Test func theTileMakesRoomForTheStrip() {
+        pixels.focus(on: PixelPoint(x: 0, y: 12))
+        view.draw(in: view)
+        let before = place
+        editor.change { $0.animate(Waterside.grass, onSheet: 0, with: .sway) }
+        view.draw(in: view)
+        let strip = view.bounds.maxY - 86 - PictureStrip.height - PictureStrip.gap, area = view.rect(Waterside.grass)
+        #expect(place != before && area.maxY + 34 + 22 < strip)
+        // A tile that somebody has moved keeps the size they gave it.
+        editor.change { $0.settle(Waterside.grass, onSheet: 0) }
+        view.draw(in: view)
+        view.zoom(by: 0.8, at: CGPoint(x: 420, y: 300))
+        let width = view.rect(Waterside.grass).width
+        editor.change { $0.animate(Waterside.grass, onSheet: 0, with: .sway) }
+        view.draw(in: view)
+        #expect(abs(view.rect(Waterside.grass).width - width) < 0.01)
+    }
+
+    // MARK: Drawing
+
+    /// Draws the sheet without a window, ten pixels wide for every pixel of it.
+    private func picture(_ sheet: Sheet, focus: PixelRect, _ shown: ShownPicture) throws -> PixelImage {
+        let renderer = try #require(SheetRenderer()), size = 480
+        let descriptor = MTLTextureDescriptor.texture2DDescriptor(pixelFormat: SheetRenderer.colorFormat, width: size, height: size, mipmapped: false)
+        descriptor.usage = [.renderTarget, .shaderRead]
+        let target = try #require(renderer.device.makeTexture(descriptor: descriptor)), pass = MTLRenderPassDescriptor()
+        (pass.colorAttachments[0].texture, pass.colorAttachments[0].loadAction, pass.colorAttachments[0].storeAction) = (target, .clear, .store)
+        let commands = try #require(renderer.device.makeCommandQueue()?.makeCommandBuffer()), encoder = try #require(commands.makeRenderCommandEncoder(descriptor: pass))
+        renderer.update(sheet.composite)
+        // The picture in focus is in the middle.
+        let offset = CGPoint(x: 160 - focus.x * 10, y: 160 - focus.y * 10)
+        renderer.encode(SheetScene(
+            sheet: sheet, offset: offset, scale: 10, focus: focus, dimming: 0, repeating: 0, barHeight: 0, showsGrid: false, showsFrame: false,
+            picture: shown, traits: UITraitCollection(userInterfaceStyle: .light)), pointScale: 1, into: encoder)
+        encoder.endEncoding()
+        commands.commit()
+        commands.waitUntilCompleted()
+        var pixels = [RGBA](repeating: .clear, count: size * size)
+        pixels.withUnsafeMutableBytes { target.getBytes($0.baseAddress!, bytesPerRow: size * 4, from: MTLRegionMake2D(0, 0, size, size), mipmapLevel: 0) }
+        return PixelImage(width: size, height: size, pixels: pixels.map { RGBA(r: $0.b, g: $0.g, b: $0.r, a: $0.a) })
+    }
+
+    @Test func theSheetAroundAPictureIsTheOneAroundItsTile() throws {
+        let red = RGBA(r: 220, g: 30, b: 30, a: 255), blue = RGBA(r: 30, g: 60, b: 220, a: 255), green = RGBA(r: 20, g: 160, b: 60, a: 255), gray = RGBA(r: 90, g: 90, b: 90, a: 255)
+        var sheet = Sheet(name: "", width: 80, height: 80, tileSize: 16)
+        func fill(_ column: Int, _ row: Int, _ color: RGBA) { sheet.layers[0].image.stamp(PixelImage(width: 16, height: 16, fill: color), x: column * 16, y: row * 16) }
+        // The tile and its neighbors on the right and below, and then a picture of it with others.
+        fill(0, 0, red); fill(1, 0, green); fill(0, 1, green)
+        fill(3, 3, blue); fill(4, 3, gray); fill(3, 4, gray)
+        let picture = PixelRect(x: 48, y: 48, width: 16, height: 16), home = PixelPoint(x: -48, y: -48)
+        var image = try self.picture(sheet, focus: picture, ShownPicture(home: home))
+        #expect(image[240, 240] == blue && image[360, 240] == green && image[240, 360] == green)
+        // Left of the tile, the sheet ends.
+        #expect(image[100, 240] == image[100, 100] && image[100, 240] != gray)
+        image = try self.picture(sheet, focus: picture, ShownPicture(shift: home, home: home))
+        #expect(image[240, 240] == red && image[360, 240] == green)
+        // The one before is faint behind clear pixels, and even fainter on others.
+        image = try self.picture(sheet, focus: picture, ShownPicture(ghost: home, home: home))
+        #expect(image[240, 240] != blue && image[240, 240].b > 150 && image[240, 240].r < 100)
+        sheet.layers[0].image.clear(picture)
+        image = try self.picture(sheet, focus: picture, ShownPicture(home: home))
+        let empty = image[240, 240]
+        image = try self.picture(sheet, focus: picture, ShownPicture(ghost: home, home: home))
+        #expect(empty.r == empty.g && image[240, 240].r > image[240, 240].g + 30 && image[240, 240].g > 120)
     }
 }

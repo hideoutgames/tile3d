@@ -14,7 +14,7 @@ struct PictureStrip: View {
 
     var body: some View {
         HStack(spacing: 2) {
-            BarButton(title: pixels.playsPictures ? "Pause" : "Play", symbol: pixels.playsPictures ? "pause.fill" : "play.fill") { pixels.playsPictures.toggle() }
+            BarButton(title: pixels.playsPictures ? "Pause" : "Play", symbol: pixels.playsPictures ? "pause.fill" : "play.fill") { pixels.togglePlaying() }
             pictures
             BarButton(title: "Add Picture", symbol: "plus") { pixels.duplicatePicture(frame) }
             BarButton(title: "Ghosts", symbol: "square.on.square.dashed", isOn: pixels.showsGhosts) { pixels.showsGhosts.toggle() }
