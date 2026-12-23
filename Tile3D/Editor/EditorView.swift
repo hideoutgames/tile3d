@@ -154,14 +154,14 @@ struct EditorView: View {
 
     private var modePicker: some View {
         GlassPicker(
-            title: "Mode", items: EditorMode.allCases.map { ToolItem(value: $0, title: $0.title, symbol: "") },
+            title: "Mode", items: EditorMode.offered.map { ToolItem(value: $0, title: $0.title, symbol: "") },
             selection: Bindable(editor).mode, height: isNarrow ? 50 : 44)
     }
 
     private var modeMenu: some View {
         Menu {
             Picker("Mode", selection: Bindable(editor).mode) {
-                ForEach(EditorMode.allCases, id: \.self) { Text($0.title).tag($0) }
+                ForEach(EditorMode.offered, id: \.self) { Text($0.title).tag($0) }
             }
         } label: {
             HStack(spacing: 6) {

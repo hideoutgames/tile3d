@@ -97,7 +97,10 @@ extension Editor {
             mirror.memory = newValue.mirror
             export.focus = newValue.focus
             references.isHidden = newValue.hidesReferences ?? false
-            if let known = newValue.levels { levels.memory = known }
+            if let known = newValue.levels {
+                levels.memory = known
+                if known.isOpen == true, CanvasSettings.shared.showsLevels, levels.takeLevel() { mode = .level }
+            }
         }
     }
 }

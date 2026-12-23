@@ -9,7 +9,7 @@ Tiles, blocks and shapes take their texture from a tile sheet and snap to its pi
 ## Modes
 
 * **Model** places tiles, blocks and shapes such as planes, stairs and spheres. It edits points, edges, faces, whole layers and whole objects.
-* **Level** builds floors, walls and whole houses on a grid, on a map from above and in 3D at the same time. Collisions for games follow by themselves.
+* **Level** builds floors, walls and whole houses on a grid, on a map from above and in 3D at the same time. Collisions for games follow by themselves. It is new, and has to be turned on under Modes in the settings.
 * **Pixel** draws tile sheets, with layers and a palette, next to a live view of the model. It also paints right on the model.
 * **Rig** fits a skeleton into people, animals and birds, or adds single bones, with a mirror for the other side. In the list, a bone that is dragged onto another one hangs from it. What each bone moves is worked out by the app and can be painted by hand, and Auto Weights starts over. Models work without a rig.
 * **Animate** poses bones and layers and sets keys on a timeline. Motions such as walking or jumping are ready to use for rigged models. Animals walk and gallop, and birds fly.

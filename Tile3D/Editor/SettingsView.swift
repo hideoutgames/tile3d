@@ -38,6 +38,9 @@ struct SettingsView: View {
                 Section("Objects") {
                     Toggle("Repeat Movement When Duplicating", isOn: $settings.repeatsMovement)
                 }
+                Section("Modes") {
+                    Toggle("Level Editor", isOn: $settings.showsLevels)
+                }
                 Section("About") {
                     LabeledContent("Version", value: Self.version)
                     NavigationLink("Acknowledgements") { Acknowledgements() }

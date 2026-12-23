@@ -34,7 +34,7 @@ struct EditorCommands: Commands {
         }
         CommandGroup(before: .toolbar) {
             Section {
-                ForEach(Array(EditorMode.allCases.enumerated()), id: \.element) { index, mode in
+                ForEach(Array(EditorMode.offered.enumerated()), id: \.element) { index, mode in
                     Toggle(isOn: Binding { editor?.mode == mode } set: { if $0 { editor?.mode = mode } }) { Text(mode.title) }
                         .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
                 }

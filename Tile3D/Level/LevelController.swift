@@ -423,7 +423,7 @@ final class LevelController: CanvasController {
         get {
             ToolMemory.Levels(
                 tool: tool, latest: latestTools, floor: floor, wall: wall, roof: roof, recentTiles: recentTiles, wallHeight: wallHeight, raisedHeight: raisedHeight, isMapInFront: isMapInFront, stamp: editor.modeling.levelStamp,
-                target: mapCamera.target, distance: mapCamera.distance)
+                target: mapCamera.target, distance: mapCamera.distance, isOpen: editor.mode == .level && layer != nil ? true : nil)
         }
         set {
             func known(_ choice: Choice) -> Choice {
@@ -476,6 +476,8 @@ extension ToolMemory {
         /// Where the map was.
         var target: SIMD3<Float>
         var distance: Float
+        /// Whether somebody was building a level when the project was closed. Then that goes on, because no other mode can change one.
+        var isOpen: Bool?
     }
 }
 

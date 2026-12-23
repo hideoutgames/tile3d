@@ -167,7 +167,7 @@ extension Editor {
             if let unused { project.removeObject(unused) }
         }
         // In a level, the models stand there and the level stays in hand. Whole levels are built on where they belong.
-        if isLevel { mode = .level }
+        if isLevel, CanvasSettings.shared.showsLevels { mode = .level }
         if mode == .level { return levels.take(placed) }
         mode = .model
         activeLayerID = project.topLayer?.id

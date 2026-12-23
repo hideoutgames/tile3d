@@ -7,6 +7,9 @@ enum EditorMode: String, CaseIterable, Identifiable {
 
     var id: Self { self }
 
+    /// The ones that people can choose. Levels have to be turned on in the settings first.
+    static var offered: [EditorMode] { allCases.filter { $0 != .level || CanvasSettings.shared.showsLevels } }
+
     var title: LocalizedStringResource {
         switch self {
         case .model: "Model"
@@ -491,6 +494,8 @@ final class CanvasSettings {
     var showsJoystick = CanvasSettings.stored("canvas.joystick", false) { didSet { store("canvas.joystick", showsJoystick) } }
     /// One finger draws like the Pencil does, and two fingers turn the view.
     var drawsWithFinger = CanvasSettings.stored("canvas.fingerDraws", false) { didSet { store("canvas.fingerDraws", drawsWithFinger) } }
+    /// Whether there is a mode for building levels.
+    var showsLevels = CanvasSettings.stored("app.levels", false) { didSet { store("app.levels", showsLevels) } }
     /// Snapping distance in sheet pixels. Zero turns snapping off.
     var snapPixels = CanvasSettings.stored("canvas.snap", 1) { didSet { store("canvas.snap", snapPixels) } }
     /// Building snaps by one whole tile of the active sheet, whatever its size is.

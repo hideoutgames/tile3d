@@ -13,6 +13,7 @@ struct LevelControllerTests {
     private let size = CGSize(width: 1194, height: 834)
 
     init() {
+        CanvasSettings.shared.showsLevels = true
         editor = Editor(document: ProjectDocument(project: Project.starter().withFirstCube()))
         editor.mode = .level
     }
@@ -579,6 +580,12 @@ struct LevelControllerTests {
         #expect(other.levels.tool == .select && other.levels.layer != nil)
         // Whoever never built a level has nothing to remember.
         #expect(Editor(document: ProjectDocument(project: .starter())).toolMemory.levels == nil)
+        // Whoever was building a level goes on with it. Any other mode is left to the person.
+        #expect(other.mode == .level && other.levels.tool == .select && other.levels.layer != nil)
+        editor.mode = .pixel
+        let elsewhere = Editor(document: ProjectDocument(project: editor.project))
+        elsewhere.toolMemory = editor.toolMemory
+        #expect(elsewhere.mode == .model)
     }
 
     @Test func modelModeLeavesLevelsAlone() {
