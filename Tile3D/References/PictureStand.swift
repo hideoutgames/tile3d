@@ -39,6 +39,20 @@ nonisolated struct PictureStand: Codable, Equatable, Sendable {
 // MARK: Placing
 
 nonisolated extension PictureStand {
+    enum Direction: Hashable, CaseIterable, Sendable { case front, side, floor }
+
+    var direction: Direction { isFlat ? .floor : abs(normal.z) > 0.5 ? .front : .side }
+
+    /// Shows a chosen side of the model, from the half of the scene that a camera is in.
+    init(_ direction: Direction, facing camera: OrbitCamera) {
+        let view = switch direction {
+        case .front: OrbitCamera(yaw: cos(camera.yaw) < -0.01 ? .pi : 0, pitch: 0)
+        case .side: OrbitCamera(yaw: sin(camera.yaw) < -0.01 ? -.pi / 2 : .pi / 2, pitch: 0)
+        case .floor: OrbitCamera(yaw: camera.yaw, pitch: .pi / 2)
+        }
+        self.init(facing: view)
+    }
+
     /// Faces a camera as straight as the axes of the scene allow. Most things are built standing, so a picture only lies
     /// down for a view that comes from high above.
     init(facing camera: OrbitCamera) {

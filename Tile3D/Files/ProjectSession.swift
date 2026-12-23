@@ -22,6 +22,7 @@ final class ProjectSession: Identifiable, Equatable {
         file.undoManager.levelsOfUndo = 0
         file.saveFailed = { [weak editor] in editor?.notice = Editor.Notice(text: "Could Not Save", symbol: "exclamationmark.triangle") }
         file.changedOutside = { [weak editor] in editor?.validate() }
+        editor.references.changed = { [weak file] in file?.updateChangeCount(.done) }
     }
 
     /// Shows a new name right away, while the file still moves.

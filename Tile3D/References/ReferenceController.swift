@@ -34,6 +34,9 @@ final class ReferenceController {
 
     enum Question { case photos, files, camera, removal }
 
+    /// Called when a picture has come or gone. That is worth saving soon, unlike a card that has moved.
+    @ObservationIgnored var changed: () -> Void = {}
+
     init(editor: Editor) { self.editor = editor }
 
     // MARK: Pictures
@@ -135,6 +138,7 @@ final class ReferenceController {
             // Shows what can be done with it.
             selection = isAlone ? card.id : nil
         }
+        changed()
     }
 
     /// The new picture keeps everything but the shape of the old one.
@@ -147,6 +151,7 @@ final class ReferenceController {
         loaded[next.id] = Loaded(made.picture)
         all[index] = next
         if selection == id { selection = next.id }
+        changed()
     }
 
     func removeSelected() {
@@ -155,6 +160,7 @@ final class ReferenceController {
             all.removeAll { $0.id == selection }
             self.selection = nil
         }
+        changed()
     }
 
     // MARK: Cards

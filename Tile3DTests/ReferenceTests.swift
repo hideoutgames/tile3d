@@ -270,6 +270,23 @@ struct ReferenceTests {
         }
     }
 
+    /// Whatever side is chosen, the camera goes the shortest way to see it.
+    @Test func picturesShowOtherSidesOfTheModel() async throws {
+        let editor = editor(), references = editor.references!, reference = try await add(Self.quarters(400, 300), to: editor)
+        editor.camera = OrbitCamera(yaw: 0.4, pitch: 0.4)
+        references.placeInScene(reference.id)
+        let size = try #require(references[reference.id]?.stand?.size)
+        for (direction, normal) in [(PictureStand.Direction.side, SIMD3<Float>.right), (.floor, .up), (.front, .forward), (.floor, .up)] {
+            references.turn(reference.id, to: direction)
+            let stand = try #require(references[reference.id]?.stand)
+            #expect(stand.direction == direction && stand.size == size && simd_distance(stand.normal, normal) < 1e-5)
+            #expect(dot(editor.settledCamera.back, normal) > 0.9999 && dot(editor.settledCamera.right, stand.right) > 0.9999)
+            try await Task.sleep(for: .milliseconds(400))
+        }
+        #expect(PictureStand(.side, facing: OrbitCamera(yaw: -1, pitch: 0.4)).normal == -.right)
+        #expect(PictureStand(.front, facing: OrbitCamera(yaw: 2.8, pitch: 0.4)).normal == -.forward)
+    }
+
     @Test func picturesStandBehindTheModel() {
         let model = (min: SIMD3<Float>(1, 0, -2), max: SIMD3<Float>(5, 3, 2))
         var front = PictureStand(facing: OrbitCamera(yaw: 0, pitch: 0))

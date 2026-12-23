@@ -9,7 +9,8 @@ struct ReferenceCards: View {
         GeometryReader { geometry in
             let edges = geometry.safeAreaInsets, frame = geometry.frame(in: .global)
             ZStack {
-                if references.isShown, references.layout.area.width > 0 {
+                // Without knowing yet what is in the way, cards would jump right after a project has opened.
+                if references.isShown, references.layout.area.width > 0, !references.layout.covers.isEmpty || editor.hidesTools {
                     ForEach(references.cards) { card in
                         let place = references.frame(of: card).offsetBy(dx: -frame.minX, dy: -frame.minY)
                         CardView(references: references, card: card, picture: references.picture(of: card), isSelected: references.selection == card.id)
@@ -83,6 +84,8 @@ private struct ReferenceBar: View {
     let references: ReferenceController
     let picture: Reference
 
+    /// In a very narrow window there is no room for words.
+    private var isNarrow: Bool { references.layout.area.width < 480 }
     private var opacity: Binding<Double> { Binding { picture.opacity } set: { value in references.update(picture.id) { $0.opacity = value } } }
     private var isInScene: Binding<Bool> {
         Binding { picture.stand != nil } set: { if $0 { references.placeInScene(picture.id) } else { references.takeOut(picture.id) } }
@@ -93,16 +96,25 @@ private struct ReferenceBar: View {
             HStack(spacing: 10) {
                 Image(systemName: "circle.lefthalf.filled").font(.callout).foregroundStyle(.secondary).accessibilityHidden(true)
                 // A picture that nobody can see would be lost.
-                Slider(value: opacity, in: 0.15...1) { Text("Opacity") }.frame(width: 120)
+                Slider(value: opacity, in: 0.15...1) { Text("Opacity") }.frame(width: isNarrow ? 70 : 120)
             }
             .padding(.leading, 12)
             .padding(.trailing, 10)
             if references.canStand {
-                Toggle("In Scene", systemImage: "cube", isOn: isInScene).toggleStyle(WordToggleStyle())
+                Toggle("In Scene", systemImage: "cube", isOn: isInScene).toggleStyle(WordToggleStyle(hidesWord: isNarrow))
             }
             Menu { ReferenceSources(references: references) } label: { BarSymbol(symbol: "plus") }
                 .accessibilityLabel("Add Picture")
             Menu {
+                if let stand = picture.stand {
+                    Picker("Direction", selection: Binding { stand.direction } set: { references.turn(picture.id, to: $0) }) {
+                        Text("Front").tag(PictureStand.Direction.front)
+                        Text("Side").tag(PictureStand.Direction.side)
+                        Text("Floor").tag(PictureStand.Direction.floor)
+                    }
+                    .pickerStyle(.inline)
+                    .labelsHidden()
+                }
                 Menu("Replace", systemImage: "arrow.trianglehead.2.clockwise.rotate.90") { ReferenceSources(references: references, replaced: picture.id) }
                 Button("Remove", systemImage: "trash", role: .destructive) { references.question = .removal }
             } label: { BarSymbol(symbol: "ellipsis") }
@@ -120,10 +132,12 @@ private struct ReferenceBar: View {
 
 /// A switch with a word, for things that a symbol alone does not explain.
 private struct WordToggleStyle: ToggleStyle {
+    let hidesWord: Bool
+
     func makeBody(configuration: Configuration) -> some View {
         let isOn = configuration.isOn
         Button { configuration.isOn.toggle() } label: {
-            configuration.label
+            ZStack { if hidesWord { configuration.label.labelStyle(.iconOnly) } else { configuration.label } }
                 .font(.callout.weight(.medium))
                 .symbolVariant(isOn ? .fill : .none)
                 .foregroundStyle(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))

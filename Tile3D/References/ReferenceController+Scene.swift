@@ -20,6 +20,12 @@ extension ReferenceController {
     /// The one whose controls show.
     var adjusted: (reference: Reference, stand: PictureStand)? { selection.flatMap { id in standing.first { $0.reference.id == id } } }
 
+    /// The space that they take up.
+    var bounds: (min: SIMD3<Float>, max: SIMD3<Float>)? {
+        let corners = standing.flatMap(\.stand.corners)
+        return corners.first.map { (corners.reduce($0, simd_min), corners.reduce($0, simd_max)) }
+    }
+
     /// The closest one that a touch meets.
     func hit(_ touch: CanvasTouch) -> (reference: Reference, stand: PictureStand, share: SIMD2<Float>, distance: Float)? {
         standing.compactMap { reference, stand in
@@ -42,6 +48,16 @@ extension ReferenceController {
             update(id) { $0.stand = stand }
             selection = id
         }
+        look(at: stand)
+    }
+
+    /// Lets a picture in the scene show another side of the model, and turns the camera along with it.
+    func turn(_ id: Reference.ID, to direction: PictureStand.Direction) {
+        guard let old = self[id]?.stand, old.direction != direction else { return }
+        var stand = PictureStand(direction, facing: editor.settledCamera)
+        stand.size = old.size
+        stand.settle(behind: editor.project.sceneBounds)
+        update(id) { $0.stand = stand }
         look(at: stand)
     }
 

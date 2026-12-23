@@ -81,7 +81,7 @@ struct ReferenceSources: View {
         if CameraPicker.isAvailable { Button("Camera", systemImage: "camera") { ask(.camera) } }
         PasteButton(supportedContentTypes: [.image]) { providers in
             references.replaced = replaced
-            references.paste(providers)
+            references.add(providers)
         }
     }
 
@@ -135,7 +135,10 @@ private nonisolated extension URL {
 
 extension ReferenceController {
     /// Adds the pictures on the clipboard, if there are any.
-    func paste(_ providers: [NSItemProvider] = UIPasteboard.general.itemProviders) {
+    func paste() { add(UIPasteboard.general.itemProviders) }
+
+    /// Adds everything from the clipboard or from below a finger that is a picture.
+    func add(_ providers: [NSItemProvider], at point: CGPoint? = nil) {
         add(providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }.map { provider in
             // The system only lets it be read for a moment, so that begins right away.
             let (answers, answer) = AsyncStream.makeStream(of: Data?.self)
@@ -144,7 +147,7 @@ extension ReferenceController {
                 answer.finish()
             }
             return { await answers.first { _ in true } ?? nil }
-        })
+        }, at: point)
     }
 }
 

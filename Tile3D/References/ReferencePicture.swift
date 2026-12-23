@@ -113,12 +113,15 @@ private nonisolated struct PictureFile {
     let width: Int
     let height: Int
     private let isUpright: Bool
+    /// Nobody has a camera like that, and unpacking it could take all the memory there is.
+    private static let mostPixels = 200_000_000
 
     init?(_ data: Data) {
         guard let source = CGImageSourceCreateWithData(data as CFData, [kCGImageSourceShouldCache: false] as CFDictionary), CGImageSourceGetCount(source) > 0 else { return nil }
         (self.source, index) = (source, CGImageSourceGetPrimaryImageIndex(source))
         guard let properties = CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any],
-              let width = properties[kCGImagePropertyPixelWidth] as? Int, let height = properties[kCGImagePropertyPixelHeight] as? Int, width > 0, height > 0 else { return nil }
+              let width = properties[kCGImagePropertyPixelWidth] as? Int, let height = properties[kCGImagePropertyPixelHeight] as? Int, width > 0, height > 0,
+              width <= Self.mostPixels / height else { return nil }
         let orientation = properties[kCGImagePropertyOrientation] as? UInt32 ?? 1
         isUpright = orientation == 1
         (self.width, self.height) = orientation > 4 ? (height, width) : (width, height)
@@ -139,6 +142,9 @@ private nonisolated struct PictureFile {
 nonisolated extension Reference {
     /// In pixels. Cameras make pictures that are many times larger, and nobody needs that while building.
     static let longest = 2048
+
+    /// How large the picture in a file is, without unpacking it.
+    static func size(of data: Data) -> PixelSize? { PictureFile(data).map { PixelSize(width: $0.width, height: $0.height) } }
 
     /// Reads a picture in any format. Small ones stay exactly as they are, and large ones get smaller.
     @concurrent static func make(from data: Data) async -> (reference: Reference, picture: ReferencePicture)? {
