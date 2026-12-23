@@ -160,6 +160,9 @@ nonisolated struct ModelLayer: Codable, Identifiable, Sendable {
     /// How the layer has been moved since it was copied from another one. Nil for layers that are no copies.
     var sinceCopy: SceneObject.Movement?
 
+    /// The same for this layer in all linked copies of its object.
+    var twin: UUID?
+
     var isEditable: Bool { isVisible && !isLocked }
 
     var pivotPoint: SIMD3<Float> {

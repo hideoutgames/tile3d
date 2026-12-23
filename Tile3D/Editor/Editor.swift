@@ -97,6 +97,7 @@ final class Editor {
         let before = document.project
         var next = before
         body(&next)
+        next.followLinks(since: before)
         document.project = next
         if openChange == nil { registerUndo(before) }
     }

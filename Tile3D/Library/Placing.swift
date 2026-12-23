@@ -36,6 +36,7 @@ nonisolated extension Project {
         guard let index = objectIndex(id), !objects[index].isEmpty else { return nil }
         var piece = self
         piece.objects[index].isVisible = true
+        piece.objects[index].unlink()
         piece.objects[index].settleOrigin()
         piece = piece.isolating(id)
         let used = piece.usedSheets
@@ -249,7 +250,7 @@ nonisolated extension Project {
     /// The objects of another project with ids of their own, sheets of this project and pixels of the same size. They still have to be added.
     mutating func adoptObjects(of other: Project) -> [SceneObject] {
         let sheets = adopt(other.sheets), scale = Float(other.pixelsPerUnit) / Float(pixelsPerUnit)
-        return other.objects.map { object in
+        return separatingLinks(of: other.objects).map { object in
             var copy = object.copied(named: object.name)
             copy.sinceCopy = nil
             for layer in copy.layers.indices { copy.layers[layer].mesh.updateFaces { $1.sheet = sheets[$1.sheet] ?? $1.sheet } }

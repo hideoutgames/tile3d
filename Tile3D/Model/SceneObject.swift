@@ -16,6 +16,8 @@ nonisolated struct SceneObject: Identifiable, Sendable {
     var clips: [Clip] = []
     /// How the object has been moved since it was copied from another one. Nil for objects that are no copies.
     var sinceCopy: Movement?
+    /// Set for objects that always look the same as others.
+    var link: ObjectLink?
 
     /// A movement in a form that can be saved.
     struct Movement: Codable, Sendable {
@@ -51,29 +53,20 @@ nonisolated struct SceneObject: Identifiable, Sendable {
         skeleton.transform(by: matrix)
         for index in clips.indices { clips[index].transform(by: matrix) }
         sinceCopy = sinceCopy.map { Movement(matrix * $0.matrix) }
+        link = link.map { ObjectLink(group: $0.group, placement: Movement(matrix * $0.placement.matrix)) }
     }
 
     /// The same object with other ids, so that both can be in one scene.
     func copied(named name: String) -> SceneObject {
         var copy = self
         (copy.id, copy.name) = (UUID(), name)
-        var ids: [UUID: UUID] = [:]
-        for index in copy.layers.indices {
-            ids[copy.layers[index].id] = UUID()
-            copy.layers[index].id = ids[copy.layers[index].id]!
-        }
-        for index in copy.layers.indices { copy.layers[index].parent = copy.layers[index].parent.flatMap { ids[$0] } }
-        for clip in copy.clips.indices {
-            for track in copy.clips[clip].tracks.indices {
-                if case .layer(let old) = copy.clips[clip].tracks[track].target, let new = ids[old] { copy.clips[clip].tracks[track].target = .layer(new) }
-            }
-        }
+        copy.rename(layers: Dictionary(copy.layers.map { ($0.id, UUID()) }) { first, _ in first })
         return copy
     }
 }
 
 nonisolated extension SceneObject: Codable {
-    private enum CodingKeys: String, CodingKey { case id, name, isVisible, origin, layers, skeleton, clips, sinceCopy }
+    private enum CodingKeys: String, CodingKey { case id, name, isVisible, origin, layers, skeleton, clips, sinceCopy, link }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -85,6 +78,7 @@ nonisolated extension SceneObject: Codable {
         skeleton = try container.decodeIfPresent(Skeleton.self, forKey: .skeleton) ?? Skeleton()
         clips = try container.decodeIfPresent([Clip].self, forKey: .clips) ?? []
         sinceCopy = try container.decodeIfPresent(Movement.self, forKey: .sinceCopy)
+        link = try container.decodeIfPresent(ObjectLink.self, forKey: .link)
     }
 }
 
@@ -171,6 +165,8 @@ nonisolated extension Project {
             if objects[target].skeleton.isEmpty { objects[target].skeleton = other.skeleton }
             if objects[target].clips.isEmpty { objects[target].clips = other.clips }
         }
+        // Its linked copies stay what they were.
+        objects[target].unlink()
         objects.removeAll { object in joined.dropFirst().contains { $0.id == object.id } }
         activeObjectID = first.id
     }
