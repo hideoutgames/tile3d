@@ -11,6 +11,12 @@ struct ReferenceCards: View {
             ZStack {
                 // Without knowing yet what is in the way, cards would jump right after a project has opened.
                 if references.isShown, references.layout.area.width > 0, !references.layout.covers.isEmpty || editor.hidesTools {
+                    if references.waiting > 0 {
+                        let others = references.cards.map(references.frame(of:)), place = references.layout.first(for: WaitingCard.reference, around: others)
+                        WaitingCard()
+                            .frame(width: place.width, height: place.height)
+                            .position(x: place.midX - frame.minX, y: place.midY - frame.minY)
+                    }
                     ForEach(references.cards) { card in
                         let place = references.frame(of: card).offsetBy(dx: -frame.minX, dy: -frame.minY)
                         CardView(references: references, card: card, picture: references.picture(of: card), isSelected: references.selection == card.id)
@@ -44,6 +50,30 @@ struct ReferenceCards: View {
     }
 }
 
+/// Keeps a place for a picture that takes a while, for example because it has to come from iCloud first.
+private struct WaitingCard: View {
+    @State private var isShown = false
+
+    static let reference = {
+        var reference = Reference(width: 1, height: 1)
+        reference.size = 0.16
+        return reference
+    }()
+
+    var body: some View {
+        ProgressView()
+            .controlSize(.large)
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .background(.regularMaterial, in: .rect(cornerRadius: 16))
+            .opacity(isShown ? 1 : 0)
+            .task {
+                // Most pictures are there before anybody could wonder.
+                try? await Task.sleep(for: .milliseconds(500))
+                withAnimation(.easeOut(duration: 0.25)) { isShown = true }
+            }
+    }
+}
+
 // MARK: Controls
 
 /// What can be done with the picture in hand: right next to a card, or at the bottom for one in the scene.
@@ -55,10 +85,16 @@ struct ReferenceControls: View {
     /// Nothing gets in the way while a finger moves the picture.
     private var isMoving: Bool { references.held != nil || references.grip != nil }
 
+    /// Whatever people choose to go on with the model.
+    private var choices: [AnyHashable] {
+        [editor.modeling.tool, editor.pixels.tool, editor.rigging.tool, editor.animation.tool, editor.activeLayer?.id, editor.activeSheet?.id,
+         editor.modeling.brush.area, editor.pixels.color]
+    }
+
     var body: some View {
         GeometryReader { geometry in
             let origin = geometry.frame(in: .global).origin, layout = references.layout
-            if references.isShown, let picture = references[references.selection] {
+            if references.isShown, let picture = references[references.selection], picture.stand == nil || references.adjusted != nil {
                 let place = (picture.stand == nil ? layout.bar(size, for: references.frame(of: picture)) : layout.bottomBar(size)).offsetBy(dx: -origin.x, dy: -origin.y)
                 ReferenceBar(references: references, picture: picture)
                     .fixedSize()
@@ -74,10 +110,15 @@ struct ReferenceControls: View {
         .modifier(ReferencePickers(references: references))
         .onChange(of: editor.mode) { _ = references.putAway() }
         .onChange(of: editor.hidesTools) { _ = references.putAway() }
-        // Whoever takes a tool or changes something goes on with the model.
-        .onChange(of: [editor.modeling.tool, editor.pixels.tool, editor.rigging.tool, editor.animation.tool] as [AnyHashable]) { _ = references.putAway() }
         .onChange(of: editor.changeCount) { _ = references.putAway() }
+        // The model may take another tool when it comes to the front, and nobody has chosen that.
+        .onChange(of: Choice(all: choices, isOnModel: editor.pixels.paintsOnModel)) { if $0.isOnModel == $1.isOnModel { _ = references.putAway() } }
     }
+}
+
+private struct Choice: Equatable {
+    var all: [AnyHashable]
+    var isOnModel: Bool
 }
 
 private struct ReferenceBar: View {
@@ -120,7 +161,9 @@ private struct ReferenceBar: View {
             } label: { BarSymbol(symbol: "ellipsis") }
                 .accessibilityLabel("More")
             // A card is out of hand as soon as somebody touches anything else, but pictures in the scene fill most of the canvas.
-            if picture.stand != nil { BarButton(title: "Done", symbol: "checkmark", isOn: true) { _ = references.putAway() } }
+            if picture.stand != nil {
+                BarButton(title: "Done", symbol: "checkmark", isOn: true) { _ = references.putAway() }.keyboardShortcut(.defaultAction)
+            }
         }
         .menuOrder(.fixed)
         .buttonStyle(.plain)

@@ -27,9 +27,9 @@ final class ReferenceController {
     /// How many pictures are still being read.
     private(set) var waiting = 0
 
-    /// The picture in the scene that is being dragged.
+    /// The finger on a picture in the scene, where it has taken the picture, and how large that is.
     var grip: PictureGrip?
-    /// How large a drag has made a picture.
+    var dragged: PictureStand?
     var dragLabel: String?
 
     enum Question { case photos, files, camera, removal }
@@ -52,7 +52,8 @@ final class ReferenceController {
     subscript(id: Reference.ID?) -> Reference? { all.first { $0.id == id } }
 
     /// A picture that is being composed in Export has the canvas for itself.
-    var isShown: Bool { !isHidden && !(editor.mode == .export && editor.export.tab == .render) }
+    var isAllowed: Bool { editor.mode != .export || editor.export.tab == .model }
+    var isShown: Bool { !isHidden && isAllowed }
     var cards: [Reference] { all.filter { $0.stand == nil } }
 
     func update(_ id: Reference.ID, _ change: (inout Reference) -> Void) {
@@ -103,10 +104,8 @@ final class ReferenceController {
     /// Finds out what is behind the answer of a picker, a drop or the clipboard, which may take a while.
     typealias Source = @Sendable () async -> Data?
 
-    /// Adds pictures as cards, around a point of the window or where there is room. When a picture is to be replaced, the first one takes its place.
-    func add(_ sources: [Source], at point: CGPoint? = nil) {
-        let replaced = replaced
-        self.replaced = nil
+    /// Adds pictures as cards, around a point of the window or where there is room. The first one can take the place of another picture.
+    func add(_ sources: [Source], at point: CGPoint? = nil, replacing replaced: Reference.ID? = nil) {
         guard !sources.isEmpty else { return }
         isHidden = false
         waiting += sources.count

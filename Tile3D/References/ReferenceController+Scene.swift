@@ -12,9 +12,13 @@ extension ReferenceController {
     /// All pictures in the scene, also those that are hidden.
     var listed: [Reference] { canStand ? all.filter { $0.stand != nil } : [] }
 
-    /// Those that show.
+    /// Those that show. The flat sheet has no place for them.
     var standing: [(reference: Reference, stand: PictureStand)] {
-        isHidden || !canStand ? [] : all.compactMap { reference in reference.isVisible ? reference.stand.map { (reference, $0) } : nil }
+        guard !isHidden, canStand, editor.mode != .pixel || editor.pixels.paintsOnModel else { return [] }
+        return all.compactMap { reference in
+            guard reference.isVisible, let stand = reference.stand else { return nil }
+            return (reference, reference.id == selection ? dragged ?? stand : stand)
+        }
     }
 
     /// The one whose controls show.
@@ -81,7 +85,8 @@ extension ReferenceController {
         select(id)
         guard let stand = self[id]?.stand else { return }
         let view = CGRect(origin: .zero, size: editor.canvasFrame.size).insetBy(dx: 40, dy: 40)
-        let isSeen = stand.faces(editor.camera) && editor.camera.project(stand.middle, in: view.size).map(view.contains) ?? false
+        let isTurned = dot(stand.normal, editor.camera.directionToViewer(from: stand.middle)) < 0.3
+        let isSeen = !isTurned && editor.camera.project(stand.middle, in: editor.canvasFrame.size).map(view.contains) ?? false
         if !isSeen { look(at: stand) }
     }
 
@@ -125,8 +130,8 @@ extension ReferenceController {
     /// Adds all pictures to an image of the scene, and the handles of the one in hand.
     func show(in frame: inout SceneFrame, size: CGSize) {
         let camera = frame.camera, colors = frame.colors
-        // Handles of the mode would not react now.
-        if adjusted != nil { (frame.overlay.topSolids, frame.overlay.topLines, frame.overlay.topPoints) = ([], [], []) }
+        // Nothing of the mode would react now.
+        if adjusted != nil { (frame.overlay.topSolids, frame.overlay.topLines, frame.overlay.topPoints, frame.overlay.preview) = ([], [], [], nil) }
         for (reference, stand) in standing.sorted(by: { simd_distance($0.stand.middle, camera.position) > simd_distance($1.stand.middle, camera.position) }) {
             let isAdjusted = reference.id == selection
             if stand.faces(camera) || isAdjusted, let texture = texture(of: reference) {
@@ -156,7 +161,6 @@ extension ReferenceController {
     private func depthHandle(of stand: PictureStand, _ camera: OrbitCamera) -> SIMD3<Float>? {
         abs(dot(stand.normal, camera.directionToViewer(from: stand.handle))) < 0.97 ? stand.handle : nil
     }
-
 }
 
 // MARK: Touches
@@ -192,16 +196,18 @@ extension ReferenceController: CanvasController {
     }
 
     func moveStroke(_ touch: CanvasTouch) {
-        guard let grip, let id = selection else { return }
+        guard let grip else { return }
         let stand = grip.moved(to: touch.ray, reach: 8 * touch.camera.unitsPerPoint(at: grip.stand.middle, in: touch.size))
-        update(id) { $0.stand = stand }
-        if case .corner = grip.handle { dragLabel = "\(editor.modeling.pixels(stand.size.x)) × \(editor.modeling.pixels(stand.size.y))" }
+        dragged = stand
+        guard case .corner = grip.handle else { return }
+        let size = stand.size / grip.pixel, style = FloatingPointFormatStyle<Float>.number.precision(.fractionLength(0...1))
+        dragLabel = "\(size.x.formatted(style)) × \(size.y.formatted(style)) px"
     }
 
-    func endStroke() { (grip, dragLabel) = (nil, nil) }
-
-    func cancelStroke() {
-        if let grip, let id = selection { update(id) { $0.stand = grip.stand } }
-        endStroke()
+    func endStroke() {
+        if let dragged, let selection { update(selection) { $0.stand = dragged } }
+        cancelStroke()
     }
+
+    func cancelStroke() { (grip, dragged, dragLabel) = (nil, nil, nil) }
 }

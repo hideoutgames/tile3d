@@ -133,7 +133,7 @@ struct EditorView: View {
             if editor.mode == .rig || editor.mode == .animate, editor.project.hasRig {
                 Toggle("Bones", systemImage: "point.3.connected.trianglepath.dotted", isOn: $settings.showsBones)
             }
-            if editor.mode != .export || editor.export.tab == .model { ReferenceSwitch(references: editor.references) }
+            if editor.references.isAllowed { ReferenceSwitch(references: editor.references) }
             Toggle("View", systemImage: "slider.horizontal.3", isOn: $showsOptions)
                 .popover(isPresented: $showsOptions) { ViewOptions(editor: editor) { setToolsHidden(true) } }
         }

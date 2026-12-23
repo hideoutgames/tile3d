@@ -135,8 +135,18 @@ struct ReferenceTests {
         #expect(Renderer.thumbnail(of: editor.project, size: 64)?.pixels == before && !editor.canUndo && editor.changeCount == 0)
         for mode in EditorMode.allCases {
             editor.mode = mode
-            #expect(editor.references.standing.isEmpty == (mode == .export))
+            #expect(editor.references.standing.isEmpty == (mode == .export || mode == .pixel))
         }
+        // In Pixel mode they show together with the model.
+        editor.mode = .pixel
+        editor.pixels.paintsOnModel = true
+        #expect(editor.references.standing.count == 1)
+        editor.references.isHidden = true
+        #expect(editor.references.standing.isEmpty && editor.references.listed.count == 1)
+        editor.references.toggle(reference.id)
+        #expect(editor.references.standing.count == 1 && !editor.references.isHidden)
+        editor.references.toggle(reference.id)
+        #expect(editor.references.standing.isEmpty && editor.references[reference.id]?.isVisible == false)
     }
 
     // MARK: Cards
@@ -242,8 +252,7 @@ struct ReferenceTests {
         references.update(first.id) { ($0.opacity, $0.size) = (0.5, 0.7) }
         references.placeInScene(first.id)
         let stand = try #require(references[first.id]?.stand), data = Self.quarters(30, 60).pngData
-        references.replaced = first.id
-        references.add([{ data }])
+        references.add([{ data }], replacing: first.id)
         while references[first.id] != nil { try await Task.sleep(for: .milliseconds(2)) }
         let next = try #require(references.all.last)
         #expect(next.id != first.id && next.width == 30 && next.opacity == 0.5 && next.size == 0.7 && references.selection == next.id && references.all.count == 2)
@@ -392,9 +401,9 @@ struct ReferenceTests {
         #expect(references.canGrab(start))
         references.beginStroke(start)
         references.moveStroke(try touch(stand.middle + SIMD3(1.4, 1, 0)))
-        #expect(references[reference.id]?.stand?.foot.y == 1)
+        #expect(references.adjusted?.stand.foot.y == 1)
         references.cancelStroke()
-        #expect(references[reference.id]?.stand == stand)
+        #expect(references.adjusted?.stand == stand && references[reference.id]?.stand == stand)
         references.beginStroke(try touch(stand.corners[1]))
         references.moveStroke(try touch(stand.corners[1] + .right))
         #expect(references.dragLabel != nil)

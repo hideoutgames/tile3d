@@ -79,10 +79,7 @@ struct ReferenceSources: View {
         Button("Photos", systemImage: "photo.on.rectangle") { ask(.photos) }
         Button("Files", systemImage: "folder") { ask(.files) }
         if CameraPicker.isAvailable { Button("Camera", systemImage: "camera") { ask(.camera) } }
-        PasteButton(supportedContentTypes: [.image]) { providers in
-            references.replaced = replaced
-            references.add(providers)
-        }
+        PasteButton(supportedContentTypes: [.image]) { references.add($0, replacing: replaced) }
     }
 
     private func ask(_ question: ReferenceController.Question) { (references.replaced, references.question) = (replaced, question) }
@@ -105,14 +102,14 @@ struct ReferencePickers: ViewModifier {
                 isPresented: isAsking(.photos), selection: $photos, maxSelectionCount: isReplacing ? 1 : nil, matching: .images, preferredItemEncoding: .current)
             .onChange(of: photos) {
                 guard !photos.isEmpty else { return }
-                references.add(photos.map { photo in { try? await photo.loadTransferable(type: Data.self) } })
+                references.add(photos.map { photo in { try? await photo.loadTransferable(type: Data.self) } }, replacing: references.replaced)
                 photos = []
             }
             .fileImporter(isPresented: isAsking(.files), allowedContentTypes: [.image], allowsMultipleSelection: !isReplacing) { result in
-                references.add(((try? result.get()) ?? []).map { url in { await url.contents() } })
+                references.add(((try? result.get()) ?? []).map { url in { await url.contents() } }, replacing: references.replaced)
             }
             .fullScreenCover(isPresented: isAsking(.camera)) {
-                CameraPicker { image in references.add([{ image.jpegData(compressionQuality: 0.95) }]) }.ignoresSafeArea()
+                CameraPicker { image in references.add([{ image.jpegData(compressionQuality: 0.95) }], replacing: references.replaced) }.ignoresSafeArea()
             }
             .alert("The image can’t be opened.", isPresented: $references.failed) {}
             .alert("Remove Picture?", isPresented: isAsking(.removal)) {
@@ -138,7 +135,7 @@ extension ReferenceController {
     func paste() { add(UIPasteboard.general.itemProviders) }
 
     /// Adds everything from the clipboard or from below a finger that is a picture.
-    func add(_ providers: [NSItemProvider], at point: CGPoint? = nil) {
+    func add(_ providers: [NSItemProvider], at point: CGPoint? = nil, replacing replaced: Reference.ID? = nil) {
         add(providers.filter { $0.hasItemConformingToTypeIdentifier(UTType.image.identifier) }.map { provider in
             // The system only lets it be read for a moment, so that begins right away.
             let (answers, answer) = AsyncStream.makeStream(of: Data?.self)
@@ -147,7 +144,7 @@ extension ReferenceController {
                 answer.finish()
             }
             return { await answers.first { _ in true } ?? nil }
-        }, at: point)
+        }, at: point, replacing: replaced)
     }
 }
 
@@ -211,7 +208,7 @@ private struct PictureDrop: ViewModifier {
     func body(content: Content) -> some View {
         content
             .onGeometryChange(for: CGPoint.self) { $0.frame(in: .global).origin } action: { origin = $0 }
-            .dropDestination(for: DroppedPicture.self, isEnabled: references.isShown || references.isHidden) { pictures, session in
+            .dropDestination(for: DroppedPicture.self, isEnabled: references.isAllowed) { pictures, session in
                 references.add(pictures.map { picture in { picture.data } }, at: CGPoint(x: session.location.x + origin.x, y: session.location.y + origin.y))
             }
     }
