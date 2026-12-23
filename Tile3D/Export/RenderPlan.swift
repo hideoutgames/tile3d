@@ -172,10 +172,10 @@ struct RenderPlan {
 
     /// Whether anything can be out of focus or in the fog. Games put sprites together, and all of them have to look the same.
     private var hasDepth: Bool { kind == .picture || kind == .video }
-    /// Hard pixels are either sharp or no pixels anymore.
+    /// Pixel art is sharp, and has too few colors for anything to fade.
     var takesBlur: Bool { hasDepth && !settings.isPixelated }
     /// The pixels of a GIF are there or not, so nothing can fade into nothing.
-    var takesFog: Bool { hasDepth && !(kind == .video && backgroundKind == .none) }
+    var takesFog: Bool { hasDepth && !settings.isPixelated && !(kind == .video && backgroundKind == .none) }
     var blur: Float { takesBlur ? settings.blur : 0 }
     var fog: Float { takesFog ? settings.fog : 0 }
 

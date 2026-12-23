@@ -141,7 +141,7 @@ private struct ReferenceBar: View {
             .padding(.leading, 12)
             .padding(.trailing, 10)
             if references.canStand {
-                SceneSwitch(isOn: picture.stand != nil, hidesWord: isNarrow) {
+                WordSwitch(title: "In Scene", symbol: "cube", isOn: picture.stand != nil, hidesWord: isNarrow) {
                     if picture.stand == nil { references.placeInScene(picture.id) } else { references.takeOut(picture.id) }
                 }
             }
@@ -181,33 +181,6 @@ struct ReferenceMenu: View {
         }
         Menu("Replace", systemImage: "arrow.trianglehead.2.clockwise.rotate.90") { ReferenceSources(references: references, replaced: picture.id) }
         Button("Remove", systemImage: "trash", role: .destructive) { references.question = .removal }
-    }
-}
-
-/// Takes a card into the scene and back. This has a word, because a symbol alone does not explain it.
-private struct SceneSwitch: View {
-    let isOn: Bool
-    let hidesWord: Bool
-    let action: () -> Void
-
-    var body: some View {
-        Button(action: action) {
-            HStack(spacing: 7) {
-                Image(systemName: "cube").symbolVariant(isOn ? .fill : .none)
-                if !hidesWord { Text("In Scene") }
-            }
-            .font(.callout.weight(.medium))
-            .foregroundStyle(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
-            .lineLimit(1)
-            .fixedSize()
-            .padding(.horizontal, 12)
-            .frame(height: 40)
-            .background { Capsule().fill(.primary.opacity(isOn ? 0.09 : 0)) }
-            .contentShape(.capsule)
-        }
-        .hoverEffect(.highlight)
-        .accessibilityLabel("In Scene")
-        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 

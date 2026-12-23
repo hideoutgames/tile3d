@@ -101,7 +101,7 @@ fragment half4 outlineFragment(FullscreenVaryings in [[stage_in]], constant Outl
                                texture2d<float> distances [[texture(0)]]) {
     float2 found = outlined(in.position.xy, outline, distances);
     half4 color = half4(half3(outline.color.rgb), 1) * half(outline.color.a * found.x);
-    return inFog(color, found.y, in.position.y / uniforms.viewport.y, uniforms.fog, 0);
+    return outlineInFog(color, found.y, in.position.y / uniforms.viewport.y, uniforms.fog);
 }
 
 /// The same with whole pixels.
@@ -122,7 +122,7 @@ fragment half4 pixelOutlineFragment(FullscreenVaryings in [[stage_in]], constant
         }
     }
     if (closest > reach) return 0;
-    return inFog(half4(half3(outline.color.rgb), 1) * half(outline.color.a), distance, in.position.y / uniforms.viewport.y, uniforms.fog, uniforms.tones);
+    return outlineInFog(half4(half3(outline.color.rgb), 1) * half(outline.color.a), distance, in.position.y / uniforms.viewport.y, uniforms.fog);
 }
 
 // MARK: Copies

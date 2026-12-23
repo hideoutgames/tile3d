@@ -150,12 +150,18 @@ final class AnimationController: CanvasController {
         clipID = current.id
     }
 
+    /// While something plays, another clip plays from its beginning, and everything else in the scene goes on.
     func showClip(_ id: UUID) {
-        pause()
+        let isAnother = id != clip?.id, playsOn = isPlaying && isAnother
         clipID = id
+        guard isAnother else { return }
+        pause()
         selectedKeys = []
         loose = [:]
-        time = min(time, Double(shownClip.frameCount))
+        time = playsOn ? 0 : min(time, Double(shownClip.frameCount))
+        guard playsOn else { return }
+        keepRound()
+        play()
     }
 
     private func add(_ clip: Clip) {

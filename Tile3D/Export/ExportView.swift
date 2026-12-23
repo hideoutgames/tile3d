@@ -191,34 +191,14 @@ private struct ModelOptions: View {
 /// How large a model becomes. The number can be typed exactly, or changed in quarters.
 private struct ScaleField: View {
     @Binding var scale: Float
-    @State private var text = ""
-    @State private var selection: TextSelection?
-    @FocusState private var isFocused: Bool
 
     private var written: String { Double(scale).formatted(.number.precision(.significantDigits(1...6)).grouping(.never)) }
 
     var body: some View {
         HStack(spacing: 10) {
-            TextField("Scale", text: $text, selection: $selection)
-                .focused($isFocused)
-                .keyboardType(.decimalPad)
-                .submitLabel(.done)
-                .multilineTextAlignment(.trailing)
-                .monospacedDigit()
-                .padding(.horizontal, 10)
-                .frame(width: 78, height: 34)
-                .background(.fill.tertiary, in: .rect(cornerRadius: 10))
-                .contentShape(.rect)
-                .hoverEffect(.highlight)
+            NumberField("Scale", written: written, allowsFraction: true, box: CGSize(width: 78, height: 34)) { if let typed = ExportScale.read($0) { scale = typed } }
             Stepper("Scale") { scale = ExportScale.larger(scale) } onDecrement: { scale = ExportScale.smaller(scale) }
         }
-        .onChange(of: scale, initial: true) { if !isFocused || ExportScale.read(text) != scale { text = written } }
-        .onChange(of: text) { if isFocused, let typed = ExportScale.read(text) { scale = typed } }
-        .onChange(of: isFocused) {
-            // What was there is replaced by the first digit.
-            if isFocused { selection = TextSelection(range: text.startIndex..<text.endIndex) } else { text = written }
-        }
-        .onSubmit { isFocused = false }
     }
 }
 

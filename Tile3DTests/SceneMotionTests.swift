@@ -278,6 +278,30 @@ struct SceneMotionTests {
         #expect(!animation.canPlay)
     }
 
+    @Test func anotherClipPlaysOn() async throws {
+        let (editor, _, friend) = editor(.animate), animation = editor.animation!
+        func wait(_ condition: () -> Bool) async throws { for _ in 0..<200 where !condition() { try await Task.sleep(for: .milliseconds(10)) } }
+        animation.duplicateClip()
+        let (first, second) = (animation.clips[0].id, animation.clips[1].id)
+        // Without playing, the moment stays the same.
+        animation.setTime(6)
+        animation.showClip(first)
+        #expect(!animation.isPlaying && animation.time == 6 && animation.clip?.id == first)
+        animation.play()
+        try await wait { animation.sceneTime > 0.4 }
+        let other = animation.frame(of: editor.project.objects.first { $0.id == friend }!)
+        animation.showClip(second)
+        // It starts from its beginning, and nobody else notices.
+        #expect(animation.isPlaying && animation.clip?.id == second && animation.time == 0 && animation.frame(of: editor.project.objects.first { $0.id == friend }!) == other)
+        try await wait { animation.time > 2 }
+        #expect(animation.isPlaying && animation.time > 2)
+        // The same one again changes nothing.
+        let now = animation.time
+        animation.showClip(second)
+        #expect(animation.isPlaying && animation.time == now)
+        animation.pause()
+    }
+
     @Test func withoutALoopTheClipPlaysOnce() async throws {
         let (editor, _, friend) = editor(.animate), animation = editor.animation!
         func wait(_ condition: () -> Bool) async throws { for _ in 0..<200 where !condition() { try await Task.sleep(for: .milliseconds(10)) } }

@@ -84,8 +84,8 @@ struct DepthTests {
         }
         #expect(depth(.picture) == [true, true] && depth(.video) == [true, true])
         #expect(depth(.sprites) == [false, false] && depth(.model) == [false, false])
-        // Hard pixels are never out of focus, and those of a GIF without a background cannot fade.
-        #expect(depth(.picture) { $0.isPixelated = true } == [false, true])
+        // Pixel art has neither, and the pixels of a GIF without a background cannot fade.
+        #expect(depth(.picture) { $0.isPixelated = true } == [false, false])
         #expect(depth(.video) { ($0.videoFormat, $0.background) = (.gif, .none) } == [true, false])
         #expect(depth(.picture) { $0.background = .none } == [true, true])
     }
@@ -246,6 +246,24 @@ struct DepthTests {
         let clear = try colors(1) { ($0.background, $0.fogColor) = (.none, Self.white) }
         #expect(clear[0] == Self.red && (90...230).contains(clear[1].a) && clear[2].a < 32)
         #expect(abs(Int(clear[1].r) - Int(Self.red.r)) < 4)
+    }
+
+    /// Fog takes the outline away where the model is nearly gone as well, and nowhere else.
+    @Test func theOutlineStaysAsLongAsTheModel() throws {
+        let project = Self.boards([(Self.red, 2, -2 ... -1.2), (Self.red, 0, -0.4 ... 0.4), (Self.red, -2, 1.2 ... 2)]), green = RGBA(r: 20, g: 220, b: 60, a: 255)
+        /// How much of the outline is there, for each of the boards.
+        func outlines(_ fog: Float) throws -> [Int] {
+            let image = try picture(project, fog: fog) { ($0.background, $0.plainColor, $0.hasOutline, $0.outlineColor) = (.color, Self.white, true, green) }
+            return [0..<190, 190..<322, 322..<512].map { columns in
+                columns.reduce(0) { sum, x in
+                    sum + (0..<512).count { abs(Int(image[x, $0].r) - 20) < 40 && abs(Int(image[x, $0].g) - 220) < 40 && abs(Int(image[x, $0].b) - 60) < 40 }
+                }
+            }
+        }
+        let clear = try outlines(0), half = try outlines(0.5), full = try outlines(1)
+        #expect(clear.allSatisfy { $0 > 300 })
+        #expect(zip(half, clear).allSatisfy { Double($0) > Double($1) * 0.95 })
+        #expect(full[0] == clear[0] && Double(full[1]) > Double(clear[1]) * 0.95 && full[2] < clear[2] / 4)
     }
 
     /// The background itself stays as it is, as long as nobody chooses a color for the fog.

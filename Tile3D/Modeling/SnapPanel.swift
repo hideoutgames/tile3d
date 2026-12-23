@@ -37,7 +37,6 @@ struct SnapPanel: View {
     @Bindable private var settings = CanvasSettings.shared
     /// The step to go back to after snapping was off.
     @State private var last = 1
-    @State private var typed = ""
 
     init(editor: Editor) { self.editor = editor }
 
@@ -73,15 +72,10 @@ struct SnapPanel: View {
                             BarButton(title: "Smaller", symbol: "minus") { set(pixels - 1) }.disabled(pixels <= 1)
                             Spacer(minLength: 0)
                             HStack(alignment: .firstTextBaseline, spacing: 3) {
-                                TextField("Step", text: $typed)
-                                    .font(.system(size: 44, weight: .semibold, design: .rounded).monospacedDigit())
-                                    .keyboardType(.numberPad)
-                                    .multilineTextAlignment(.trailing)
-                                    .frame(width: CGFloat(max(typed.count, 1)) * 28 + 4)
+                                NumberField("Step", written: String(pixels)) { if let value = Int($0), value > 0 { set(value) } }
+                                    .font(.system(size: 44, weight: .semibold, design: .rounded))
                                 Text("px").font(.title3.weight(.medium)).foregroundStyle(.secondary)
                             }
-                            .onChange(of: typed) { if let value = Int(typed), value != pixels, value > 0 { set(value) } }
-                            .onChange(of: pixels, initial: true) { typed = String(pixels) }
                             Spacer(minLength: 0)
                             BarButton(title: "Larger", symbol: "plus") { set(pixels + 1) }
                         }

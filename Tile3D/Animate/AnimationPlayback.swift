@@ -45,7 +45,7 @@ extension AnimationController {
     }
 
     /// Remembers when the round began that the clip in hand is in, so that it stays where it is among the others.
-    private func keepRound() { starts[editor.project.activeObjectID] = sceneTime - time / shownClip.rate }
+    func keepRound() { starts[editor.project.activeObjectID] = sceneTime - time / shownClip.rate }
 
     func step(by frames: Int) { setTime(Double(frame + frames)) }
 

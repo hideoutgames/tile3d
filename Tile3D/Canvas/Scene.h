@@ -129,12 +129,21 @@ static inline float lost(float distance, constant Fog &fog, float tones) {
     return tones > 0 ? round(share * tones) / tones : share;
 }
 
-/// Something at a place in the fog. The color is multiplied with its alpha, and `height` goes from 0 at the top of the image to 1.
-static inline half4 inFog(half4 color, float distance, float height, constant Fog &fog, float tones) {
-    if (fog.range.z <= 0) return color;
-    half share = half(lost(distance, fog, tones));
+/// Something that is partly lost. The color is multiplied with its alpha, and `height` goes from 0 at the top of the image to 1.
+static inline half4 mixedWithFog(half4 color, half share, float height, constant Fog &fog) {
     if (fog.range.w > 0) return color * (1 - share);
     return half4(mix(color.rgb, half3(mix(fog.top.rgb, fog.bottom.rgb, height)) * color.a, share), color.a);
+}
+
+/// Something at a place in the fog.
+static inline half4 inFog(half4 color, float distance, float height, constant Fog &fog, float tones) {
+    return fog.range.z <= 0 ? color : mixedWithFog(color, half(lost(distance, fog, tones)), height, fog);
+}
+
+/// The outline around a part of the model at a place in the fog. It stays clear for as long as that part can be seen, and only goes away
+/// together with what is nearly lost.
+static inline half4 outlineInFog(half4 color, float distance, float height, constant Fog &fog) {
+    return fog.range.z <= 0 ? color : mixedWithFog(color, half(smoothstep(0.7, 1.0, lost(distance, fog, 0))), height, fog);
 }
 
 // MARK: Surfaces

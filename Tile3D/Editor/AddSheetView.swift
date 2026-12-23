@@ -188,7 +188,7 @@ private struct SourceLabel: View {
 
 /// A number that can be typed or changed step by step.
 struct PixelStepper: View {
-    let title: LocalizedStringKey
+    let title: LocalizedStringResource
     @Binding var value: Int
     let range: ClosedRange<Int>
     var unit: String?
@@ -200,11 +200,7 @@ struct PixelStepper: View {
             HStack(spacing: 4) {
                 Text(title)
                 Spacer()
-                TextField(title, value: limited, format: .number)
-                    .keyboardType(.numberPad)
-                    .multilineTextAlignment(.trailing)
-                    .monospacedDigit()
-                    .frame(width: 56)
+                NumberField(title, written: String(value), box: CGSize(width: 62, height: 34)) { if let typed = Int($0) { limited.wrappedValue = typed } }
                 if let unit { Text(unit).foregroundStyle(.secondary) }
             }
             .padding(.trailing, 6)

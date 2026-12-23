@@ -301,6 +301,36 @@ struct BarButton: View {
     }
 }
 
+/// A switch in a glass bar with a word next to its symbol, for what a symbol alone does not explain.
+struct WordSwitch: View {
+    let title: LocalizedStringResource
+    let symbol: String
+    let isOn: Bool
+    var hidesWord = false
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 7) {
+                Image(systemName: symbol).symbolVariant(isOn ? .fill : .none)
+                if !hidesWord { Text(title) }
+            }
+            .font(.callout.weight(.medium))
+            .foregroundStyle(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
+            .lineLimit(1)
+            .fixedSize()
+            .padding(.horizontal, 12)
+            .frame(height: 40)
+            .background { Capsule().fill(.primary.opacity(isOn ? 0.09 : 0)) }
+            .contentShape(.capsule)
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+        .accessibilityLabel(Text(title))
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
 /// A large switch with a symbol, like the ones in Control Center.
 struct SwitchTile: View {
     let title: LocalizedStringKey
