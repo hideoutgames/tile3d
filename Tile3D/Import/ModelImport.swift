@@ -112,6 +112,7 @@ nonisolated enum ModelImport {
         }
         try Task.checkCancellation()
         scene.addLoosePictures(from: files)
+        scene.restoreSheets()
         return ImportedModel(name: source.name, project: try ImportBuilder.project(from: scene, named: source.name), missing: scene.missingPictures)
     }
 }

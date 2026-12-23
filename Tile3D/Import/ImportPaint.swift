@@ -346,7 +346,7 @@ nonisolated struct ImportPaint {
                 let a = points[1] - points[0], b = points[2] - points[0], across = cross(a, b), area = simd_length(across)
                 guard area > 1e-12 else { continue }
                 total += area
-                let uv = simd_float2x2((corners[1].uv - corners[0].uv) * canvases[index].size, (corners[2].uv - corners[0].uv) * canvases[index].size)
+                let places = corners.map { ($0.uv * canvases[index].size).onPixels }, uv = simd_float2x2(places[1] - places[0], places[2] - places[0])
                 let right = simd_normalize(a), up = cross(across / area, right)
                 let shape = simd_float2x2(SIMD2(simd_length(a), 0), SIMD2(dot(b, right), dot(b, up))), map = uv * shape.inverse
                 let pixels = abs(map.determinant), squares = simd_length_squared(map.columns.0) + simd_length_squared(map.columns.1)

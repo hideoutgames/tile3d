@@ -8,7 +8,8 @@ nonisolated enum PNG {
 
     // MARK: Writing
 
-    static func encode(_ image: PixelImage) -> Data {
+    /// A note is a text for whoever looks for it. All other apps skip it.
+    static func encode(_ image: PixelImage, note: String? = nil) -> Data {
         let rowLength = image.width * 4
         var raw = [UInt8](repeating: 0, count: (rowLength + 1) * image.height)
         image.pixels.withUnsafeBytes { source in
@@ -23,6 +24,7 @@ nonisolated enum PNG {
         var data = Data(signature)
         append("IHDR", bigEndian(UInt32(image.width)) + bigEndian(UInt32(image.height)) + [8, 6, 0, 0, 0], to: &data)
         append("sRGB", [0], to: &data)
+        if let note { append("tEXt", noteStart + Array(note.utf8), to: &data) }
         let deflated = (try? (Data(raw) as NSData).compressed(using: .zlib)) as Data? ?? Data()
         append("IDAT", [0x78, 0x9C] + [UInt8](deflated) + bigEndian(adler32(raw)), to: &data)
         append("IEND", [], to: &data)
@@ -66,6 +68,27 @@ nonisolated enum PNG {
     private static func crc32(_ bytes: [UInt8]) -> UInt32 {
         let table = crcTable
         return ~bytes.reduce(~UInt32(0)) { table[Int(($0 ^ UInt32($1)) & 0xFF)] ^ ($0 >> 8) }
+    }
+
+    // MARK: Notes
+
+    private static let noteStart = Array("Tile3D".utf8) + [0]
+
+    /// The note that this app has left in a file.
+    static func note(in data: Data) -> String? {
+        let bytes = data.startIndex == 0 ? data : Data(data)
+        func number(_ at: Int) -> Int { bytes[at..<at + 4].reduce(0) { $0 << 8 | Int($1) } }
+        guard bytes.count > 33, Array(bytes[0..<8]) == signature else { return nil }
+        var position = 8
+        while position + 12 <= bytes.count {
+            let length = number(position), start = position + 8, type = String(decoding: bytes[position + 4..<start], as: UTF8.self)
+            guard type != "IDAT", start + length + 4 <= bytes.count else { return nil }
+            if type == "tEXt", Array(bytes[start..<start + min(length, noteStart.count)]) == noteStart {
+                return String(decoding: bytes[start + noteStart.count..<start + length], as: UTF8.self)
+            }
+            position = start + length + 4
+        }
+        return nil
     }
 
     // MARK: Reading

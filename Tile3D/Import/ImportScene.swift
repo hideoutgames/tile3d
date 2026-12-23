@@ -205,6 +205,8 @@ nonisolated struct ImportScene: Sendable {
         for part in parts.indices { for corner in parts[part].corners.indices { change(&parts[part].corners[corner]) } }
     }
 
+    mutating func updateParts(_ change: (inout Part, Int) -> Void) { for index in parts.indices { change(&parts[index], index) } }
+
     mutating func updateSkin(of part: Int, _ change: (inout Skin) -> Void) {
         if parts[part].skin != nil { change(&parts[part].skin!) }
     }

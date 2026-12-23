@@ -59,7 +59,7 @@ private nonisolated struct FBXFile {
                 FBXNode("UseMipMap", .int32(0)),
                 FBXNode("Filename", .string(fileName)),
                 FBXNode("RelativeFilename", .string(fileName)),
-                FBXNode("Content", .raw(picture.image.pngData))
+                FBXNode("Content", .raw(picture.pngData))
             ])
             return (id: id, fileName: fileName)
         }
@@ -249,7 +249,7 @@ private nonisolated struct FBXFile {
         let points = face.indices.map { mesh.position($0) }
         let bend = simd_distance(points[0] + points[2], points[1] + points[3])
         let stretch = simd_distance(face.uv(at: 0) + face.uv(at: 2), face.uv(at: 1) + face.uv(at: 3))
-        let isEven = bend <= 1e-4 * simd_distance(points[0], points[2]) && stretch <= 1e-3
+        let isEven = bend <= 1e-4 * simd_distance(points[0], points[2]) && stretch <= 0.04
         return isEven ? [[0, 1, 2, 3]] : face.triangles.map { [$0.0, $0.1, $0.2] }
     }
 
