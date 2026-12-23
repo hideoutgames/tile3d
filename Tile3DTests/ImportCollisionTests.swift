@@ -87,12 +87,10 @@ struct ImportCollisionTests {
         for object in project.objects where !object.isEmpty { _ = project.addCollision(.automatic, to: object.id) }
         let back = try await Importing.read(write(project, format, naming), format.fileName)
         try Importing.expectUsable(back)
-        func low(_ layers: [ModelLayer]) -> SIMD3<Float> { layers.filter(\.isShown).compactMap { $0.mesh.bounds?.min }.reduce(SIMD3(repeating: .infinity), simd_min) }
-        // The whole island stands on the floor now.
-        let old = places(project.allLayers.filter(\.isCollision).map(\.mesh), moved: low(back.layers) - low(project.allLayers))
-        #expect(places(back.layers.filter(\.isCollision).map(\.mesh)) == old && old.count > 30)
-        // Nobody wants sixteen more layers.
-        #expect(back.layers.filter(\.isCollision).map(\.name) == ["Collision"])
+        #expect(back.objects.map(\.name) == project.objects.map(\.name) && back.allLayers.count(where: \.isCollision) == project.objects.count)
+        for (old, new) in zip(project.objects, back.objects) {
+            #expect(places(new.layers.filter(\.isCollision).map(\.mesh)) == places(old.layers.filter(\.isCollision).map(\.mesh)), "\(old.name)")
+        }
     }
 
     @Test(arguments: Format.allCases, namings) func everyObjectKeepsItsOwn(format: Format, naming: CollisionNaming) async throws {
@@ -106,10 +104,10 @@ struct ImportCollisionTests {
         wall.layers[0].mesh = box(SIMD3(6, 0, 2), .one, sheet: project.sheets[0].id)
         project.add(wall)
         #expect(project.addCollision(.box, to: first) != nil && project.addCollision(.box, to: wall.id) != nil)
-        let back = try await Importing.read(write(project, format, naming), format.fileName), collisions = back.layers.filter(\.isCollision)
-        #expect(places(collisions.map(\.mesh)) == places(project.allLayers.filter(\.isCollision).map(\.mesh)))
-        #expect(Set(collisions.map(\.name)) == (naming == .unreal ? ["Tower Collision", "Bricks Collision"] : ["House Collision", "Wall Collision"]))
-        #expect(Set(collisions.map { $0.collision!.hue }).count == (naming == .plain ? 1 : 2))
+        let back = try await Importing.read(write(project, format, naming), format.fileName)
+        #expect(back.objects.map(\.name) == ["House", "Wall"] && simd_distance(back.objects[1].origin, wall.origin) < 1e-4)
+        #expect(back.objects.map { $0.layers.map(\.name) } == [["Collision", "Tower"], ["Collision", "Bricks"]])
+        for (old, new) in zip(project.objects, back.objects) { #expect(places([new.layers[0].mesh]) == places(old.layers.filter(\.isCollision).map(\.mesh))) }
     }
 
     @Test(arguments: Format.allCases, [CollisionNaming.godot, .plain]) func hitBoxesHangFromTheirBones(format: Format, naming: CollisionNaming) async throws {

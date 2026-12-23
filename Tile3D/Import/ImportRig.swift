@@ -66,9 +66,8 @@ nonisolated struct ImportRig {
     private static let mostBones = 512
 
     /// Shapes that nobody sees come after all parts. They follow bones and layers as well, but say nothing about the skeleton.
-    init(_ scene: ImportScene, parts shown: [ImportScene.Part], colliders: [ImportScene.Part], places: [simd_float4x4], size: Float) {
-        let parts = shown + colliders, nodes = scene.nodes, tracks = scene.motions.map(\.tracks)
-        let animated = Set(tracks.flatMap { tracks in tracks.filter { node, track in !Self.isStill(track, at: nodes[node].place) }.map(\.key) })
+    init(_ scene: ImportScene, parts shown: [ImportScene.Part], colliders: [ImportScene.Part], animated: Set<Int>, places: [simd_float4x4], size: Float) {
+        let parts = shown + colliders, nodes = scene.nodes
         var joints = Set(parts.flatMap { $0.skin?.joints ?? [] })
 
         /// The closest node of a kind above a node, or the node itself.
@@ -150,6 +149,11 @@ nonisolated struct ImportRig {
             movers.append(Mover(node: node, parent: parent.flatMap { parent in movers.firstIndex { $0.node == parent } }, target: .layer(UUID()), pivot: places[node].translation))
         }
         layerMovers = loose.map { node in node.flatMap { node in movers.firstIndex { $0.node == node } } }
+    }
+
+    /// Every node that some motion really moves.
+    static func animated(in scene: ImportScene) -> Set<Int> {
+        Set(scene.motions.flatMap { motion in motion.tracks.filter { node, track in !isStill(track, at: scene.nodes[node].place) }.map(\.key) })
     }
 
     /// Whether a track never leaves the place that the node has anyway.

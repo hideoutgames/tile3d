@@ -55,11 +55,14 @@ nonisolated extension ImportBuilder {
             return result
         }
         let deepest = paths.map(\.count).max() ?? 1
+        /// What a part belongs to at some depth. Copies beside each other, such as "Plank 1" to "Plank 12", are one thing.
+        func place(_ part: Int, _ depth: Int) -> (key: String, name: String) {
+            let path = paths[part], step = min(depth, path.count), stem = Self.stem(of: path[step - 1].name)
+            guard step == path.count, !stem.isEmpty else { return ("\(path[step - 1].id)", path[step - 1].name) }
+            return ("\(step > 1 ? path[step - 2].id : -1) \(stem.lowercased())", stem)
+        }
         for depth in (1..<max(deepest, 2)).reversed() {
-            let found = groups { part in
-                let step = min(depth, paths[part].count)
-                return ("\(step) \(paths[part][step - 1].id)", paths[part][step - 1].name)
-            }
+            let found = groups { place($0, depth) }
             if found.count > 1, found.count <= most { return found }
         }
         for depth in (1...deepest).reversed() {
@@ -93,53 +96,16 @@ nonisolated extension ImportBuilder {
         return result
     }
 
-    // MARK: Belonging together
-
-    /// Lets layers follow each other the way the nodes of the file do, and gives each the point that it turns around.
-    func connect(_ layers: inout [ModelLayer], of groups: [Group], _ rig: inout ImportRig) {
-        let ids = layers.map(\.id)
-        // The layer that stands for a node. Parts that bones hold need none, and joined ones have no place of their own.
-        var owners: [Int: UUID] = [:]
-        for (index, group) in groups.enumerated() where group.parts.count == 1 && group.collision == nil {
-            let part = group.parts[0]
-            guard parts[part].skin == nil, rig.holds[part].bone < 0, let node = parts[part].node else { continue }
-            owners[node] = layers[index].id
-            if simd_distance(places[node].translation, space.translation) > 0.01 { layers[index].pivot = places[node].translation }
-        }
-        for (number, mover) in rig.movers.enumerated() {
-            guard case .layer = mover.target else { continue }
-            let own = groups.indices.filter { groups[$0].mover == number && groups[$0].collision == nil }
-            if let leader = own.count == 1 ? own[0] : own.first(where: { owners[mover.node] == ids[$0] }), let index = layers.firstIndex(where: { $0.id == ids[leader] }) {
-                owners[mover.node] = ids[leader]
-                layers[index].pivot = mover.pivot
-            } else {
-                // Nothing to see, but others follow it.
-                var empty = ModelLayer(name: scene.nodes[mover.node].name.isEmpty ? String(localized: "Layer") : scene.nodes[mover.node].name)
-                empty.pivot = mover.pivot
-                owners[mover.node] = empty.id
-                layers.insert(empty, at: 0)
-            }
-            rig.setLayer(owners[mover.node]!, of: number)
-        }
-        func owner(above node: Int?) -> UUID? {
-            var next = node
-            while let index = next, owners[index] == nil { next = scene.nodes[index].parent }
-            return next.flatMap { owners[$0] }
-        }
-        for (node, layer) in owners {
-            guard let index = layers.firstIndex(where: { $0.id == layer }) else { continue }
-            let parent = owner(above: scene.nodes[node].parent)
-            if parent != layer { layers[index].parent = parent }
-        }
-        for (group, id) in zip(groups, ids) where group.collision != nil {
-            let found = Set(group.parts.map { owner(above: colliders[$0].node) })
-            if found.count == 1, let parent = found.first, let index = layers.firstIndex(where: { $0.id == id }) { layers[index].parent = parent }
-        }
-        // Joined parts still follow what moves them.
-        for (group, id) in zip(groups, ids) {
-            guard let mover = group.mover, case .layer(let leader) = rig.movers[mover].target, leader != id,
-                  let index = layers.firstIndex(where: { $0.id == id }), layers[index].parent == nil else { continue }
-            layers[index].parent = leader
+    /// Some websites wrap every mesh in nodes of their own and only call it "Object_4". The node around it knows its name then.
+    mutating func nameParts() {
+        let words: Set = ["", "object", "mesh", "geometry", "geo", "shape", "node", "group", "polygon", "primitive", "model", "cube", "defaultmaterial"]
+        func isPlain(_ name: String) -> Bool { words.contains(name.lowercased().filter(\.isLetter)) }
+        var children = [Int](repeating: 0, count: scene.nodes.count)
+        for node in scene.nodes { if let parent = node.parent { children[parent] += 1 } }
+        for index in parts.indices where isPlain(parts[index].name) {
+            var next = parts[index].node.flatMap { scene.nodes[$0].parent }
+            while let node = next, children[node] == 1, !scene.nodes[node].isObject, isPlain(scene.nodes[node].name) { next = scene.nodes[node].parent }
+            if let node = next, children[node] == 1, !scene.nodes[node].isObject { parts[index].name = scene.nodes[node].name }
         }
     }
 }

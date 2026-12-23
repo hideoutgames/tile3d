@@ -94,7 +94,9 @@ nonisolated extension ImportBuilder {
         for group in shown { _ = taken.next(group.name, fallback: "") }
         let known = Set(shown.map { $0.name.lowercased() }), standard = String(localized: "Collision")
         let bases = found.map { group in
-            isNamed ? (group.count > 1 ? Self.stem(of: colliders[group[0]].collider!.name) : colliders[group[0]].collider!.name).trimmingCharacters(in: .whitespacesAndNewlines) : ""
+            // Within a scene, the number only tells the shapes of its objects apart.
+            let name = colliders[group[0]].collider!.name, isNumbered = group.count == 1 && home == nil
+            return isNamed ? (isNumbered ? name : Self.stem(of: name)).trimmingCharacters(in: .whitespacesAndNewlines) : ""
         }
         return zip(found, bases).map { group, base in
             var name = base.isEmpty ? standard : base

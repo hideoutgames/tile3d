@@ -80,6 +80,7 @@ private nonisolated struct GLBFile {
         let children = scene.parts.indices.filter { scene.parts[$0].parent == index }
             + scene.rigs.filter { $0.part == index }.map { scene.parts.count + $0.joints.lowerBound }
         var node = GLTF.Node(name: part.name, translation: offset == .zero ? nil : offset.numbers, children: children.isEmpty ? nil : children)
+        if part.isObject { node.extras = GLTF.Node.Extras(kind: "object") }
         if let mesh = part.mesh {
             let groups = Dictionary(grouping: mesh.faces.indices) { part.materials[$0] }
             let primitives = groups.sorted { $0.key < $1.key }.map { material, faces in

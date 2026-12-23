@@ -169,7 +169,7 @@ nonisolated struct GLTFReader {
             guard source.exists, nodes[index] == nil, depth < ImportScene.deepestNode else { continue }
             let number = scene.nodes.count
             nodes[index] = number
-            scene.nodes.append(ImportScene.Node(name: source["name"].text ?? "", parent: parent, place: Self.place(of: source)))
+            scene.nodes.append(ImportScene.Node(name: source["name"].text ?? "", parent: parent, place: Self.place(of: source), isObject: source["extras"]["kind"].text == "object"))
             pending += source["children"].list.compactMap(\.int).reversed().map { ($0, number, depth + 1) }
             guard showsMeshes, let mesh = source["mesh"].int else { continue }
             var part = try part(mesh)

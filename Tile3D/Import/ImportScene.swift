@@ -11,6 +11,8 @@ nonisolated struct ImportScene: Sendable {
         var parent: Int?
         /// Where it is inside of its parent while nothing moves.
         var place = simd_float4x4.identity
+        /// Holds a whole object of a scene. Only files of this app say so.
+        var isObject = false
     }
 
     /// A mesh as the file has it, with points in the space of its node.

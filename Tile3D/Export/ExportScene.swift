@@ -22,6 +22,8 @@ nonisolated struct ExportScene: Sendable {
         var rig: Int?
         /// The joints that move each vertex.
         var influences: [[Influence]] = []
+        /// Whether it holds a whole object of a scene. Only the import of this app looks at that.
+        var isObject = false
     }
 
     /// The bones of one object.
@@ -155,7 +157,7 @@ nonisolated struct ExportScene: Sendable {
         (jointNames, partNames, targets) = (UniqueNames(), UniqueNames(), [:])
         place = project.activeObject.origin * options.scale
         node = name.map { name in
-            parts.append(Part(name: name, parent: folder, origin: place))
+            parts.append(Part(name: name, parent: folder, origin: place, isObject: true))
             return parts.count - 1
         }
         let clips = options.includesAnimations ? project.clips : []
@@ -294,8 +296,10 @@ nonisolated struct ExportScene: Sendable {
                 ? (base: root, bones: bones)
                 : addJoints(for: movers.compactMap { id in project.layerIndex(id).map { project.layers[$0] } }, used: used, skeleton: skeleton, scale: scale)
             placed.updateVertices(placed.vertices.indices) { [place] in $1.position = $1.position * scale - place }
+            // Only bones move it, but in a folder that stands still it can keep its place.
+            let folder = movers.isEmpty ? ancestors.first.flatMap { id in project.layerIndex(id).flatMap { project.layers[$0].isFolder ? layerParts[id] : nil } } : nil
             parts.append(Part(
-                name: partNames.next(layer.name, fallback: "Layer", isReserved: true), parent: node, origin: place, mesh: placed, normals: normals,
+                name: partNames.next(layer.name, fallback: "Layer", isReserved: true), parent: folder ?? node, origin: place, mesh: placed, normals: normals,
                 materials: materials, rig: rigs.count, influences: mesh.vertices.map { Self.influences(of: $0, bones: rig.bones, base: rig.base) }))
         } else if let pivot {
             let origin = parts[pivot].origin

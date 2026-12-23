@@ -6,7 +6,8 @@ import simd
 /// Parts find their place and size first. Then materials become sheets, polygons become tiles, and bones and motion come last.
 nonisolated struct ImportBuilder {
     let scene: ImportScene
-    let name: String
+    /// That of the file, or of one of the objects in it.
+    private(set) var name: String
     /// The parts of the file with all points where they belong in the scene.
     var parts: [ImportScene.Part]
     /// Those that things bump into, and that no picture shows.
@@ -15,6 +16,8 @@ nonisolated struct ImportBuilder {
     private(set) var places: [simd_float4x4] = []
     /// Where everything without a parent hangs from.
     private(set) var space: simd_float4x4
+    /// The node of the object that these parts belong to. Nil for a file without any.
+    private(set) var home: Int?
 
     static func project(from scene: ImportScene, named name: String) throws -> Project {
         var scene = scene
@@ -30,42 +33,105 @@ nonisolated struct ImportBuilder {
         placeEverything()
         parts.removeAll(where: \.polygons.isEmpty)
         findColliders()
+        nameParts()
         guard !parts.isEmpty || !colliders.isEmpty else { throw ImportError.empty }
         var paint = ImportPaint(scene, parts: parts, name: name)
         let pixelsPerUnit = settle(density: paint.density(of: parts))
-        let (low, high) = bounds, size = max((high - low).max(), 0.01)
 
-        var rig = ImportRig(scene, parts: parts, colliders: colliders, places: places, size: size), object = SceneObject(name: name, layers: [])
-        object.skeleton = rig.skeleton
+        // Sheets are only finished when every tile of every object has its place.
+        let animated = ImportRig.animated(in: scene)
         var tiles: [ImportTiles.Tile] = []
-        var groups = parts.isEmpty ? [] : groups(rig)
-        for group in groups {
-            var maker = ImportTiles(paint: paint, pixelsPerUnit: Float(pixelsPerUnit), isRigid: rig.isRigid)
-            for part in group.parts { maker.add(parts[part], hold: rig.holds[part]) }
+        let drafts = separated().map { builder in (builder, builder.draft(paint, pixelsPerUnit: Float(pixelsPerUnit), animated: animated, &tiles)) }
+        paint.finish(tiles)
+        let sheets = tiles.isEmpty ? [.starter(palette: Palette.standard)] : paint.sheets
+        var objects: [SceneObject] = [], folders: [Int: SceneFolder] = [:]
+        for (builder, draft) in drafts {
+            var object = builder.object(from: draft, on: sheets[0])
+            guard !object.layers.isEmpty else { continue }
+            object.folder = builder.home.flatMap { folder(above: $0, &folders) }
+            objects.append(object)
+        }
+        guard !objects.isEmpty, parts.isEmpty || !tiles.isEmpty else { throw ImportError.empty }
+
+        var project = Project(layers: [], sheets: sheets, palette: tiles.isEmpty ? Palette.standard : paint.palette)
+        project.pixelsPerUnit = pixelsPerUnit
+        (project.objects, project.activeObjectID, project.folders) = (objects, objects[0].id, folders.sorted { $0.key < $1.key }.map(\.value))
+        project.settleFolders()
+        return project
+    }
+
+    // MARK: Objects
+
+    /// An object without what depends on finished sheets.
+    private struct Draft {
+        var rig: ImportRig
+        var groups: [Group] = []
+        var layers: [ModelLayer] = []
+        /// How long its longest side is.
+        var size: Float
+    }
+
+    /// Files of this app say which of their nodes are objects. Everything else becomes a single one.
+    private func separated() -> [ImportBuilder] {
+        var homes: [Int?] = []
+        for (index, node) in scene.nodes.enumerated() { homes.append(node.isObject ? index : node.parent.flatMap { homes[$0] }) }
+        func home(_ part: ImportScene.Part) -> Int { part.node.flatMap { homes[$0] } ?? -1 }
+        let shown = Dictionary(grouping: parts, by: home), others = Dictionary(grouping: colliders, by: home), all = Set(shown.keys).union(others.keys).sorted()
+        // Nobody has built a scene of so many.
+        guard all != [-1], all.count < 2000 else { return [self] }
+        return all.map { home in
+            var builder = self
+            (builder.parts, builder.colliders) = (shown[home] ?? [], others[home] ?? [])
+            if home >= 0 { (builder.home, builder.name) = (home, scene.nodes[home].name.isEmpty ? name : scene.nodes[home].name) }
+            return builder
+        }
+    }
+
+    private func draft(_ paint: ImportPaint, pixelsPerUnit: Float, animated: Set<Int>, _ tiles: inout [ImportTiles.Tile]) -> Draft {
+        let (low, high) = bounds, size = max((high - low).max(), 0.01)
+        var draft = Draft(rig: ImportRig(scene, parts: parts, colliders: colliders, animated: animated, places: places, size: size), size: size)
+        if !parts.isEmpty { draft.groups = groups(draft.rig) }
+        for group in draft.groups {
+            var maker = ImportTiles(paint: paint, pixelsPerUnit: pixelsPerUnit, isRigid: draft.rig.isRigid)
+            for part in group.parts { maker.add(parts[part], hold: draft.rig.holds[part]) }
             maker.finish()
             tiles += maker.tiles
             var layer = ModelLayer(name: group.name, mesh: maker.mesh)
             // Takes away the tiny errors that all the turning has left behind.
             layer.mesh.transform(by: .identity)
-            if !rig.skeleton.isEmpty, !layer.mesh.hasWeights { layer.ignoresBones = true }
-            object.layers.append(layer)
+            if !draft.rig.skeleton.isEmpty, !layer.mesh.hasWeights { layer.ignoresBones = true }
+            draft.layers.append(layer)
         }
-        paint.finish(tiles)
-        let sheets = tiles.isEmpty ? [.starter(palette: Palette.standard)] : paint.sheets
-        let collisions = collisionGroups(rig, besides: groups)
-        for group in collisions { object.layers.append(collisionLayer(group, on: sheets[0], rig)) }
-        guard object.layers.contains(where: { !$0.mesh.isEmpty && ($0.isCollision == parts.isEmpty) }) else { throw ImportError.empty }
-        groups += collisions
-        connect(&object.layers, of: groups, &rig)
-        object.layers.removeAll { layer in layer.mesh.isEmpty && !rig.movers.contains { $0.target == .layer(layer.id) } }
+        return draft
+    }
+
+    private func object(from draft: Draft, on sheet: Sheet) -> SceneObject {
+        var rig = draft.rig, object = SceneObject(name: name, layers: draft.layers)
+        let collisions = collisionGroups(rig, besides: draft.groups)
+        for group in collisions { object.layers.append(collisionLayer(group, on: sheet, rig)) }
+        connect(&object.layers, of: draft.groups + collisions, &rig)
+        object.layers.removeAll { layer in layer.mesh.isEmpty && !layer.isFolder && !rig.movers.contains { $0.target == .layer(layer.id) } }
         // They are below everything that can be seen.
         object.layers = object.layers.filter(\.isCollision) + object.pictureLayers
-        object.clips = ImportClips.clips(of: scene, movers: rig.movers, places: places, space: space, size: size)
+        object.skeleton = rig.skeleton
+        object.clips = ImportClips.clips(of: scene, movers: rig.movers, places: places, space: space, size: draft.size)
+        if let home {
+            object.origin = places[home].translation
+            // In a scene, motions have the name of their object in front.
+            for index in object.clips.indices where object.clips[index].name.hasPrefix("\(name) ") { object.clips[index].name.removeFirst(name.count + 1) }
+        } else if scene.isFromHere {
+            object.origin = space.translation
+        }
+        return object
+    }
 
-        var project = Project(layers: [], sheets: sheets, palette: tiles.isEmpty ? Palette.standard : paint.palette)
-        project.pixelsPerUnit = pixelsPerUnit
-        (project.objects, project.activeObjectID) = ([object], object.id)
-        return project
+    /// The folder for the node that an object or another folder is in.
+    private func folder(above node: Int, _ folders: inout [Int: SceneFolder]) -> UUID? {
+        guard let parent = scene.nodes[node].parent else { return nil }
+        if let known = folders[parent] { return known.id }
+        let name = scene.nodes[parent].name, folder = SceneFolder(name: name.isEmpty ? String(localized: "Folder") : name, parent: folder(above: parent, &folders))
+        folders[parent] = folder
+        return folder.id
     }
 
     // MARK: Places
@@ -206,7 +272,8 @@ nonisolated struct ImportBuilder {
     private func offset(_ low: SIMD3<Float>, _ high: SIMD3<Float>) -> SIMD3<Float> {
         let size = high - low, middle = (low + high) / 2
         var offset = SIMD3<Float>(0, -low.y, 0)
-        // What was made here stands where it belongs already.
+        // What was made here stands where it belongs already, and a whole scene may well reach below the floor.
+        if scene.nodes.contains(where: \.isObject) { return .zero }
         if scene.isFromHere, low.x <= 0, low.z <= 0, high.x >= 0, high.z >= 0 { return offset }
         let isBlock = [size.x, size.z].allSatisfy { $0 > 0.5 && abs($0 - $0.rounded()) < 0.01 } && parts.allSatisfy { $0.skin == nil }
         for axis in [0, 2] {

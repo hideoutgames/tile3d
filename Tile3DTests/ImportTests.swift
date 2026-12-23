@@ -25,12 +25,17 @@ enum Importing {
 
     /// What has to be true for everything that comes from a file, whatever it was.
     static func expectUsable(_ project: Project, sourceLocation: SourceLocation = #_sourceLocation) throws {
-        #expect(project.objects.count == 1 && !project.sheets.isEmpty && !project.palette.isEmpty, sourceLocation: sourceLocation)
-        #expect(Set(project.layers.map(\.name)).count == project.layers.count && !project.layers.contains { $0.name.isEmpty }, sourceLocation: sourceLocation)
-        #expect(project.layers.count <= 30, sourceLocation: sourceLocation)
-        #expect(abs(project.objects[0].bounds!.min.y) < 1e-4, "It stands on the floor", sourceLocation: sourceLocation)
+        #expect(!project.objects.isEmpty && !project.sheets.isEmpty && !project.palette.isEmpty, sourceLocation: sourceLocation)
+        for object in project.objects {
+            #expect(Set(object.layers.map(\.name)).count == object.layers.count && !object.layers.contains { $0.name.isEmpty }, sourceLocation: sourceLocation)
+            #expect(object.layers.count { !$0.isFolder } <= 30, sourceLocation: sourceLocation)
+            let ids = Set(object.layers.map(\.id)), folders = object.layers.filter(\.isFolder)
+            #expect(object.layers.allSatisfy { $0.parent.map(ids.contains) ?? true } && folders.allSatisfy { folder in object.layers.contains { $0.parent == folder.id } }, sourceLocation: sourceLocation)
+        }
+        // A scene stays where it was, even when it reaches below the floor.
+        if project.objects.count == 1 { #expect(abs(project.objects[0].bounds!.min.y) < 1e-4, "It stands on the floor", sourceLocation: sourceLocation) }
         var problems: Set<String> = []
-        for layer in project.layers {
+        for layer in project.allLayers {
             if layer.isCollision, !layer.mesh.faces.allSatisfy({ project.sheet($0.sheet) != nil }) { problems.insert("a shape without a sheet") }
             for (index, face) in layer.mesh.faces.enumerated() where !layer.isCollision {
                 guard let sheet = project.sheet(face.sheet) else {
@@ -50,7 +55,7 @@ enum Importing {
         }
         #expect(problems.isEmpty, "\(problems.sorted())", sourceLocation: sourceLocation)
         let saved = try ProjectPackage.read(ProjectPackage.write(project))
-        #expect(saved.layers.map(\.mesh.faces) == project.layers.map(\.mesh.faces) && saved.clips.count == project.clips.count, sourceLocation: sourceLocation)
+        #expect(saved.allLayers.map(\.mesh.faces) == project.allLayers.map(\.mesh.faces) && saved.clips.count == project.clips.count, sourceLocation: sourceLocation)
     }
 
     /// The color that a face shows at a share of the way along its first and last side, with its tint.
@@ -159,14 +164,28 @@ struct ImportRoundTripTests {
         }
     }
 
-    @Test(arguments: [StarterScene.cottage, .island, .room]) func scenesKeepTheirTiles(scene: StarterScene) async throws {
-        let project = try #require(scene.open()), back = try await Importing.read(Format.glb.write(project), "Test.glb")
+    @Test(arguments: [StarterScene.cottage, .island, .room], Format.allCases) func scenesComeBackWithTheirObjects(scene: StarterScene, format: Format) async throws {
+        let project = try #require(scene.open()), back = try await Importing.read(format.write(project), format.fileName)
         try Importing.expectUsable(back)
-        let before = project.allLayers.reduce(0) { $0 + $1.mesh.faces.count }, after = back.layers.reduce(0) { $0 + $1.mesh.faces.count }
-        #expect(abs(after - before) * 100 < before, "\(before) tiles became \(after)")
         #expect(back.sheets.count == 1 && back.sheets[0].tileSize == 16 && back.pixelsPerUnit == 16)
-        // Its objects are layers now, and what moves goes on moving.
-        #expect(back.clips.count == project.objects.reduce(0) { $0 + $1.clips.count })
+        #expect(back.objects.map(\.name) == project.objects.map(\.name) && back.folders.isEmpty)
+        for (old, new) in zip(project.objects, back.objects) {
+            let shown = old.layers.filter { $0.isVisible && !$0.mesh.isEmpty }
+            #expect(Set(new.layers.map(\.name)) == Set(shown.map(\.name)) && simd_distance(new.origin, old.origin) < 1e-3, "\(old.name)")
+            #expect(simd_distance(old.bounds!.min, new.bounds!.min) < 2e-3 && simd_distance(old.bounds!.max, new.bounds!.max) < 2e-3, "\(old.name)")
+            let before = shown.reduce(0) { $0 + $1.mesh.faces.count }, after = new.layers.reduce(0) { $0 + $1.mesh.faces.count }
+            #expect(abs(after - before) <= 2 + before / 25, "\(before) tiles of \(old.name) became \(after)")
+            #expect(new.clips.map(\.name) == old.clips.map(\.name) && new.clips.map(\.loops) == old.clips.map(\.loops), "\(old.name)")
+            // Everything moves the same way.
+            for (clip, other) in zip(old.clips, new.clips) {
+                var (first, second) = (project, back)
+                (first.objects, first.activeObjectID, second.objects, second.activeObjectID) = ([old], old.id, [new], new.id)
+                for step in 0..<4 {
+                    let share = Double(step) / 4
+                    #expect(Importing.gap(first, clip, Double(clip.frameCount) * share, second, other, Double(other.frameCount) * share) < 0.04, "\(old.name) \(clip.name)")
+                }
+            }
+        }
     }
 
     /// Easing, held poses and layers that follow others.

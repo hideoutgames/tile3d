@@ -96,7 +96,8 @@ nonisolated struct FBXReader {
                 guard nodes[id] == nil else { continue }
                 number = scene.nodes.count
                 nodes[id] = number
-                scene.nodes.append(ImportScene.Node(name: Self.name(of: object), parent: parent, place: Placement(object, self).matrix))
+                let kind = object["Properties70"]?.children.first { $0.text(0) == "Kind" }?.text(4)
+                scene.nodes.append(ImportScene.Node(name: Self.name(of: object), parent: parent, place: Placement(object, self).matrix, isObject: kind == "object"))
             }
             pending += children(of: id, "Model").reversed().map { ($0.id, number, depth + 1) }
         }
