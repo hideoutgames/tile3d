@@ -54,7 +54,8 @@ struct ImportResultTests {
         let mesh = file.mesh("", [file.primitive(ImportSample.box(.zero, .one))])
         let nodes = ["Tree_LOD0", "Tree_LOD1", "Tree_LOD2", "UCX_Tree"].map { file.node(["name": $0, "mesh": mesh]) }
         file.json["scenes"] = [["nodes": nodes]]
-        #expect(try await Importing.read(file.glb, "Tree.glb").layers.map(\.name) == ["Tree_LOD0"])
+        let project = try await Importing.read(file.glb, "Tree.glb")
+        #expect(project.layers.map(\.name) == ["Collision", "Tree"] && project.layers.map(\.isCollision) == [true, false])
     }
 
     /// A figure without bones, whose boxes hang from each other.
@@ -273,19 +274,18 @@ struct ImportResultTests {
 
     /// A landscape with 20,000 triangles
     @Test func largeModelsOpenQuickly() async throws {
-        var file = GLTFSample(), points: [SIMD3<Float>] = [], uvs: [SIMD2<Float>] = [], order: [UInt32] = []
+        var file = GLTFSample(), points: [SIMD3<Float>] = [], uvs: [SIMD2<Float>] = [], order: [Int] = []
         for row in 0...100 {
             for column in 0...100 {
                 let x = Float(column) / 5 - 10, z = Float(row) / 5 - 10
                 points.append(SIMD3(x, sin(x) * cos(z), z))
                 uvs.append(SIMD2(Float(column), Float(row)) / 100)
                 guard row < 100, column < 100 else { continue }
-                let first = UInt32(row * 101 + column)
+                let first = row * 101 + column
                 order += [first, first + 101, first + 102, first, first + 102, first + 1]
             }
         }
-        let index = file.add(["bufferView": file.view(order.bytes), "componentType": 5125, "count": order.count, "type": "SCALAR"], to: "accessors")
-        let material = file.material("Grass", texture: file.picture(ImportSample.photo(1024)))
+        let index = file.indices(order), material = file.material("Grass", texture: file.picture(ImportSample.photo(1024)))
         file.json["scenes"] = [["nodes": [file.node(["mesh": file.mesh("", [["attributes": ["POSITION": file.points(points), "TEXCOORD_0": file.uvs(uvs)], "indices": index, "material": material]])])]]]
         let data = file.glb, start = ContinuousClock.now, project = try await Importing.read(data, "Land.glb"), time = ContinuousClock.now - start
         #expect(project.layers[0].mesh.triangleCount == 20_000)

@@ -76,7 +76,8 @@ struct GLTFSample {
     mutating func wide(_ values: [SIMD4<Float>]) -> Int { accessor(values.flatMap { [$0.x, $0.y, $0.z, $0.w] }, "VEC4", 4) }
 
     mutating func indices(_ values: [Int]) -> Int {
-        append(["bufferView": view(values.map(UInt16.init).bytes), "componentType": 5123, "count": values.count, "type": "SCALAR"], to: "accessors")
+        let isLarge = values.contains { $0 > 65_535 }, bytes = isLarge ? values.map(UInt32.init).bytes : values.map(UInt16.init).bytes
+        return append(["bufferView": view(bytes), "componentType": isLarge ? 5125 : 5123, "count": values.count, "type": "SCALAR"], to: "accessors")
     }
 
     mutating func joints(_ values: [SIMD4<UInt8>]) -> Int {
@@ -349,4 +350,56 @@ extension ImportSample {
         }
 
         """.utf8)
+
+    // MARK: FBX by hand
+
+    /// A text file with whatever objects, the way apps for modeling write it.
+    static func fbx(up: Int = 1, unit: Double = 1, objects: String, connections: [(String, Int, Int, String)]) -> Data {
+        // The front is y in files where z is up, and there it looks the other way.
+        let front = up == 2 ? 1 : 2
+        return Data("""
+            ; FBX 7.4.0 project file
+            FBXHeaderExtension:  {
+            	FBXVersion: 7400
+            	Creator: "Some App"
+            }
+            GlobalSettings:  {
+            	Properties70:  {
+            		P: "UpAxis", "int", "Integer", "",\(up)
+            		P: "UpAxisSign", "int", "Integer", "",1
+            		P: "FrontAxis", "int", "Integer", "",\(front)
+            		P: "FrontAxisSign", "int", "Integer", "",\(up == 2 ? -1 : 1)
+            		P: "CoordAxis", "int", "Integer", "",0
+            		P: "CoordAxisSign", "int", "Integer", "",1
+            		P: "UnitScaleFactor", "double", "Number", "",\(unit)
+            		P: "TimeMode", "enum", "", "",11
+            	}
+            }
+            Objects:  {
+            \(objects)
+            }
+            Connections:  {
+            \(connections.map { "\t;Some, thing\n\tC: \"\($0.0)\",\($0.1),\($0.2)\($0.3.isEmpty ? "" : ", \"\($0.3)\"")" }.joined(separator: "\n"))
+            }
+
+            """.utf8)
+    }
+
+    static func fbxList(_ name: String, _ values: [Double]) -> String { "\t\t\(name): *\(values.count) {\n\t\t\ta: \(values.map { "\($0)" }.joined(separator: ","))\n\t\t}\n" }
+
+    static func fbxBox(_ id: Int, _ low: SIMD3<Float>, _ high: SIMD3<Float>) -> String {
+        let sides = box(low, high), points = Array(Set(sides.joined())), order = sides.flatMap { side in side.map { points.firstIndex(of: $0)! }.enumerated().map { $0 == 3 ? ~$1 : $1 } }
+        return "\tGeometry: \(id), \"Geometry::\", \"Mesh\" {\n" + fbxList("Vertices", points.flatMap { [Double($0.x), Double($0.y), Double($0.z)] }) + fbxList("PolygonVertexIndex", order.map(Double.init)) + "\t}\n"
+    }
+
+    static func fbxModel(_ id: Int, _ name: String, _ properties: KeyValuePairs<String, SIMD3<Float>>) -> String {
+        let list = properties.map { "\t\t\tP: \"\($0.key)\", \"Vector3D\", \"Vector\", \"\",\($0.value.x),\($0.value.y),\($0.value.z)" }
+        return "\tModel: \(id), \"Model::\(name)\", \"Mesh\" {\n\t\tVersion: 232\n\t\tProperties70:  {\n\t\t\tP: \"RotationActive\", \"bool\", \"\", \"\",1\n\(list.joined(separator: "\n"))\n\t\t}\n\t}\n"
+    }
+
+    /// A curve with a slope at both ends of every step. Flags tell how it goes on from each key: 2 holds it, 4 is a line, 8 a curve.
+    static func fbxCurve(_ id: Int, _ keys: [(time: Double, value: Double, flags: Int, leave: Double, arrive: Double)]) -> String {
+        "\tAnimationCurve: \(id), \"AnimCurve::\", \"\" {\n\t\tDefault: 0\n\t\tKeyVer: 4008\n" + fbxList("KeyTime", keys.map { ($0.time * 46_186_158_000).rounded() }) + fbxList("KeyValueFloat", keys.map(\.value))
+            + fbxList("KeyAttrFlags", keys.map { Double($0.flags) }) + fbxList("KeyAttrDataFloat", keys.flatMap { [$0.leave, $0.arrive, 0, 0] }) + fbxList("KeyAttrRefCount", keys.map { _ in 1 }) + "\t}\n"
+    }
 }

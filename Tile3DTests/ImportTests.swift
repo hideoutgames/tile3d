@@ -31,7 +31,8 @@ enum Importing {
         #expect(abs(project.objects[0].bounds!.min.y) < 1e-4, "It stands on the floor", sourceLocation: sourceLocation)
         var problems: Set<String> = []
         for layer in project.layers {
-            for (index, face) in layer.mesh.faces.enumerated() {
+            if layer.isCollision, !layer.mesh.faces.allSatisfy({ project.sheet($0.sheet) != nil }) { problems.insert("a shape without a sheet") }
+            for (index, face) in layer.mesh.faces.enumerated() where !layer.isCollision {
                 guard let sheet = project.sheet(face.sheet) else {
                     problems.insert("no sheet")
                     continue
@@ -41,7 +42,7 @@ enum Importing {
                 if layer.mesh.normal(of: index) == .zero { problems.insert("no surface") }
                 if (area.max - area.min).min() <= 0 { problems.insert("nobody can paint there") }
             }
-            if !layer.mesh.vertices.contains(where: \.isWeighted) {
+            if !layer.isCollision, !layer.mesh.vertices.contains(where: \.isWeighted) {
                 var welded = layer.mesh
                 welded.weld()
                 if welded.vertices.count != layer.mesh.vertices.count { problems.insert("points at the same place") }

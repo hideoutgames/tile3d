@@ -52,6 +52,8 @@ nonisolated struct ImportRig {
 
     private(set) var skeleton = Skeleton()
     private(set) var movers: [Mover] = []
+    /// The nodes that have become bones.
+    private(set) var bones: Set<Int> = []
     /// What holds every part, in their order.
     private(set) var holds: [Hold] = []
     /// Tiles follow one bone as a whole.
@@ -63,8 +65,9 @@ nonisolated struct ImportRig {
     private static let mostMovingLayers = 24
     private static let mostBones = 512
 
-    init(_ scene: ImportScene, parts: [ImportScene.Part], places: [simd_float4x4], size: Float) {
-        let nodes = scene.nodes, tracks = scene.motions.map(\.tracks)
+    /// Shapes that nobody sees come after all parts. They follow bones and layers as well, but say nothing about the skeleton.
+    init(_ scene: ImportScene, parts shown: [ImportScene.Part], colliders: [ImportScene.Part], places: [simd_float4x4], size: Float) {
+        let parts = shown + colliders, nodes = scene.nodes, tracks = scene.motions.map(\.tracks)
         let animated = Set(tracks.flatMap { tracks in tracks.filter { node, track in !Self.isStill(track, at: nodes[node].place) }.map(\.key) })
         var joints = Set(parts.flatMap { $0.skin?.joints ?? [] })
 
@@ -138,8 +141,9 @@ nonisolated struct ImportRig {
             if let skin = part.skin { return Hold(joints: skin.joints.map { ids[$0] ?? -1 }, influences: skin.influences) }
             return Hold(bone: closest(part.node, in: joints).flatMap { closest($0, in: kept) }.flatMap { ids[$0] } ?? -1)
         }
-        addTails(parts, places: places, kept: kept, ids: ids, nodes: nodes, size: size)
-        findStyle(parts)
+        bones = kept
+        addTails(shown, places: places, kept: kept, ids: ids, nodes: nodes, size: size)
+        findStyle(shown)
 
         for node in moving.sorted() {
             let parent = closest(nodes[node].parent, in: moving)

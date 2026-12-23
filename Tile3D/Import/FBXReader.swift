@@ -37,6 +37,7 @@ nonisolated struct FBXReader {
         let creator = [root["Creator"]?.text(0), root["FBXHeaderExtension"]?["Creator"]?.text(0)].compactMap(\.self).joined()
         isFromBlender = creator.contains("Blender")
         scene.isFromHere = creator.contains(GLTF.Asset().generator)
+        scene.sharesPoints = true
         for object in root["Objects"]?.children ?? [] {
             guard let id = object.integer(0), objects[id] == nil else { continue }
             objects[id] = object

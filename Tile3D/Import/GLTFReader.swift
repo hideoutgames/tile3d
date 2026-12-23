@@ -175,6 +175,9 @@ nonisolated struct GLTFReader {
             var part = try part(mesh)
             part.node = number
             if let name = source["name"].text, !name.isEmpty { part.name = name }
+            // This app leaves a note, whatever the name is.
+            let note = source["extras"]["collision"].text
+            if note == "convex" || note == "mesh" { part.collider = ImportCollider(isConvex: note == "convex") }
             if let skin = source["skin"].int, part.skin != nil, !part.polygons.isEmpty { skins[scene.parts.count] = skin } else { part.skin = nil }
             try scene.add(part)
         }
@@ -235,18 +238,52 @@ nonisolated struct GLTFReader {
             if let colors, index < colors.count { corner.color = colors[index] }
             return corner
         }
-        func add(_ corners: Int32...) {
+        func add(_ corners: [Int32]) {
             let known = corners.compactMap(corner)
             guard known.count == corners.count else { return }
             part.add(known, material: material, normals: corners.compactMap { Int($0) < normals.count ? normals[Int($0)] : nil })
         }
         switch mode {
-        case 5: for index in order.indices.dropLast(2) { add(order[index], order[index + 1 + index % 2], order[index + 2 - index % 2]) }
-        case 6: for index in order.indices.dropFirst().dropLast() { add(order[0], order[index], order[index + 1]) }
-        default: for index in stride(from: 0, to: order.count - 2, by: 3) { add(order[index], order[index + 1], order[index + 2]) }
+        case 5: for index in order.indices.dropLast(2) { add([order[index], order[index + 1 + index % 2], order[index + 2 - index % 2]]) }
+        case 6: for index in order.indices.dropFirst().dropLast() { add([order[0], order[index], order[index + 1]]) }
+        default: Self.polygons(of: order, points: points, normals: normals).forEach(add)
         }
         addInfluences(attributes, to: &part, count: points.count)
         part.points += points
+    }
+
+    /// Puts quads together again. There are only triangles in these files, but the two halves of a quad usually follow each
+    /// other, and share four points that nothing else uses.
+    private static func polygons(of order: [Int32], points: [SIMD3<Float>], normals: [SIMD3<Float>]) -> [[Int32]] {
+        var uses = [Int](repeating: 0, count: points.count), result: [[Int32]] = [], place = 0
+        for point in order where points.indices.contains(Int(point)) { uses[Int(point)] += 1 }
+        func isOwn(_ point: Int32, _ count: Int) -> Bool { points.indices.contains(Int(point)) && uses[Int(point)] == count }
+        func quad(_ a: ArraySlice<Int32>, _ b: ArraySlice<Int32>) -> [Int32]? {
+            guard let first = a.first(where: { isOwn($0, 1) }), let last = b.first(where: { isOwn($0, 1) }) else { return nil }
+            // Both begin behind the corner that only one of them has.
+            func rest(_ list: ArraySlice<Int32>, _ corner: Int32) -> [Int32] {
+                let place = list.firstIndex(of: corner)! - list.startIndex
+                return (1...2).map { list[list.startIndex + (place + $0) % 3] }
+            }
+            let one = rest(a, first), two = rest(b, last)
+            guard one[0] == two[1], one[1] == two[0], one[0] != one[1], one.allSatisfy({ isOwn($0, 2) }) else { return nil }
+            let corners = [one[1], first, one[0], last], p = corners.map { points[Int($0)] }
+            let isEven = normals.count == points.count && corners.allSatisfy { simd_distance_squared(normals[Int($0)], normals[Int(first)]) < 1e-6 }
+            let across = cross(p[2] - p[0], p[3] - p[1]), halves = [cross(p[1] - p[0], p[2] - p[0]), cross(p[2] - p[0], p[3] - p[0])].map(\.normalizedOrZero)
+            guard isEven || dot(halves[0], halves[1]) > 0.9995 else { return nil }
+            // Something with a dent stays in two halves.
+            return (0..<4).allSatisfy { dot(cross(p[($0 + 1) % 4] - p[$0], p[($0 + 2) % 4] - p[($0 + 1) % 4]), across) > 0 } ? corners : nil
+        }
+        while place + 2 < order.count {
+            if place + 5 < order.count, let quad = quad(order[place..<place + 3], order[place + 3..<place + 6]) {
+                result.append(quad)
+                place += 6
+            } else {
+                result.append(Array(order[place..<place + 3]))
+                place += 3
+            }
+        }
+        return result
     }
 
     /// Every point of a part has some or none of them does.

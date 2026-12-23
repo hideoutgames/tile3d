@@ -220,7 +220,7 @@ private nonisolated struct GLBFile {
     // MARK: Animations
 
     mutating func add(_ animation: ExportScene.Animation, of scene: ExportScene) {
-        var result = GLTF.Animation(name: animation.name, extras: .init(loop: animation.loops))
+        var result = GLTF.Animation(name: animation.name, extras: .init(loop: animation.loops, frameRate: animation.framesPerSecond))
         var inputs: [[Float]: Int] = [:]
         for (target, path, curve) in animation.channels {
             let times = curve.frames.map { Float(animation.seconds(at: $0)) }

@@ -65,7 +65,7 @@ nonisolated struct ImportClips {
             (times[frame], offsets[frame]) = (time, offset)
         }
         let jumps = early.keys.sorted(), poses = poses(of: motion, at: times + jumps.map { early[$0]! })
-        clip.loops = motion.loops ?? (!Self.happensOnce(motion.name) && poses.allSatisfy { isClose($0[0], $0[clip.frameCount], 3) })
+        clip.loops = motion.loops ?? Self.loops(motion.name) ?? poses.allSatisfy { isClose($0[0], $0[clip.frameCount], 3) }
         for (index, mover) in movers.enumerated() {
             let own = Array(poses[index][...clip.frameCount]), before = Dictionary(uniqueKeysWithValues: zip(jumps, poses[index][(clip.frameCount + 1)...]))
             guard !own.allSatisfy({ isClose($0, .rest, 0.1) }) else { continue }
@@ -75,9 +75,14 @@ nonisolated struct ImportClips {
         return clip.tracks.isEmpty ? nil : clip
     }
 
-    /// Somebody who jumps stands the same way before and after, but does not jump all the time.
-    private static func happensOnce(_ name: String) -> Bool {
-        name.contains(/(?i)jump|attack|strike|slash|punch|kick|shoot|throw|hit|death|die|land|roll|dodge|open|close|pick|interact/) && !name.contains(/(?i)idle|loop|cycle/)
+    /// What a name says about it. Somebody who jumps stands the same way before and after, but does not jump all the time.
+    private static func loops(_ name: String) -> Bool? {
+        let spaced = name.replacing(/([a-z])([A-Z])/) { "\($0.1) \($0.2)" }, words = Set(spaced.lowercased().split { !$0.isLetter }.map(String.init))
+        if !words.isDisjoint(with: ["loop", "looping", "cycle"]) { return true }
+        let once: Set = [
+            "jump", "attack", "strike", "slash", "punch", "kick", "shoot", "throw", "hit", "death", "die", "land", "roll", "dodge", "open", "close", "pick", "pickup", "interact"
+        ]
+        return words.contains("idle") || words.isDisjoint(with: once) ? nil : false
     }
 
     /// The lowest common frame rate that has a frame for every key.

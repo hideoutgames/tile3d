@@ -116,7 +116,10 @@ nonisolated struct GLTF: Encodable, Sendable {
         var extras: Extras
 
         /// glTF has no place of its own for this, so it is a note for engines that look for one.
-        nonisolated struct Extras: Encodable, Sendable { var loop: Bool }
+        nonisolated struct Extras: Encodable, Sendable {
+            var loop: Bool
+            var frameRate: Double
+        }
 
         nonisolated struct Channel: Encodable, Sendable {
             var sampler: Int

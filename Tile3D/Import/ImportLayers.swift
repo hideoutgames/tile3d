@@ -8,6 +8,8 @@ nonisolated extension ImportBuilder {
         var parts: [Int]
         /// What all of its parts follow, as a position in the movers of the rig.
         var mover: Int?
+        /// Set for what nobody sees. Its parts are positions in `colliders` then.
+        var collision: Collision?
     }
 
     /// Nobody can work with more layers than this.
@@ -75,9 +77,10 @@ nonisolated extension ImportBuilder {
     }
 
     /// A name without the number that apps add to copies, such as "Window.012".
-    private static func stem(of name: String) -> String {
-        let stem = name.replacing(/(?:[\s._\-]*\d+)+$/, with: "")
-        return stem.isEmpty ? name : stem
+    static func stem(of name: String) -> String {
+        guard name.last?.isNumber == true else { return name }
+        let tail = name.reversed().prefix { $0.isNumber || $0.isWhitespace || "._-".contains($0) }.count
+        return tail == name.count ? name : String(name.dropLast(tail))
     }
 
     /// Every layer needs a name, and no two should have the same.
@@ -97,7 +100,7 @@ nonisolated extension ImportBuilder {
         let ids = layers.map(\.id)
         // The layer that stands for a node. Parts that bones hold need none, and joined ones have no place of their own.
         var owners: [Int: UUID] = [:]
-        for (index, group) in groups.enumerated() where group.parts.count == 1 {
+        for (index, group) in groups.enumerated() where group.parts.count == 1 && group.collision == nil {
             let part = group.parts[0]
             guard parts[part].skin == nil, rig.holds[part].bone < 0, let node = parts[part].node else { continue }
             owners[node] = layers[index].id
@@ -105,7 +108,7 @@ nonisolated extension ImportBuilder {
         }
         for (number, mover) in rig.movers.enumerated() {
             guard case .layer = mover.target else { continue }
-            let own = groups.indices.filter { groups[$0].mover == number }
+            let own = groups.indices.filter { groups[$0].mover == number && groups[$0].collision == nil }
             if let leader = own.count == 1 ? own[0] : own.first(where: { owners[mover.node] == ids[$0] }), let index = layers.firstIndex(where: { $0.id == ids[leader] }) {
                 owners[mover.node] = ids[leader]
                 layers[index].pivot = mover.pivot
@@ -127,6 +130,10 @@ nonisolated extension ImportBuilder {
             guard let index = layers.firstIndex(where: { $0.id == layer }) else { continue }
             let parent = owner(above: scene.nodes[node].parent)
             if parent != layer { layers[index].parent = parent }
+        }
+        for (group, id) in zip(groups, ids) where group.collision != nil {
+            let found = Set(group.parts.map { owner(above: colliders[$0].node) })
+            if found.count == 1, let parent = found.first, let index = layers.firstIndex(where: { $0.id == id }) { layers[index].parent = parent }
         }
         // Joined parts still follow what moves them.
         for (group, id) in zip(groups, ids) {

@@ -101,6 +101,12 @@ nonisolated struct ImportPaint {
         addColors(named: name)
     }
 
+    /// For shapes that nobody ever sees. They still have to name a sheet.
+    init(blank sheet: Sheet) {
+        (materials, sources, stretches) = ([], [], [])
+        canvases = [Canvas(sheet: sheet, size: SIMD2(Float(sheet.columns), Float(sheet.rows)), isPlain: true)]
+    }
+
     /// Finds out what the light of a material is good for.
     private mutating func simplify(_ index: Int) {
         let material = materials[index]

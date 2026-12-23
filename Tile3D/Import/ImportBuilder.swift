@@ -8,13 +8,17 @@ nonisolated struct ImportBuilder {
     let scene: ImportScene
     let name: String
     /// The parts of the file with all points where they belong in the scene.
-    private(set) var parts: [ImportScene.Part]
+    var parts: [ImportScene.Part]
+    /// Those that things bump into, and that no picture shows.
+    var colliders: [ImportScene.Part] = []
     /// Where every node is while nothing moves.
     private(set) var places: [simd_float4x4] = []
     /// Where everything without a parent hangs from.
     private(set) var space: simd_float4x4
 
     static func project(from scene: ImportScene, named name: String) throws -> Project {
+        var scene = scene
+        scene.shortenNames()
         var builder = ImportBuilder(scene, name: name)
         return try builder.build()
     }
@@ -22,36 +26,43 @@ nonisolated struct ImportBuilder {
     private init(_ scene: ImportScene, name: String) { (self.scene, self.name, parts, space) = (scene, name, scene.parts, scene.space) }
 
     private mutating func build() throws -> Project {
-        removeExtras()
+        removeDistantVersions()
         placeEverything()
         parts.removeAll(where: \.polygons.isEmpty)
-        guard !parts.isEmpty else { throw ImportError.empty }
+        findColliders()
+        guard !parts.isEmpty || !colliders.isEmpty else { throw ImportError.empty }
         var paint = ImportPaint(scene, parts: parts, name: name)
         let pixelsPerUnit = settle(density: paint.density(of: parts))
         let (low, high) = bounds, size = max((high - low).max(), 0.01)
 
-        var rig = ImportRig(scene, parts: parts, places: places, size: size), object = SceneObject(name: name, layers: [])
+        var rig = ImportRig(scene, parts: parts, colliders: colliders, places: places, size: size), object = SceneObject(name: name, layers: [])
         object.skeleton = rig.skeleton
         var tiles: [ImportTiles.Tile] = []
-        let groups = groups(rig)
+        var groups = parts.isEmpty ? [] : groups(rig)
         for group in groups {
             var maker = ImportTiles(paint: paint, pixelsPerUnit: Float(pixelsPerUnit), isRigid: rig.isRigid)
             for part in group.parts { maker.add(parts[part], hold: rig.holds[part]) }
             maker.finish()
             tiles += maker.tiles
-            var mesh = maker.mesh
+            var layer = ModelLayer(name: group.name, mesh: maker.mesh)
             // Takes away the tiny errors that all the turning has left behind.
-            mesh.transform(by: .identity)
-            object.layers.append(ModelLayer(name: group.name, mesh: mesh))
-            if !rig.skeleton.isEmpty, !object.layers[object.layers.count - 1].mesh.hasWeights { object.layers[object.layers.count - 1].ignoresBones = true }
+            layer.mesh.transform(by: .identity)
+            if !rig.skeleton.isEmpty, !layer.mesh.hasWeights { layer.ignoresBones = true }
+            object.layers.append(layer)
         }
-        guard !tiles.isEmpty else { throw ImportError.empty }
+        paint.finish(tiles)
+        let sheets = tiles.isEmpty ? [.starter(palette: Palette.standard)] : paint.sheets
+        let collisions = collisionGroups(rig, besides: groups)
+        for group in collisions { object.layers.append(collisionLayer(group, on: sheets[0], rig)) }
+        guard object.layers.contains(where: { !$0.mesh.isEmpty && ($0.isCollision == parts.isEmpty) }) else { throw ImportError.empty }
+        groups += collisions
         connect(&object.layers, of: groups, &rig)
         object.layers.removeAll { layer in layer.mesh.isEmpty && !rig.movers.contains { $0.target == .layer(layer.id) } }
+        // They are below everything that can be seen.
+        object.layers = object.layers.filter(\.isCollision) + object.pictureLayers
         object.clips = ImportClips.clips(of: scene, movers: rig.movers, places: places, space: space, size: size)
 
-        paint.finish(tiles)
-        var project = Project(layers: [], sheets: paint.sheets, palette: paint.palette)
+        var project = Project(layers: [], sheets: sheets, palette: tiles.isEmpty ? Palette.standard : paint.palette)
         project.pixelsPerUnit = pixelsPerUnit
         (project.objects, project.activeObjectID) = ([object], object.id)
         return project
@@ -59,25 +70,27 @@ nonisolated struct ImportBuilder {
 
     // MARK: Places
 
-    /// Leaves out simpler versions of the same model for a distance, and shapes that only a game engine needs.
-    private mutating func removeExtras() {
-        func names(_ part: ImportScene.Part) -> [String] {
-            var result = [part.name], node = part.node
-            while let index = node {
-                result.append(scene.nodes[index].name)
-                node = scene.nodes[index].parent
-            }
-            return result
+    /// What every node gets from its own name, or else from the one above it.
+    func inherited<Value>(_ value: (String) -> Value?) -> [Value?] {
+        var result: [Value?] = []
+        for node in scene.nodes { result.append(value(node.name) ?? node.parent.flatMap { result[$0] }) }
+        return result
+    }
+
+    /// Leaves out simpler versions of the same model that games show far away.
+    private mutating func removeDistantVersions() {
+        func version(_ name: String) -> Int? {
+            guard name.range(of: "lod", options: .caseInsensitive) != nil else { return nil }
+            return name.firstMatch(of: /(?i)(?:^|[_\-. ])LOD[_ ]?(\d)/).flatMap { Int($0.1) }
         }
-        let details = parts.map { part in
-            names(part).lazy.compactMap { $0.firstMatch(of: /(?i)(?:^|[_\-. ])LOD[_ ]?(\d)/).flatMap { Int($0.1) } }.first
+        let above = inherited(version), versions = parts.map { version($0.name) ?? $0.node.flatMap { above[$0] } }
+        guard let finest = versions.compactMap(\.self).min() else { return }
+        parts = zip(parts, versions).filter { ($1 ?? finest) <= finest }.map(\.0)
+        // Among themselves, those that are left need no number any more.
+        for index in parts.indices {
+            let name = parts[index].name.replacing(/(?i)(?:^|[_\-. ])LOD[_ ]?\d+/, with: "")
+            if !name.isEmpty { parts[index].name = name }
         }
-        let finest = details.compactMap(\.self).min()
-        let kept = parts.indices.filter { index in
-            if let detail = details[index], let finest, detail > finest { return false }
-            return !names(parts[index]).contains { $0.contains(/^U(CX|BX|CP|SP)_|-(conv)?colonly$/) }
-        }
-        if !kept.isEmpty, kept.count < parts.count { parts = kept.map { parts[$0] } }
     }
 
     /// Finds out where everything is while nothing moves, and moves the points of all parts there.
@@ -141,10 +154,10 @@ nonisolated struct ImportBuilder {
 
     // MARK: Size
 
-    /// The space that all parts take up.
+    /// The space that everything takes up that can be seen. Without anything to see, that of the rest.
     private var bounds: (low: SIMD3<Float>, high: SIMD3<Float>) {
         var low = SIMD3<Float>(repeating: .infinity), high = -low
-        for part in parts {
+        for part in parts.isEmpty ? colliders : parts {
             for polygon in part.polygons {
                 for corner in part.corners[Int(polygon.start)..<Int(polygon.start + polygon.count)] {
                     low = simd_min(low, part.points[Int(corner.point)])
@@ -175,6 +188,15 @@ nonisolated struct ImportBuilder {
         if abs(scale - 1) < 2e-3 { scale = 1 }
         let move = simd_float4x4(translation: offset(low * scale, high * scale)) * simd_float4x4(scale: SIMD3(repeating: scale))
         for index in parts.indices { parts[index].points = parts[index].points.map(move.transform(point:)) }
+        for index in colliders.indices {
+            var part = colliders[index]
+            part.points = part.points.map(move.transform(point:))
+            // They do not count for the size, so nothing else keeps them within reach.
+            part.polygons.removeAll { polygon in
+                part.corners[Int(polygon.start)..<Int(polygon.start + polygon.count)].contains { !(simd_reduce_max(simd_abs(part.points[Int($0.point)])) < 1e5) }
+            }
+            colliders[index] = part
+        }
         places = places.map { move * $0 }
         space = move * space
         return pixels

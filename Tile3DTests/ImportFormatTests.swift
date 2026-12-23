@@ -96,6 +96,119 @@ struct ImportFormatTests {
         #expect(simd_distance(bounds.max - bounds.min, SIMD3(1, 1.5, 3)) < 1e-3, "\(bounds)")
     }
 
+    /// Apps for modeling turn and scale around points of their own, and move a shape apart from its children.
+    @Test(arguments: [1, 2]) func pivotsAndChildrenAreWhereTheyBelong(up: Int) async throws {
+        func move(_ v: SIMD3<Float>) -> simd_float4x4 { simd_float4x4(translation: v) }
+        func turn(_ degrees: SIMD3<Float>, _ axes: [SIMD3<Float>] = [.right, .up, .forward]) -> simd_float4x4 {
+            axes.reduce(.identity) { simd_float4x4(simd_quatf(angle: dot(degrees, simd_abs($1)) * .pi / 180, axis: simd_abs($1))) * $0 }
+        }
+        let place = SIMD3<Float>(3, 1, 2), angles = SIMD3<Float>(20, 40, -35), before = SIMD3<Float>(-90, 10, 0), after = SIMD3<Float>(0, 0, 25), size = SIMD3<Float>(1, 2, 0.5)
+        let turnPivot = SIMD3<Float>(1, 0, 0.5), turnOffset = SIMD3<Float>(0.25, 0, 0), sizePivot = SIMD3<Float>(0, 1, 0), sizeOffset = SIMD3<Float>(0, 0, 0.75)
+        let own = SIMD3<Float>(0, 0, 4), ownTurn = SIMD3<Float>(0, 90, 0), child = SIMD3<Float>(-2, 0, 1)
+        let objects = ImportSample.fbxBox(1, .zero, SIMD3(1, 2, 3)) + ImportSample.fbxBox(2, .zero, SIMD3(0.5, 0.25, 2)) + ImportSample.fbxModel(3, "Crane", [
+            "Lcl Translation": place, "Lcl Rotation": angles, "Lcl Scaling": size, "PreRotation": before, "PostRotation": after, "RotationPivot": turnPivot, "RotationOffset": turnOffset,
+            "ScalingPivot": sizePivot, "ScalingOffset": sizeOffset, "GeometricTranslation": own, "GeometricRotation": ownTurn
+        ]) + ImportSample.fbxModel(4, "Hook", ["Lcl Translation": child])
+        let data = ImportSample.fbx(up: up, unit: 100, objects: objects, connections: [("OO", 3, 0, ""), ("OO", 1, 3, ""), ("OO", 4, 3, ""), ("OO", 2, 4, "")])
+        let project = try await Importing.read(data, "Crane.fbx")
+        try Importing.expectUsable(project)
+        #expect(project.layers.map(\.name) == ["Crane", "Hook"] && project.layers[1].parent == project.layers[0].id)
+
+        // The order in which all of this happens is part of the format.
+        let crane = move(place) * move(turnOffset) * move(turnPivot) * turn(before) * turn(angles) * turn(after).inverse * move(-turnPivot) * move(sizeOffset) * move(sizePivot)
+            * simd_float4x4(scale: size) * move(-sizePivot)
+        func corners(_ high: SIMD3<Float>, _ matrix: simd_float4x4) -> [SIMD3<Float>] {
+            Set(ImportSample.box(.zero, high).joined()).map { point in
+                let p = matrix.transform(point: point)
+                return up == 2 ? SIMD3(p.x, p.z, -p.y) : p
+            }
+        }
+        let expected = corners(SIMD3(1, 2, 3), crane * move(own) * turn(ownTurn)) + corners(SIMD3(0.5, 0.25, 2), crane * move(child))
+        let low = expected.reduce(expected[0], simd_min), offset = project.objects[0].bounds!.min - low, points = project.layers.flatMap { $0.mesh.vertices.map(\.position) }
+        #expect(points.count == 16)
+        for point in expected { #expect(points.contains { simd_distance($0, point + offset) < 2e-3 }, "\(point)") }
+    }
+
+    @Test func curvesOfOtherAppsAreFollowed() async throws {
+        // A door that opens gently, waits, and falls shut in a straight line. Its handle jumps.
+        let keys: [(time: Double, value: Double, flags: Int, leave: Double, arrive: Double)] = [(0, 0, 8 | 1024, 0, 0), (1, 90, 2, 0, 0), (1.5, 90, 4, 0, 0), (2, 0, 4, 0, 0)]
+        let steps: [(time: Double, value: Double, flags: Int, leave: Double, arrive: Double)] = [(0, 0, 2, 0, 0), (0.5, 30, 2, 0, 0), (1.5, 0, 2, 0, 0), (2, 0, 2, 0, 0)]
+        let objects = ImportSample.fbxBox(1, .zero, SIMD3(100, 200, 10)) + ImportSample.fbxBox(2, .zero, SIMD3(20, 5, 5)) + ImportSample.fbxModel(3, "Door", [:]) + ImportSample.fbxModel(4, "Handle", ["Lcl Translation": SIMD3(70, 100, 10)])
+            + "\tAnimationStack: 5, \"AnimStack::Take 001|Swing\", \"\" {\n\t}\n\tAnimationLayer: 6, \"AnimLayer::Base\", \"\" {\n\t}\n"
+            + "\tAnimationCurveNode: 7, \"AnimCurveNode::R\", \"\" {\n\t}\n\tAnimationCurveNode: 8, \"AnimCurveNode::R\", \"\" {\n\t}\n" + ImportSample.fbxCurve(9, keys) + ImportSample.fbxCurve(10, steps)
+        let project = try await Importing.read(ImportSample.fbx(objects: objects, connections: [
+            ("OO", 3, 0, ""), ("OO", 1, 3, ""), ("OO", 4, 3, ""), ("OO", 2, 4, ""), ("OO", 6, 5, ""), ("OO", 7, 6, ""), ("OO", 8, 6, ""),
+            ("OP", 7, 3, "Lcl Rotation"), ("OP", 8, 4, "Lcl Rotation"), ("OP", 9, 7, "d|Y"), ("OP", 10, 8, "d|Z")
+        ]), "Door.fbx")
+        let clip = try #require(project.clips.first), door = try #require(project.layers.first { $0.name == "Door" }), handle = try #require(project.layers.first { $0.name == "Handle" })
+        #expect(clip.name == "Swing" && clip.framesPerSecond == 24 && clip.frameCount == 48 && handle.parent == door.id)
+        for frame in 0...48 {
+            let time = Double(frame) / 24, t = min(time, 1), angle = time < 1 ? 90 * (3 * t * t - 2 * t * t * t) : time < 1.5 ? 90 : 90 * (2 - time) * 2
+            func difference(_ layer: ModelLayer, _ wanted: Double, _ axis: SIMD3<Float>) -> Float {
+                (clip.pose(of: .layer(layer.id), at: Double(frame)).rotation.inverse * simd_quatf(angle: Float(wanted) * .pi / 180, axis: axis)).turnVector.length * 180 / .pi
+            }
+            #expect(difference(door, angle, .up) < 2, "\(frame)")
+            #expect(difference(handle, time >= 0.5 && time < 1.5 ? 30 : 0, -.forward) < 0.5 || difference(handle, time >= 0.5 && time < 1.5 ? 30 : 0, .forward) < 0.5, "\(frame)")
+        }
+        #expect(clip.track(.layer(handle.id))?.keys.map(\.frame) == [0, 12, 36] && clip.track(.layer(door.id))?.keys.count ?? 99 < 9)
+    }
+
+    // MARK: Text
+
+    /// Numbers that count backward, groups, colors of points, and pictures that are moved and sized.
+    @Test func rareLinesOfTextFilesAreUnderstood() async throws {
+        let text = """
+            # Something
+            mtllib a file.mtl
+            g first
+            v 0 0 0 1 0 0
+            v 1 0 0 1 0 0
+            v 1 1 0 1 0 0
+            v 0 1 0 1 0 0
+            f -4 -3 -2 \\
+              -1
+            g second
+            usemtl Plain Color
+            v 3 0 0
+            v 4 0 0
+            v 4 1 0
+            v 3 1 0
+            vt 0 0
+            vt 0.5 0
+            vt 0.5 0.5
+            vt 0 0.5
+            f 5/1 6/2 7/3 8/4
+            g third
+            usemtl Bricks
+            v 6 0 0
+            v 7 0 0
+            v 7 1 0
+            v 6 1 0
+            f 9/1 10/2 11/3 12/4
+            l 1 2
+
+            """, materials = "newmtl Plain Color\n Kd 0 1 0\nnewmtl Bricks\nKd 1 1 1\nmap_Kd -s 2 2 1 -o 0 0 0 my wall.png\n"
+        let project = try await Importing.read(Data(text.utf8), "Test.obj", with: ["a file.mtl": Data(materials.utf8), "my wall.png": picture])
+        try Importing.expectUsable(project)
+        #expect(project.layers.map(\.name) == ["first", "second", "third"] && project.layers.allSatisfy { $0.mesh.faces.count == 1 })
+        func color(_ layer: Int, _ share: SIMD2<Float>) -> RGBA { Importing.color(project, project.layers[layer].mesh, 0, share).color }
+        #expect(color(0, SIMD2(0.5, 0.5)) == RGBA(r: 255, g: 0, b: 0, a: 255) && color(1, SIMD2(0.5, 0.5)) == RGBA(r: 0, g: 255, b: 0, a: 255))
+        // Half of the picture in both directions, twice as often, is all of it.
+        #expect(color(2, SIMD2(0.05, 0.95)) == red && project.layers[2].mesh.faces[0].pixelArea.width == 16)
+    }
+
+    /// Scans and voxel editors write PLY files, some with a picture.
+    @Test func pointListsCanHavePictures() async throws {
+        let header = "ply\nformat ascii 1.0\ncomment TextureFile crate.png\nelement vertex 4\nproperty float x\nproperty float y\nproperty float z\n"
+        let onPoints = header + "property float s\nproperty float t\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n0 0 0 0 0\n1 0 0 1 0\n1 0 1 1 1\n0 0 1 0 1\n4 0 1 2 3\n"
+        let onCorners = header + "element face 1\nproperty list uchar uint vertex_index\nproperty list uchar float texcoord\nend_header\n0 0 0\n1 0 0\n1 0 1\n0 0 1\n4 0 1 2 3 8 0 0 1 0 1 1 0 1\n"
+        for text in [onPoints, onCorners] {
+            let project = try await Importing.read(Data(text.utf8), "Wall.ply", with: ["crate.png": picture]), mesh = project.layers[0].mesh
+            try Importing.expectUsable(project)
+            #expect(mesh.faces.count == 1 && mesh.normal(of: 0).z > 0.99 && Importing.color(project, mesh, 0, SIMD2(0.05, 0.95)).color == red)
+        }
+    }
+
     // MARK: Voxels
 
     @Test func voxelsBecomePixels() async throws {
@@ -186,10 +299,15 @@ struct ImportFormatTests {
     /// Files from the wild are cut off, have numbers that make no sense, or lead around in circles.
     @Test func damagedFilesNeverStopTheApp() async throws {
         let person = KitSample.person(), hero = try #require(StarterScene.hero.open()), fbx = try FBXExporter.data(for: hero, name: "Hero", options: ExportOptions())
+        var walls = try #require(StarterScene.room.open())
+        for object in walls.objects.prefix(4) { _ = walls.addCollision(.automatic, to: object.id) }
+        var options = ExportOptions()
+        options.collisions = .plain
         let block = ImportSample.vox(ImportSample.voxels(SIMD3(8, 8, 8)) { UInt8(20 + $0.x) }), sides = ImportSample.box(.zero, .one), colors = Array(repeating: RGBA.white, count: 6)
         let files: [(name: String, data: Data)] = [
             ("a.gltf", person.text), ("b.glb", person.glb), ("c.fbx", fbx), ("d.fbx", try ImportSample.fbxText(fbx)), ("e.obj", ImportSample.objCrate()), ("f.stl", ImportSample.stl(sides)),
-            ("g.stl", ImportSample.stlText(sides)), ("h.ply", ImportSample.ply(sides, colors: colors)), ("i.ply", ImportSample.ply(sides, colors: colors, format: "binary_little_endian")), ("j.vox", block)
+            ("g.stl", ImportSample.stlText(sides)), ("h.ply", ImportSample.ply(sides, colors: colors)), ("i.ply", ImportSample.ply(sides, colors: colors, format: "binary_little_endian")), ("j.vox", block),
+            ("k.glb", try GLBExporter.data(for: walls, name: "Walls", options: options)), ("l.fbx", try FBXExporter.data(for: walls, name: "Walls", options: options))
         ]
         let words = ["-1", "0", "3", "1e39", "-1e300", "99999999999999999999", "4294967295", "65535", "0.0000001", "5126", "nan"].map { Data($0.utf8) }
         for (name, data) in files {
@@ -214,6 +332,20 @@ struct ImportFormatTests {
                 for layer in project.layers { #expect(layer.mesh.vertices.allSatisfy { $0.position.isFinite } && layer.mesh.faces.allSatisfy { project.sheet($0.sheet) != nil }) }
                 #expect(throws: Never.self) { try JSONEncoder().encode(project) }
             }
+        }
+    }
+
+    /// Every point should have one of each, but nothing makes sure of that.
+    @Test func listsCanBeTooShort() async throws {
+        for name in ["NORMAL", "TEXCOORD_0", "COLOR_0", "WEIGHTS_0"] {
+            var file = KitSample.arm()
+            var meshes = file.json["meshes"] as! [GLTFSample.JSON]
+            var primitive = (meshes[0]["primitives"] as! [GLTFSample.JSON])[0], attributes = primitive["attributes"] as! [String: Int]
+            attributes[name] = name == "NORMAL" ? file.points([.up, .up]) : name == "TEXCOORD_0" ? file.uvs([.zero]) : file.wide([.one])
+            primitive["attributes"] = attributes
+            meshes[0]["primitives"] = [primitive]
+            file.json["meshes"] = meshes
+            #expect(try await Importing.read(file.glb, "Arm.glb").layers[0].mesh.faces.count > 90, "\(name)")
         }
     }
 
@@ -263,4 +395,8 @@ struct ImportFormatTests {
         for name in ["a.glb", "a.GLTF", "a.fbx", "a.obj", "a.stl", "a.ply", "a.vox", "a.usdz", "a.usda"] { #expect(ModelImport.isModel(URL(filePath: name)), "\(name)") }
         #expect(!ModelImport.isModel(URL(filePath: "a.png")) && ModelImport.contentTypes.count == 12)
     }
+}
+
+private extension SIMD3 where Scalar == Float {
+    var length: Float { simd_length(self) }
 }

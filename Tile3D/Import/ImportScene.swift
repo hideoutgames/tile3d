@@ -21,6 +21,8 @@ nonisolated struct ImportScene: Sendable {
         var corners: [Corner] = []
         var polygons: [Polygon] = []
         var skin: Skin?
+        /// Set when the file says that things bump into it. The names tell the rest.
+        var collider: ImportCollider?
 
         var triangleCount: Int { polygons.reduce(0) { $0 + Int($1.count) - 2 } }
 
@@ -137,6 +139,8 @@ nonisolated struct ImportScene: Sendable {
 
     /// Written by this app, whose skeletons always begin with a joint that never moves.
     var isFromHere = false
+    /// Polygons that belong together have the same points in this format. Others repeat them wherever a surface has an edge.
+    var sharesPoints = false
 
     /// More than this takes too long to draw and to edit.
     static let largestModel = 100_000
@@ -171,6 +175,16 @@ nonisolated struct ImportScene: Sendable {
             let lost = materials[index].picture.flatMap { pictures.indices.contains($0) ? pictures[$0].name : nil }
             if let picture = add([lost, materials[index].name, name].compactMap(\.self)) { (materials[index].picture, materials[index].color) = (picture, .white) }
         }
+    }
+
+    /// No name needs to be longer than this, and some files have whole books in there.
+    mutating func shortenNames() {
+        func shorten(_ name: inout String) { if name.utf8.count > 100 { name = String(name.prefix(100)) } }
+        for index in nodes.indices { shorten(&nodes[index].name) }
+        for index in parts.indices { shorten(&parts[index].name) }
+        for index in materials.indices { shorten(&materials[index].name) }
+        for index in pictures.indices { shorten(&pictures[index].name) }
+        for index in motions.indices { shorten(&motions[index].name) }
     }
 
     mutating func updateCorners(_ change: (inout Corner) -> Void) {
