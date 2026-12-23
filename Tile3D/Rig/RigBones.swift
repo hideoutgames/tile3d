@@ -78,6 +78,30 @@ extension RigController {
         selection?.part = .tail
     }
 
+    /// Adds a child in any tool, and lets people move it.
+    func addChild(to id: Int) {
+        tool = .select
+        extend(id)
+    }
+
+    /// Adds a bone that hangs from nothing in the middle of the view, ready to be moved.
+    func addRoot() {
+        let size = editor.project.bounds.map { ($0.max - $0.min).max() } ?? 1, step = max(snapStep, 1 / Float(editor.project.pixelsPerUnit))
+        let length = max((size / 4 / step).rounded(), 2) * step
+        var head = editor.settledCamera.target.snapped(to: step)
+        // Close to the middle of the body, one bone for both sides is meant.
+        let isShared = simd_distance(head, skeleton.centered(head)) < length
+        if editsBothSides, isShared { head = skeleton.centered(head) }
+        let mirrors = editsBothSides && !isShared
+        var added: Int?
+        tool = .select
+        change { project in
+            added = project.skeleton.add(parent: nil, head: head, tail: head + .up * length)
+            if mirrors, let added { project.skeleton.mirror(added) }
+        }
+        if let added { select(added) }
+    }
+
     func canMirror(_ id: Int) -> Bool { skeleton.canMirror(id) }
 
     func mirror(_ id: Int) {
@@ -102,8 +126,18 @@ extension RigController {
     }
 
     func setParent(of id: Int, to parent: Int?) {
-        guard skeleton.bone(id)?.parent != parent else { return }
-        change { $0.skeleton.setParent(of: id, to: parent) }
+        if skeleton.bone(id)?.parent != parent { hang(id, from: parent) }
+    }
+
+    /// Hangs a bone somewhere else in the tree. With the mirror on, the one on the other side goes along.
+    func hang(_ id: Int, from parent: Int?, above sibling: Int? = nil) {
+        guard let bone = skeleton.bone(id) else { return }
+        var next = skeleton
+        next.hang(id, from: parent, above: sibling)
+        if editsBothSides, bone.parent != parent, let twin = skeleton.counterpart(of: id) {
+            next.hang(twin, from: parent.map { skeleton.counterpart(of: $0) ?? $0 })
+        }
+        if next != skeleton { change { $0.skeleton = next } }
     }
 
     // MARK: Building a chain

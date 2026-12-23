@@ -330,11 +330,25 @@ final class RigController: CanvasController {
         }
         guard let id = pick(touch)?.bone else { return nil }
         select(id)
-        var actions = [
+        return menu(for: id)
+    }
+
+    /// Everything that can be done with a bone, on the canvas and in the list.
+    func menu(for id: Int) -> UIMenu {
+        let parent = skeleton.bone(id)?.parent
+        let parents = [UIAction(title: String(localized: "None"), state: parent == nil ? .on : .off) { [weak self] _ in self?.setParent(of: id, to: nil) }]
+            + possibleParents(of: id).map { bone in
+                UIAction(title: bone.name, state: bone.id == parent ? .on : .off) { [weak self] _ in self?.setParent(of: id, to: bone.id) }
+            }
+        var actions: [UIMenuElement] = [
             UIAction(title: String(localized: "Rename"), image: UIImage(systemName: "pencil")) { [weak self] _ in self?.renaming = id },
-            UIAction(title: String(localized: "Add Child"), image: UIImage(systemName: "plus")) { [weak self] _ in self?.extend(id) }
+            UIAction(title: String(localized: "Add Child"), image: UIImage(systemName: "plus")) { [weak self] _ in self?.addChild(to: id) },
+            UIMenu(title: String(localized: "Parent"), image: UIImage(systemName: "arrow.turn.left.up"), children: parents)
         ]
-        if canMirror(id) { actions.append(UIAction(title: String(localized: "Mirror"), image: UIImage(systemName: "arrow.left.and.right.righttriangle.left.righttriangle.right")) { [weak self] _ in self?.mirror(id) }) }
+        if canMirror(id) {
+            let image = UIImage(systemName: "arrow.left.and.right.righttriangle.left.righttriangle.right")
+            actions.append(UIAction(title: String(localized: "Mirror"), image: image) { [weak self] _ in self?.mirror(id) })
+        }
         actions.append(UIAction(title: String(localized: "Delete"), image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in self?.delete(id) })
         return UIMenu(children: actions)
     }

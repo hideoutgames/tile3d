@@ -92,6 +92,16 @@ nonisolated struct Skeleton: Sendable, Equatable {
         sort()
     }
 
+    /// Hangs a bone from another one, above one of its siblings or below all of them. Nothing changes when that would make a loop.
+    mutating func hang(_ id: Int, from parent: Int?, above sibling: Int? = nil) {
+        guard let index = index(of: id), parent != id, sibling != id else { return }
+        if let parent, descendants(of: id).contains(parent) { return }
+        var bone = bones.remove(at: index)
+        bone.parent = parent
+        bones.insert(bone, at: self.index(of: sibling) ?? bones.count)
+        sort()
+    }
+
     /// Removes a bone. Its children move up to its parent.
     mutating func remove(_ id: Int) {
         guard let bone = bone(id) else { return }

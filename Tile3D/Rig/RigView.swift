@@ -52,7 +52,7 @@ struct RigView: View {
 
     @ViewBuilder private var bottomBar: some View {
         if rigging.isStartingBone {
-            Hint("Tap where the bone ends")
+            AddBar(rigging: rigging)
         } else if editor.project.isEmpty, !editor.project.hasRig {
             Hint("Build a model to give it bones")
         } else if !editor.project.hasRig {
@@ -64,16 +64,7 @@ struct RigView: View {
         } else {
             switch rigging.tool {
             case .select: BoneBar(rigging: rigging)
-            case .add:
-                if rigging.isInChain {
-                    Button("Start Elsewhere") { rigging.endChain() }
-                        .buttonStyle(.plain)
-                        .fontWeight(.medium)
-                        .padding(.horizontal, 12)
-                        .glassBar()
-                } else {
-                    Hint("Tap a joint to continue it")
-                }
+            case .add: AddBar(rigging: rigging)
             case .paint: BrushBar(rigging: rigging)
             case .test: if !rigging.hasTested { Hint("Drag a part of the model") }
             }
@@ -171,7 +162,7 @@ private struct BoneBar: View {
     var body: some View {
         HStack(spacing: 2) {
             if let bone = rigging.selectedBone {
-                BothSidesButton(rigging: rigging)
+                BoneMirrorSwitch(rigging: rigging)
                 BarButton(title: "Add Child", symbol: "plus") { rigging.extend(bone.id) }
                 BarButton(title: "Delete", symbol: "trash") { rigging.delete(bone.id) }
                 Menu {
@@ -188,7 +179,7 @@ private struct BoneBar: View {
                         .padding(.leading, 12)
                         .padding(.trailing, 6)
                 }
-                BothSidesButton(rigging: rigging)
+                BoneMirrorSwitch(rigging: rigging)
                 if rigging.canTurn {
                     BarButton(title: "Turn Skeleton", symbol: "arrow.trianglehead.clockwise.rotate.90") {
                         withAnimation(.snappy(duration: 0.3)) { rigging.turn() }
@@ -201,12 +192,41 @@ private struct BoneBar: View {
     }
 }
 
-/// Lets the left and right side change together.
-private struct BothSidesButton: View {
-    @Bindable var rigging: RigController
+/// Whether new bones get a twin on the other side, and what the next tap does.
+private struct AddBar: View {
+    let rigging: RigController
 
     var body: some View {
-        BarButton(title: "Both Sides", symbol: "arrow.left.and.right.righttriangle.left.righttriangle.right", isOn: rigging.editsBothSides) {
+        HStack(spacing: 6) {
+            BoneMirrorSwitch(rigging: rigging, hasWord: true)
+            Divider().frame(height: 22)
+            if rigging.isInChain, !rigging.isStartingBone {
+                Button { rigging.endChain() } label: {
+                    Text("New Root Bone").fontWeight(.medium).padding(.horizontal, 10).frame(height: 40).contentShape(.capsule)
+                }
+                .buttonStyle(.plain)
+                .hoverEffect(.highlight)
+            } else {
+                Text(rigging.isStartingBone ? "Tap where the bone ends" : "Tap a joint to continue it, or anywhere for a new root")
+                    .font(.callout)
+                    .padding(.leading, 6)
+                    .padding(.trailing, 10)
+            }
+        }
+        .lineLimit(1)
+        .glassBar()
+        .transition(.opacity)
+    }
+}
+
+/// Lets the left and right side change together.
+private struct BoneMirrorSwitch: View {
+    let rigging: RigController
+    var hasWord = false
+
+    var body: some View {
+        WordSwitch(
+            title: "Mirror", symbol: "arrow.left.and.right.righttriangle.left.righttriangle.right", isOn: rigging.editsBothSides, hidesWord: !hasWord) {
             rigging.editsBothSides.toggle()
         }
         .sensoryFeedback(.selection, trigger: rigging.editsBothSides)
@@ -227,7 +247,7 @@ private struct BrushBar: View {
                 if hasSize { sizeSlider.frame(width: 140) }
                 if !rigging.isRigid { strengthSlider.frame(width: 140) }
                 HStack(spacing: 2) {
-                    BothSidesButton(rigging: rigging)
+                    BoneMirrorSwitch(rigging: rigging)
                     autoButton
                 }
             }
@@ -254,7 +274,7 @@ private struct BrushBar: View {
                         .presentationCompactAdaptation(.popover)
                     }
             }
-            BothSidesButton(rigging: rigging)
+            BoneMirrorSwitch(rigging: rigging)
             autoButton
         }
         .glassBar()
