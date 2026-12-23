@@ -26,6 +26,12 @@ Tap a lamp with the glow tool, and it shines. Tap it again, and it stops. A drag
 
 It gets dark while the tool is in use, and the view options have a switch for the night as well. Things that shine have a halo then, and light up what is around them. Pictures, videos and sprites can show the night too. Exported models take their light along as emissive materials.
 
+## Pictures and videos
+
+The canvas shows a picture or a video exactly the way it will be saved. Turn the model, move the sun, add an outline or turn everything into pixel art.
+
+Blur makes a scene look like a tiny model on a table. The model is sharp where people look first, or wherever you tap. Fog lets far parts fade into the background, or into a color that you choose.
+
 ## Starting
 
 ![The templates Cottage, Tower, Island, Room and Hero](docs/Templates.png)

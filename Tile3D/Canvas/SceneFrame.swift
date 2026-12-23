@@ -93,6 +93,10 @@ struct SceneFrame {
     var window: SceneWindow?
     /// Shows a finished picture in a part of the canvas.
     var picture: FramedPicture?
+    /// Blurs what is not at one distance, and lets far parts fade. Only finished pictures do that.
+    var depth: PictureDepth?
+    /// The air of a finished picture, which comes from its depth.
+    var fog: SceneFog?
     var colors: CanvasColors
 }
 

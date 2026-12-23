@@ -16,6 +16,8 @@ struct RenderPlan {
     var tiles = ShownTiles()
     /// Turns the model while the clip plays.
     var turnsClip = false
+    /// What stays sharp in a blurred picture. Nil for the middle of the model.
+    var focus: PictureFocus?
 
     /// The clip that decides about time, or nil when everything is at rest.
     var clip: Clip? { leader.flatMap { clips[$0] } }
@@ -141,7 +143,11 @@ struct RenderPlan {
 
     /// Puts everyone and the light where a shot needs them. The light stays with the camera.
     func apply(_ shot: Shot, to frame: inout SceneFrame) {
-        if let bounds = frame.project.sceneBounds { frame.camera.turn(by: shot.turn, around: (bounds.min + bounds.max) / 2) }
+        if let bounds = frame.project.sceneBounds {
+            let middle = (bounds.min + bounds.max) / 2
+            frame.camera.turn(by: shot.turn, around: middle)
+            if blur > 0 || fog > 0 { frame.depth = PictureDepth(blur: blur, fog: fog, fogColor: settings.fogColor, focus: focus ?? PictureFocus(place: middle), middle: middle, size: bounds.max - middle) }
+        }
         frame.isLit = settings.isLit || frame.night > 0
         frame.light = SceneLight(yaw: frame.camera.yaw + settings.sunYaw, pitch: settings.sunPitch, castsShadows: settings.hasShadow)
         frame.pictures = shot.pictures
@@ -163,6 +169,25 @@ struct RenderPlan {
 
     /// Without light there is no night either.
     var isNight: Bool { settings.isLit && settings.isNight }
+
+    /// Whether anything can be out of focus or in the fog. Games put sprites together, and all of them have to look the same.
+    private var hasDepth: Bool { kind == .picture || kind == .video }
+    /// Hard pixels are either sharp or no pixels anymore.
+    var takesBlur: Bool { hasDepth && !settings.isPixelated }
+    /// The pixels of a GIF are there or not, so nothing can fade into nothing.
+    var takesFog: Bool { hasDepth && !(kind == .video && backgroundKind == .none) }
+    var blur: Float { takesBlur ? settings.blur : 0 }
+    var fog: Float { takesFog ? settings.fog : 0 }
+
+    /// What fog looks like when nobody has chosen a color: the background where far parts are, in the upper part of the picture.
+    var fogColor: RGBA {
+        if let color = settings.fogColor { return color }
+        switch backgroundKind {
+        case .none: return .white
+        case .color: return settings.plainColor
+        case .gradient: return settings.topColor.mixed(with: settings.bottomColor, 0.35)
+        }
+    }
 
     /// Only these make sense for what is being made. MP4 files cannot be see through, and sprites have to be.
     var backgroundKinds: [BackgroundKind] {

@@ -137,6 +137,16 @@ Collisions become a `Collider` for each shape, and `CollisionNaming` says how an
 
 Pictures come from the same renderer as the canvas. A `RenderPlan` says what is shown at every moment and how it looks. It plays whole rounds of every clip and every moving tile, so that everything is back at the start when a video repeats. The canvas draws it inside the frame, and `RenderWriter` writes a copy of it as a picture, video, GIF or sprite sheet, so both always match.
 
+Pictures and videos can have a `PictureDepth`. Nothing else in the app knows about it.
+
+* `FocusFinder` finds out what people look at. The middle of a model is somewhere inside of it, so rays from all sides tell how far in front of it the surface is. The answer does not depend on the view, or the blur would come and go while the model turns. A place that somebody has tapped is saved in `ToolMemory`.
+* Fog belongs to the shaders of tiles, glass, light and ground, so that every edge fades the right way. Unless it has a color of its own, it takes the one of the background right behind each pixel, and far parts dissolve in it. Without a background they fade away.
+* Blur is worked out in `Depth.metal`, from an image of the model and its depth. Every pixel gets a width: how far a point spreads that is this much out of focus. In front of the sharp place it is below zero, so the same number tells what covers what. Whatever is nearer than a pixel covers it as far as it is wide itself, and whatever is farther away only shows as far as the pixel is wide. Nothing spills over the edge of something sharp that way.
+* Wide blurs look at few places in smaller copies of the image. A pixel of such a copy never mixes sharp and blurred things. There is no chance in any of this, so the images of a video do not flicker.
+* Colors add up as light, and what shines is brighter than white there. That turns lamps into bright discs.
+
+Large pictures are drawn in pieces. With blur, each piece has a margin as wide as the widest blur.
+
 ## Import
 
 `ModelImport` finds the models among files that were chosen together, and makes a project of each. Every format has a reader, which translates its file into an `ImportScene` and does nothing else. `ImportBuilder` does the rest, the same way for all of them, so whatever is improved there helps every format.

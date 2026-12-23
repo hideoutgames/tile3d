@@ -30,6 +30,7 @@ final class RenderPipelines {
     let pictureGradient, pictureGround, piece, pixel, rowDistance, columnDistance, outline, pixelOutline, copy: MTLRenderPipelineState
     let canvasCopy, canvasChecker, enlarge: MTLRenderPipelineState
     let glow: GlowPipelines
+    let depth: DepthPipelines
 
     let depthWrite, depthRead, depthOff: MTLDepthStencilState
 
@@ -118,6 +119,7 @@ final class RenderPipelines {
             canvasChecker = try pipeline("coverVertex", "checkerFragment")
             enlarge = try pipeline("fullscreenVertex", "enlargeFragment", samples: 1, hasDepth: false, blends: false)
             glow = try GlowPipelines(device, library)
+            self.depth = try DepthPipelines(device, library)
         } catch {
             assertionFailure("Pipelines failed to build: \(error)")
             return nil

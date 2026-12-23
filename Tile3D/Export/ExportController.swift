@@ -119,12 +119,56 @@ final class ExportController: CanvasController {
         let project = project
         var plan = RenderPlan(
             kind: kind, settings: render, leader: project.activeObjectID, clipFrame: clipFrame, tiles: tileFinder.tiles(of: project), turnsClip: turnsClip)
+        if plan.blur > 0 { plan.focus = focus.map { PictureFocus(place: $0) } ?? focusFinder.focus(of: project) }
         guard isMoving else { return plan }
         for object in movingObjects { plan.clips[object.id] = editor.animation.clip(of: object) }
         return plan
     }
 
     init(editor: Editor) { self.editor = editor }
+
+    // MARK: Focus
+
+    /// The place that somebody wants to be sharp in pictures of this project. Nil leaves the choice to the app.
+    var focus: SIMD3<Float>?
+    @ObservationIgnored private let focusFinder = FocusFinder()
+    /// Shows for a moment what is sharp. It is a new one every time.
+    private(set) var focusMark: UUID?
+    @ObservationIgnored private var markTask: Task<Void, Never>?
+
+    /// Like in a camera, the place that somebody taps is sharp from then on. A tap beside the model leaves the choice to the app again.
+    func tap(_ touch: CanvasTouch) {
+        let plan = plan
+        guard tab == .render, !isWorking, plan.blur > 0, pictureArea.contains(touch.location) else { return }
+        var frame = SceneFrame(project: project, camera: touch.camera, plane: WorkPlane(), colors: CanvasColors(.current))
+        plan.apply(plan.shot(step), to: &frame)
+        focus = frame.place(at: touch.location, in: touch.size)
+        showFocus()
+    }
+
+    /// Shows what is sharp until `hideFocus`, or only for a moment.
+    func showFocus(stays: Bool = false) {
+        markTask?.cancel()
+        focusMark = UUID()
+        if !stays { hideFocus() }
+    }
+
+    func hideFocus() {
+        markTask?.cancel()
+        markTask = Task {
+            try? await Task.sleep(for: .seconds(1.1))
+            if !Task.isCancelled { focusMark = nil }
+        }
+    }
+
+    /// Where the sharp place is on the canvas right now.
+    var focusPoint: CGPoint? {
+        let plan = plan
+        guard let sharp = plan.focus else { return nil }
+        var camera = editor.camera
+        if let bounds = project.sceneBounds { camera.turn(by: plan.shot(step).turn, around: (bounds.min + bounds.max) / 2) }
+        return camera.project(sharp.place + camera.back * sharp.front, in: canvasSize)
+    }
 
     func decorate(_ frame: inout SceneFrame, size: CGSize) {
         frame.project = project

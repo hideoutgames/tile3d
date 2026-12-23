@@ -15,6 +15,7 @@ nonisolated struct SceneUniforms {
     var tones: Float = 0
     var night: Float = 0
     var hasLamps: Float = 0
+    var fog = FogUniforms()
 }
 
 private nonisolated struct MeshUniforms {
@@ -52,6 +53,12 @@ private nonisolated struct GridUniforms {
     var isFloor: Int32 = 0
 }
 
+private nonisolated struct PictureEdge {
+    var origin = SIMD2<Float>.zero
+    var size = SIMD2<Float>.one
+    var fade: Float = 0
+}
+
 private nonisolated struct SettingUniforms {
     var sky: SIMD4<Float>
     var horizon: SIMD4<Float>
@@ -80,6 +87,7 @@ final class Renderer {
     let pictureOcclusion: OcclusionMap
     /// Kept from one picture to the next, because a preview draws many of the same size.
     var layerTarget: ModelLayerTarget?
+    var blurTarget: BlurTarget?
     private var framedPicture: MTLTexture?
     let memory: FrameMemory
     /// For images with all pixels, and for those with fewer while the camera moves.
@@ -182,8 +190,15 @@ final class Renderer {
         fileprivate(set) var showsGround: Bool
         /// The lowest place of anything solid.
         fileprivate var lowest: Float
+        /// The height of the floor.
+        fileprivate(set) var ground: Float
         /// Everything that shines, the brightest first.
         fileprivate var lamps: [LampUniforms] = []
+        /// Whether far parts fade into nothing.
+        var vanishes: Bool { frame.fog.map { $0.colors == nil } ?? false }
+        var hasGlass: Bool { parts.contains { !$0.mesh.glass.isEmpty } }
+        /// How bright light in the air is, compared to the darkest night. By day hardly anything is left of it.
+        var brightness: Float { lamps.isEmpty ? 0 : GlowMaps.brightness(night: frame.night) }
     }
 
     /// Uploads what has changed and draws the maps that light needs. The margin is for windows that cut through the model.
@@ -238,7 +253,7 @@ final class Renderer {
             frame: frame, parts: parts, joints: joints, jointPlace: jointPlace, light: shadows.light, window: window, mapWindow: mapWindow,
             mapView: ViewUniforms(frame.camera, window: mapWindow, width: mapWidth, height: mapHeight),
             occlusion: isPicture ? pictureOcclusion : detail.pixels < 1 ? movingOcclusion : canvasOcclusion,
-            hasMaps: frame.isLit && !bounds.isEmpty, showsGround: false, lowest: bounds.low.y)
+            hasMaps: frame.isLit && !bounds.isEmpty, showsGround: false, lowest: bounds.low.y, ground: ground)
         guard scene.hasMaps else { return scene }
 
         // Only where a moving tile has holes does another picture let light through at other places.
@@ -275,11 +290,11 @@ final class Renderer {
         guard let place = memory.store(scene.lamps) else { return scene.lamps = [] }
         // A quarter of the image is enough for something that is this soft. Small pictures need more, or it would flicker.
         let share = isPicture ? min(max(256, Float(max(width, height)) / 4), 1024) / Float(max(width, height)) : 0.25
-        let size = SIMD2(max(Int(Float(width) * share), 1), max(Int(Float(height) * share), 1)), view = self.uniforms(for: scene, window: scene.window, width: size.x, height: size.y, lineScale: 1)
+        let size = SIMD2(max(Int(Float(width) * share), 1), max(Int(Float(height) * share), 1))
         scene.occlusion.glow.update(
             scene.lamps, sheets: glow.revisions, pictures: scene.frame.pictures.filter { glow[$0.key] != nil }, opacities: scene.parts.map(\.uniforms.opacity),
             camera: scene.frame.camera, window: scene.window, size: size,
-            matrix: view.viewProjection, occlusion: scene.occlusion, lampPlace: place, mapView: scene.mapView, mapMatrix: uniforms.viewProjection, commands: commands
+            view: glowView(scene, window: scene.window), occlusion: scene.occlusion, lampPlace: place, mapView: scene.mapView, mapMatrix: uniforms.viewProjection, commands: commands
         ) { [scene] in drawGlow(of: scene, on: $0) }
     }
 
@@ -295,7 +310,23 @@ final class Renderer {
         let share = whole.scale / window.scale
         uniforms.occlusionArea = SIMD4((low.x + 1) / 2 * size.x, (1 - low.y) / 2 * size.y, share.x * size.x / Float(width), share.y * size.y / Float(height))
         (uniforms.night, uniforms.hasLamps) = (scene.frame.night, scene.lamps.isEmpty ? 0 : 1)
+        uniforms.fog = fog(of: scene, window: window)
         return uniforms
+    }
+
+    /// The fog of a finished picture, or of a part of it.
+    private func fog(of scene: Scene, window: SceneWindow) -> FogUniforms {
+        guard let fog = scene.frame.fog else { return FogUniforms() }
+        let whole = scene.window, middle = (whole.center.y - window.center.y) * whole.scale.y, half = whole.scale.y / window.scale.y
+        return FogUniforms(fog, from: (1 + middle - half) / 2, to: (1 + middle + half) / 2)
+    }
+
+    /// The view that light of its own is drawn in.
+    private func glowView(_ scene: Scene, window: SceneWindow) -> GlowView {
+        let camera = scene.frame.camera
+        return GlowView(
+            matrix: window.matrix * camera.projectionMatrix(aspect: window.viewAspect) * camera.viewMatrix, away: SIMD4(-camera.back, dot(camera.back, camera.position)),
+            fog: fog(of: scene, window: window))
     }
 
     // MARK: Drawing
@@ -318,6 +349,7 @@ final class Renderer {
     func draw(_ frame: SceneFrame, size: CGSize, scale: Float, detail: ImageDetail = .full, commands: MTLCommandBuffer, into target: () -> MTLTexture?) {
         // Whatever these commands read stays unchanged until they are done.
         defer { memory.finish(with: commands) }
+        if frame.picture == nil { forgetBlur() }
         let isSmall = detail.pixels < 1, width = Int(Float(size.width) * detail.pixels), height = Int(Float(size.height) * detail.pixels)
         let lineScale = scale * detail.pixels
         guard width > 0, height > 0 else { return }
@@ -325,7 +357,7 @@ final class Renderer {
         if isSmall, smallImage?.width != width || smallImage?.height != height {
             smallImage = pipelines.texture(Self.colorFormat, width: width, height: height)
         }
-        let picture = frame.picture.flatMap { self.picture($0, of: frame, in: CGSize(width: width, height: height), scale: lineScale) }
+        let picture = frame.picture.flatMap { self.picture($0, of: frame, in: CGSize(width: width, height: height), scale: lineScale, isFine: detail.isFine) }
         // Little of the canvas is left to see around a picture, and that is dimmed.
         let mapScale: Float = (scale > 1 ? 0.5 : 1) * (picture == nil ? 1 : 0.5)
         guard let scene = prepare(frame, width: width, height: height, mapScale: mapScale, detail: detail, commands: commands),
@@ -345,7 +377,7 @@ final class Renderer {
     }
 
     /// Finishes the picture that covers a part of the canvas.
-    private func picture(_ framed: FramedPicture, of frame: SceneFrame, in size: CGSize, scale: Float) -> MTLTexture? {
+    private func picture(_ framed: FramedPicture, of frame: SceneFrame, in size: CGSize, scale: Float, isFine: Bool) -> MTLTexture? {
         var frame = frame
         frame.window = SceneWindow(area: framed.area, in: CGSize(width: size.width / CGFloat(scale), height: size.height / CGFloat(scale)))
         frame.overlay = SceneOverlay()
@@ -353,13 +385,33 @@ final class Renderer {
         if framedPicture?.width != pixels.width || framedPicture?.height != pixels.height {
             framedPicture = pipelines.texture(Self.colorFormat, width: pixels.width, height: pixels.height)
         }
-        return compose(frame, framed.style, width: pixels.width, height: pixels.height, detail: framed.pixelSize == nil ? 1 : 2, into: framedPicture)?.texture
+        return compose(frame, framed.style, width: pixels.width, height: pixels.height, detail: framed.pixelSize == nil ? 1 : 2, isFine: isFine, into: framedPicture)?.texture
     }
 
     /// Draws the model alone, or a part of it, for a picture that is put together from layers.
     func encode(_ scene: Scene, part: CGRect? = nil, of size: CGSize = .zero, width: Int, height: Int, tones: Float = 0, into encoder: MTLRenderCommandEncoder) {
         let window = part.map { scene.window.part($0, in: size) } ?? scene.window
         encode(scene, window: window, width: width, height: height, lineScale: 1, tones: tones, isPicture: true, into: encoder)
+    }
+
+    /// Draws only the depth of tiles that let light through.
+    func encodeGlass(_ scene: Scene, part: CGRect, of size: CGSize, into encoder: MTLRenderCommandEncoder) {
+        var view = glowView(scene, window: scene.window.part(part, in: size))
+        encoder.setVertexBytes(&view.matrix, length: MemoryLayout<simd_float4x4>.stride, index: 1)
+        encoder.setDepthStencilState(pipelines.depthWrite)
+        for part in scene.parts where !part.mesh.glass.isEmpty {
+            bind(part, joints: scene.jointPlace, on: encoder)
+            var uniforms = part.uniforms
+            draw(part.mesh, \.cutouts, &uniforms, pipelines.depth.glass, in: scene, on: encoder)
+        }
+    }
+
+    /// Draws only the light that a part of the model gives off by itself.
+    func encodeLight(_ scene: Scene, part: CGRect, of size: CGSize, into encoder: MTLRenderCommandEncoder) {
+        guard !scene.lamps.isEmpty else { return }
+        var view = glowView(scene, window: scene.window.part(part, in: size))
+        encoder.setVertexBytes(&view, length: MemoryLayout<GlowView>.stride, index: 1)
+        drawGlow(of: scene, on: encoder)
     }
 
     private func encode(_ scene: Scene, window: SceneWindow, width: Int, height: Int, lineScale: Float, tones: Float = 0, isPicture: Bool = false, into encoder: MTLRenderCommandEncoder) {
@@ -595,27 +647,32 @@ final class Renderer {
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
 
         if scene.showsGround, !hasShadow {
-            var tone = colors.shadow, fade: Float = 0
+            var tone = colors.shadow, edge = PictureEdge()
             encoder.setRenderPipelineState(pipelines.ground)
             encoder.setFragmentBytes(&tone, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
-            encoder.setFragmentBytes(&fade, length: MemoryLayout<Float>.stride, index: 4)
+            encoder.setFragmentBytes(&edge, length: MemoryLayout<PictureEdge>.stride, index: 4)
             encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6)
         }
         if frame.overlay.showsGrid, !hasGrid { draw(&floor, on: encoder) }
     }
 
-    /// Everything that the ground needs in a pass of its own.
-    func bindGround(_ scene: Scene, tone: SIMD4<Float>, fade: Float, tones: Float, width: Int, height: Int, on encoder: MTLRenderCommandEncoder) {
-        var uniforms = uniforms(for: scene, window: scene.window, width: width, height: height, lineScale: 1), tone = tone, fade = fade
-        uniforms.tones = tones
-        encoder.setVertexBytes(&uniforms, length: MemoryLayout<SceneUniforms>.stride, index: 1)
-        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<SceneUniforms>.stride, index: 1)
+    /// Everything that the ground needs in a pass of its own, next to `bindView`. The image shows an area of the picture.
+    func bindGround(_ scene: Scene, tone: SIMD4<Float>, fade: Float, area: CGRect, of size: CGSize, on encoder: MTLRenderCommandEncoder) {
+        var tone = tone, edge = PictureEdge(origin: -SIMD2(Float(area.minX), Float(area.minY)), size: SIMD2(Float(size.width), Float(size.height)), fade: fade)
         encoder.setFragmentBytes(&tone, length: MemoryLayout<SIMD4<Float>>.stride, index: 2)
-        encoder.setFragmentBytes(&fade, length: MemoryLayout<Float>.stride, index: 4)
+        encoder.setFragmentBytes(&edge, length: MemoryLayout<PictureEdge>.stride, index: 4)
         var view = scene.mapView
         encoder.setFragmentBytes(&view, length: MemoryLayout<ViewUniforms>.stride, index: 3)
         encoder.setFragmentTextures(scene.occlusion.maps + [shadows.contact], range: 2..<6)
         encoder.setFragmentTexture(scene.occlusion.glow.lamps ?? glow.dark, index: 7)
+    }
+
+    /// Tells shaders what a part of a picture shows, in as many pixels as it covers.
+    func bindView(_ scene: Scene, area: CGRect, of size: CGSize, tones: Float = 0, on encoder: MTLRenderCommandEncoder) {
+        var uniforms = uniforms(for: scene, window: scene.window.part(area, in: size), width: Int(area.width), height: Int(area.height), lineScale: 1)
+        uniforms.tones = tones
+        encoder.setVertexBytes(&uniforms, length: MemoryLayout<SceneUniforms>.stride, index: 1)
+        encoder.setFragmentBytes(&uniforms, length: MemoryLayout<SceneUniforms>.stride, index: 1)
     }
 
     /// Lays the light in the air over a finished picture.

@@ -231,11 +231,12 @@ private struct RenderOptions: View {
     private var plan: RenderPlan { export.plan }
 
     private enum Aspect: CaseIterable {
-        case light, pixels, outline, background
+        case light, depth, pixels, outline, background
 
         var title: LocalizedStringResource {
             switch self {
             case .light: "Light"
+            case .depth: "Blur and Fog"
             case .pixels: "Pixel Art"
             case .outline: "Outline"
             case .background: "Background"
@@ -245,6 +246,7 @@ private struct RenderOptions: View {
         var symbol: String {
             switch self {
             case .light: "sun.max"
+            case .depth: "camera.aperture"
             case .pixels: "squareshape.split.3x3"
             case .outline: "pencil.and.outline"
             case .background: "square.3.layers.3d.bottom.filled"
@@ -258,6 +260,7 @@ private struct RenderOptions: View {
         VStack(spacing: 0) {
             switch aspect {
             case .light: light
+            case .depth: depth
             case .pixels: pixels
             case .outline: outline
             case .background: background
@@ -274,7 +277,7 @@ private struct RenderOptions: View {
         }
     }
 
-    /// Sprites never have a background.
+    /// Sprites never have a background, and all of them have to look the same.
     private var choices: [Aspect] { export.kind == .sprites ? [.light, .pixels, .outline] : Aspect.allCases }
 
     private var aspects: some View {
@@ -302,6 +305,7 @@ private struct RenderOptions: View {
     private func isActive(_ aspect: Aspect) -> Bool {
         switch aspect {
         case .light: export.render.isLit
+        case .depth: plan.blur > 0 || plan.fog > 0
         case .pixels: export.render.isPixelated
         case .outline: export.render.hasOutline
         case .background: plan.backgroundKind != .none
@@ -320,6 +324,43 @@ private struct RenderOptions: View {
             }
         }
         .frame(height: 124)
+    }
+
+    @ViewBuilder private var depth: some View {
+        let width: CGFloat = 206
+        OptionRow("Blur") {
+            // Whoever changes the blur wants to know what stays sharp.
+            Slider(value: $export.render.blur, in: 0...1) { Text("Blur") } onEditingChanged: { isEditing in
+                if isEditing { export.showFocus(stays: true) } else { export.hideFocus() }
+            }
+            .frame(width: width)
+        }
+        .foregroundStyle(plan.takesBlur ? .primary : .tertiary)
+        .disabled(!plan.takesBlur)
+        OptionRow("Fog", isLast: true) {
+            // Without a background, far parts fade into nothing. Otherwise the color has its place from the start, or the slider would move below
+            // the finger that drags it.
+            let takesColor = plan.backgroundKind != .none, showsColor = takesColor && plan.fog > 0
+            HStack(spacing: 8) {
+                if showsColor, export.render.fogColor != nil {
+                    Button("Color of the Background", systemImage: "arrow.uturn.backward") { export.render.fogColor = nil }
+                        .labelStyle(.iconOnly)
+                        .buttonStyle(.borderless)
+                        .frame(width: 32, height: 40)
+                        .transition(.opacity)
+                }
+                Slider(value: $export.render.fog, in: 0...1) { Text("Fog") }.frame(width: takesColor ? width - 36 : width)
+                if takesColor {
+                    ColorWell("Fog", color: Binding { plan.fogColor } set: { export.render.fogColor = $0 })
+                        .frame(width: 28)
+                        .opacity(showsColor ? 1 : 0)
+                        .disabled(!showsColor)
+                }
+            }
+            .animation(.snappy(duration: 0.2), value: [showsColor, export.render.fogColor == nil])
+        }
+        .foregroundStyle(plan.takesFog ? .primary : .tertiary)
+        .disabled(!plan.takesFog)
     }
 
     @ViewBuilder private var pixels: some View {

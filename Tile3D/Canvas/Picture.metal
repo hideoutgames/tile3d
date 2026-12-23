@@ -4,6 +4,8 @@
 struct PieceUniforms {
     float2 origin;
     int detail;
+    /// Whether far parts of the model fade into nothing. Then something faint is not the same as only a little of something.
+    int vanishes;
 };
 
 /// Averages the finer pixels of a piece.
@@ -24,14 +26,14 @@ fragment float4 pixelFragment(FullscreenVaryings in [[stage_in]], constant Piece
     float covered = 0;
     for (int index = 0; index < count; index++) {
         colors[index] = model.read(start + uint2(index % piece.detail, index / piece.detail));
-        covered += colors[index].a;
+        covered += piece.vanishes != 0 ? step(0.1, colors[index].a) : colors[index].a;
     }
     if (covered < count * 0.5) return 0;
     float4 best = 0;
     int most = 0;
     for (int index = 0; index < count; index += 3) {
         float4 color = colors[index];
-        if (color.a < 0.3) continue;
+        if (color.a < (piece.vanishes != 0 ? 0.1 : 0.3)) continue;
         int alike = 0;
         for (int other = 0; other < count; other++) alike += length_squared(colors[other] - color) < 0.003;
         if (alike > most) {
@@ -45,11 +47,13 @@ fragment float4 pixelFragment(FullscreenVaryings in [[stage_in]], constant Piece
 
 // MARK: Outline
 
-/// Finds the closest part of the model along a row, how much of its pixel it covers, and the closest empty pixel.
-fragment float4 rowDistanceFragment(FullscreenVaryings in [[stage_in]], constant int &reach [[buffer(0)]], texture2d<float> model [[texture(0)]]) {
+/// Finds the closest part of the model along a row, how much of its pixel it covers, the closest empty pixel, and how far away that part
+/// is from the viewer.
+fragment float4 rowDistanceFragment(FullscreenVaryings in [[stage_in]], constant int &reach [[buffer(0)]], constant Lens &lens [[buffer(1)]],
+                                    texture2d<float> model [[texture(0)]], depth2d<float> depths [[texture(1)]]) {
     int2 pixel = int2(in.position.xy);
-    float closest = 1e3;
-    float3 best = float3(1e3, 1, 1e3);
+    float closest = 1e3, known = 1e3;
+    float4 best = float4(1e3, 1, 1e3, 0);
     for (int step = -reach; step <= reach; step++) {
         int x = pixel.x + step;
         if (x < 0 || x >= int(model.get_width())) continue;
@@ -57,57 +61,68 @@ fragment float4 rowDistanceFragment(FullscreenVaryings in [[stage_in]], constant
         float distance = abs(step) + 0.5 - covered;
         if (covered <= 0.02) {
             best.z = min(best.z, float(abs(step)));
-        } else if (distance < closest) {
+            continue;
+        }
+        if (distance < closest) {
             closest = distance;
             best.xy = float2(abs(step), covered);
         }
+        // Thin edges of glass have a color, but no depth.
+        float depth = depths.read(uint2(x, pixel.y));
+        if (depth < 1 && distance < known) {
+            known = distance;
+            best.w = away(depth, lens);
+        }
     }
-    return float4(best, 0);
+    return best;
 }
 
-/// The distance to the model, and to the first empty pixel around it.
+/// The distance to the model, to the first empty pixel around it, and from there to the viewer.
 fragment float4 columnDistanceFragment(FullscreenVaryings in [[stage_in]], constant int &reach [[buffer(0)]], texture2d<float> rows [[texture(0)]]) {
     int2 pixel = int2(in.position.xy);
-    float2 closest = 1e3;
+    float3 closest = float3(1e3, 1e3, 0);
+    float known = 1e3;
     for (int step = -reach; step <= reach; step++) {
         int y = pixel.y + step;
         if (y < 0 || y >= int(rows.get_height())) continue;
-        float3 row = rows.read(uint2(pixel.x, y)).xyz;
-        closest = min(closest, float2(length(float2(row.x, step)) + 0.5 - row.y, length(float2(row.z, step))));
+        float4 row = rows.read(uint2(pixel.x, y));
+        float distance = length(float2(row.x, step)) + 0.5 - row.y;
+        closest.xy = min(closest.xy, float2(distance, length(float2(row.z, step))));
+        if (row.w > 0 && distance < known) {
+            known = distance;
+            closest.z = row.w;
+        }
     }
-    return float4(closest, 0, 0);
+    return float4(closest, 0);
 }
 
-struct OutlineUniforms {
-    float4 color;
-    float2 size;
-    /// In pixels of the distance map.
-    float width;
-};
-
 /// Everything around the model that is close enough. It ends just below the edge, so that glass stays clear.
-fragment float4 outlineFragment(FullscreenVaryings in [[stage_in]], constant OutlineUniforms &outline [[buffer(0)]], texture2d<float> distances [[texture(0)]]) {
-    constexpr sampler linearSampler(filter::linear, address::clamp_to_edge);
-    float2 distance = distances.sample(linearSampler, in.position.xy / outline.size).xy;
-    float perPixel = distances.get_width() / outline.size.x;
-    float covered = saturate((outline.width - distance.x) / max(perPixel, 0.5) + 0.5) * saturate(3 - distance.y);
-    return float4(outline.color.rgb, 1) * (outline.color.a * covered);
+fragment half4 outlineFragment(FullscreenVaryings in [[stage_in]], constant OutlineUniforms &outline [[buffer(0)]], constant Uniforms &uniforms [[buffer(1)]],
+                               texture2d<float> distances [[texture(0)]]) {
+    float2 found = outlined(in.position.xy, outline, distances);
+    half4 color = half4(half3(outline.color.rgb), 1) * half(outline.color.a * found.x);
+    return inFog(color, found.y, in.position.y / uniforms.viewport.y, uniforms.fog, 0);
 }
 
 /// The same with whole pixels.
-fragment float4 pixelOutlineFragment(FullscreenVaryings in [[stage_in]], constant OutlineUniforms &outline [[buffer(0)]], texture2d<float> model [[texture(0)]]) {
+fragment half4 pixelOutlineFragment(FullscreenVaryings in [[stage_in]], constant OutlineUniforms &outline [[buffer(0)]], constant Uniforms &uniforms [[buffer(1)]],
+                                    constant Lens &lens [[buffer(2)]], texture2d<float> model [[texture(0)]], depth2d<float> depths [[texture(1)]]) {
     int2 pixel = int2(in.position.xy), size = int2(model.get_width(), model.get_height());
-    int reach = int(outline.width);
+    int reach = int(outline.width), detail = int(depths.get_width()) / size.x, closest = reach + 1;
     if (model.read(uint2(pixel)).a > 0) return 0;
-    float covered = 0;
+    float distance = 0;
     for (int y = -reach; y <= reach; y++) {
         for (int x = -reach; x <= reach; x++) {
             int2 other = pixel + int2(x, y);
-            if (abs(x) + abs(y) > reach || any(other < 0) || any(other >= size)) continue;
-            covered = max(covered, step(0.1, model.read(uint2(other)).a));
+            if (abs(x) + abs(y) >= closest || any(other < 0) || any(other >= size) || model.read(uint2(other)).a < 0.1) continue;
+            closest = abs(x) + abs(y);
+            float depth = 1;
+            for (int index = 0; index < detail * detail; index++) depth = min(depth, depths.read(uint2(other * detail + int2(index % detail, index / detail))));
+            distance = away(depth, lens);
         }
     }
-    return float4(outline.color.rgb, 1) * (outline.color.a * covered);
+    if (closest > reach) return 0;
+    return inFog(half4(half3(outline.color.rgb), 1) * half(outline.color.a), distance, in.position.y / uniforms.viewport.y, uniforms.fog, uniforms.tones);
 }
 
 // MARK: Copies

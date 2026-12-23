@@ -66,6 +66,8 @@ struct ToolMemory: Codable, Equatable {
     /// The sheet that tiles are chosen from, and the layer that is worked on.
     var sheet: UUID?
     var layer: UUID?
+    /// The place that is sharp in pictures, when somebody has chosen one.
+    var focus: SIMD3<Float>?
 }
 
 extension Editor {
@@ -73,7 +75,7 @@ extension Editor {
         get {
             ToolMemory(
                 modeling: modeling.memory, pixels: pixels.memory, rigging: rigging.memory, poseTool: animation.tool, mirror: mirror.memory,
-                sheet: activeSheet?.id, layer: activeLayer?.id)
+                sheet: activeSheet?.id, layer: activeLayer?.id, focus: export.focus)
         }
         set {
             // Whatever is gone by now is left out.
@@ -84,6 +86,7 @@ extension Editor {
             rigging.memory = newValue.rigging
             if animation.tools.contains(newValue.poseTool) { animation.tool = newValue.poseTool }
             mirror.memory = newValue.mirror
+            export.focus = newValue.focus
         }
     }
 }

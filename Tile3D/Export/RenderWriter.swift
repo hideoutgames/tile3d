@@ -10,6 +10,7 @@ struct RenderWriter {
     let report: (Double) -> Void
 
     func write(to folder: URL, name: String) async throws -> URL {
+        defer { Renderer.pictures?.forgetBlur() }
         switch plan.kind {
         case .model, .picture:
             let url = folder.appending(path: "\(name).png")

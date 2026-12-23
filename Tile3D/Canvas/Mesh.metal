@@ -261,6 +261,10 @@ static half3 tileColor(MeshVaryings in, half4 texel, bool front, constant Unifor
     return withEdges(color, in.sides, mesh, uniforms.lineScale);
 }
 
+static half4 inFog(half4 color, MeshVaryings in, constant Uniforms &uniforms) {
+    return inFog(color, -in.seen.z, in.position.y / uniforms.viewport.y, uniforms.fog, uniforms.tones);
+}
+
 /// Tiles without any holes. The graphics chip skips those that are hidden behind others.
 fragment half4 tileFragment(MeshVaryings in [[stage_in]],
                             bool front [[front_facing]],
@@ -274,7 +278,8 @@ fragment half4 tileFragment(MeshVaryings in [[stage_in]],
                             texture2d<half> glowSheet [[texture(6)]],
                             texture2d<half> lampMap [[texture(7)]]) {
     half4 texel = sampleTile(sheet, in.uv, in.area, mesh.tileSize);
-    return half4(tileColor(in, texel, front, uniforms, mesh, occlusionView, occlusionMap, distanceMap, facingMap, glowSheet, lampMap), 1) * half(mesh.opacity);
+    half3 color = tileColor(in, texel, front, uniforms, mesh, occlusionView, occlusionMap, distanceMap, facingMap, glowSheet, lampMap);
+    return inFog(half4(color, 1), in, uniforms) * half(mesh.opacity);
 }
 
 struct CutoutFragment {
@@ -302,7 +307,7 @@ fragment CutoutFragment cutoutFragment(MeshVaryings in [[stage_in]],
     half4 texel = sampleTile(sheet, in.uv, in.area, mesh.tileSize);
     half3 color = tileColor(in, texel, front, uniforms, mesh, occlusionView, occlusionMap, distanceMap, facingMap, glowSheet, lampMap);
     if (texel.a < 0.125h) discard_fragment();
-    return { half4(color, 1) * half(mesh.opacity), coverage(texel.a) };
+    return { inFog(half4(color, 1), in, uniforms) * half(mesh.opacity), coverage(texel.a) };
 }
 
 /// Pixels that let light through. They come after everything solid, from back to front.
@@ -330,7 +335,7 @@ fragment half4 glassFragment(MeshVaryings in [[stage_in]],
     }
     color = withEdges(color, in.sides, mesh, uniforms.lineScale);
     if (texel.a < 0.004h) discard_fragment();
-    return half4(color, 1) * texel.a * half(mesh.opacity);
+    return inFog(half4(color, 1) * texel.a, in, uniforms) * half(mesh.opacity);
 }
 
 /// Fills in the depth of see through objects, so that only their outer side shows.
@@ -416,6 +421,14 @@ fragment void shadowCutoutFragment(CutoutVaryings in [[stage_in]],
     if (alpha < 0.5h) discard_fragment();
 }
 
+/// The depth of everything that can be seen, however little of it there is.
+fragment void glassDepthFragment(CutoutVaryings in [[stage_in]],
+                                 constant MeshUniforms &mesh [[buffer(2)]],
+                                 texture2d<half> solid [[texture(0)]],
+                                 texture2d<half> glass [[texture(1)]]) {
+    if (max(texelAt(solid, in.uv, in.area).a, mesh.hasGlass != 0 ? texelAt(glass, in.uv, in.area).a : 0.0h) < 0.02h) discard_fragment();
+}
+
 /// How close to the ground the lowest part above it is.
 static half closeness(float height, constant float2 &ground) {
     float close = saturate(1 - (height - ground.x) / ground.y);
@@ -431,22 +444,32 @@ fragment half4 contactCutoutFragment(CutoutVaryings in [[stage_in]], constant fl
 
 // MARK: Light of its own
 
+/// The view that light is drawn in. The distance of a place is `dot(away, place)`.
+struct GlowView {
+    float4x4 matrix;
+    float4 away;
+    Fog fog;
+};
+
 struct GlowVaryings {
     float4 position [[position]];
     float2 uv;
+    /// Darker where fog is in between.
     half3 tint;
     float4 area [[flat]];
 };
 
 vertex GlowVaryings glowVertex(uint id [[vertex_id]],
                                const device Point *points [[buffer(0)]],
-                               constant float4x4 &matrix [[buffer(1)]],
+                               constant GlowView &view [[buffer(1)]],
                                constant MeshUniforms &mesh [[buffer(2)]],
                                const device float4x4 *joints [[buffer(3)]],
                                const device Influences *influences [[buffer(4)]],
                                const device Corner *corners [[buffer(5)]]) {
     Corner corner = corners[id];
-    return { matrix * float4(place(id, mesh, points, joints, influences), 1), corner.uv + mesh.shift, half3(corner.tint.rgb) / 255, corner.area + mesh.shift.xyxy };
+    float4 at = float4(place(id, mesh, points, joints, influences), 1);
+    half clear = half(1 - lost(dot(view.away, at), view.fog, 0));
+    return { view.matrix * at, corner.uv + mesh.shift, half3(corner.tint.rgb) / 255 * clear, corner.area + mesh.shift.xyxy };
 }
 
 /// How much light a tile gives off. It adds up in linear light, unlike colors on screen.
