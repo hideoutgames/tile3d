@@ -58,6 +58,7 @@ struct ModelingView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
 
             AmountBar(modeling: modeling)
+                .padding(.top, editor.topInset)
                 .padding(.trailing, isNarrow && hasPanel ? Metrics.panelWidth + 12 : 0)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }

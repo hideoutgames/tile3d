@@ -275,6 +275,7 @@ private struct SelectionBar: View {
                 case .point:
                     if modeling.selection.points.count > 1 { BarTextButton("Merge") { modeling.mergeSelection() } }
                 }
+                IsolateButton(isolation: editor.isolation)
                 BarButton(title: "Delete", symbol: "trash") { modeling.deleteSelection() }
                 if modeling.takesWhole { objectMenu } else { moreMenu }
             }

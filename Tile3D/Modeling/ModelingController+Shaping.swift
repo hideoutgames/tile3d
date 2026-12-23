@@ -16,16 +16,21 @@ extension ModelingController {
     func deleteSelection() {
         if draft != nil { return removeDraft() }
         if selectsObjects { return deleteWhole() }
-        guard !selection.isEmpty else { return }
-        let selection = everywhere
-        editor.changeMesh { mesh in
-            if !selection.faces.isEmpty { mesh.removeFaces(selection.faces) }
-            if !selection.points.isEmpty { mesh.removeVertices(selection.points) }
-            if !selection.edges.isEmpty {
-                mesh.removeFaces(Set(mesh.faces.indices.filter { !selection.edges.isDisjoint(with: mesh.faces[$0].edges) }))
-            }
-        }
+        guard !selection.isEmpty, let layer = editor.activeLayer else { return }
+        // Tiles that nobody can see stay, although they may share a point.
+        let tiles = touchedTiles.subtracting(hiddenTiles(of: layer.mesh, layer: layer.id))
+        editor.changeMesh { $0.removeFaces(tiles) }
         clearSelection()
+    }
+
+    /// The tiles that the selection is about, on all sides of the mirror: selected ones, and those that use a selected edge or point.
+    var touchedTiles: Set<Int> {
+        guard let mesh = editor.activeLayer?.mesh else { return [] }
+        let selection = everywhere
+        var result = selection.faces
+        if !selection.points.isEmpty { result.formUnion(mesh.faces(using: selection.points)) }
+        if !selection.edges.isEmpty { result.formUnion(mesh.faces.indices.filter { !selection.edges.isDisjoint(with: mesh.faces[$0].edges) }) }
+        return result
     }
 
     /// Leaves a copy in the same place, ready to be dragged away. The next copies can go on the way that one was moved.
@@ -196,23 +201,32 @@ extension ModelingController {
     func weldSelection() {
         guard let mesh = editor.activeLayer?.mesh else { return }
         let old = selection, touched = everywhere.vertices(in: mesh).union(mesh.newPoints(since: meshBeforeChange))
+        // Nobody sees hidden points, so nothing may hold on to them by accident.
+        let hidden = seenLayer?.hiddenPoints ?? []
         var map: (vertices: [Int], faces: [Int?]) = ([], [])
-        editor.changeMesh { map = $0.weld(keepsPartsApart: editsCollision || takesParts, only: touched) }
+        editor.changeMesh { map = $0.weld(keepsPartsApart: editsCollision || takesParts, only: touched, without: hidden) }
         guard !map.vertices.isEmpty else { return }
-        var next = ModelSelection()
-        next.faces = Set(old.faces.compactMap { map.faces[$0] })
-        next.points = Set(old.points.map { map.vertices[$0] }.filter { $0 >= 0 })
-        next.edges = Set(old.edges.compactMap { edge in
-            let a = map.vertices[edge.a], b = map.vertices[edge.b]
-            return a >= 0 && b >= 0 && a != b ? Edge(a, b) : nil
-        })
-        selection = next
+        selection = old.moved(vertices: map.vertices, faces: map.faces)
     }
 
     /// The active layer as it was before the step that is being made.
     private var meshBeforeChange: Mesh {
         let id = editor.activeLayer?.id
         return editor.projectBeforeChange.allLayers.first { $0.id == id }?.mesh ?? Mesh()
+    }
+}
+
+extension ModelSelection {
+    /// The same points, edges and tiles after they got other numbers. Those that are gone have none.
+    func moved(vertices: [Int], faces: [Int?]) -> ModelSelection {
+        var result = ModelSelection()
+        result.faces = Set(self.faces.compactMap { faces[$0] })
+        result.points = Set(points.map { vertices[$0] }.filter { $0 >= 0 })
+        result.edges = Set(edges.compactMap { edge in
+            let a = vertices[edge.a], b = vertices[edge.b]
+            return a >= 0 && b >= 0 && a != b ? Edge(a, b) : nil
+        })
+        return result
     }
 }
 

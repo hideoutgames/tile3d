@@ -73,7 +73,7 @@ extension Editor {
     /// Places a model where people look, or as close to it as there is room.
     func place(_ model: Project, name: String) {
         guard let piece = PlacedObject(model, pixelsPerUnit: project.pixelsPerUnit) else { return }
-        place(model, name: name, by: project.freeOffset(for: piece, near: camera, cell: cell))
+        place(model, name: name, by: visibleProject.freeOffset(for: piece, near: camera, cell: cell))
     }
 
     /// Places a model on whatever the ray meets first: on top of something, in front of a wall, or on the ground.
@@ -111,7 +111,7 @@ extension Editor {
 
     /// How far a model has to move to stand where a ray leads.
     fileprivate func offset(of piece: PlacedObject, along ray: Ray) -> SIMD3<Float> {
-        let spot = project.landing(of: piece, along: ray, within: camera.distance * 2.5) ?? SIMD3(camera.target.x, 0, camera.target.z)
+        let spot = visibleProject.landing(of: piece, along: ray, within: camera.distance * 2.5) ?? SIMD3(camera.target.x, 0, camera.target.z)
         return piece.offset(to: spot, cell: cell, pixel: 1 / Float(project.pixelsPerUnit))
     }
 

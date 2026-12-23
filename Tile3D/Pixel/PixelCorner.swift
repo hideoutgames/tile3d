@@ -52,7 +52,7 @@ extension PixelController {
         guard editor.mode == .pixel, let sheet, let tile = focus ?? (tool == .move ? lastTile : nil) else { return }
         // The whole picture is shown smaller, so lines have to start out wider.
         let width = 2 / Float(PixelStage.cornerScale(for: size))
-        for (mesh, face) in editor.project.faces(showing: sheet.area(ofTile: tile), of: sheet.id, limit: 300) {
+        for (mesh, face) in editor.visibleProject.faces(showing: sheet.area(ofTile: tile), of: sheet.id, limit: 300) {
             frame.overlay.outline(mesh.positions(of: face), frame.colors.accent, width: width)
         }
     }
@@ -61,7 +61,7 @@ extension PixelController {
     func turnPreview() {
         guard !paintsOnModel, let sheet, let lastTile else { return }
         let back = editor.camera.back
-        let normals = editor.project.faces(showing: sheet.area(ofTile: lastTile), of: sheet.id, limit: 300).map { $0.mesh.normal(of: $0.face) }
+        let normals = editor.visibleProject.faces(showing: sheet.area(ofTile: lastTile), of: sheet.id, limit: 300).map { $0.mesh.normal(of: $0.face) }
         guard let best = normals.max(by: { dot($0, back) < dot($1, back) }), dot(best, back) < 0.35 else { return }
         editor.withCameraAnimation { camera in
             // Slightly from the side and from above, which is easier to read than looking at it head on.

@@ -55,8 +55,14 @@ extension PixelController {
     func canGrab(_ touch: CanvasTouch) -> Bool {
         if editor.mirror.grabbed(touch) != nil { return true }
         guard tool != .move || isPicking else { return false }
-        surface.update(editor.project)
+        updateSurface()
         return surface.spot(touch.ray) != nil
+    }
+
+    /// Gets everything ready that can be seen, and leaves out what is hidden.
+    private func updateSurface() {
+        let isolation = editor.isolation!
+        surface.update(isolation.visible(editor.project, keepsLayersWhole: true)) { isolation.hiddenTiles(of: $0.id, $0.mesh) }
     }
 
     var editsOnlyWhereGrabbed: Bool { true }
@@ -67,7 +73,7 @@ extension PixelController {
 
     /// Points out the tile below the finger on the small sheet, without changing anything.
     private func pickTile(_ touch: CanvasTouch) {
-        surface.update(editor.project)
+        updateSurface()
         guard let spot = surface.spot(touch.ray) else { return }
         if editor.activeSheet?.id != spot.sheet { editor.activeSheetID = spot.sheet }
         noteTile(of: spot)
@@ -170,7 +176,7 @@ extension PixelController {
         modelTouch.waiting = nil
         offer = nil
         hovered = [:]
-        surface.update(editor.project)
+        updateSurface()
         guard adjustment == nil, let spot = surface.spot(touch.ray) else { return }
         if editor.activeSheet?.id != spot.sheet { editor.activeSheetID = spot.sheet }
         guard checkLayer(layer) else { return }
@@ -208,7 +214,7 @@ extension PixelController {
     }
 
     private func pickOnModel(_ touch: CanvasTouch) {
-        surface.update(editor.project)
+        updateSurface()
         guard let spot = surface.spot(touch.ray) else { return loupe = nil }
         pick(at: spot.at.pixel, sheet: spot.sheet, location: touch.location)
     }
@@ -251,7 +257,7 @@ extension PixelController {
 
     /// The pixels that a touch would change, on all faces that the brush reaches.
     private func footprint(at point: CGPoint, of touch: CanvasTouch) -> [FaceID: [PixelPoint]] {
-        surface.update(editor.project)
+        updateSurface()
         var result: [FaceID: [PixelPoint]] = [:]
         modelTouch.reflections = reflections(at: surface.spot(touch.camera.ray(through: point, in: touch.size)))
         for hand in hands {
@@ -264,9 +270,9 @@ extension PixelController {
 
     func decorate(_ frame: inout SceneFrame, size: CGSize) {
         editor.mirror.draw(into: &frame, size: size, isBusy: surfaceStroke != nil, strength: 0.35)
-        let shown = Dictionary(uniqueKeysWithValues: shownProject.shownLayers.map { ($0.layer.id, $0.layer.mesh) })
+        let isolation = editor.isolation!, shown = Dictionary(uniqueKeysWithValues: isolation.visible(shownProject, keepsLayersWhole: true).shownLayers.map { ($0.layer.id, $0.layer.mesh) })
         for id in offer?.bystanders ?? [] {
-            guard let mesh = shown[id.layer] else { continue }
+            guard let mesh = shown[id.layer], case let isHidden = isolation.hiddenTiles(of: id.layer, mesh), isHidden.isEmpty || !isHidden[id.face] else { continue }
             frame.overlay.outline(mesh.positions(of: id.face), frame.colors.selection.opacity(0.85), width: 2)
         }
         let fill: SIMD4<Float>? = drawingTool.usesColor && !isPicking ? SIMD4(Float(color.r), Float(color.g), Float(color.b), 255) / 255 : nil

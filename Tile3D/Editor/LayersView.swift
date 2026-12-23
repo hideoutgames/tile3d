@@ -271,7 +271,10 @@ struct OutlineCell: View {
             name()
             options()
             if let toggle {
-                button(isVisible ? "Hide" : "Show", isVisible ? "eye" : "eye.slash", size: .callout, width: 36, action: toggle)
+                button(isVisible ? "Hide" : "Show", isVisible ? "eye" : "eye.slash", size: .callout, width: 36) {
+                    if !isVisible { editor.isolation.show(row.item) }
+                    toggle()
+                }
                     .foregroundStyle(isVisible ? .secondary : .tertiary)
             } else {
                 Color.clear.frame(width: 36, height: 1)

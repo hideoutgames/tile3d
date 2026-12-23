@@ -7,14 +7,16 @@ extension ModelingController {
         var object: UUID
         var layer: UUID
         var mesh: Mesh
+        /// What can be seen of the layer. Whoever looks for more tiles looks in here.
+        var seen: SeenMesh
         var face: Int
         var distance: Float
         var point: SIMD3<Float>
         /// The side of the face that the viewer sees.
         var normal: SIMD3<Float>
 
-        init(_ layer: ModelLayer, of object: UUID, face: Int, at distance: Float, along ray: Ray) {
-            (self.object, self.layer, mesh, self.face, self.distance) = (object, layer.id, layer.mesh, face, distance)
+        init(_ layer: ModelLayer, _ seen: SeenMesh, of object: UUID, face: Int, at distance: Float, along ray: Ray) {
+            (self.object, self.layer, mesh, self.seen, self.face, self.distance) = (object, layer.id, layer.mesh, seen, face, distance)
             point = ray.point(at: distance)
             normal = layer.mesh.normal(of: face)
             if dot(normal, ray.direction) > 0 { normal = -normal }
@@ -24,17 +26,33 @@ extension ModelingController {
     /// Whether a collision is in hand. Tools only work on collisions then, and never on them otherwise.
     var editsCollision: Bool { editor.activeLayer?.isCollision == true }
 
-    func canReach(_ layer: ModelLayer) -> Bool { layer.isEditable && layer.isCollision == editsCollision }
+    func canReach(_ layer: ModelLayer) -> Bool {
+        layer.isEditable && layer.isCollision == editsCollision && !editor.isolation.hides(layer.id, of: editor.project.activeObjectID)
+    }
+
+    /// What can be seen of the layer in hand.
+    var seenLayer: SeenMesh? { editor.activeLayer.map { editor.isolation.seen($0) } }
+
+    /// Leaves out everything that is hidden right now.
+    func seen(_ selection: ModelSelection) -> ModelSelection {
+        guard editor.isolation.isActive, let seen = seenLayer, seen.isPart else { return selection }
+        var result = selection
+        result.faces = selection.faces.filter(seen.contains(face:))
+        result.points = selection.points.filter(seen.contains(point:))
+        if !selection.edges.isEmpty { result.edges.formIntersection(seen.edges) }
+        return result
+    }
 
     /// The closest surface of the active object.
     func hit(_ touch: CanvasTouch) -> Hit? {
         let ray = touch.ray
-        var best: (layer: ModelLayer, face: Int, distance: Float)?
+        var best: (layer: ModelLayer, seen: SeenMesh, face: Int, distance: Float)?
         // What a collision is built on can be the model, but a tool that changes surfaces must not touch that.
         for layer in editor.project.layers where canReach(layer) || editsCollision && tool.places && layer.isEditable {
-            if let hit = layer.mesh.hit(ray), hit.distance < best?.distance ?? .infinity { best = (layer, hit.face, hit.distance) }
+            let seen = editor.isolation.seen(layer)
+            if let hit = seen.hit(ray), hit.distance < best?.distance ?? .infinity { best = (layer, seen, hit.face, hit.distance) }
         }
-        return best.map { Hit($0.layer, of: editor.project.activeObjectID, face: $0.face, at: $0.distance, along: ray) }
+        return best.map { Hit($0.layer, $0.seen, of: editor.project.activeObjectID, face: $0.face, at: $0.distance, along: ray) }
     }
 
     // MARK: State
@@ -55,19 +73,19 @@ extension ModelingController {
     func convertSelection(from old: ElementKind) {
         guard !selection.isEmpty else { return }
         if !selection.objects.isEmpty || !selection.layers.isEmpty { return selection = wholeObject(as: elementKind) }
-        guard let mesh = editor.activeLayer?.mesh else { return }
+        guard let mesh = editor.activeLayer?.mesh, let seen = seenLayer else { return }
         let points = selectedVertices(in: mesh)
         var next = ModelSelection()
         switch elementKind {
         case .point: next.points = points
-        case .edge: next.edges = Set(cache.uniqueEdges(of: mesh).filter { points.contains($0.a) && points.contains($0.b) })
+        case .edge: next.edges = Set(cache.edges(of: seen).filter { points.contains($0.a) && points.contains($0.b) })
         case .face: next.faces = Set(mesh.faces.indices.filter { mesh.faces[$0].indices.allSatisfy(points.contains) })
         case .object:
-            next.faces = mesh.connected(to: Set(mesh.faces(using: points)))
+            next.faces = seen.connected(to: Set(mesh.faces(using: points)))
             // All of its parts are the same as the whole thing.
             if !editsCollision, next.faces.count == mesh.faces.count { next = wholeObject(as: .object) }
         }
-        selection = next
+        selection = self.seen(next)
     }
 
     func selectedVertices(in mesh: Mesh) -> Set<Int> { selection.vertices(in: mesh) }
@@ -103,25 +121,24 @@ extension ModelingController {
         case .face:
             guard let hit else { return clearSelection() }
             if isSecondTap(on: [hit.layer, hit.face] as [AnyHashable]) {
-                next.faces.formUnion(hit.mesh.connected(to: hit.face))
+                next.faces.formUnion(hit.seen.connected(to: hit.face))
             } else {
                 next.faces.formSymmetricDifference([hit.face])
             }
             if next.faces.contains(hit.face) { editor.activeSheetID = hit.mesh.faces[hit.face].sheet }
         case .edge:
-            guard let mesh = editor.activeLayer?.mesh, let edge = nearestEdge(touch, blockedAt: hit?.distance) else { return clearSelection() }
-            if isSecondTap(on: edge) { next.edges.formUnion(mesh.edgeLoop(through: edge)) } else { next.edges.formSymmetricDifference([edge]) }
+            guard let seen = seenLayer, let edge = nearestEdge(touch, blockedAt: hit?.distance) else { return clearSelection() }
+            if isSecondTap(on: edge) { next.edges.formUnion(seen.edgeLoop(through: edge)) } else { next.edges.formSymmetricDifference([edge]) }
         case .point:
-            guard let mesh = editor.activeLayer?.mesh, let point = nearestPoint(touch, blockedAt: hit?.distance) else { return clearSelection() }
+            guard let mesh = editor.activeLayer?.mesh, let seen = seenLayer, let point = nearestPoint(touch, blockedAt: hit?.distance) else { return clearSelection() }
             if isSecondTap(on: point) {
-                let start = Set(mesh.faces(using: [point]))
-                next.points.formUnion(mesh.vertices(of: mesh.connected(to: start)))
+                next.points.formUnion(mesh.vertices(of: seen.connected(to: Set(mesh.faces(using: [point])))))
             } else {
                 next.points.formSymmetricDifference([point])
             }
         case .object:
             guard let hit else { return clearSelection() }
-            next = ModelSelection(faces: hit.mesh.connected(to: hit.face))
+            next = ModelSelection(faces: hit.seen.connected(to: hit.face))
         }
         repeatableMove = nil
         isSelectionUsed = false
@@ -150,9 +167,9 @@ extension ModelingController {
     }
 
     private func nearestPoint(_ touch: CanvasTouch, blockedAt blocked: Float?) -> Int? {
-        guard let mesh = editor.activeLayer?.mesh else { return nil }
+        guard let mesh = editor.activeLayer?.mesh, let seen = seenLayer else { return nil }
         var best: (index: Int, score: CGFloat)?
-        for (index, vertex) in mesh.vertices.enumerated() {
+        for (index, vertex) in mesh.vertices.enumerated() where seen.contains(point: index) {
             guard let place = touch.camera.project(vertex.position, in: touch.size) else { continue }
             let gap = hypot(place.x - touch.location.x, place.y - touch.location.y)
             guard gap < 28 else { continue }
@@ -163,10 +180,10 @@ extension ModelingController {
     }
 
     private func nearestEdge(_ touch: CanvasTouch, blockedAt blocked: Float?) -> Edge? {
-        guard let mesh = editor.activeLayer?.mesh else { return nil }
+        guard let mesh = editor.activeLayer?.mesh, let seen = seenLayer else { return nil }
         let places = mesh.vertices.map { touch.camera.project($0.position, in: touch.size) }
         var best: (edge: Edge, score: CGFloat)?
-        for edge in cache.uniqueEdges(of: mesh) {
+        for edge in cache.edges(of: seen) {
             guard let a = places[edge.a], let b = places[edge.b] else { continue }
             let along = CGPoint(x: b.x - a.x, y: b.y - a.y)
             let length = max(along.x * along.x + along.y * along.y, 0.001)
@@ -186,8 +203,10 @@ extension ModelingController {
         if let gizmo = handles(touch.camera, touch.size), let handle = gizmo.handle(at: touch.location, camera: touch.camera, size: touch.size) {
             return movesOrigin ? beginOrigin(handle, gizmo, touch) : beginTransforming(handle, gizmo, touch)
         }
-        boxTakesParts = takesParts || editsCollision
-        if selectsObjects, editsCollision {
+        // What is only there in part cannot be taken as a whole.
+        let hasHidden = !editor.isolation.showsAll(ofObject: editor.project.activeObjectID)
+        boxTakesParts = takesParts || editsCollision || hasHidden
+        if selectsObjects, editsCollision || hasHidden {
             selection = ModelSelection()
         } else if selectsObjects {
             objectSpots = objectSpots(touch)
@@ -204,7 +223,7 @@ extension ModelingController {
         stroke = .marquee(from: from, to: to, kept: kept, map: map)
         let area = CGRect(x: min(from.x, to.x), y: min(from.y, to.y), width: abs(from.x - to.x), height: abs(from.y - to.y))
         if elementKind == .object, !boxTakesParts { return selectObjects(in: area, keeping: kept) }
-        guard let layer = editor.activeLayer, layer.isEditable else { return }
+        guard let layer = editor.activeLayer, layer.isEditable, let seen = seenLayer else { return }
         let mesh = layer.mesh
         func isInside(_ point: SIMD3<Float>) -> Bool {
             guard let place = touch.camera.project(point, in: touch.size), area.contains(place) else { return false }
@@ -213,11 +232,11 @@ extension ModelingController {
         var next = kept
         switch elementKind {
         case .face:
-            next.faces.formUnion(map?.faces(in: area, of: mesh.faces.count) ?? Set(mesh.faces.indices.filter { isInside(mesh.center(of: $0)) }))
-        case .point: next.points.formUnion(mesh.vertices.indices.filter { isInside(mesh.position($0)) })
+            next.faces.formUnion(map.map { seen.whole($0.faces(in: area, of: seen.mesh.faces.count)) } ?? Set(mesh.faces.indices.filter { seen.contains(face: $0) && isInside(mesh.center(of: $0)) }))
+        case .point: next.points.formUnion(mesh.vertices.indices.filter { seen.contains(point: $0) && isInside(mesh.position($0)) })
         case .edge:
-            next.edges.formUnion(cache.uniqueEdges(of: mesh).filter { isInside((mesh.position($0.a) + mesh.position($0.b)) / 2) })
-        case .object: next.faces.formUnion(parts(of: mesh, in: area, touch))
+            next.edges.formUnion(cache.edges(of: seen).filter { isInside((mesh.position($0.a) + mesh.position($0.b)) / 2) })
+        case .object: next.faces.formUnion(parts(of: seen, in: mesh, area, touch))
         }
         guard next != selection else { return }
         repeatableMove = nil
@@ -237,29 +256,30 @@ extension ModelingController {
     }
 
     func selectAll() {
-        guard let mesh = editor.activeLayer?.mesh else { return }
+        guard let seen = seenLayer else { return }
         tool = .select
         repeatableMove = nil
         isSelectionUsed = false
         switch elementKind {
-        case .face: selection = ModelSelection(faces: Set(mesh.faces.indices))
-        case .edge: selection = ModelSelection(edges: Set(mesh.uniqueEdges))
-        case .point: selection = ModelSelection(points: Set(mesh.vertices.indices))
-        case .object: if editsCollision { selection = ModelSelection(faces: Set(mesh.faces.indices)) } else { selectAllObjects() }
+        case .face: selection = ModelSelection(faces: seen.faces)
+        case .edge: selection = ModelSelection(edges: Set(seen.edges))
+        case .point: selection = ModelSelection(points: seen.points)
+        case .object: if editsCollision { selection = ModelSelection(faces: seen.faces) } else { selectAllObjects() }
         }
     }
 
     func invertSelection() {
-        guard let mesh = editor.activeLayer?.mesh else { return }
+        guard let seen = seenLayer else { return }
         switch elementKind {
-        case .face: selection.faces = Set(mesh.faces.indices).subtracting(selection.faces)
-        case .edge: selection.edges = Set(mesh.uniqueEdges).subtracting(selection.edges)
-        case .point: selection.points = Set(mesh.vertices.indices).subtracting(selection.points)
-        case .object where editsCollision: selection = ModelSelection(faces: selection.layers.isEmpty ? Set(mesh.faces.indices).subtracting(selection.faces) : [])
+        case .face: selection.faces = seen.faces.subtracting(selection.faces)
+        case .edge: selection.edges = Set(seen.edges).subtracting(selection.edges)
+        case .point: selection.points = seen.points.subtracting(selection.points)
+        case .object where editsCollision: selection = ModelSelection(faces: selection.layers.isEmpty ? seen.faces.subtracting(selection.faces) : [])
         case .object:
-            let old = selection.objects
+            let old = selection
             selectAllObjects()
-            selection.objects.subtract(old)
+            selection = ModelSelection(
+                faces: selection.faces.subtracting(old.faces), objects: selection.objects.subtracting(old.objects), layers: selection.layers.subtracting(old.layers))
             followSelection()
         }
         repeatableMove = nil
@@ -267,8 +287,8 @@ extension ModelingController {
     }
 
     func selectConnected() {
-        guard let mesh = editor.activeLayer?.mesh else { return }
-        let faces = mesh.connected(to: Set(mesh.faces(using: selectedVertices(in: mesh))))
+        guard let mesh = editor.activeLayer?.mesh, let seen = seenLayer else { return }
+        let faces = seen.connected(to: Set(mesh.faces(using: selectedVertices(in: mesh))))
         switch elementKind {
         case .face: selection.faces.formUnion(faces)
         case .edge: selection.edges.formUnion(faces.flatMap { mesh.faces[$0].edges })
@@ -280,10 +300,10 @@ extension ModelingController {
 
     /// Extends the selection all around the model. For tiles, asking again takes the other direction.
     func selectLoop() {
-        guard let mesh = editor.activeLayer?.mesh else { return }
+        guard let mesh = editor.activeLayer?.mesh, let seen = seenLayer else { return }
         isSelectionUsed = false
         if elementKind == .edge {
-            for edge in selection.edges where edge.b < mesh.vertices.count { selection.edges.formUnion(mesh.edgeLoop(through: edge)) }
+            for edge in selection.edges where edge.b < mesh.vertices.count { selection.edges.formUnion(seen.edgeLoop(through: edge)) }
             return
         }
         for face in selection.faces where mesh.faces[face].count == 4 {
@@ -291,8 +311,8 @@ extension ModelingController {
             let side = mesh.position(mesh.faces[face][1]) - mesh.position(mesh.faces[face][0])
             // The side that runs up and down leads to the neighbor on the left or right.
             let upright = abs(dot(side, axes.right)) > abs(dot(side, axes.up)) ? 1 : 0
-            let level = mesh.faceLoop(through: face, corner: upright)
-            selection.faces.formUnion(level.isSubset(of: selection.faces) ? mesh.faceLoop(through: face, corner: 1 - upright) : level)
+            let level = seen.faceLoop(through: face, corner: upright)
+            selection.faces.formUnion(level.isSubset(of: selection.faces) ? seen.faceLoop(through: face, corner: 1 - upright) : level)
         }
     }
 
@@ -300,10 +320,10 @@ extension ModelingController {
     func selectSameFacing() { extendFaces { $0.sameFacing(as: $1) } }
     func selectFlatArea() { extendFaces { $0.flatArea(around: $1) } }
 
-    private func extendFaces(_ more: (Mesh, Int) -> Set<Int>) {
-        guard let mesh = editor.activeLayer?.mesh else { return }
+    private func extendFaces(_ more: (SeenMesh, Int) -> Set<Int>) {
+        guard let seen = seenLayer else { return }
         var result = selection.faces
-        for face in selection.faces.sorted() where !result.isSuperset(of: more(mesh, face)) { result.formUnion(more(mesh, face)) }
+        for face in selection.faces.sorted() where !result.isSuperset(of: more(seen, face)) { result.formUnion(more(seen, face)) }
         selection.faces = result
         isSelectionUsed = false
     }

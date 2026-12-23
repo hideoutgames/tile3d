@@ -93,10 +93,10 @@ nonisolated extension Mesh {
     }
 
     /// Makes the cut that begins at a place, and the same one on the other sides of a mirror. They follow one after the
-    /// other, because a tile in the middle gets both.
-    mutating func cut(from start: CutStart, across mirror: Mirror?) {
+    /// other, because a tile in the middle gets both. `edges` tells which edges of a mesh they can go through.
+    mutating func cut(from start: CutStart, across mirror: Mirror?, edges: (Mesh) -> EdgeTable = { EdgeTable($0) }) {
         for start in [start] + (mirror?.reflections ?? []).map(start.reflected) {
-            if let cut = cut(from: start, edges: EdgeTable(self)) { apply(cut, mirror: mirror) }
+            if let cut = cut(from: start, edges: edges(self)) { apply(cut, mirror: mirror) }
         }
     }
 
