@@ -13,7 +13,7 @@ nonisolated struct TileShape: Sendable {
     private var height: Int { part.height }
     /// The lightness of every pixel, or nil where there is none.
     private let light: [Float?]
-    /// Whether it is painted from edge to edge.
+    /// Whether it is painted from edge to edge, apart from round corners and small holes.
     let isWhole: Bool
     /// Whether the same tile next to it goes on with what this one shows, across and down.
     private let joinsAcross: Bool
@@ -41,7 +41,7 @@ nonisolated struct TileShape: Sendable {
         part = painted.count == box.width * box.height ? box : whole.bounds
         let tile = whole.cropped(to: part), width = tile.width, height = tile.height, light = tile.pixels.map { $0.a > 0 ? $0.lab.x : nil }
         self.light = light
-        isWhole = !light.contains { $0 == nil }
+        isWhole = light.count { $0 == nil } * 12 < light.count
         scale = Double(min(width, height)) / 16
         func filled(row: Int) -> Int { (0..<width).count { light[row * width + $0] != nil } }
         let used = (0..<height).filter { filled(row: $0) > 0 }
@@ -173,7 +173,7 @@ nonisolated struct TileShape: Sendable {
 
     /// Two drops fall one after the other, and their rings spread. Everything around them wobbles a little.
     func ripple() -> [PictureChange] {
-        let size = (isWhole ? 0.72 : 1) * pixel, drops = [(place(0.3, 0.3), 1), (place(0.8, 0.8), 4)], rings = [0, 1.2, 3, 4.6, 5.8]
+        let size = (isWhole ? 0.72 : 1) * pixel, drops = [(calmest(around: place(0.3, 0.3)), 1), (calmest(around: place(0.8, 0.8)), 4)], rings = [0, 1.2, 3, 4.6, 5.8]
         func lean(_ y: Int, _ time: Double) -> Double { size * wave(time + Double(y) / Double(height)) }
         return pictures { picture, time in
             change { x, y in
@@ -285,14 +285,35 @@ nonisolated struct TileShape: Sendable {
     }
 
     /// Stays away from the border, where the rays of a star would be cut off.
-    private func lightest(around place: (x: Int, y: Int)) -> PixelPoint? {
-        let margin = min(Int(2 * pixel), min(width, height) / 3), near = Int(3 * pixel)
-        var best: (place: PixelPoint, value: Double)?
-        for y in max(place.y - near, margin)...max(min(place.y + near, height - 1 - margin), margin) {
-            for x in max(place.x - near, margin)...max(min(place.x + near, width - 1 - margin), margin) {
-                guard let light = light[y * width + x] else { continue }
-                let value = Double(light) - 0.02 * distance(x, y, to: place) / pixel
-                if value > best?.value ?? -.infinity { best = (PixelPoint(x: x, y: y), value) }
+    private func lightest(around place: (x: Int, y: Int)) -> (x: Int, y: Int)? {
+        let margin = min(Int(2 * pixel), min(width, height) / 3)
+        return best(around: place, within: 3) { x, y in
+            guard x >= margin, y >= margin, x < width - margin, y < height - margin else { return nil }
+            return light[y * width + x].map(Double.init)
+        }
+    }
+
+    /// Where a small ring can be told from what is on the tile already.
+    private func calmest(around place: (x: Int, y: Int)) -> (x: Int, y: Int) {
+        let near = Int(2 * pixel)
+        return best(around: place, within: 3) { x, y in
+            guard let middle = light[y * width + x] else { return nil }
+            var unrest = 0.0
+            for dy in -near...near {
+                for dx in -near...near { unrest += abs(Double((light[(y + dy).wrapped(height) * width + (x + dx).wrapped(width)] ?? middle) - middle)) }
+            }
+            return -unrest
+        } ?? place
+    }
+
+    /// The best place nearby, and the closest one of those that are equally good.
+    private func best(around place: (x: Int, y: Int), within reach: Double, value: (Int, Int) -> Double?) -> (x: Int, y: Int)? {
+        let near = Int(reach * pixel)
+        var best: (place: (x: Int, y: Int), value: Double)?
+        for y in max(place.y - near, 0)...min(place.y + near, height - 1) {
+            for x in max(place.x - near, 0)...min(place.x + near, width - 1) {
+                guard let value = value(x, y).map({ $0 - 0.02 * distance(x, y, to: place) / pixel }) else { continue }
+                if value > best?.value ?? -.infinity { best = ((x, y), value) }
             }
         }
         return best?.place

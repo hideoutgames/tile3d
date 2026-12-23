@@ -23,7 +23,7 @@ final class TileMotionTrial {
     private(set) var pictures: [Choice: [PixelImage]] = [:]
     /// The pictures that somebody had drawn before.
     @ObservationIgnored let own: MovingTile?
-    let isWhole: Bool
+    @ObservationIgnored let isWhole: Bool
 
     private var way: TileWay
     @ObservationIgnored private var rates: [Choice: Double] = [:]
@@ -36,7 +36,7 @@ final class TileMotionTrial {
         (self.editor, sheetID, self.area) = (editor, sheet.id, area)
         row = known == nil ? sheet.row(in: area) : []
         own = known.flatMap { $0.motion == nil ? $0 : nil }
-        isWhole = tile.pixels.allSatisfy { $0.a > 0 }
+        isWhole = TileShape(tile).isWhole
         way = known?.way ?? .right
         for choice in [.none] + TileMotion.allCases.map(Choice.ready) { pictures[choice] = [tile] }
         if let own { pictures[.own] = own.areas.map(sheet.composite.cropped) }

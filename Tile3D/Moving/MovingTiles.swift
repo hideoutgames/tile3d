@@ -202,10 +202,10 @@ nonisolated extension Project {
         return isDone
     }
 
-    /// The first picture is the tile itself, so it stays where it is. When it is taken away, the next one moves there.
+    /// The first picture is the tile itself, so it stays where it is. When it is taken away, the next one trades places with it first.
     mutating func removePicture(_ frame: Int, of id: UUID, onSheet index: Int) {
         guard let tile = sheets[index].moving.first(where: { $0.id == id }), tile.frames.count > 1 else { return }
-        if frame == 0 { sheets[index].copyPicture(from: tile.area(of: 1), to: tile.area) }
+        if frame == 0 { sheets[index].swapPictures(tile.area, tile.area(of: 1)) }
         // A single picture does not move.
         if tile.frames.count == 2 { return settle(tile.area, onSheet: index) }
         let place = tile.frames[max(frame, 1)]
