@@ -138,6 +138,7 @@ private struct PixelSelectionBar: View {
             }
             if pixels.canOutline { OutlineButton(pixels: pixels) }
             Button("Adjust Colors", systemImage: "slider.horizontal.3") { pixels.beginAdjusting() }
+            MakeSolidButton(pixels: pixels)
             Divider()
             Button("Select All", systemImage: "checkmark.square") { pixels.selectAll() }
             Button("Deselect", systemImage: "square.dashed") { pixels.deselect() }

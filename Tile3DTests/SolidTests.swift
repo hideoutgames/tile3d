@@ -7,7 +7,8 @@ struct SolidTests {
     private let sheet = Sheet(name: "", width: 128, height: 128, tileSize: 16)
     private let brush = TileBrush(area: PixelRect(x: 2, y: 3, width: 1, height: 1))
 
-    @Test(arguments: SolidKind.allCases) func shapesAreClosedAndFillTheirSize(_ kind: SolidKind) {
+    /// A sprite is as large as what is painted, see `SpriteTests`.
+    @Test(arguments: SolidKind.allCases.filter { $0 != .sprite }) func shapesAreClosedAndFillTheirSize(_ kind: SolidKind) {
         let sizes: [SIMD3<Float>] = [.one, SIMD3(2, 1, 3), SIMD3(3, 3, 2), SIMD3(4, 2, 4), SIMD3(1, 4, 1), SIMD3(2.5, 1.5, 1)]
         let details = kind.detail.map { [$0.lowerBound, kind.standardDetail, kind.standardDetail + 1, min($0.upperBound, 12)] } ?? [1]
         let isFlat = [.plane, .wall, .cross].contains(kind)

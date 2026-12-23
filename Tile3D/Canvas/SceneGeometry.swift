@@ -141,18 +141,21 @@ private struct MeshWriter {
     /// Faces without a sheet have none.
     var groups: [UInt16]
     var glass: [SceneMesh.GlassFace]
+    /// Whether some faces show a part of a tile with holes, but none of the holes. They are drawn like those of a solid tile.
+    var hasPieces: Bool
     /// Where the groups of each sheet begin, counted in pairs.
     private let starts: [Int]
     private var sheet = -1
     private var tiles = SheetTexture.Tiles()
+    private var opaque: OpaquePixels?
 
     init(
         vertices: UnsafeBufferPointer<Vertex>, faces: UnsafeBufferPointer<Face>, points: UnsafeMutablePointer<PointData>,
         corners: UnsafeMutablePointer<CornerData>?, influences: UnsafeMutablePointer<InfluenceData>?, joints: [Int32: UInt16],
-        sheets: [(id: UUID, texture: SheetTexture)], groups: [UInt16], glass: [SceneMesh.GlassFace]
+        sheets: [(id: UUID, texture: SheetTexture)], groups: [UInt16], glass: [SceneMesh.GlassFace], hasPieces: Bool
     ) {
         (self.vertices, self.faces, self.points, self.corners, self.influences) = (vertices, faces, points, corners, influences)
-        (self.joints, self.sheets, self.groups, self.glass) = (joints, sheets, groups, glass)
+        (self.joints, self.sheets, self.groups, self.glass, self.hasPieces) = (joints, sheets, groups, glass, hasPieces)
         starts = sheets.reduce(into: [0]) { $0.append($0.last! + 1 + $1.texture.tiles.moving.count) }
     }
 
@@ -194,17 +197,24 @@ private struct MeshWriter {
         // Neighbors usually share a sheet, so the last answer is tried first.
         if sheet < 0 || sheets[sheet].id != face.sheet {
             sheet = sheets.firstIndex { $0.id == face.sheet } ?? -1
-            if sheet >= 0 { tiles = sheets[sheet].texture.tiles }
+            if sheet >= 0 { (tiles, opaque) = (sheets[sheet].texture.tiles, sheets[sheet].texture.opaque) }
         }
         guard sheet >= 0 else { return groups[index] = .max }
         let moving = tiles.moving.isEmpty ? nil : tiles.movingTile(from: low, to: high)
-        let surface = moving.map { tiles.surface(ofMoving: $0, from: low, to: high) } ?? tiles.surface(from: low, to: high)
+        var surface = moving.map { tiles.surface(ofMoving: $0, from: low, to: high) } ?? tiles.surface(from: low, to: high)
+        if surface != .solid, isPiece(from: low, to: high, moving: moving) { (surface, hasPieces) = (.solid, true) }
         groups[index] = UInt16((starts[sheet] + (moving ?? -1) + 1) * 2 + (surface == .solid ? 0 : 1)) | (isTriangle ? Self.triangle : 0)
         guard surface == .glass else { return }
         let vertex = vertices[Int(numbers.x)], slot = (0..<4).max { vertex.weights[$0] < vertex.weights[$1] }!
         glass.append(SceneMesh.GlassFace(
             index: UInt32(index), isTriangle: isTriangle, sheet: face.sheet, moving: moving, center: isTriangle ? (a + b + c) / 3 : (a + b + c + d) / 4,
             joint: vertex.isWeighted ? joints[vertex.bones[slot]].map(Int.init) : nil))
+    }
+
+    private func isPiece(from low: SIMD2<Float>, to high: SIMD2<Float>, moving: Int?) -> Bool {
+        // The holes of a tile are somewhere in it, so there is no need to look at all of its pixels.
+        guard let opaque, any(high - low .< tiles.size - 0.01), opaque.isFull(from: low, to: high) else { return false }
+        return moving == nil || tiles.moving[moving!].ways.allSatisfy { opaque.isFull(from: low + $0, to: high + $0) }
     }
 }
 
@@ -237,6 +247,8 @@ struct SceneMesh {
     let order: MTLBuffer
     let batches: [Batch]
     let glass: [GlassFace]
+    /// Whether pixels that are gone from a tile with holes may leave a hole in one of its pieces, see `MeshWriter`.
+    let hasPieces: Bool
     let rest: Bounds
     /// The space around everything that follows one joint. The last one is for points without weights.
     private let jointBounds: [Bounds]
@@ -269,7 +281,7 @@ struct SceneMesh {
 
         // Bounds of joints may stay a little too large after small changes. That only costs shadows some detail.
         var rest = Bounds(), bounds = before?.jointBounds ?? [Bounds](repeating: Bounds(), count: joints.count + 1)
-        (groups, glass) = mesh.vertices.withUnsafeBufferPointer { vertices in
+        (groups, glass, hasPieces) = mesh.vertices.withUnsafeBufferPointer { vertices in
             for vertex in vertices { rest.add(vertex.position) }
             if hasJoints {
                 for index in changes?.vertices ?? Array(vertices.indices) { InfluenceData(vertices[index], joints: joints).add(vertices[index].position, to: &bounds) }
@@ -279,7 +291,7 @@ struct SceneMesh {
                     vertices: vertices, faces: faces, points: points.contents().assumingMemoryBound(to: PointData.self),
                     corners: keepsCorners ? nil : corners.contents().assumingMemoryBound(to: CornerData.self),
                     influences: keepsInfluences ? nil : influences?.contents().assumingMemoryBound(to: InfluenceData.self),
-                    joints: joints, sheets: sheets, groups: before?.groups ?? [], glass: before?.glass ?? [])
+                    joints: joints, sheets: sheets, groups: before?.groups ?? [], glass: before?.glass ?? [], hasPieces: before?.hasPieces ?? false)
                 if let changes {
                     writer.makeRoom(for: changes.faces)
                     for index in changes.faces { writer.write(index) }
@@ -287,7 +299,7 @@ struct SceneMesh {
                     writer.makeRoom(for: [])
                     for index in faces.indices { writer.write(index) }
                 }
-                return (writer.groups, writer.glass)
+                return (writer.groups, writer.glass, writer.hasPieces)
             }
         }
         (self.rest, jointBounds) = (rest, bounds)
@@ -411,6 +423,7 @@ struct SheetTexture {
     let glass: MTLTexture?
     let tileSize: Int
     private(set) var tiles: Tiles
+    private(set) var opaque: OpaquePixels
 
     init?(_ sheet: Sheet, on pipelines: RenderPipelines, commands: MTLCommandBuffer) {
         let image = sheet.composite, tileSize = max(sheet.tileSize, 1)
@@ -424,6 +437,7 @@ struct SheetTexture {
         guard let solid = texture() else { return nil }
         self.solid = solid
         self.tileSize = tileSize
+        opaque = OpaquePixels(image)
         tiles = Tiles(surfaces: Self.surfaces(of: image, tileSize: tileSize, in: image.bounds), size: Float(tileSize), columns: (image.width + tileSize - 1) / tileSize)
         tiles.moving = sheet.moving.map { Tiles.Moving($0) }
         glass = tiles.surfaces.contains(.glass) ? texture() : nil
@@ -432,11 +446,11 @@ struct SheetTexture {
 
     mutating func move(_ moving: [MovingTile]) { tiles.moving = moving.map { Tiles.Moving($0) } }
 
-    /// Follows a change of a part of the sheet, and tells whether all tiles there were and are without holes.
-    /// Returns nil when the whole sheet has to be built again.
-    mutating func update(_ image: PixelImage, in area: PixelRect, on pipelines: RenderPipelines, commands: MTLCommandBuffer) -> Bool? {
+    /// Follows a change of a part of the sheet, and tells whether all tiles there were and are without holes, and whether they have lost
+    /// something. Returns nil when the whole sheet has to be built again.
+    mutating func update(_ image: PixelImage, in area: PixelRect, on pipelines: RenderPipelines, commands: MTLCommandBuffer) -> (isSolid: Bool, isLess: Bool)? {
         guard solid.width == image.width, solid.height == image.height else { return nil }
-        if area.isEmpty { return true }
+        if area.isEmpty { return (true, false) }
         let touched = touchedTiles(area)
         let changed = Self.surfaces(
             of: image, tileSize: tileSize,
@@ -449,7 +463,7 @@ struct SheetTexture {
             tiles.surfaces[tile] = surface
         }
         upload(image, in: area, on: pipelines, commands: commands)
-        return isSolid
+        return (isSolid, opaque.update(image, in: area))
     }
 
     private func touchedTiles(_ area: PixelRect) -> PixelRect {

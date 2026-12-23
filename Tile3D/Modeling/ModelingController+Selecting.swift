@@ -135,7 +135,8 @@ extension ModelingController {
             if isSecondTap(on: [hit.layer, hit.face] as [AnyHashable]) {
                 next.faces.formUnion(hit.seen.connected(to: hit.face))
             } else {
-                next.faces.formSymmetricDifference([hit.face])
+                let picture = hit.mesh.picture(around: hit.face, on: editor.project.sheets).filter(hit.seen.contains(face:))
+                if next.faces.isSuperset(of: picture) { next.faces.subtract(picture) } else { next.faces.formUnion(picture) }
             }
             if next.faces.contains(hit.face) { editor.activeSheetID = hit.mesh.faces[hit.face].sheet }
         case .edge:

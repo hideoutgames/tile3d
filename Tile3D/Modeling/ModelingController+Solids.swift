@@ -10,11 +10,14 @@ struct SolidOptions: Codable, Equatable {
     var detail: Int
     var turns = 0
 
-    init(_ kind: SolidKind) {
+    init(_ kind: SolidKind, tileSize: Int = 16) {
         size = kind.standardSize
         height = size.y
-        detail = kind.standardDetail
+        detail = kind == .sprite ? Self.spriteDepth(tileSize: tileSize) : kind.standardDetail
     }
+
+    /// Thick enough not to look like paper, and still flat.
+    nonisolated static func spriteDepth(tileSize: Int) -> Int { tileSize <= 8 ? 1 : max(tileSize / 16, 2) }
 }
 
 /// The spot on the ground or on the model where a shape begins.
@@ -62,7 +65,7 @@ struct SolidHandle: Equatable {
 }
 
 extension ModelingController {
-    func options(for kind: SolidKind) -> SolidOptions { solidOptions[kind] ?? SolidOptions(kind) }
+    func options(for kind: SolidKind) -> SolidOptions { solidOptions[kind] ?? SolidOptions(kind, tileSize: editor.activeSheet?.tileSize ?? 16) }
 
     // MARK: Finding a place
 
@@ -96,6 +99,7 @@ extension ModelingController {
 
     private func solid(_ kind: SolidKind, at footing: Footing, _ camera: OrbitCamera) -> Solid {
         let options = options(for: kind)
+        if kind == .sprite { return sprite(at: footing, camera) }
         if kind == .wall { return wall(from: footing, to: nil, height: options.size.y, camera) }
         var turns = options.turns, standing = options.size
         if let wall = footing.wall, kind.facesViewer, turns % 2 != (wall.axis == 0 ? 1 : 0) {
@@ -116,6 +120,7 @@ extension ModelingController {
     /// with width and height when they stand in front of a wall or on an upright plane.
     private func solid(_ kind: SolidKind, from footing: Footing, to end: SIMD3<Float>, _ camera: OrbitCamera) -> Solid {
         let options = options(for: kind)
+        if kind == .sprite { return sprite(at: footing.moved(to: end), camera) }
         if kind == .wall { return wall(from: footing, to: end, height: options.height, camera) }
         let drawn = footing.drawn, limit = SIMD3<Float>(repeating: 47)
         var way = SIMD3<Int>(simd_clamp((end + 1e-3).rounded(.down) - SIMD3<Float>(footing.cell), -limit, limit))
@@ -182,6 +187,7 @@ extension ModelingController {
         draft = nil
         guard let footing = footing(for: touch, staysUpright: kind.staysUpright), let sheet = editor.activeSheet,
               let layer = editor.activeLayer, layer.isEditable else { return }
+        if kind == .sprite, sheet.body(of: brush, depth: 1).isEmpty { return editor.notice = .emptyTile }
         editor.beginChange()
         noteTile()
         drawingPlane.lastPlace = footing.place * tileLength
@@ -200,9 +206,9 @@ extension ModelingController {
         let next = solid(kind, from: footing, to: end, touch.camera)
         // What a drag does not decide: the height above a surface, and the depth in front of a wall.
         let given = kind == .wall ? (footing.wall == nil ? 1 : nil) : footing.drawn.axis
-        // A finger that only trembles leaves the shape that the touch placed.
-        if dragLabel == nil, (0..<3).allSatisfy({ $0 == given || next.size[$0] <= 1 }) { return }
-        dragLabel = label(for: next.size, without: given)
+        // A finger that only trembles leaves the shape that the touch placed. Sprites are as large as they are, so they follow the finger.
+        if kind != .sprite, dragLabel == nil, (0..<3).allSatisfy({ $0 == given || next.size[$0] <= 1 }) { return }
+        if kind != .sprite { dragLabel = label(for: next.size, without: given) }
         guard next != draft.solid else { return }
         draft.solid = next
         draft.isDrawn = true
@@ -210,18 +216,26 @@ extension ModelingController {
     }
 
     /// Puts a shape into the model it was placed in, instead of what it looked like before.
-    private func show(_ draft: SolidDraft, over builder: MeshBuilder) {
+    func show(_ draft: SolidDraft, over builder: MeshBuilder) {
         var builder = builder, draft = draft
         if draft.mirror != nil { draft.mirror = mirror(for: draft.solid, over: draft.base) ?? draft.mirror }
-        for (reflection, origin) in draft.mirror?.others(of: draft.solid.origin, size: draft.solid.size * draft.tileLength) ?? [] {
-            add(draft, at: origin, reflection, to: &builder)
+        let others = draft.mirror?.others(of: draft.solid.origin, size: draft.solid.size * draft.tileLength) ?? []
+        if draft.solid.kind == .sprite {
+            // It never melts into something else, so it can be taken as a whole later.
+            builder.place(draft.solid.mesh(brush: draft.brush, sheet: draft.sheet, tileLength: draft.tileLength).joined(with: others.map(\.reflection)))
+        } else {
+            for (reflection, origin) in others { add(draft, at: origin, reflection, to: &builder) }
+            add(draft, at: draft.solid.origin, nil, to: &builder)
         }
-        add(draft, at: draft.solid.origin, nil, to: &builder)
         show(builder)
         self.draft = draft
         if !isDrawing { remember() }
 
         var options = options(for: draft.solid.kind)
+        guard draft.solid.kind != .sprite else {
+            options.detail = draft.solid.detail
+            return solidOptions[.sprite] = options
+        }
         let size = draft.solid.kind == .wall ? SIMD3(max(draft.solid.size.x, draft.solid.size.z), draft.solid.size.y, 0) : draft.side.standing(draft.solid.size)
         if draft.isDrawn { options.height = max(size.y, options.height > 0 ? 1 : 0) } else { (options.size, options.turns) = (size, draft.solid.turns) }
         options.detail = draft.solid.detail
@@ -258,7 +272,7 @@ extension ModelingController {
     func solidHandles(_ camera: OrbitCamera) -> [SolidHandle] {
         guard let draft else { return [] }
         let size = draft.solid.size, viewer = camera.directionToViewer(from: draft.solid.origin + size * draft.tileLength / 2)
-        return (0..<3).filter { size[$0] > 0 }.flatMap { axis -> [SolidHandle] in
+        return (0..<3).filter { size[$0] > 0 && (draft.solid.kind != .sprite || $0 == draft.solid.depthAxis) }.flatMap { axis -> [SolidHandle] in
             if axis == draft.side.axis { return [SolidHandle(axis: axis, isUpper: draft.side.isPositive)] }
             if draft.solid.kind == .wall { return [SolidHandle(axis: axis, isUpper: false), SolidHandle(axis: axis, isUpper: true)] }
             return abs(viewer[axis]) > 0.2 ? [SolidHandle(axis: axis, isUpper: viewer[axis] > 0)] : []
@@ -290,13 +304,14 @@ extension ModelingController {
     func resize(_ handle: SolidHandle, from start: SIMD3<Float>, ray: Ray, draft old: SolidDraft, over builder: MeshBuilder, _ touch: CanvasTouch) {
         let direction = handle.direction, length = old.tileLength
         guard let a = ray.parameter(alongAxis: direction, through: start), let b = touch.ray.parameter(alongAxis: direction, through: start) else { return }
-        let step = placingStep / length
+        let isSprite = old.solid.kind == .sprite, step = isSprite ? 1 / Float(old.sheet.tileSize) : placingStep / length
         var size = old.solid.size[handle.axis] + (b - a) / length
-        size = min(max(step > 0 ? (size / step).rounded() * step : size, step > 0 ? step : 0.05), 48)
+        size = min(max(step > 0 ? (size / step).rounded() * step : size, step > 0 ? step : 0.05), isSprite ? 64 * step : 48)
         var next = old
         next.solid.size[handle.axis] = size
         if !handle.isUpper { next.solid.origin[handle.axis] -= (size - old.solid.size[handle.axis]) * length }
-        dragLabel = label(for: next.solid.size)
+        if isSprite { next.solid.detail = Int((size / step).rounded()) }
+        dragLabel = isSprite ? "\(next.solid.detail) px" : label(for: next.solid.size)
         guard next.solid != draft?.solid else { return }
         show(next, over: builder)
     }
@@ -321,6 +336,7 @@ extension ModelingController {
     }
 
     func turnSolid(_ kind: SolidKind) {
+        if kind == .sprite { return turnSprite() }
         adjust(kind) { solid in
             solid.turns = (solid.turns + 3) % 4
             // Turns around the corner where it stands, so that it stays on the grid.
@@ -330,7 +346,9 @@ extension ModelingController {
 
     func setDetail(_ detail: Int, of kind: SolidKind) {
         guard let range = kind.detail else { return }
-        adjust(kind) { $0.detail = min(max(detail, range.lowerBound), range.upperBound) }
+        let detail = min(max(detail, range.lowerBound), range.upperBound)
+        let tileSize = draft?.sheet.tileSize ?? editor.activeSheet?.tileSize ?? 16, length = draft?.tileLength ?? tileLength
+        adjust(kind) { if kind == .sprite { $0.setDepth(detail, tileSize: tileSize, tileLength: length) } else { $0.detail = detail } }
     }
 
     /// What the bar shows for a kind: sides, segments or steps.

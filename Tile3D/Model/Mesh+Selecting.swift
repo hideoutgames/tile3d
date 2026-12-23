@@ -124,7 +124,7 @@ nonisolated extension Mesh {
         return result
     }
 
-    private func spread(from start: Set<Int>, where allows: (Int, Int) -> Bool) -> Set<Int> {
+    func spread(from start: Set<Int>, where allows: (Int, Int) -> Bool) -> Set<Int> {
         let table = VertexTable(self)
         var isReached = [Bool](repeating: false, count: faces.count)
         var queue = start.filter(faces.indices.contains)

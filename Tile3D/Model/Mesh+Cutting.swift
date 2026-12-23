@@ -95,6 +95,8 @@ nonisolated extension Mesh {
             }.min() ?? 0
             if score > best.score * 1.05 + 1e-4 { best = (pieces, score) }
         }
+        // With many corners along one side, some strip always lies on that side and shows nothing.
+        guard best.score > 1e-3 else { return quads(from: triangles(of: flat), of: flat).map { Face($0.map { outline[$0] }, sheet: sheet) } }
         return best.pieces.map { Face($0.map { outline[$0] }, sheet: sheet) }
     }
 

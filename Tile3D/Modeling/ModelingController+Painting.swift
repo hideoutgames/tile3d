@@ -41,7 +41,7 @@ extension ModelingController {
 
     private func faces(_ scope: FillScope, from face: Int, in mesh: Mesh, _ seen: SeenMesh) -> Set<Int> {
         var result: Set<Int> = switch scope {
-        case .tile: [face]
+        case .tile: mesh.picture(around: face, on: editor.project.sheets).filter(seen.contains(face:))
         case .area: seen.flatArea(around: face)
         case .connected: seen.connected(to: face)
         case .sameTile: seen.sameTile(as: face)

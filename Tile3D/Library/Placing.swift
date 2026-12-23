@@ -89,6 +89,7 @@ extension Editor {
     /// Places 3D files right in the scene, in one step. The first one goes to where the ray leads, or to where people look, and the others
     /// next to it. Whole kits go into the library, where people can take what they need.
     func place(_ files: [URL], in folder: TemporaryFolder? = nil, along ray: Ray? = nil) {
+        if files.allSatisfy(\.isPicture) { return placePictures(files) }
         Task {
             let patience = Task {
                 try await Task.sleep(for: .milliseconds(400))
@@ -102,25 +103,33 @@ extension Editor {
             }
             withExtendedLifetime(folder) {}
             guard !models.isEmpty else { return }
-            // Nothing gets mixed up with what somebody is drawing right now.
-            while canvasFingers > 0 { try? await Task.sleep(for: .milliseconds(100)) }
-            beginChange()
-            var view = frontCamera, placed: Set<UUID> = []
-            let isFirst = project.isSceneEmpty || project.firstCubeTile != nil
-            for (index, model) in models.enumerated() {
-                guard let piece = PlacedObject(model.project, pixelsPerUnit: project.pixelsPerUnit) else { continue }
-                let offset = if let ray, index == 0 { offset(of: piece, along: ray) } else { project.freeOffset(for: piece, near: view, cell: cell) }
-                if index == 0 { view.target = (piece.low + piece.high) / 2 + offset }
-                placed.formUnion(place(model.project, name: model.name, by: offset))
-            }
-            endChange()
-            modeling.select(objects: placed)
-            // Whoever starts with a model from elsewhere wants to see it up close, and its texture instead of the sheet of an empty project.
-            if isFirst, !placed.isEmpty {
-                focus()
-                showSheet(project.mostUsedSheet(ofLayers: project.layerIDs(ofObjects: placed)))
-            }
+            await waitForFingers()
+            place(models, along: ray)
             tellAbout(models.lazy.compactMap(\.note).first)
+        }
+    }
+
+    /// Nothing gets mixed up with what somebody is drawing right now.
+    func waitForFingers() async { while canvasFingers > 0 { try? await Task.sleep(for: .milliseconds(100)) } }
+
+    /// Places models next to each other, in one step.
+    func place(_ models: [ImportedModel], along ray: Ray? = nil) {
+        beginChange()
+        var view = frontCamera, placed: Set<UUID> = []
+        let isFirst = project.isSceneEmpty || project.firstCubeTile != nil
+        for (index, model) in models.enumerated() {
+            guard let piece = PlacedObject(model.project, pixelsPerUnit: project.pixelsPerUnit) else { continue }
+            let offset = if let ray, index == 0 { offset(of: piece, along: ray) } else { project.freeOffset(for: piece, near: view, cell: cell) }
+            if index == 0 { view.target = (piece.low + piece.high) / 2 + offset }
+            placed.formUnion(place(model.project, name: model.name, by: offset))
+        }
+        endChange()
+        guard !placed.isEmpty else { return }
+        modeling.select(objects: placed)
+        // Whoever starts with a model from elsewhere wants to see it up close, and its texture instead of the sheet of an empty project.
+        if isFirst {
+            focus()
+            showSheet(project.mostUsedSheet(ofLayers: project.layerIDs(ofObjects: placed)))
         }
     }
 

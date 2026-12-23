@@ -138,14 +138,14 @@ private struct SolidBar: View {
                     BarButton(title: "Turn", symbol: "rotate.right") { modeling.turnSolid(kind) }
                 }
                 if let range = kind.detail {
-                    let detail = modeling.options(for: kind).detail
-                    BarButton(title: "Fewer", symbol: "minus") { modeling.setDetail(detail - 1, of: kind) }
+                    let detail = modeling.options(for: kind).detail, isSprite = kind == .sprite
+                    BarButton(title: isSprite ? "Thinner" : "Fewer", symbol: "minus") { modeling.setDetail(detail - 1, of: kind) }
                         .disabled(detail <= range.lowerBound)
-                    Text("\(modeling.detailCount(of: kind)) \(Text(kind.detailTitle))")
+                    Text(isSprite ? "\(detail) px" : "\(modeling.detailCount(of: kind)) \(Text(kind.detailTitle))")
                         .font(.callout.weight(.medium).monospacedDigit())
                         .frame(minWidth: 70)
                         .contentTransition(.numericText())
-                    BarButton(title: "More", symbol: "plus") { modeling.setDetail(detail + 1, of: kind) }
+                    BarButton(title: isSprite ? "Thicker" : "More", symbol: "plus") { modeling.setDetail(detail + 1, of: kind) }
                         .disabled(detail >= range.upperBound)
                 }
             }
@@ -383,6 +383,9 @@ private struct SelectionBar: View {
             MergeOverlappingButton { modeling.mergeOverlapping() }
             if !modeling.takesParts { Button("Flatten", systemImage: "arrow.down.to.line") { modeling.flattenSelection() } }
             Button("Snap to Grid", systemImage: "grid") { modeling.snapSelection() }
+            if !modeling.selection.faces.isEmpty, !modeling.editsCollision {
+                Section { Button("Make Solid", systemImage: Symbols.makeSolid) { modeling.makeSolid() } }
+            }
             if !modeling.selection.faces.isEmpty {
                 Button("Move to New Layer", systemImage: "square.3.layers.3d.top.filled") { modeling.moveSelectionToNewLayer() }
                 if !modeling.editsCollision { Button("Move to New Object", systemImage: "cube") { modeling.moveSelectionToNewObject() } }

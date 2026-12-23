@@ -407,8 +407,8 @@ import UIKit
         #expect(editor.project.layers[1].mesh.revision == model)
     }
 
-    /// Everything in the gallery can be drawn into a collision, next to what is there, and is as simple as it gets.
-    @Test(arguments: SolidKind.allCases) func everyShapeCanBeAdded(_ kind: SolidKind) {
+    /// Everything in the gallery can be drawn into a collision, next to what is there, and is as simple as it gets. Sprites are not in it then.
+    @Test(arguments: SolidKind.allCases.filter { $0 != .sprite }) func everyShapeCanBeAdded(_ kind: SolidKind) {
         let editor = editor(), modeling = editor.modeling!, before = editor.project.layers[0].mesh.revision
         editor.inOneStep { editor.addCollision(to: editor.project.activeObjectID) }
         modeling.tool = .solid(kind)

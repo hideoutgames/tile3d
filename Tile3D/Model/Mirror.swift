@@ -110,10 +110,34 @@ nonisolated struct Twins: Sendable {
     let mirror: Mirror
     private let mesh: Mesh
     private let places: MeshBuilder
+    /// A tile for every point that is not alone at its place.
+    private let owners: [Int: Int]
 
-    init(_ mesh: Mesh, _ mirror: Mirror) { (self.mesh, self.mirror, places) = (mesh, mirror, MeshBuilder(mesh)) }
+    init(_ mesh: Mesh, _ mirror: Mirror) {
+        let builder = MeshBuilder(mesh), first = mesh.vertices.map { builder.vertex(at: $0.position)! }
+        let shared = Set(first.indices.filter { first[$0] != $0 }.map { first[$0] })
+        (self.mesh, self.mirror) = (mesh, mirror)
+        guard !shared.isEmpty else {
+            (places, owners) = (builder, [:])
+            return
+        }
+        // Where parts touch, one point stands for all of them, or their tiles would not be found.
+        var faces = mesh.faces, owners: [Int: Int] = [:]
+        for index in faces.indices {
+            for corner in 0..<faces[index].count {
+                let point = faces[index][corner]
+                if shared.contains(first[point]) { owners[point] = index }
+                faces[index][corner] = first[point]
+            }
+        }
+        (places, self.owners) = (MeshBuilder(Mesh(vertices: mesh.vertices, faces: faces)), owners)
+    }
 
-    func point(_ point: Int, _ reflection: Reflection) -> Int? { places.vertex(at: reflection(mesh.position(point))) }
+    func point(_ point: Int, _ reflection: Reflection) -> Int? {
+        let place = reflection(mesh.position(point))
+        guard let owner = owners[point], let twin = face(owner, reflection) else { return places.vertex(at: place) }
+        return mesh.faces[twin].indices.first { simd_distance(mesh.position($0), place) < Mirror.reach }
+    }
     func face(_ face: Int, _ reflection: Reflection) -> Int? { places.face(at: mesh.positions(of: face).map { reflection($0) }) }
 
     func edge(_ edge: Edge, _ reflection: Reflection) -> Edge? {

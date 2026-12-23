@@ -59,7 +59,7 @@ extension ModelingController {
         } else {
             guard let mesh = editor.activeLayer?.mesh else { return nil }
             if case .pull(let index) = handle {
-                subject = .pull(MirroredPull(mesh, faces: selection.faces, edges: selection.edges, along: gizmo.pulls[index], tile: tileLength, mirror: mirror))
+                subject = .pull(MirroredPull(mesh, faces: selection.faces, edges: selection.edges, along: gizmo.pulls[index], tile: tileLength, mirror: mirror, cutouts: mesh.cutouts(among: selection.faces, on: editor.project.sheets)))
             } else {
                 var keepsShape = true
                 if case .stretch = handle { keepsShape = false }
@@ -179,7 +179,7 @@ extension ModelingController {
     /// Pulls the selection out by one tile.
     func extrude() {
         guard let gizmo, !gizmo.pulls.isEmpty, var next = transformation(.pull(0), gizmo, editor.camera) else { return }
-        next.change.translation = gizmo.pulls[0] * tileLength
+        next.change.translation = gizmo.pulls[0] * (takesCutouts ? spriteDepth : tileLength)
         editor.beginChange()
         show(next)
         finishTransforming(next)

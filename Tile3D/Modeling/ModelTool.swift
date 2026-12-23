@@ -38,6 +38,7 @@ enum ModelTool: Hashable, Codable {
 
     /// Everything that is placed as a whole, in the order of the gallery.
     static let shapes: [ModelTool] = [
+        .solid(.sprite),
         .solid(.plane), .solid(.wall), .solid(.cross), .solid(.box), .block,
         .solid(.ramp), .solid(.corner), .solid(.stairs), .solid(.roof), .solid(.pyramid),
         .solid(.cylinder), .solid(.tube), .solid(.cone), .solid(.dome), .solid(.sphere),
@@ -124,10 +125,10 @@ enum ModelTool: Hashable, Codable {
         }
     }
 
-    /// Tools that only change what a surface looks like.
+    /// Tools that change what a surface looks like, or get their shape from what a tile shows.
     var needsPicture: Bool {
         switch self {
-        case .fill, .shade: true
+        case .fill, .shade, .solid(.sprite): true
         default: false
         }
     }
@@ -141,6 +142,7 @@ enum ModelTool: Hashable, Codable {
 extension SolidKind {
     var title: LocalizedStringResource {
         switch self {
+        case .sprite: "Sprite"
         case .plane: "Plane"
         case .wall: "Wall"
         case .cross: "Cross"
@@ -165,6 +167,7 @@ extension SolidKind {
 
     var symbol: String {
         switch self {
+        case .sprite: "puzzlepiece"
         case .plane: "square"
         case .wall: "rectangle.portrait"
         case .cross: "leaf"

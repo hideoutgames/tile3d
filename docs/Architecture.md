@@ -126,6 +126,17 @@ A `ModelLayer` with a `level` belongs to a level. Its tiles are made from that g
 * `LevelLift` holds cells that were taken out. What they cover comes back when they move on.
 * A model beside the level can be in hand while the level stays ready, so `LevelController.layer` is not always the active layer.
 
+## Sprites
+
+Everything that is cut out of a picture is an ordinary mesh in the end, so all tools, files and motions work with it.
+
+* `Silhouette` is the shape of some pixels: the points where their outline turns, and few large pieces that fill it. `PieceMaker` divides the shape without adding any point, because a corner in the middle of somebody else's edge may show as a gap in an engine. The box around every piece is full of solid pixels as well. That way a face never touches a clear pixel, and `SceneGeometry` draws it like a tile without holes, see `OpaquePixels`.
+* `Mesh.thickened` gives flat tiles a back and walls. Pixels that only touch at a corner share it in front, so they stay one part, but have separate corners behind it, because no more than two sides may ever meet at an edge.
+* All pictures of a moving tile share one shape, and no piece goes beyond the tile, or it would not move.
+* A sprite in the gallery is a `Solid` like any other shape, but it is placed as a part of its own and only its depth can be changed. `SilhouetteCache` remembers the last shapes, since a drag asks for one with every step.
+* `Mesh.makeSolid` works on tiles that are already in a model. A `TilePatch` is what several of them show together when they go on with each other on the sheet, so there is no seam between them.
+* `PictureImport` decides what becomes of picture files. One that shows a single thing becomes an object, and anything else a sheet.
+
 ## Pixels
 
 `PixelImage` remembers where its latest edits were. The merged layers of a sheet, the textures and the undo history all use this, so a stroke only costs as much as the pixels it touches. `ProjectMemory` is what an undo step keeps: the old project, with only the changed parts of its pictures and meshes.

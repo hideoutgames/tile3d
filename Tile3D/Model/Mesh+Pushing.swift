@@ -17,9 +17,13 @@ nonisolated struct MeshPull {
     private let rim: [Rim]
     /// Everything that stays where it is, and the numbers its faces had before.
     private let still: MeshBuilder
+    private let cutouts: Set<Int>
+    /// Set when the selection is a picture that was cut out.
+    private let picture: CutoutPull?
 
-    /// `sides` tells for each face that only follows a mirror which way leads to it.
-    init(_ mesh: Mesh, faces: Set<Int>, tile: Float, sides: [Int: Reflection] = [:]) {
+    /// `sides` tells for each face that only follows a mirror which way leads to it. `cutouts` are pieces of pictures that were cut out. Walls
+    /// beside those show the pixels at their edge, and not a whole tile.
+    init(_ mesh: Mesh, faces: Set<Int>, tile: Float, sides: [Int: Reflection] = [:], cutouts: Set<Int> = []) {
         let faces = faces.filter(mesh.faces.indices.contains), edges = EdgeTable(mesh)
         var rim: [Rim] = []
         for index in faces.sorted() {
@@ -30,8 +34,9 @@ nonisolated struct MeshPull {
                 if !isShared { rim.append(Rim(from: from, to: to, owner: index, side: sides[index])) }
             }
         }
-        (self.mesh, self.edges, self.tile, self.faces, self.rim) = (mesh, edges, tile, faces, rim)
-        selectedEdges = []
+        // The same pixels go all the way, so there is no need for rows.
+        (self.mesh, self.edges, self.tile, self.faces, self.rim) = (mesh, edges, faces.isSubset(of: cutouts) ? 0 : tile, faces, rim)
+        (selectedEdges, self.cutouts, picture) = ([], cutouts, CutoutPull(mesh, faces: faces, cutouts: cutouts, edges))
         still = MeshBuilder(mesh)
     }
 
@@ -45,14 +50,15 @@ nonisolated struct MeshPull {
         }
         (self.mesh, self.edges, self.tile) = (mesh, edges, tile)
         faces = []
-        selectedEdges = selected
+        (selectedEdges, cutouts, picture) = (selected, [], nil)
         still = MeshBuilder(mesh)
     }
 
     /// The mesh after a pull, and where the selection went.
     func moved(by offset: SIMD3<Float>) -> (mesh: Mesh, faces: Set<Int>, edges: Set<Edge>) {
         guard simd_length(offset) > Mesh.weldDistance, !rim.isEmpty || !faces.isEmpty else { return (mesh, faces, selectedEdges) }
-        var pull = Pull(mesh: mesh, edges: edges, offset: offset, tile: tile, builder: still)
+        if let pulled = picture?.moved(by: offset) { return (pulled.mesh, pulled.faces, []) }
+        var pull = Pull(mesh: mesh, edges: edges, offset: offset, tile: tile, cutouts: cutouts, builder: still)
         if faces.isEmpty {
             for edge in rim { pull.build(edge, continues: true) }
             return pull.finish(edges: rim)
@@ -106,6 +112,7 @@ private nonisolated struct Pull {
     let distance: Float
     let tile: Float
     let direction: SIMD3<Float>
+    let cutouts: Set<Int>
     /// Starts with the whole mesh. Its vertices and faces keep their numbers until the end.
     private var builder: MeshBuilder
     /// Copies of a corner on its way, by row. The last row is where the corner ends up.
@@ -115,8 +122,8 @@ private nonisolated struct Pull {
     private var covered: [SIMD2<Int>: Float] = [:]
     private var walls: [Face] = []
 
-    init(mesh: Mesh, edges: EdgeTable, offset: SIMD3<Float>, tile: Float, builder: MeshBuilder) {
-        (self.mesh, self.edges, self.offset, self.builder) = (mesh, edges, offset, builder)
+    init(mesh: Mesh, edges: EdgeTable, offset: SIMD3<Float>, tile: Float, cutouts: Set<Int>, builder: MeshBuilder) {
+        (self.mesh, self.edges, self.offset, self.cutouts, self.builder) = (mesh, edges, offset, cutouts, builder)
         distance = simd_length(offset)
         self.tile = tile > 0 ? tile : distance
         direction = offset / distance
@@ -206,6 +213,10 @@ private nonisolated struct Pull {
 
     /// What one full row shows: the tile of the wall behind the edge, or else the tile of the face that moves.
     private func pattern(for edge: Rim, continues: Bool) -> (source: Face, start: Side, end: Side) {
+        if cutouts.contains(edge.owner), let corner = mesh.faces[edge.owner].indices.firstIndex(of: edge.from) {
+            let face = mesh.faces[edge.owner], inward = face.pixel(besideSideAt: corner), from = face.uv(at: corner), to = face.uv(at: (corner + 1) % face.count)
+            return (face, (from + inward, to + inward), (from, to))
+        }
         let source = continues ? sourceBehind(edge) : wall(from: edge, along: -direction, avoiding: [edge.owner])
             .map { (face: $0.face, from: ($0.corner + 1) % 4, to: $0.corner, farFrom: ($0.corner + 2) % 4, farTo: ($0.corner + 3) % 4) }
         if let source {

@@ -112,6 +112,7 @@ private struct TileMenu: View {
                 if pixels.canOutline { OutlineButton(pixels: pixels) }
                 Button("Adjust Colors", systemImage: "slider.horizontal.3") { pixels.beginAdjusting() }
                 Button("Swap with Another Tile", systemImage: "arrow.left.arrow.right") { pixels.beginSwapping() }
+                MakeSolidButton(pixels: pixels)
             }
             Section {
                 Button("Clear", systemImage: "trash", role: .destructive) { pixels.clearTile() }
@@ -158,6 +159,8 @@ enum Symbols {
     static let flipVertically = "arrow.up.and.down.righttriangle.up.righttriangle.down"
     /// A shape with a line around it.
     static let outline = "inset.filled.square"
+    /// Something flat that gets a thickness.
+    static let makeSolid = "view.3d"
 }
 
 /// Single keys for a connected keyboard, the same ones that other pixel editors use.

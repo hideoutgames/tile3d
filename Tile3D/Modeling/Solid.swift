@@ -3,6 +3,8 @@ import simd
 
 /// Ready made shapes that are drawn as a footprint and then pulled up.
 nonisolated enum SolidKind: String, CaseIterable, Sendable, Codable {
+    /// The chosen tiles themselves, cut out and with some thickness.
+    case sprite
     case plane, wall, cross
     case box, ramp, corner, stairs, roof, pyramid
     case cylinder, tube, cone, dome, sphere, capsule, gem, torus
@@ -17,6 +19,7 @@ nonisolated enum SolidKind: String, CaseIterable, Sendable, Codable {
         case .arch: 2...16
         case .sphere: 1...6
         case .stairs: 1...8
+        case .sprite: 1...64
         case .plane, .wall, .cross, .box, .ramp, .corner, .roof, .pyramid, .frame: nil
         }
     }
@@ -25,7 +28,7 @@ nonisolated enum SolidKind: String, CaseIterable, Sendable, Codable {
         switch self {
         case .gem: 4
         case .arch: 6
-        case .sphere, .stairs: 2
+        case .sphere, .stairs, .sprite: 2
         case .torus: 12
         default: 8
         }
@@ -36,6 +39,7 @@ nonisolated enum SolidKind: String, CaseIterable, Sendable, Codable {
         switch self {
         case .plane: SIMD3(1, 0, 1)
         case .wall: SIMD3(1, 1, 0)
+        case .sprite: SIMD3(1, 1, 0.125)
         case .roof, .pyramid, .tube: SIMD3(2, 1, 2)
         case .dome: SIMD3(2, 1, 2)
         case .sphere: SIMD3(2, 2, 2)
@@ -47,7 +51,7 @@ nonisolated enum SolidKind: String, CaseIterable, Sendable, Codable {
     }
 
     /// Whether turning the shape changes anything.
-    var hasDirection: Bool { [.wall, .ramp, .corner, .stairs, .roof, .arch, .frame].contains(self) }
+    var hasDirection: Bool { [.sprite, .wall, .ramp, .corner, .stairs, .roof, .arch, .frame].contains(self) }
 
     /// Openings are drawn so that one can look through them.
     var facesViewer: Bool { [.arch, .frame, .roof].contains(self) }
@@ -66,7 +70,7 @@ nonisolated struct Solid: Sendable, Equatable {
     var origin: SIMD3<Float>
     /// The space that the shape takes up along each axis, in tiles.
     var size: SIMD3<Float>
-    /// Sides of a round shape, segments of an arch, steps per tile of height, or cuts along a quarter of a sphere.
+    /// Sides of a round shape, segments of an arch, steps per tile of height, cuts along a quarter of a sphere, or the depth of a sprite in pixels.
     var detail: Int
     /// Quarter turns counterclockwise as seen from above.
     var turns = 0
@@ -88,6 +92,7 @@ nonisolated struct Solid: Sendable, Equatable {
         let local = turns % 2 == 0 ? standing : SIMD3(standing.z, standing.y, standing.x)
         var builder = SolidBuilder(brush: brush, sheet: sheet.id, tileSize: sheet.tileSize)
         switch kind {
+        case .sprite: break
         case .plane: builder.addPlane(local)
         case .wall: builder.addWall(local)
         case .cross: builder.addCross(local)
@@ -108,7 +113,7 @@ nonisolated struct Solid: Sendable, Equatable {
         case .arch: builder.addArch(local, segments: detail)
         case .frame: builder.addFrame(local)
         }
-        var mesh = builder.finished
+        var mesh = kind == .sprite ? sheet.body(of: brush, depth: local.z) : builder.finished
         let turns = (turns % 4 + 4) % 4, size = size, origin = origin, facing = facing
         mesh.updateVertices(mesh.vertices.indices) { _, vertex in
             // Quarter turns by hand keep every coordinate exact.

@@ -784,22 +784,24 @@ final class Renderer {
     private func update(_ sheet: Sheet, commands: MTLCommandBuffer) {
         let key = SheetKey(sheet), cached = textures[sheet.id]
         if let cached, cached.key == key { return }
-        let image = sheet.composite
+        let image = sheet.composite, hasPieces = meshes.values.contains { $0.mesh?.hasPieces == true }
         // A stroke only changes a few pixels at a time.
         if var cached, cached.key.tileSize == key.tileSize, let area = image.area(changedSince: cached.image) {
             let before = cached.texture.tiles
-            if let isSolid = cached.texture.update(image, in: area, on: pipelines, commands: commands) {
+            if let change = cached.texture.update(image, in: area, on: pipelines, commands: commands) {
                 (cached.key, cached.image) = (key, image.revision)
                 cached.texture.move(sheet.moving)
-                if !isSolid { cached.holes = Revision() }
-                if cached.texture.tiles != before { cached.surfaces = Revision() }
+                if !change.isSolid { cached.holes = Revision() }
+                if cached.texture.tiles != before || hasPieces && change.isLess { cached.surfaces = Revision() }
                 textures[sheet.id] = cached
                 return
             }
         }
         guard let texture = SheetTexture(sheet, on: pipelines, commands: commands) else { return }
         var result = CachedTexture(key: key, image: image.revision, texture: texture)
-        if let cached, cached.key.tileSize == key.tileSize, cached.texture.tiles == texture.tiles { result.surfaces = cached.surfaces }
+        if let cached, cached.key.tileSize == key.tileSize, cached.texture.tiles == texture.tiles, !hasPieces || cached.texture.opaque == texture.opaque {
+            result.surfaces = cached.surfaces
+        }
         textures[sheet.id] = result
     }
 
