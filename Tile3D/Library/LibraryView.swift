@@ -228,8 +228,8 @@ private struct LibraryCard: View {
                 .overlay { SavedPicture(item: item, in: shelf) }
                 .aspectRatio(1, contentMode: .fit)
                 .clipShape(.rect(cornerRadius: 15))
-                .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(.primary.opacity(0.06)) }
-                .contentShape(.rect(cornerRadius: 15))
+                .overlay { RoundedRectangle(cornerRadius: 15).strokeBorder(Backdrop.edge) }
+                .contentShape([.interaction, .contextMenuPreview], .rect(cornerRadius: 15))
         }
         .buttonStyle(CardButtonStyle())
         .opacity(isPulled ? 0.35 : 1)

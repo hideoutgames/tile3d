@@ -12,7 +12,7 @@ struct ModelCard<Content: View>: View {
                 .overlay { content }
                 .aspectRatio(shape, contentMode: .fit)
                 .clipShape(.rect(cornerRadius: 22))
-                .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(.primary.opacity(0.06)) }
+                .overlay { RoundedRectangle(cornerRadius: 22).strokeBorder(Backdrop.edge) }
             title.font(.subheadline).lineLimit(1).foregroundStyle(.primary)
         }
         .contentShape(.rect(cornerRadius: 22))
@@ -26,6 +26,9 @@ struct Backdrop: View {
     var body: some View {
         LinearGradient(colors: Self.colors(scheme), startPoint: .top, endPoint: .bottom)
     }
+
+    /// The line around a card. Styles such as `.primary` change on glass, and turn black when a menu lifts the card.
+    static let edge = Color(uiColor: .label).opacity(0.06)
 
     static func colors(_ scheme: ColorScheme) -> [Color] {
         scheme == .dark
