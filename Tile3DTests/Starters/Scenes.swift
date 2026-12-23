@@ -9,8 +9,12 @@ struct Thing {
         var shape: Sculptor
         /// The point that the part turns around when it moves on its own.
         var hinge: SIMD3<Float>?
+        /// The part that it moves along with.
+        var follows: String?
 
-        init(_ name: String, _ shape: Sculptor, hinge: SIMD3<Float>? = nil) { (self.name, self.shape, self.hinge) = (name, shape, hinge) }
+        init(_ name: String, _ shape: Sculptor, hinge: SIMD3<Float>? = nil, follows: String? = nil) {
+            (self.name, self.shape, self.hinge, self.follows) = (name, shape, hinge, follows)
+        }
 
         /// A part that was built around its hinge.
         init(_ name: String, _ shape: Sculptor, at place: SIMD3<Float>) { self.init(name, shape.moved(place), hinge: place) }
@@ -26,7 +30,7 @@ struct Thing {
         self.parts = parts.map { part in
             var shape = Sculptor()
             shape.add(part.shape, at: place, quarters: quarters)
-            return Part(part.name, shape, hinge: part.hinge.map { Sculptor.turned($0, by: quarters) + place })
+            return Part(part.name, shape, hinge: part.hinge.map { Sculptor.turned($0, by: quarters) + place }, follows: part.follows)
         }
     }
 
@@ -52,6 +56,7 @@ enum Scene {
                 layer.id = UUID(named: "\(scene) \(thing.name) \(part.name)")
                 layer.mesh = part.shape.mesh
                 layer.pivot = part.hinge.map { $0 * Sculptor.pixel }
+                layer.parent = part.follows.map { UUID(named: "\(scene) \(thing.name) \($0)") }
                 return layer
             })
             object.id = UUID(named: "\(scene) \(thing.name)")
@@ -183,80 +188,6 @@ enum Scene {
         part.map([inside.low[1], inside.low[2], inside.low[3]]) { SIMD2(104 + $0.x, 140 + $0.z) }
         for z in [Float(-7), 1] { part.box(SIMD3(-6, 3, z), SIMD3(12, 1, 4)) { _ in Skin(5, 4) } }
         return part
-    }
-
-    // MARK: Tower
-
-    static func tower() -> Project {
-        let land = Ground([
-            "  gggg  ",
-            " gggggg ",
-            "gggggggg",
-            "gggggggg",
-            "gggppggg",
-            " ggppgg ",
-            "  gppg  "
-        ], depth: 4).build()
-        var walls = Sculptor(), roof = Sculptor(), plants = Sculptor()
-        let w: Float = 40, base: Float = 8, top: Float = 72
-
-        for side in [BlockSide.front, .right, .back, .left] {
-            let (right, up) = Sculptor.axes(side), out = cross(right, up)
-            walls.box(SIMD3(-w / 2 - 3, 0, -w / 2 - 3), SIMD3(w + 6, base, w + 6)) { $0 == side ? Tile.stoneCap : nil }
-            // Whole stones run around the corners, because every row starts at one.
-            walls.panel(out * (w / 2) - right * (w / 2) + up * base, right: right, up: up, width: Int(w), height: Int(top - base)) { _, row in
-                row == 3 ? Tile.mossyBrick : Tile.stoneBrick
-            }
-            let window = out * (w / 2 + 1) - right * 5 + up * (side == .front ? 52 : 40)
-            walls.framed(window, right: right, up: up, width: 10, height: 9, x: 67, y: 98)
-            if side != .front, side != .back {
-                walls.sheet(out * (w / 2 + 0.5) - right * 14 + up * 20, right: right, up: up, width: 16, height: 16, skin: Tile.vine)
-            }
-        }
-        walls.rim(from: SIMD2(repeating: -w / 2 - 3), to: SIMD2(repeating: w / 2 + 3), y: base, inset: 3, x: 48, line: 49)
-
-        // The door is cut out of its tile, so no plaster shows next to the stone.
-        let door = SIMD3<Float>(-7, base, w / 2 + 1)
-        walls.framed(door, right: .right, up: .up, width: 14, height: 16, x: 49, y: 128)
-        walls.framed(door + SIMD3(0, 16, 0), right: .right, up: .up, width: 14, height: 13, x: 49, y: 115)
-        for (depth, y) in [(Float(12), Float(0)), (6, 4)] {
-            walls.box(SIMD3(-10, y, w / 2 + 3), SIMD3(20, 4, depth)) { $0 == .back || $0 == .bottom ? nil : Tile.stoneCap }
-        }
-
-        // A platform that is a little wider than the tower, with battlements.
-        let wide = w / 2 + 5
-        walls.taper(SIMD3(0, top, 0), bottom: SIMD2(w, w), top: SIMD2(wide * 2, wide * 2), height: 4, skin: Tile.stoneBrick)
-        walls.crownWall(half: wide, y: top + 4)
-
-        // The roof stands on four posts inside.
-        let eave: Float = 96, reach: Float = 22
-        for x in [Float(-15), 12] { for z in [Float(-15), 12] {
-            walls.box(SIMD3(x, top + 8, z), SIMD3(3, eave - top - 8, 3)) { $0 == .top || $0 == .bottom ? nil : Skin(0, 7, 0, 0) }
-        } }
-        walls.box(SIMD3(-wide + 4, top + 7, -wide + 4), SIMD3(wide * 2 - 8, 0, wide * 2 - 8)) { $0 == .top ? Tile.floor : nil }
-        roof.pyramid(reach: reach, y: eave, rows: 3, rise: 13)
-        roof.box(SIMD3(-1, eave + 36, -1), SIMD3(2, 20, 2)) { $0 == .bottom ? nil : Skin(4, 9, 0, 1) }
-        for step in 0..<3 {
-            // A pennant that waves a little.
-            let x = Float(1 + step * 6), bend = [Float(0), 2, 0, 1]
-            let height = [Float(10), 8, 5, 2]
-            roof.quad([SIMD3(x, eave + 50 - height[step] / 2, bend[step]), SIMD3(x + 6, eave + 50 - height[step + 1] / 2, bend[step + 1]),
-                       SIMD3(x + 6, eave + 50 + height[step + 1] / 2, bend[step + 1]), SIMD3(x, eave + 50 + height[step] / 2, bend[step])],
-                      x: 24 + 8 + step * 2, y: 164, width: 6, height: Int(height[step]))
-        }
-
-        for (x, z, skin) in [(-42, 8, Tile.fern), (22, 40, Tile.daisy), (46, 2, Tile.grass), (-8, 50, Tile.grass)] { plants.plant(SIMD3(Float(x), 0, Float(z)), skin) }
-        return project("tower", [
-            Thing("Tower", [.init("Walls", walls), .init("Roof", roof)]),
-            Thing("Pine", at: SIMD3(-44, 0, -22), Piece.pine([15, 12, 8])),
-            Thing("Lamp", at: SIMD3(-18, 0, 44), Piece.lamp()),
-            Thing("Barrel", at: SIMD3(-32, 0, 22), Piece.barrel()),
-            Thing("Crate", at: SIMD3(32, 0, 14), Piece.crate(14)),
-            Thing("Crate 2", at: SIMD3(31, 14, 14), quarters: 1, Piece.crate(10)),
-            Thing("Rock", at: SIMD3(38, 0, -16), Piece.rock(height: 11, salt: 12)),
-            Thing("Rock 2", at: SIMD3(30, 0, -32), Piece.rock(height: 6, salt: 13)),
-            Thing("Land", [.init("Ground", land), .init("Plants", plants)])
-        ])
     }
 }
 
