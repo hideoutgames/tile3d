@@ -766,7 +766,9 @@ struct AnimationControllerTests {
                 Color.red.frame(width: widths[index], height: 40).onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { places.frames[index] = $0 }
             }
         }
-        let host = UIHostingController(rootView: row.frame(width: width, height: 46)), window = UIWindow(frame: CGRect(x: 0, y: 0, width: width, height: 46))
+        let host = UIHostingController(rootView: row.frame(width: width, height: 46))
+        let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.frame = CGRect(x: 0, y: 0, width: width, height: 46)
         host.safeAreaRegions = []
         window.rootViewController = host
         window.isHidden = false
