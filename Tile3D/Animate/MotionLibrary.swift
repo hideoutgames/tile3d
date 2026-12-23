@@ -137,9 +137,12 @@ nonisolated extension Puppet {
         let beat = sin((frame - 10) / 8 * 2 * .pi), late = sin((frame - 11.4) / 8 * 2 * .pi)
         turn(.spine, lean: -2 * up, turn: 8 * up, tilt: -7 * up - 1.4 * shaking * late, up: -height * 0.006 * shaking * (1 + late))
         turn(.head, lean: -3 * up, turn: -4 * up, tilt: 13 * up - 2.5 * shaking * late)
-        let bends = skeleton.bone(.forearm, isLeft: true) != nil, high: Float = bends ? 118 : 148
+        // A big head would hide the hand, so the arm stays below it and comes to the front.
+        let bends = skeleton.bone(.forearm, isLeft: true) != nil, usual: Float = bends ? 118 : 148, high = usual + (84 - usual) * cover
         let lift = Course((0, 5), (3, 1), (11, high), (38, high), (47, 5), (48, 5))[frame]
-        arm(isLeft: true, swing: 8 * up, out: lift + shaking * (bends ? 5 : 17) * beat, bend: 9 * (1 - up), twist: 30 * up + 27 * shaking * late)
+        arm(
+            isLeft: true, swing: 8 * up, out: lift + shaking * (bends ? 5 : 17) * beat, ahead: 48 * cover * up, bend: 9 * (1 - up),
+            twist: 30 * up + 27 * shaking * late)
         arm(isLeft: false, swing: -5 * up, out: 5 + 7 * up, bend: 9 + 9 * up)
     }
 
