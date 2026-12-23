@@ -35,43 +35,35 @@ enum Island {
                 .init("Fish", fish(289, isSmall: false)), .init("Fish 2", fish(318, isSmall: true)), .init("Fish 3", fish(136, isSmall: false)), .init("Fish 4", fish(110, isSmall: true))
             ])
         ])
-        for index in project.objects.indices {
-            switch project.objects[index].name {
-            case "Palm", "Palm 2":
-                let late: Float = project.objects[index].name == "Palm" ? 0 : 1.3
-                project.objects[index].addLoop("Sway", in: "island") { part, angle in
-                    switch part {
-                    case "Trunk": Pose(rotation: simd_quatf(angle: 0.018 * sin(angle - late), axis: Point(0, 0, -1)))
-                    case "Leaves": lean(0.05 * sin(angle - late - 0.7), 0.035 * cos(angle - late))
-                    default: lean(0.075 * sin(angle - late - 1.2), 0.05 * cos(angle - late - 0.5))
-                    }
-                }
-            case "Boat":
-                project.objects[index].addLoop("Rock", in: "island") { _, angle in lean(0.03 * sin(angle), 0.07 * cos(angle), up: 0.5 * sin(angle + 0.6)) }
-            case "Crab":
-                // Sideways, of course
-                project.objects[index].addLoop("Walk", in: "island", every: 4) { _, angle in
-                    Pose(translation: Point(4 * sin(angle), 0.6 * abs(sin(angle * 6)), 0) * Sculptor.pixel, rotation: simd_quatf(angle: 0.08 * sin(angle * 6), axis: Point(0, 0, 1)))
-                }
-            case "Buoy":
-                project.objects[index].addLoop("Bob", in: "island", frames: 72, every: 6) { _, angle in lean(0.12 * sin(angle), 0.09 * cos(angle), up: 0.7 * sin(angle + 1)) }
-            case "Sea":
-                project.objects[index].addLoop("Waves", in: "island") { part, angle in
-                    switch part {
-                    case "Foam": Pose(scale: Point(1 + 0.016 * sin(angle), 1, 1 + 0.016 * sin(angle)))
-                    case "Fish", "Fish 3": Pose(translation: Point(0, 1.2 * sin(angle), 0) * Sculptor.pixel)
-                    case "Fish 2", "Fish 4": Pose(translation: Point(0, 1.4 * cos(angle), 0) * Sculptor.pixel)
-                    default: nil
-                    }
-                }
-            default: break
-            }
-        }
+        for (palm, late) in [("Palm", Float(0)), ("Palm 2", 1.3)] { project.teach(palm, sway(late), in: "island") }
+        project.teach("Boat", .around("Rock", ["Boat"]) { _, angle in lean(0.03 * sin(angle), 0.07 * cos(angle), up: 0.5 * sin(angle + 0.6)) }, in: "island")
+        project.teach("Buoy", .around("Bob", ["Buoy"], frames: 72, every: 6) { _, angle in lean(0.12 * sin(angle), 0.09 * cos(angle), up: 0.7 * sin(angle + 1)) }, in: "island")
+        project.teach("Crab", .around("Walk", ["Crab"], every: 4) { _, angle in
+            Pose(translation: Point(4 * sin(angle), 0.6 * abs(sin(angle * 6)), 0) * Sculptor.pixel, rotation: simd_quatf(angle: 0.08 * sin(angle * 6), axis: Point(0, 0, 1)))
+        }, in: "island")
+        project.teach("Sea", .around("Waves", ["Foam", "Fish", "Fish 2", "Fish 3", "Fish 4"]) { part, angle in
+            guard part != "Foam" else { return Pose(scale: Point(1 + 0.016 * sin(angle), 1, 1 + 0.016 * sin(angle))) }
+            // Fish next to each other rise at different times.
+            return Pose(translation: Point(0, 1.3 * (part.hasSuffix("2") || part.hasSuffix("4") ? cos(angle) : sin(angle)), 0) * Sculptor.pixel)
+        }, in: "island")
         return project
     }
 
+    // MARK: Motion
+
     private static func lean(_ side: Float, _ front: Float, up: Float = 0) -> Pose {
         Pose(translation: Point(0, up, 0) * Sculptor.pixel, rotation: simd_quatf(angle: side, axis: Point(0, 0, 1)) * simd_quatf(angle: front, axis: Point(1, 0, 0)))
+    }
+
+    /// The leaves follow the trunk, and the young ones on top follow last.
+    private static func sway(_ late: Float) -> Habit {
+        .around("Sway", ["Trunk", "Leaves", "Young Leaves"]) { part, angle in
+            switch part {
+            case "Trunk": Pose(rotation: simd_quatf(angle: 0.018 * sin(angle - late), axis: Point(0, 0, -1)))
+            case "Leaves": lean(0.05 * sin(angle - late - 0.7), 0.035 * cos(angle - late))
+            default: lean(0.075 * sin(angle - late - 1.2), 0.05 * cos(angle - late - 0.5))
+            }
+        }
     }
 
     // MARK: Sea

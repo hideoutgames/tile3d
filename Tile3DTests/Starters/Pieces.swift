@@ -42,10 +42,10 @@ enum Tile {
     static let archTop = Skin(0, 20), archBottom = Skin(0, 21), bannerTop = Skin(1, 20), bannerBottom = Skin(1, 21)
     static let slit = Skin(2, 20), archWindow = Skin(2, 21), quoin = Skin(3, 20), cornice = Skin(4, 20)
     static let ashlar = [Skin(5, 20), Skin(6, 20), Skin(5, 21)]
-    static let flag = Skin(6, 21), flame = Skin(7, 21)
+    static let flag = Skin(6, 21)
     /// A corner of grass that reaches into a path: at the top left, top right, bottom left and bottom right.
     static let pathCorners = [Skin(0, 22), Skin(1, 22), Skin(2, 22), Skin(3, 22)]
-    static let sunflower = Skin(4, 22), blueFlowers = Skin(6, 22), clover = Skin(7, 22)
+    static let blueFlowers = Skin(6, 22), clover = Skin(7, 22)
     // Second versions, so that large areas do not repeat
     static let oldRoof = Skin(0, 23), oldSlate = Skin(1, 23), calmGrass = Skin(2, 23), calmSand = Skin(3, 23), calmWater = Skin(4, 23)
     static let boulderTop = Skin(3, 21), boulder = Skin(7, 18), boulderShade = Skin(5, 23), gravel = Skin(6, 23), darkPlanks = Skin(7, 23)
@@ -152,21 +152,16 @@ enum Piece {
         return part
     }
 
-    /// Stones around crossed logs. The flames are a part of their own, so that they can flicker.
-    static func campfire() -> (base: Sculptor, flames: Sculptor) {
-        var base = Sculptor(), flames = Sculptor()
+    /// Stones around crossed logs, without the flames.
+    static func campfire() -> Sculptor {
+        var base = Sculptor()
         for index in 0..<7 {
             let angle = Float(index) / 7 * 2 * .pi
             base.add(pebble(6, height: 4, salt: UInt64(index) + 60), at: SIMD3(cos(angle) * 9, 0, sin(angle) * 9))
         }
         base.add(log(1, radius: 2.4), at: SIMD3(0, 0, -1))
         base.add(log(1, radius: 2.4), at: SIMD3(0, 1.5, 0), quarters: 1)
-        // Four flames that lean against each other catch more light than upright ones.
-        for side in [BlockSide.front, .right, .back, .left] {
-            let (right, _) = Sculptor.axes(side), out = cross(right, SIMD3(0, 1, 0)), low = out * 5 + SIMD3(0, 2, 0), up = simd_normalize(SIMD3(0, 15, 0) - out * 5) * 16
-            flames.face([low - right * 8, low + right * 8, low + right * 8 + up, low - right * 8 + up], Tile.flame)
-        }
-        return (base, flames)
+        return base
     }
 
     static func sign() -> Sculptor {

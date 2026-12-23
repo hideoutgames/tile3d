@@ -35,12 +35,14 @@ struct SkyView: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.isCovered) private var isCovered
+    @Environment(\.scenePhase) private var phase
 
     var body: some View {
         let colors = Backdrop.colors(scheme)
         ZStack(alignment: .top) {
             colors[0]
-            SkyCanvas(sky: sky, color: colors[0], isDark: scheme == .dark, scroll: scroll, isTurnable: isTurnable, isStill: reduceMotion || isCovered)
+            SkyCanvas(
+                sky: sky, color: colors[0], isDark: scheme == .dark, scroll: scroll, isTurnable: isTurnable, isStill: reduceMotion, isResting: isCovered || phase != .active)
                 .frame(height: height)
             // Lighter toward the horizon, where it also softens the end of the canvas.
             LinearGradient(colors: [colors[1].opacity(0), colors[1]], startPoint: .top, endPoint: .bottom)
@@ -61,7 +63,10 @@ private struct SkyCanvas: UIViewRepresentable {
     let isDark: Bool
     let scroll: CGFloat
     let isTurnable: Bool
+    /// Nothing ever moves.
     let isStill: Bool
+    /// Nobody looks right now.
+    let isResting: Bool
 
     func makeUIView(context: Context) -> SkyCanvasView { SkyCanvasView() }
 
@@ -70,6 +75,7 @@ private struct SkyCanvas: UIViewRepresentable {
         view.color = UIColor(color).components(view.traitCollection)
         view.scroll = scroll
         view.isStill = isStill
+        view.isResting = isResting
         view.isUserInteractionEnabled = isTurnable
         view.scene.isDark = isDark
         view.refresh()
@@ -81,11 +87,13 @@ private final class SkyCanvasView: MTKView, MTKViewDelegate {
     var color = SIMD4<Float>(0, 0, 0, 1)
     var scroll: CGFloat = 0
     var isStill = false
+    var isResting = false
     let scene = SkyScene()
 
     private let renderer = Renderer()
-    private let began = CACurrentMediaTime()
     private var lastTime = CACurrentMediaTime()
+    /// Seconds that things have moved for. They stand still while nothing is drawn, so nothing jumps afterward.
+    private var time = 0.0
     private var turn: Float = 0
     private var spin: Float = 0
 
@@ -106,10 +114,11 @@ private final class SkyCanvasView: MTKView, MTKViewDelegate {
         refresh()
     }
 
-    /// Draws all the time while something moves, and once when everything rests. Nothing is drawn while an editor is on top.
+    /// Draws all the time while something moves, and once when something has changed otherwise. Nothing moves while an editor is on top
+    /// or another app is in front.
     func refresh() {
         let isVisible = window != nil && scroll < bounds.height * 2
-        isPaused = isStill || !isVisible
+        isPaused = isStill || isResting || !isVisible
         enableSetNeedsDisplay = isPaused
         if isVisible { setNeedsDisplay() }
     }
@@ -132,10 +141,11 @@ private final class SkyCanvasView: MTKView, MTKViewDelegate {
             // A push from a finger fades until the world turns at its own pace again.
             spin *= pow(0.12, step)
             turn += (0.11 + spin) * step
+            time += Double(step)
         }
         var colors = CanvasColors(traitCollection)
         (colors.background, colors.sky, colors.ground) = (color, color, color)
-        let frame = scene.frame(of: sky, size: bounds.size, time: isStill ? 0 : now - began, turn: turn, scroll: scroll, colors: colors)
+        let frame = scene.frame(of: sky, size: bounds.size, time: time, turn: turn, scroll: scroll, colors: colors)
         renderer?.draw(frame, detail: isStill ? .full : ImageDetail(isFine: false), in: self)
     }
 }

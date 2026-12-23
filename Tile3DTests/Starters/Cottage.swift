@@ -45,7 +45,7 @@ enum Cottage {
             Thing("Water Plants", at: Point(-62, 0, 33), water.moved(Point(62, 0, -33))),
             Thing("Land", land.parts + [.init("Plants", plants)])
         ])
-        project.clips = [smoking(project.objects[0])]
+        project.teach("Cottage", smoking, in: "cottage")
         return project
     }
 
@@ -71,22 +71,16 @@ enum Cottage {
     }
 
     /// Every puff leaves the chimney, shrinks on its way up until nothing is left, and starts again below.
-    private static func smoking(_ house: SceneObject) -> Clip {
-        var clip = Clip(name: "Smoke", frameCount: 96, framesPerSecond: 24)
-        clip.id = UUID(named: "cottage smoke")
-        for (rest, puff) in zip(puffs, house.layers.filter { $0.name.hasPrefix("Smoke") }) {
+    private static let smoking = Habit(name: "Smoke", frames: 96) { set in
+        for (index, rest) in puffs.enumerated() {
+            let part = "Smoke \(index + 1)"
             func pose(_ t: Float) -> Pose { Pose(translation: (way(t) - way(rest)) * Sculptor.pixel, scale: SIMD3(repeating: size(t) / size(rest))) }
-            clip.updateTrack(.layer(puff.id)) { track in
-                for frame in stride(from: 0, through: 96, by: 4) {
-                    track.setKey(Keyframe(frame: frame, pose: pose((rest + Float(frame) / 96).truncatingRemainder(dividingBy: 1)), easing: .linear))
-                }
-                // The way back down happens while nothing can be seen.
-                let turn = Int(((1 - rest) * 96).rounded(.up))
-                track.setKey(Keyframe(frame: turn - 1, pose: pose(1), easing: .hold))
-                track.setKey(Keyframe(frame: turn, pose: pose(0), easing: .linear))
-            }
+            for frame in stride(from: 0, through: 96, by: 4) { set(part, frame, pose((rest + Float(frame) / 96).truncatingRemainder(dividingBy: 1)), .linear) }
+            // The way back down happens while nothing can be seen.
+            let turn = Int(((1 - rest) * 96).rounded(.up))
+            set(part, turn - 1, pose(1), .hold)
+            set(part, turn, pose(0), .linear)
         }
-        return clip
     }
 
     // MARK: House

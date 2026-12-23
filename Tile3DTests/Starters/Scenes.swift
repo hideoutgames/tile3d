@@ -50,20 +50,6 @@ struct Thing {
     }
 }
 
-extension SceneObject {
-    /// Adds a motion that goes around once. `pose` tells where a part is at an angle from 0 to 2 pi. Parts without a pose rest.
-    mutating func addLoop(_ name: String, in scene: String, frames: Int = 96, every step: Int = 8, pose: (_ part: String, _ angle: Float) -> Pose?) {
-        var clip = Clip(name: name, frameCount: frames, framesPerSecond: 24)
-        clip.id = UUID(named: "\(scene) \(self.name) \(name)")
-        for layer in layers where pose(layer.name, 0) != nil {
-            clip.updateTrack(.layer(layer.id)) { track in
-                for frame in stride(from: 0, through: frames, by: step) { track.setKey(Keyframe(frame: frame, pose: pose(layer.name, Float(frame) / Float(frames) * 2 * .pi)!)) }
-            }
-        }
-        clips.append(clip)
-    }
-}
-
 /// The projects in the template picker.
 enum Scene {
     /// The first thing is the one that people start with.

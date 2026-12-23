@@ -15,13 +15,13 @@ enum Tower {
         let plants = land.plants([
             (-33, 6, Tile.fern), (-20, 62, Tile.daisy), (66, 22, Tile.blueFlowers), (40, 14, Tile.tulip), (-72, 52, Tile.grass), (8, -66, Tile.fern), (62, -34, Tile.daisy), (-74, 14, Tile.grass)
         ])
-        let place = Point(0, 0, -14), fire = Piece.campfire()
+        let place = Point(0, 0, -14)
         var project = Scene.project("tower", [
             // People continue with the last part, which should not be one that moves.
             Thing("Tower", at: place, flag().reversed() + [.init("Banner", banner()), .init("Roof", roof()), .init("Battlements", battlements()), .init("Gate", gate()), .init("Walls", walls())]),
             Thing("Turret", at: place + Point(27, 0, -27), turret()),
             Thing("Ivy", at: place + Point(-24, 0, -10), ivy()),
-            Thing("Campfire", at: Point(-45, 0, 38), [.init("Wood", fire.base), .init("Flames", fire.flames, hinge: Point(0, 3, 0))]),
+            Thing("Campfire", at: Point(-45, 0, 38), Piece.campfireParts()),
             Thing("Log", at: Point(-64, 0, 34), quarters: 1, Piece.log(1, radius: 4)),
             Thing("Log 2", at: Point(-45, 0, 57), Piece.log(1, radius: 4)),
             Thing("Tent", at: Point(-53, 0, 4), tent()),
@@ -35,41 +35,13 @@ enum Tower {
             Thing("Rock", at: Point(66, 0, 4), Piece.rock(1, 0.8, height: 10, salt: 12)),
             Thing("Land", land.parts + [.init("Plants", plants)])
         ])
-        project.clips = [waving(project.objects[0])]
-        let camp = project.objects.firstIndex { $0.name == "Campfire" }!
-        project.objects[camp].clips = [flicker(project.objects[camp].layers[1].id, scene: "tower")]
+        // Every part of the flag turns against the one before it, and a little later.
+        project.teach("Tower", .around("Wave", (1...4).map { "Flag \($0)" }, frames: 48, every: 6) { part, angle in
+            let index = Float(part.suffix(1))! - 1
+            return Pose(rotation: simd_quatf(angle: (index == 0 ? 0.12 : 0.36) * sin(angle - index * 1.8), axis: Point(0, 1, 0)))
+        }, in: "tower")
+        project.teach("Campfire", .burn(4, isCrossed: true), in: "tower")
         return project
-    }
-
-    // MARK: Motion
-
-    /// Every part of the flag turns against the one before it, and a little later.
-    private static func waving(_ tower: SceneObject) -> Clip {
-        var clip = Clip(name: "Wave", frameCount: 48, framesPerSecond: 24)
-        clip.id = UUID(named: "tower wave")
-        for (index, part) in tower.layers.filter({ $0.name.hasPrefix("Flag") }).enumerated() {
-            clip.updateTrack(.layer(part.id)) { track in
-                for frame in stride(from: 0, through: 48, by: 6) {
-                    let angle = (index == 0 ? 0.12 : 0.36) * sin(Float(frame) / 48 * 2 * .pi - Float(index) * 1.8)
-                    track.setKey(Keyframe(frame: frame, pose: Pose(rotation: simd_quatf(angle: angle, axis: Point(0, 1, 0)))))
-                }
-            }
-        }
-        return clip
-    }
-
-    /// Flames that grow, shrink and lean from side to side.
-    static func flicker(_ layer: UUID, scene: String) -> Clip {
-        var clip = Clip(name: "Burn", frameCount: 48, framesPerSecond: 24)
-        clip.id = UUID(named: "\(scene) burn")
-        let steps: [(size: Float, side: Float, front: Float)] = [(1, 0, 0), (1.12, 0.06, 0.03), (0.92, -0.05, 0.05), (1.06, 0.03, -0.06), (0.88, 0.07, -0.02), (1.14, -0.06, 0.05), (0.96, -0.02, 0.06), (1.08, 0.05, -0.05), (1, 0, 0)]
-        clip.updateTrack(.layer(layer)) { track in
-            for (index, step) in steps.enumerated() {
-                let turn = simd_quatf(angle: step.side, axis: Point(0, 0, 1)) * simd_quatf(angle: step.front, axis: Point(1, 0, 0))
-                track.setKey(Keyframe(frame: index * 6, pose: Pose(rotation: turn, scale: Point(2 - step.size, step.size, 2 - step.size))))
-            }
-        }
-        return clip
     }
 
     // MARK: Walls
