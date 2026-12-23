@@ -454,9 +454,9 @@ final class CanvasSettings {
     /// New tiles land on whole cells instead of snapping steps.
     var placesOnCells = CanvasSettings.stored("canvas.cells", true) { didSet { store("canvas.cells", placesOnCells) } }
 
-    /// A duplicate is moved the way the object before it was moved.
     /// Whether a tile whose points are moved shows more or less of its picture, instead of stretching it.
     var clipsTexture = CanvasSettings.stored("modeling.clipsTexture", false) { didSet { store("modeling.clipsTexture", clipsTexture) } }
+    /// A duplicate is moved the way the object before it was moved.
     var repeatsMovement = CanvasSettings.stored("objects.repeatsMovement", true) { didSet { store("objects.repeatsMovement", repeatsMovement) } }
     /// Panels that stay open next to the work.
     var showsLayers = CanvasSettings.stored("panel.layers", true) { didSet { store("panel.layers", showsLayers) } }
