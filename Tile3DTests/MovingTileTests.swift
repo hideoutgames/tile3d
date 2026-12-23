@@ -1,4 +1,5 @@
 import Foundation
+import ImageIO
 import Metal
 import simd
 import Testing
@@ -665,6 +666,45 @@ struct MovingExportTests {
             return try #require(Renderer.pictures?.picture(of: frame, width: 160, height: 120)).pixels
         }
         #expect(try picture(0) == picture(plan.count) && picture(0) != picture(plan.count / 2 + 2))
+    }
+}
+
+/// Files that people get, from the first tap to the last picture.
+@MainActor @Suite(.serialized)
+struct MovingFileTests {
+    private func export(_ kind: ExportKind, _ change: (ExportController) -> Void) async throws -> (data: Data, plan: RenderPlan) {
+        var project = Waterside.project()
+        project.animate(Waterside.water, onSheet: 0, with: .flow)
+        let editor = Editor(document: ProjectDocument(project: project)), export = editor.export!
+        editor.mode = .export
+        export.render = RenderSettings()
+        change(export)
+        export.kind = kind
+        export.place(CGRect(x: 40, y: 90, width: 560, height: 560), in: CGSize(width: 1000, height: 700))
+        try await Task.sleep(for: .milliseconds(450))
+        let plan = export.plan
+        export.start(named: "Water")
+        while export.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(export.errorMessage == nil)
+        return (try Data(contentsOf: #require(export.sharedFile).url), plan)
+    }
+
+    @Test func waterFlowsInAGIF() async throws {
+        let (data, plan) = try await export(.video) { ($0.render.videoFormat, $0.render.gifSide) = (.gif, 240) }
+        let source = try #require(CGImageSourceCreateWithData(data as CFData, nil))
+        #expect(CGImageSourceGetCount(source) == plan.count)
+        let pictures = try (0..<plan.count).map { PixelImage(try #require(CGImageSourceCreateImageAtIndex(source, $0, nil))).pixels }
+        // One round has eight pictures, and each of them stays for a while.
+        #expect(Set(pictures).count == 8 && zip(pictures, pictures.dropFirst()).contains { $0 == $1 } && pictures.first != pictures.last)
+    }
+
+    @Test func waterFlowsInSprites() async throws {
+        let (data, plan) = try await export(.sprites) { ($0.render.directions, $0.render.spriteFrames, $0.render.spriteSide) = (4, 8, 64) }
+        let image = try #require(PixelImage(data: data))
+        #expect(plan.spriteGrid == (8, 4) && image.width == 512 && image.height == 256)
+        for row in 0..<4 {
+            #expect(Set((0..<8).map { image.cropped(to: PixelRect(x: $0 * 64, y: row * 64, width: 64, height: 64)).pixels }).count == 8)
+        }
     }
 }
 
