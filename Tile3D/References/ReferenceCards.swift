@@ -45,10 +45,10 @@ struct ReferenceCards: View {
 
 // MARK: Controls
 
-/// What can be done with the picture in hand, right next to it.
+/// What can be done with the picture in hand: right next to a card, or at the bottom for one in the scene.
 struct ReferenceControls: View {
     let editor: Editor
-    @State private var size = CGSize(width: 360, height: 50)
+    @State private var size = CGSize(width: 380, height: 50)
     private var references: ReferenceController { editor.references }
 
     /// Nothing gets in the way while a finger moves the picture.
@@ -56,9 +56,9 @@ struct ReferenceControls: View {
 
     var body: some View {
         GeometryReader { geometry in
-            let origin = geometry.frame(in: .global).origin
-            if references.isShown, let picture = references[references.selection], let frame = references.outline(of: picture) {
-                let place = references.layout.bar(size, for: frame, around: references.bars).offsetBy(dx: -origin.x, dy: -origin.y)
+            let origin = geometry.frame(in: .global).origin, layout = references.layout
+            if references.isShown, let picture = references[references.selection] {
+                let place = (picture.stand == nil ? layout.bar(size, for: references.frame(of: picture)) : layout.bottomBar(size)).offsetBy(dx: -origin.x, dy: -origin.y)
                 ReferenceBar(references: references, picture: picture)
                     .fixedSize()
                     .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
@@ -107,6 +107,8 @@ private struct ReferenceBar: View {
                 Button("Remove", systemImage: "trash", role: .destructive) { references.question = .removal }
             } label: { BarSymbol(symbol: "ellipsis") }
                 .accessibilityLabel("More")
+            // A card is out of hand as soon as somebody touches anything else, but pictures in the scene fill most of the canvas.
+            if picture.stand != nil { BarButton(title: "Done", symbol: "checkmark", isOn: true) { _ = references.putAway() } }
         }
         .menuOrder(.fixed)
         .buttonStyle(.plain)
@@ -135,6 +137,14 @@ private struct WordToggleStyle: ToggleStyle {
         .buttonStyle(.plain)
         .hoverEffect(.highlight)
         .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
+}
+
+extension View {
+    /// Leaves the place at the bottom to the controls of a picture in the scene. The tools have nothing to do while they show.
+    func makesWay(for references: ReferenceController) -> some View {
+        let isGone = references.adjusted != nil
+        return opacity(isGone ? 0 : 1).allowsHitTesting(!isGone).animation(.snappy(duration: 0.2), value: isGone)
     }
 }
 

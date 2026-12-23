@@ -329,7 +329,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
         case (.waiting, 1):
             var touch = canvasTouch(first)
             touch.location = touches.start
-            if isPreview || !editor.references.putAway() { controller?.tap(touch) }
+            if isPreview || !editor.references.putAway() { controller?.tap(touch) } else { controller?.hover(nil) }
         case (.stroke, _):
             if touches.isHolding, !touches.hasMoved {
                 controller?.cancelStroke()

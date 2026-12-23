@@ -63,16 +63,21 @@ nonisolated struct CardLayout: Equatable {
         return free(CGRect(origin: CGPoint(x: last.minX + 28, y: last.minY + 28), size: place.size))
     }
 
-    /// Where a bar with controls goes: above a card, below it, or on its lower end when nothing else is free.
-    func bar(_ size: CGSize, for card: CGRect, around bars: [CGRect] = []) -> CGRect {
+    /// Where a bar with the controls of a card goes: above it, below it, or on its lower end when nothing else is free.
+    func bar(_ size: CGSize, for card: CGRect) -> CGRect {
         func place(at y: CGFloat) -> CGRect { CGRect(x: card.midX - size.width / 2, y: y, width: size.width, height: size.height) }
+        // The lowest row belongs to the bars of the tools, however long they are.
+        let others = [CGRect(x: area.minX, y: area.maxY - size.height, width: area.width, height: size.height)]
         for wanted in [place(at: card.minY - Self.gap - size.height), place(at: card.maxY + Self.gap)] {
-            let place = free(wanted, around: bars + [card]), isBeside = place.minX < card.maxX && place.maxX > card.minX
+            let place = free(wanted, around: others + [card]), isBeside = place.minX < card.maxX && place.maxX > card.minX
             // It may slide to the side, but not away from the edge of the card.
-            if abs(place.minY - wanted.minY) < 1, isBeside, (covers + bars + [card]).allSatisfy({ $0.shared(with: place) < 1 }) { return place }
+            if abs(place.minY - wanted.minY) < 1, isBeside, (covers + others + [card]).allSatisfy({ $0.shared(with: place) < 1 }) { return place }
         }
-        return free(place(at: min(card.maxY, area.maxY) - Self.gap - size.height), around: bars)
+        return free(place(at: min(card.maxY, area.maxY) - Self.gap - size.height), around: others)
     }
+
+    /// The place of the bars at the bottom, above panels that are there already.
+    func bottomBar(_ size: CGSize) -> CGRect { free(CGRect(x: area.midX - size.width / 2, y: area.maxY - size.height, width: size.width, height: size.height)) }
 }
 
 private nonisolated extension CGRect {

@@ -52,5 +52,46 @@ struct ReferencePictures {
             }
         }
     }
+    @Test func first() async throws {
+        try await ViewPicture.save("references-first", size: CGSize(width: 340, height: 160), FirstReference(references: try await editor(nil, []).references))
+    }
     @Test func dark() async throws { try await save("references-dark", cards(.animate, selects: true), size: portrait, style: .dark) }
+
+    /// A picture that was placed in an empty scene, and the same one behind a finished model.
+    @Test func standing() async throws {
+        let layers = CanvasSettings.shared.showsLayers
+        CanvasSettings.shared.showsLayers = true
+        defer { CanvasSettings.shared.showsLayers = layers }
+        let empty = try await editor(nil, ["Sketch.png"]), id = empty.document.references[0].id
+        try await save("references-placed", empty, size: landscape, wait: .seconds(3)) {
+            try await Task.sleep(for: .seconds(1))
+            empty.references.placeInScene(id)
+        }
+        let turned = try await editor(nil, ["Sketch.png"])
+        try await save("references-turned", turned, size: landscape, wait: .seconds(3)) {
+            try await Task.sleep(for: .seconds(1))
+            turned.references.placeInScene(turned.document.references[0].id)
+            try await Task.sleep(for: .milliseconds(500))
+            (turned.camera.yaw, turned.camera.pitch) = (0.7, 0.45)
+        }
+        let tower = try await editor(.tower, ["Sketch.png", "Sketch.png"])
+        try await save("references-behind", tower, size: landscape, wait: .seconds(4)) {
+            for (yaw, reference) in zip([Float(0), .pi / 2], tower.document.references) {
+                try await Task.sleep(for: .milliseconds(700))
+                (tower.camera.yaw, tower.camera.pitch) = (yaw, 0.2)
+                tower.references.placeInScene(reference.id)
+            }
+            try await Task.sleep(for: .milliseconds(500))
+            _ = tower.references.putAway()
+            tower.withCameraAnimation { ($0.yaw, $0.pitch) = (0.7, 0.4) }
+        }
+        let flat = try await editor(.cottage, ["Sketch.png"])
+        try await save("references-flat", flat, size: mini, style: .dark, wait: .seconds(3)) {
+            try await Task.sleep(for: .seconds(1))
+            flat.camera.pitch = 1.4
+            flat.references.placeInScene(flat.document.references[0].id)
+            try await Task.sleep(for: .milliseconds(500))
+            flat.withCameraAnimation { ($0.yaw, $0.pitch) = (0.5, 0.7) }
+        }
+    }
 }

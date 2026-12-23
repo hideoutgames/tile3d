@@ -24,6 +24,7 @@ struct RigView: View {
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
             GlassEffectContainer { bottomBar }
+                .makesWay(for: editor.references)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
         .animation(.snappy(duration: 0.25), value: rigging.tool)

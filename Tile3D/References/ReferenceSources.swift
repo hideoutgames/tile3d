@@ -3,29 +3,69 @@ import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The button in the bar at the top. The first time, it asks where a picture should come from. From then on it shows and hides all of them.
-struct ReferenceButton: View {
-    @Bindable var references: ReferenceController
+/// The switch in the bar at the top. The first time, it asks where a picture should come from. From then on it shows and hides all of them.
+struct ReferenceSwitch: View {
+    let references: ReferenceController
+    @State private var isAsking = false
 
-    var body: some View {
-        Group {
-            if references.all.isEmpty {
-                Menu { ReferenceSources(references: references) } label: { look(isOn: false) }
-            } else {
-                Menu { ReferenceSources(references: references) } label: { look(isOn: !references.isHidden) } primaryAction: {
-                    withAnimation(.snappy(duration: 0.22)) { references.isHidden.toggle() }
-                }
-            }
+    private var isOn: Binding<Bool> {
+        Binding { references.all.isEmpty ? isAsking : !references.isHidden } set: { isOn in
+            if references.all.isEmpty { isAsking = isOn } else { references.isHidden = !isOn }
         }
-        .menuOrder(.fixed)
-        .buttonStyle(.plain)
-        .accessibilityLabel("Pictures")
-        .accessibilityAddTraits(references.all.isEmpty || references.isHidden ? [] : .isSelected)
     }
 
-    /// The same as the switches beside it.
-    private func look(isOn: Bool) -> some View {
-        Toggle("Pictures", systemImage: "photo", isOn: .constant(isOn)).toggleStyle(BarToggleStyle()).allowsHitTesting(false)
+    var body: some View {
+        Toggle("Pictures", systemImage: "photo", isOn: isOn)
+            .popover(isPresented: $isAsking) { FirstReference(references: references) }
+    }
+}
+
+/// Asks for the first picture. The bar at the top has no room for menus, so this looks like the options beside it.
+struct FirstReference: View {
+    let references: ReferenceController
+    @State private var question: ReferenceController.Question?
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            Text("Reference Picture").font(.headline)
+            HStack(spacing: 10) {
+                tile("Photos", "photo.on.rectangle") { question = .photos }
+                tile("Files", "folder") { question = .files }
+                if CameraPicker.isAvailable { tile("Camera", "camera") { question = .camera } }
+                tile("Paste", "doc.on.clipboard") { references.paste() }.disabled(!UIPasteboard.general.hasImages)
+            }
+        }
+        .padding(20)
+        // One thing can only open when the other is gone.
+        .onDisappear { references.question = question }
+    }
+
+    private func tile(_ title: LocalizedStringKey, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button {
+            action()
+            dismiss()
+        } label: { TileLabel(title: title, symbol: symbol) }
+            .buttonStyle(.plain)
+            .hoverEffect(.highlight)
+    }
+
+    private struct TileLabel: View {
+        let title: LocalizedStringKey
+        let symbol: String
+        @Environment(\.isEnabled) private var isEnabled
+
+        var body: some View {
+            VStack(spacing: 6) {
+                Image(systemName: symbol)
+                    .font(.system(size: 20, weight: .medium))
+                    .frame(width: 76, height: 52)
+                    .background(.quaternary.opacity(0.7), in: .rect(cornerRadius: 16))
+                Text(title).font(.caption).foregroundStyle(.secondary)
+            }
+            .opacity(isEnabled ? 1 : 0.35)
+            .contentShape(.rect)
+        }
     }
 }
 

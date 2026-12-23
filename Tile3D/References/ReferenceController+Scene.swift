@@ -109,6 +109,8 @@ extension ReferenceController {
     /// Adds all pictures to an image of the scene, and the handles of the one in hand.
     func show(in frame: inout SceneFrame, size: CGSize) {
         let camera = frame.camera, colors = frame.colors
+        // Handles of the mode would not react now.
+        if adjusted != nil { (frame.overlay.topSolids, frame.overlay.topLines, frame.overlay.topPoints) = ([], [], []) }
         for (reference, stand) in standing.sorted(by: { simd_distance($0.stand.middle, camera.position) > simd_distance($1.stand.middle, camera.position) }) {
             let isAdjusted = reference.id == selection
             if stand.faces(camera) || isAdjusted, let texture = texture(of: reference) {
@@ -139,17 +141,6 @@ extension ReferenceController {
         abs(dot(stand.normal, camera.directionToViewer(from: stand.handle))) < 0.97 ? stand.handle : nil
     }
 
-    // MARK: Place on screen
-
-    /// The part of the window that a picture covers: its card, or what can be seen of it in the scene.
-    func outline(of reference: Reference) -> CGRect? {
-        guard let stand = reference.stand else { return frame(of: reference) }
-        let places = stand.corners.compactMap { editor.camera.project($0, in: editor.canvasFrame.size) }
-        guard places.count == 4 else { return nil }
-        let left = places.map(\.x).min()!, top = places.map(\.y).min()!
-        let area = CGRect(x: left, y: top, width: places.map(\.x).max()! - left, height: places.map(\.y).max()! - top)
-        return area.offsetBy(dx: editor.canvasFrame.minX, dy: editor.canvasFrame.minY).intersection(layout.area)
-    }
 }
 
 // MARK: Touches

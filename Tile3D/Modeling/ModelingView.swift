@@ -55,6 +55,7 @@ struct ModelingView: View {
             }
 
             ModelBar(editor: editor, modeling: modeling)
+                .makesWay(for: editor.references)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
 
             AmountBar(modeling: modeling)

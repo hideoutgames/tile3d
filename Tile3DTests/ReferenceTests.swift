@@ -214,7 +214,8 @@ struct ReferenceTests {
         narrow.covers = [tools]
         #expect(narrow.bar(size, for: CGRect(x: 82, y: 94, width: 225, height: 300)) == CGRect(x: 82, y: 406, width: 360, height: 50))
         let whole = layout.bar(size, for: layout.area)
-        #expect(layout.area.contains(whole) && whole.maxY == layout.area.maxY - 12)
+        #expect(layout.area.contains(whole) && whole.maxY <= layout.area.maxY - 62)
+        #expect(layout.bottomBar(size) == CGRect(x: 425, y: 748, width: 360, height: 50))
     }
 
     @Test func aCardThatIsLetGoMovesOutOfTheWay() async throws {
