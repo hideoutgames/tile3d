@@ -268,17 +268,20 @@ nonisolated extension Project {
             }
             var copy = sheet
             if self.sheet(copy.id) != nil { copy.id = UUID() }
-            for layer in copy.layers.indices { copy.layers[layer].id = UUID() }
+            copy.updateBitmaps { $0.id = UUID() }
             map[sheet.id] = copy.id
             sheets.append(copy)
         }
         return map
     }
 
-    /// A sheet of this project that shows exactly the same tiles.
+    /// A sheet of this project that shows exactly the same tiles, with the same light and motion.
     func sheet(like other: Sheet) -> Sheet? {
         let pixels = other.composite.pixels
-        return sheets.first { $0.width == other.width && $0.height == other.height && $0.tileSize == other.tileSize && $0.composite.pixels == pixels }
+        return sheets.first {
+            $0.width == other.width && $0.height == other.height && $0.tileSize == other.tileSize && $0.composite.pixels == pixels
+                && $0.glow?.image.pixels == other.glow?.image.pixels && $0.moving.elementsEqual(other.moving) { $0.isSame(as: $1) }
+        }
     }
 }
 

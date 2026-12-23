@@ -62,9 +62,9 @@ nonisolated extension Project {
         let size = sheets[index].tileSize
         let source = PixelRect(x: tiles.x * size, y: tiles.y * size, width: tiles.width * size, height: tiles.height * size)
         let offset = PixelPoint(x: (place.x - tiles.x) * size, y: (place.y - tiles.y) * size)
-        for pixels in sheets[index].layers.indices {
-            let copy = sheets[index].layers[pixels].image.cropped(to: source)
-            sheets[index].layers[pixels].image.stamp(copy, x: source.x + offset.x, y: source.y + offset.y)
+        sheets[index].updateBitmaps { layer in
+            let copy = layer.image.cropped(to: source)
+            layer.image.stamp(copy, x: source.x + offset.x, y: source.y + offset.y)
         }
         objects[owner.object].layers[owner.layer].mesh.update(face: id.face) { face in
             for corner in 0..<face.count { face.setUV(face.uv(at: corner) + SIMD2(Float(offset.x), Float(offset.y)), at: corner) }

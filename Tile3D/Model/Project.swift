@@ -186,6 +186,10 @@ nonisolated struct Sheet: Codable, Identifiable, Sendable {
     var height: Int
     /// Bottom layer first.
     var layers: [PixelLayer]
+    /// Where the sheet shines by itself, such as the glass of a lamp. Only the alpha of its pixels counts. Nil without any light.
+    var glow: PixelLayer?
+    /// Tiles that show several pictures one after another, such as water.
+    var moving: [MovingTile] = []
 
     var columns: Int { max(1, width / tileSize) }
     var rows: Int { max(1, height / tileSize) }
@@ -208,9 +212,24 @@ nonisolated struct Sheet: Codable, Identifiable, Sendable {
         layers.flatMap { [$0.image.revision, $0.isVisible, $0.opacity] as [AnyHashable] }
     }
 
+    /// Every bitmap that belongs to the sheet.
+    var bitmaps: [PixelLayer] { layers + [glow].compactMap(\.self) }
+
+    /// Changes every bitmap that belongs to the sheet, for whatever moves or copies whole tiles.
+    mutating func updateBitmaps(_ change: (inout PixelLayer) -> Void) {
+        for index in layers.indices { change(&layers[index]) }
+        if glow != nil { change(&glow!) }
+    }
+
     mutating func resize(width: Int, height: Int) {
         (self.width, self.height) = (width, height)
-        for index in layers.indices { layers[index].image = layers[index].image.resized(width: width, height: height) }
+        updateBitmaps { $0.image = $0.image.resized(width: width, height: height) }
+        // Pictures that are cut off have nothing left to show.
+        moving = moving.compactMap { tile in
+            var tile = tile
+            tile.frames.removeAll { $0.x + tile.width > width || $0.y + tile.height > height }
+            return tile.frames.count > 1 ? tile : nil
+        }
     }
 
     /// Plain color tiles, so that a new model can be built right away.
@@ -226,6 +245,34 @@ nonisolated struct Sheet: Codable, Identifiable, Sendable {
             }
         }
         return Sheet(name: name, image: image, tileSize: tile)
+    }
+}
+
+nonisolated extension Sheet {
+    private enum CodingKeys: String, CodingKey { case id, name, tileSize, width, height, layers, glow, moving }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        id = try container.decode(UUID.self, forKey: .id)
+        name = try container.decode(String.self, forKey: .name)
+        tileSize = try container.decode(Int.self, forKey: .tileSize)
+        width = try container.decode(Int.self, forKey: .width)
+        height = try container.decode(Int.self, forKey: .height)
+        layers = try container.decode([PixelLayer].self, forKey: .layers)
+        glow = try container.decodeIfPresent(PixelLayer.self, forKey: .glow)
+        moving = try container.decodeIfPresent([MovingTile].self, forKey: .moving) ?? []
+    }
+
+    func encode(to encoder: Encoder) throws {
+        var container = encoder.container(keyedBy: CodingKeys.self)
+        try container.encode(id, forKey: .id)
+        try container.encode(name, forKey: .name)
+        try container.encode(tileSize, forKey: .tileSize)
+        try container.encode(width, forKey: .width)
+        try container.encode(height, forKey: .height)
+        try container.encode(layers, forKey: .layers)
+        try container.encodeIfPresent(glow, forKey: .glow)
+        if !moving.isEmpty { try container.encode(moving, forKey: .moving) }
     }
 }
 

@@ -14,6 +14,28 @@ nonisolated struct ProjectMemory: Sendable {
     private enum Picture {
         case part(PixelImage, x: Int, y: Int, Revision)
         case whole(PixelImage)
+
+        /// Nil when nothing has changed.
+        init?(_ old: PixelImage, comparedTo new: PixelImage?) {
+            guard let new, new.width == old.width, new.height == old.height else {
+                self = .whole(old)
+                return
+            }
+            if new.revision == old.revision { return nil }
+            let area = new.difference(from: old)
+            self = area.width * area.height * 2 > old.width * old.height
+                ? .whole(old) : .part(old.cropped(to: area), x: area.x, y: area.y, old.revision)
+        }
+
+        func restored(from new: PixelImage) -> PixelImage {
+            switch self {
+            case .whole(let image): return image
+            case .part(let part, let x, let y, let revision):
+                var image = new
+                image.rewind(part, x: x, y: y, to: revision)
+                return image
+            }
+        }
     }
 
     private static let placeholder = PixelImage(width: 1, height: 1)
@@ -30,21 +52,8 @@ nonisolated struct ProjectMemory: Sendable {
         }
         let known = present.picturesByLayer
         for sheet in past.sheets.indices {
-            for layer in past.sheets[sheet].layers.indices {
-                let old = past.sheets[sheet].layers[layer]
-                project.sheets[sheet].layers[layer].image = Self.placeholder
-                guard let new = known[old.id], new.width == old.image.width, new.height == old.image.height else {
-                    pictures[old.id] = .whole(old.image)
-                    continue
-                }
-                if new.revision == old.image.revision { continue }
-                let area = new.difference(from: old.image)
-                if area.width * area.height * 2 > old.image.width * old.image.height {
-                    pictures[old.id] = .whole(old.image)
-                } else {
-                    pictures[old.id] = .part(old.image.cropped(to: area), x: area.x, y: area.y, old.image.revision)
-                }
-            }
+            for old in past.sheets[sheet].bitmaps { pictures[old.id] = Picture(old.image, comparedTo: known[old.id]) }
+            project.sheets[sheet].updateBitmaps { $0.image = Self.placeholder }
         }
     }
 
@@ -72,17 +81,10 @@ nonisolated struct ProjectMemory: Sendable {
         }
         let known = present.picturesByLayer
         for sheet in result.sheets.indices {
-            for layer in result.sheets[sheet].layers.indices {
-                let id = result.sheets[sheet].layers[layer].id
-                let blank = PixelImage(width: result.sheets[sheet].width, height: result.sheets[sheet].height)
-                switch pictures[id] {
-                case .whole(let image): result.sheets[sheet].layers[layer].image = image
-                case .part(let part, let x, let y, let revision):
-                    var image = known[id] ?? blank
-                    image.rewind(part, x: x, y: y, to: revision)
-                    result.sheets[sheet].layers[layer].image = image
-                case nil: result.sheets[sheet].layers[layer].image = known[id] ?? blank
-                }
+            let blank = PixelImage(width: result.sheets[sheet].width, height: result.sheets[sheet].height)
+            result.sheets[sheet].updateBitmaps { layer in
+                let current = known[layer.id] ?? blank
+                layer.image = pictures[layer.id]?.restored(from: current) ?? current
             }
         }
         return result
@@ -129,6 +131,6 @@ private nonisolated extension Project {
     var meshesByLayer: [UUID: Mesh] { Dictionary(allLayers.map { ($0.id, $0.mesh) }) { first, _ in first } }
 
     var picturesByLayer: [UUID: PixelImage] {
-        Dictionary(sheets.flatMap(\.layers).map { ($0.id, $0.image) }) { first, _ in first }
+        Dictionary(sheets.flatMap(\.bitmaps).map { ($0.id, $0.image) }) { first, _ in first }
     }
 }

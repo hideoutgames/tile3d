@@ -38,8 +38,8 @@ extension PixelController {
         let area = sheet.area(ofTile: focus)
         selection = nil
         editor.change { project in
-            for layer in project.sheets[index].layers.indices where !project.sheets[index].layers[layer].isLocked {
-                body(&project.sheets[index].layers[layer].image, area)
+            project.sheets[index].updateBitmaps { layer in
+                if !layer.isLocked { body(&layer.image, area) }
             }
         }
     }
@@ -78,11 +78,11 @@ extension PixelController {
 nonisolated extension Project {
     mutating func swapTiles(_ a: PixelPoint, _ b: PixelPoint, sheet index: Int) {
         let sheet = sheets[index], first = sheet.area(ofTile: a), second = sheet.area(ofTile: b)
-        for layer in sheets[index].layers.indices {
-            let one = sheets[index].layers[layer].image.cropped(to: first), two = sheets[index].layers[layer].image.cropped(to: second)
-            for area in [first, second] { sheets[index].layers[layer].image.clear(area) }
-            sheets[index].layers[layer].image.stamp(two, x: first.x, y: first.y)
-            sheets[index].layers[layer].image.stamp(one, x: second.x, y: second.y)
+        sheets[index].updateBitmaps { layer in
+            let one = layer.image.cropped(to: first), two = layer.image.cropped(to: second)
+            for area in [first, second] { layer.image.clear(area) }
+            layer.image.stamp(two, x: first.x, y: first.y)
+            layer.image.stamp(one, x: second.x, y: second.y)
         }
         let offset = SIMD2(Float(second.x - first.x), Float(second.y - first.y))
         for object in objects.indices {

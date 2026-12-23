@@ -44,7 +44,7 @@ nonisolated struct RGBA: Hashable, Sendable, Codable {
     }
 }
 
-nonisolated struct PixelPoint: Hashable, Sendable {
+nonisolated struct PixelPoint: Hashable, Codable, Sendable {
     var x: Int
     var y: Int
 }

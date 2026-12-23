@@ -13,7 +13,9 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
     /// How the tools are right now, which only the editor knows.
     @MainActor var currentTools: (() -> ToolMemory?)?
 
-    private let loaded = Mutex<(project: Project, tools: Data?)?>(nil)
+    private let loaded = Mutex<(project: Project, tools: Data?, references: [Reference])?>(nil)
+    /// The pictures to build from as they are on disk.
+    @MainActor private var savedReferences: [Reference] = []
     /// The file on disk has no picture for the main menu yet.
     @MainActor private var needsPicture = false
     @MainActor private var isLeaving = false
@@ -34,24 +36,23 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
         return true
     }
 
-    /// Choosing a tool is nothing to undo, so nobody has noted yet that it has to be saved.
-    @MainActor private var hasNewTools: Bool {
-        guard let tools = currentTools?() else { return false }
-        return tools != document.tools
+    /// Choosing a tool or moving a picture to build from is nothing to undo, so nobody has noted yet that it has to be saved.
+    @MainActor private var hasNewSurroundings: Bool {
+        document.references != savedReferences || currentTools?().map { $0 != document.tools } ?? false
     }
 
     /// Saves what is left to save, with a new picture.
     @MainActor func closeProject() async {
         isLeaving = true
-        if needsPicture || hasNewTools { updateChangeCount(.done) }
+        if needsPicture || hasNewSurroundings { updateChangeCount(.done) }
         _ = await withCheckedContinuation { answer in close { answer.resume(returning: $0) } }
     }
 
     /// Saves everything while the app is on its way to the background. During work the system saves by itself.
     @MainActor func saveNow() async {
-        guard hasUnsavedChanges || needsPicture || hasNewTools else { return }
+        guard hasUnsavedChanges || needsPicture || hasNewSurroundings else { return }
         isLeaving = true
-        if needsPicture || hasNewTools { updateChangeCount(.done) }
+        if needsPicture || hasNewSurroundings { updateChangeCount(.done) }
         _ = await withCheckedContinuation { answer in autosave { answer.resume(returning: $0) } }
         isLeaving = false
     }
@@ -60,7 +61,7 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
 
     override func read(from url: URL) throws {
         let wrapper = try FileWrapper(url: url), project = try ProjectPackage.read(wrapper)
-        loaded.withLock { $0 = (project, ProjectPackage.tools(in: wrapper)) }
+        loaded.withLock { $0 = (project, ProjectPackage.tools(in: wrapper), ProjectPackage.references(in: wrapper)) }
     }
 
     @MainActor private func takeLoadedProject() {
@@ -70,6 +71,7 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
         }
         guard let found else { return }
         document.project = found.project
+        (document.references, savedReferences) = (found.references, found.references)
         // Tools that this version does not know are no reason to refuse a project.
         document.tools = found.tools.flatMap { try? JSONDecoder().decode(ToolMemory.self, from: $0) }
     }
@@ -97,14 +99,17 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
             // the app was stopped, the main menu finds no picture and draws one itself.
             needsPicture = !isLeaving
             if let tools = currentTools?() { document.tools = tools }
+            savedReferences = document.references
             return SavedProject(
-                project: project, preview: isLeaving && !project.isSceneEmpty ? Renderer.thumbnail(of: project) : nil, tools: try? JSONEncoder().encode(document.tools))
+                project: project, preview: isLeaving && !project.isSceneEmpty ? Renderer.thumbnail(of: project) : nil, tools: try? JSONEncoder().encode(document.tools),
+                references: savedReferences)
         }
     }
 
     override func writeContents(_ contents: Any, to url: URL, for operation: UIDocument.SaveOperation, originalContentsURL: URL?) throws {
         guard let saved = contents as? SavedProject else { throw CocoaError(.fileWriteUnknown) }
-        try ProjectPackage.write(saved.project, preview: saved.preview, tools: saved.tools).write(to: url, options: [], originalContentsURL: nil)
+        try ProjectPackage.write(saved.project, preview: saved.preview, tools: saved.tools, references: saved.references)
+            .write(to: url, options: [], originalContentsURL: nil)
     }
 
     override func handleError(_ error: any Error, userInteractionPermitted: Bool) {

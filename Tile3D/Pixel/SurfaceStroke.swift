@@ -160,7 +160,9 @@ private nonisolated extension Project {
         if grown.height != sheets[index].height { sheets[index].resize(width: grown.width, height: grown.height) }
         let tiles = sheets[index].tiles(touching: old.pixelArea)
         let target = PixelRect(x: tiles.x * size + offset.x, y: tiles.y * size + offset.y, width: tiles.width * size, height: tiles.height * size)
-        for pixels in sheets[index].layers.indices { sheets[index].layers[pixels].image.restore(target, from: grown.layers[pixels].image) }
+        sheets[index].updateBitmaps { layer in
+            if let source = grown.bitmaps.first(where: { $0.id == layer.id }) { layer.image.restore(target, from: source.image) }
+        }
         objects[owner.object].layers[owner.layer].mesh.update(face: id.face) { $0 = new }
     }
 }

@@ -185,6 +185,21 @@ struct ProjectFileTests {
         await session.file.closeProject()
     }
 
+    @Test func picturesToBuildFromAreSaved() async throws {
+        let item = try store.create(.tileSet(), name: "Pictures")
+        var session = await open(item)
+        let picture = Data([1, 2, 3, 4])
+        session.file.document.references = [Reference(width: 2, height: 3, picture: picture)]
+        await session.file.closeProject()
+        session = await open(item)
+        #expect(session.file.document.references.map(\.picture) == [picture] && session.file.document.references.first?.height == 3)
+        session.file.document.references = []
+        await session.file.closeProject()
+        session = await open(item)
+        #expect(session.file.document.references.isEmpty)
+        await session.file.closeProject()
+    }
+
     @Test func undoWorksInAnOpenProject() async throws {
         let item = try store.create(.tileSet(), name: "Undo")
         let session = ProjectSession(file: ProjectFile(item.url), item: item)

@@ -306,8 +306,8 @@ private nonisolated extension Project {
         for index in sheets.indices {
             guard let sheet = other.sheet(sheets[index].id) else { continue }
             (sheets[index].width, sheets[index].height) = (sheet.width, sheet.height)
-            for layer in sheets[index].layers.indices {
-                if let old = sheet.layerIndex(sheets[index].layers[layer].id) { sheets[index].layers[layer].image = sheet.layers[old].image }
+            sheets[index].updateBitmaps { layer in
+                if let old = sheet.bitmaps.first(where: { $0.id == layer.id }) { layer.image = old.image }
             }
         }
     }

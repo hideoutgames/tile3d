@@ -23,7 +23,7 @@ nonisolated enum BuiltInSheet: String, CaseIterable, Identifiable, Sendable {
         case .tiles:
             var sheet = Sheet.tileSet
             sheet.id = UUID()
-            for layer in sheet.layers.indices { sheet.layers[layer].id = UUID() }
+            sheet.updateBitmaps { $0.id = UUID() }
             return sheet
         case .colors:
             return .starter(palette: Palette.standard)
