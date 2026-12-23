@@ -51,13 +51,14 @@ struct StarterButton<Label: View>: View {
 /// What stands on the card of a starter.
 struct StarterPicture: View {
     let starter: Starter
-    private static let stone = BuiltInSheet.stone.open()?.composite.cgImage
+    /// Enlarged first and made smaller on the card, so that every pixel looks the same there, whatever size the card has.
+    private static let stone = BuiltInSheet.stone.open().map { $0.composite.scaled(width: $0.width * 4, height: $0.height * 4).cgImage }
 
     var body: some View {
         switch starter {
         case .empty: EmptyFloor()
         case .stone:
-            if let sheet = Self.stone { Image(decorative: sheet, scale: 1).interpolation(.none).resizable().aspectRatio(contentMode: .fit) }
+            if let sheet = Self.stone { Image(decorative: sheet, scale: 1).interpolation(.high).resizable().aspectRatio(contentMode: .fit) }
         case .image:
             Image(systemName: "photo.badge.plus").resizable().aspectRatio(contentMode: .fit).fontWeight(.light).foregroundStyle(.tint).scaleEffect(0.62)
         }

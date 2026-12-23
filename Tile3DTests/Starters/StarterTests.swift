@@ -123,8 +123,12 @@ struct StarterTests {
 
     /// The clouds behind the main menu, for the asset catalog. They are only ever seen from one side, so pictures are enough.
     @Test(.enabled(if: StarterTests.pictures != nil)) func drawClouds() throws {
-        let cloud = SamplePiece.cloud.project, bounds = try #require(cloud.bounds), white = Sheet(name: "", image: PixelImage(width: 128, height: 256, fill: .white), tileSize: 16)
-        for (name, yaw) in [("Wide", Float(0.55)), ("Round", 2.5), ("Small", 4.1)] {
+        let white = Sheet(name: "", image: PixelImage(width: 128, height: 256, fill: .white), tileSize: 16)
+        for (name, turn) in [("Wide", Float(0)), ("Round", 3.4)] {
+            // The cloud turns and the sun stays, so all of them are bright.
+            var cloud = SamplePiece.cloud.project
+            cloud.objects[0].transform(by: simd_float4x4(translation: .zero, rotation: simd_quatf(angle: turn, axis: .up), scale: .one))
+            let bounds = try #require(cloud.bounds)
             for isDark in [false, true] {
                 // White on top and tinted by the sky below.
                 let top = isDark ? SIMD3<Float>(116, 128, 186) : SIMD3(255, 255, 255), bottom = isDark ? SIMD3<Float>(72, 82, 138) : SIMD3(190, 214, 240)
@@ -141,7 +145,7 @@ struct StarterTests {
                     }
                 }
                 var camera = OrbitCamera()
-                (camera.yaw, camera.pitch) = (yaw, 0.34)
+                (camera.yaw, camera.pitch) = (0.55, 0.34)
                 let size = CGSize(width: 520, height: 520)
                 camera.fit(cloud.outerPoints([{ _ in .rest }]), around: (bounds.min + bounds.max) / 2, into: CGRect(origin: .zero, size: size).insetBy(dx: 8, dy: 8), of: size)
                 var empty = cloud

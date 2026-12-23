@@ -80,7 +80,7 @@ private struct ChooserSizing: PresentationSizing {
     let isSmall: Bool
 
     func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize {
-        isSmall ? ProposedViewSize(width: 660, height: 330) : PagePresentationSizing.page.proposedSize(for: root, context: context)
+        isSmall ? ProposedViewSize(width: 660, height: 340) : PagePresentationSizing.page.proposedSize(for: root, context: context)
     }
 }
 

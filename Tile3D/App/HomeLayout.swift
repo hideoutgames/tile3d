@@ -69,11 +69,11 @@ nonisolated struct HomeLayout: Equatable {
         }
         let height = size.height, bottom = bar + headerHeight
         return isEmpty ? [
-            cloud(.small, 0.36, height * 0.1, 140, 4, 0), cloud(.wide, 0.08, height * 0.2, 230, 7, 0), cloud(.round, 0.84, height * 0.17, 200, 5, 0),
+            cloud(.round, 0.36, height * 0.1, 140, 4, 0), cloud(.wide, 0.08, height * 0.2, 230, 7, 0), cloud(.round, 0.84, height * 0.17, 200, 5, 0),
             cloud(.round, 0.16, height * 0.6, 190, 6, 0), cloud(.wide, 0.9, height * 0.54, 250, 8, 0)
         ] : [
-            cloud(.small, 0.36, bar - 22, 120, 3.4, 0.2), cloud(.round, 0.88, bar + 8, 150, 4, 0.25), cloud(.round, 0.03, bar - 8, 190, 6, 0.3),
-            cloud(.wide, 0.62, bottom - 52, 250, 7, 0.4), cloud(.small, 0.2, bottom + 52, 170, 5, 0.3)
+            cloud(.round, 0.36, bar - 22, 120, 3.4, 0.2), cloud(.round, 0.88, bar + 8, 150, 4, 0.25), cloud(.wide, 0.03, bar - 8, 190, 6, 0.3),
+            cloud(.wide, 0.62, bottom - 52, 250, 7, 0.4), cloud(.round, 0.2, bottom + 52, 170, 5, 0.3)
         ]
     }
 }

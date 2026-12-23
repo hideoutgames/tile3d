@@ -2,9 +2,9 @@ import SwiftUI
 
 /// A cloud behind the main menu, in points from the top left.
 nonisolated struct SkyCloud: Equatable {
-    /// There are pictures of a few, with a look for the day and one for the night.
+    /// There are pictures of two, each with a look for the day and one for the night.
     enum Picture: String, CaseIterable {
-        case wide = "Cloud Wide", round = "Cloud Round", small = "Cloud Small"
+        case wide = "Cloud Wide", round = "Cloud Round"
     }
 
     var picture: Picture
