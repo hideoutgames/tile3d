@@ -30,8 +30,34 @@ extension PixelController {
 
     func canStep(x: Int, y: Int) -> Bool { neighbor(x: x, y: y) != nil }
 
+    /// The next tile takes the place of the one before. A view that somebody has moved only follows, and comes no closer.
     func step(x: Int, y: Int) {
-        if let next = neighbor(x: x, y: y) { focus(on: next) }
+        guard let sheet, let focus, let next = neighbor(x: x, y: y) else { return }
+        var view = views[sheet.id, focus]
+        view?.follow(from: sheet.workArea(ofTile: focus), to: sheet.workArea(ofTile: next))
+        // Nobody would find a tile that is out of sight. Repeated ones are everywhere.
+        self.focus(on: next)
+        if isRepeating || seesFocus { views[sheet.id, next] = view }
+    }
+
+    /// Goes to a tile that was tapped. A view that somebody has moved stays where it is, because the tile is there already.
+    func go(to tile: PixelPoint) {
+        guard let sheet, let focus, sheet.contains(tile: tile) else { return self.focus(on: tile) }
+        var view = views[sheet.id, focus]
+        let old = sheet.wayHome(fromTile: focus), new = sheet.wayHome(fromTile: tile)
+        view?.center.x += CGFloat(old.x - new.x)
+        view?.center.y += CGFloat(old.y - new.y)
+        self.focus(on: tile)
+        views[sheet.id, tile] = view
+    }
+
+    // MARK: Coming from Model mode
+
+    /// The tile that is chosen for modeling is the chosen one for drawing too, until somebody picks another one here.
+    func takeTileFromModel() {
+        guard let sheet, let area = editor.modeling.chosenArea, case let choice = TileArea(sheet: sheet.id, area: area), choice != modelChoice else { return }
+        modelChoice = choice
+        lastTile = sheet.tile(at: area.corner)
     }
 
     // MARK: Whole tile

@@ -37,16 +37,16 @@ extension PixelController {
         return axis == 0 ? area.x + area.maxX : area.y + area.maxY
     }
 
-    /// What can move: the tile in focus or the one that was tapped last, or several tiles that are selected.
+    /// What can move: the chosen tile, or several tiles that are selected.
     var motionArea: PixelRect? {
         guard let sheet else { return nil }
-        if let selectedTiles { return sheet.area(ofTiles: selectedTiles) }
-        guard let tile = focus ?? lastTile, sheet.contains(tile: tile) else { return nil }
+        if !isTileNewer, let selectedTiles { return sheet.area(ofTiles: selectedTiles) }
+        guard let tile = chosenTile, sheet.contains(tile: tile) else { return nil }
         return sheet.workArea(ofTile: tile)
     }
 
-    /// Whole tiles that a selection covers, give or take a few pixels.
-    private var selectedTiles: PixelRect? {
+    /// Several whole tiles that a selection covers, give or take a few pixels.
+    var selectedTiles: PixelRect? {
         guard focus == nil, let sheet, let area = selection?.bounds else { return nil }
         func line(_ place: Int) -> Int? {
             let line = (Double(place) / Double(sheet.tileSize)).rounded()

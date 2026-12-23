@@ -21,6 +21,7 @@ struct RootView: View {
                     .navigationTransition(.zoom(sourceID: session.source, in: namespace))
                     // Drags belong to the canvas.
                     .interactiveDismissDisabled()
+                    .background { DismissGuard() }
                     .modifier(unsavedAlert(isActive: true))
             }
             // The system can take the editor away as well, so closing happens here and nowhere else.

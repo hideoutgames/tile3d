@@ -95,6 +95,13 @@ extension RigController {
         updateWeights()
     }
 
+    /// Works out what every bone moves once more. Weights that somebody painted make room for that, and undo brings them back.
+    func paintAutomatically() {
+        if editor.project.keepsWeights { setWeightStyle(editor.project.weightStyle) } else { updateWeights() }
+        // The result may look just like before, so this says that something has happened.
+        editor.notice = Editor.Notice(text: "Auto Weights", symbol: AutoWeightsButton.symbol)
+    }
+
     /// Bones that do not move anything.
     var idleBones: Set<Int> {
         var idle = Set(skeleton.bones.map(\.id))

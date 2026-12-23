@@ -135,6 +135,7 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
         overlay.update(for: self, sheet: sheet)
         let area = clearArea, middle = sheet.tile(at: pixel(at: CGPoint(x: area.midX, y: area.midY)))
         controller.visibleTile = PixelPoint(x: min(max(middle.x, 0), sheet.columns - 1), y: min(max(middle.y, 0), sheet.rows - 1))
+        if let focus { controller.seesFocus = restingRect(sheet.workArea(ofTile: focus)).intersects(area) }
     }
 
     private func tick() { super.setNeedsDisplay() }
@@ -194,11 +195,11 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
         let isSame = fitted != nil && known == wanted, isStill = isSame && area == fittedArea
         let shift = CGPoint(x: area.midX - fittedArea.midX, y: area.midY - fittedArea.midY)
         (fitted, fittedArea, fittedInsets, fittedSize) = (wanted, area, barInsets, bounds.size)
-        if isStill { return }
+        if isStill { return remember(resting, in: sheet) }
         var place = place(for: wanted, in: sheet)
         if isSame, isMovedByHand {
             // Keeps the same pixels in the middle of the free area.
-            place = (CGPoint(x: centerPixel.x - shift.x / scale, y: centerPixel.y - shift.y / scale), scale)
+            place = (CGPoint(x: resting.center.x - shift.x / resting.scale, y: resting.center.y - shift.y / resting.scale), resting.scale)
         } else if !wanted.isInCorner, let known = controller.views[sheet.id, wanted.focus] {
             // Comes back to where it was before the model, another sheet or another mode.
             place = (CGPoint(x: known.center.x - (area.midX - bounds.midX) / known.scale, y: known.center.y - (area.midY - bounds.midY) / known.scale), known.scale)
@@ -206,6 +207,7 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
         } else {
             isMovedByHand = false
         }
+        remember(place, in: sheet)
         let end = (center: place.center, scale: place.scale, dimming: wanted.focus == nil ? CGFloat(0) : 1, repeating: wanted.isRepeating ? CGFloat(1) : 0)
         if isSameSheet, isCalm, !UIAccessibility.isReduceMotionEnabled, window != nil {
             flight = Flight(from: (centerPixel, scale, dimming, repeating), to: end)
@@ -248,6 +250,16 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
             length <= seen ? length / 2 : min(max(wanted, seen / 2), length - seen / 2)
         }
         return (CGPoint(x: middle(target.midX, of: width, seen: area.width / scale), y: middle(target.midY, of: height, seen: area.height / scale)), scale)
+    }
+
+    /// Where the view is, or where it will be as soon as it has arrived.
+    private var resting: (center: CGPoint, scale: CGFloat) { flight.map { ($0.to.center, $0.to.scale) } ?? (centerPixel, scale) }
+
+    /// Keeps a place that somebody has moved the view to.
+    private func remember(_ place: (center: CGPoint, scale: CGFloat), in sheet: Sheet) {
+        guard isMovedByHand, cornerScale == nil else { return }
+        let area = clearArea, shift = CGPoint(x: (area.midX - bounds.midX) / place.scale, y: (area.midY - bounds.midY) / place.scale)
+        controller.views[sheet.id, focus] = SheetViews.View(center: CGPoint(x: place.center.x + shift.x, y: place.center.y + shift.y), scale: place.scale)
     }
 
     /// The sheet pixel in the middle of the view.
@@ -318,10 +330,7 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
         let away = CGPoint(x: CGFloat(wayHome.x) * scale, y: CGFloat(wayHome.y) * scale)
         offset.x = min(max(offset.x - away.x, margin - width), bounds.width - margin) + away.x
         offset.y = min(max(offset.y - away.y, margin - height), bounds.height - margin) + away.y
-        if cornerScale == nil {
-            let area = clearArea
-            controller.views[sheet.id, focus] = SheetViews.View(center: CGPoint(x: (area.midX - offset.x) / scale, y: (area.midY - offset.y) / scale), scale: scale)
-        }
+        remember((centerPixel, scale), in: sheet)
         setNeedsDisplay()
     }
 
@@ -348,6 +357,14 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
 
     func rect(_ area: PixelRect) -> CGRect {
         CGRect(x: offset.x + CGFloat(area.x) * scale, y: offset.y + CGFloat(area.y) * scale, width: CGFloat(area.width) * scale, height: CGFloat(area.height) * scale)
+    }
+
+    /// Where an area will be as soon as the view has arrived.
+    func restingRect(_ area: PixelRect) -> CGRect {
+        let (center, scale) = resting
+        return CGRect(
+            x: bounds.midX + (CGFloat(area.x) - center.x) * scale, y: bounds.midY + (CGFloat(area.y) - center.y) * scale,
+            width: CGFloat(area.width) * scale, height: CGFloat(area.height) * scale)
     }
 
     var pixelTransform: CGAffineTransform { CGAffineTransform(a: scale, b: 0, c: 0, d: scale, tx: offset.x, ty: offset.y) }

@@ -231,10 +231,10 @@ extension PixelCanvasView {
         let point = pixel(at: place), tile = sheet.tile(at: point)
         if controller.swapSource != nil { return controller.swap(with: tile) }
         // Tapping another tile goes there.
-        if isElsewhere(place) { return controller.focus(on: sheet.tile(at: shownPixel(at: place))) }
+        if isElsewhere(place) { return controller.go(to: sheet.tile(at: shownPixel(at: place))) }
         if controller.tool == .move {
             guard sheet.contains(tile: tile) else { return }
-            controller.lastTile = tile
+            controller.pick(tile)
         } else {
             controller.begin(at: point, isTap: true)
             guard isTileSmall(sheet), sheet.contains(tile: tile) else { return controller.end() }

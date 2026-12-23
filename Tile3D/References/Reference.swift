@@ -21,8 +21,10 @@ nonisolated struct Reference: Codable, Identifiable, Sendable {
     var stand: PictureStand?
     /// Whether it shows in the scene. All pictures at once can be hidden without this.
     var isVisible = true
+    /// Whether it also shows from behind in the scene. Otherwise only its outline does, and the model stays free.
+    var isTwoSided = true
 
-    private enum CodingKeys: String, CodingKey { case id, width, height, place, size, opacity, stand, isVisible }
+    private enum CodingKeys: String, CodingKey { case id, width, height, place, size, opacity, stand, isVisible, isTwoSided }
 }
 
 nonisolated extension Reference {
@@ -36,6 +38,7 @@ nonisolated extension Reference {
         opacity = (try? container.decode(Double.self, forKey: .opacity)) ?? opacity
         stand = try? container.decode(PictureStand.self, forKey: .stand)
         isVisible = (try? container.decode(Bool.self, forKey: .isVisible)) ?? isVisible
+        isTwoSided = (try? container.decode(Bool.self, forKey: .isTwoSided)) ?? isTwoSided
     }
 }
 
@@ -43,6 +46,6 @@ nonisolated extension Reference: Equatable {
     /// Compares everything except the picture itself, which never changes for the same id.
     static func == (a: Reference, b: Reference) -> Bool {
         a.id == b.id && a.width == b.width && a.height == b.height && a.place == b.place && a.size == b.size && a.opacity == b.opacity
-            && a.stand == b.stand && a.isVisible == b.isVisible
+            && a.stand == b.stand && a.isVisible == b.isVisible && a.isTwoSided == b.isTwoSided
     }
 }

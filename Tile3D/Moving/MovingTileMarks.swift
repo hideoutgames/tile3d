@@ -97,4 +97,7 @@ extension ModelingController {
         let tiles = sheet.tiles(touching: PixelRect(from: low, to: high)), shown = texturedTiles
         return shown.count <= 64 && shown.count == tiles.width * tiles.height ? sheet.area(ofTiles: tiles) : nil
     }
+
+    /// The part of the active sheet that is chosen, in pixels: what the selected tiles show, or what the next ones will.
+    var chosenArea: PixelRect? { textureTiles ?? editor.activeSheet?.area(ofTiles: brush.area) }
 }

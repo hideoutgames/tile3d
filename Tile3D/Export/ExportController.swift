@@ -289,7 +289,12 @@ final class ExportController: CanvasController {
         let points = part.outerPoints(at: plan.moments)
         guard let first = points.first, pictureArea.width > 1 else { return }
         let middle = (points.reduce(first, simd_min) + points.reduce(first, simd_max)) / 2
-        editor.withCameraAnimation { $0.compose(points, around: middle, in: roomyArea, of: canvasSize) }
+        // The middle of the picture may be beside the middle of the canvas.
+        let area = roomyArea, size = canvasSize
+        editor.withCameraAnimation { camera in
+            camera.target = middle
+            camera.offset = SIMD2(Float(area.midX / size.width) * 2 - 1, 1 - Float(area.midY / size.height) * 2)
+        }
     }
 
     // MARK: Playing

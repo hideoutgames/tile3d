@@ -28,6 +28,7 @@ final class Editor {
     var mode = EditorMode.model {
         willSet {
             guard mode != newValue else { return }
+            if newValue == .pixel { pixels.takeTileFromModel() }
             canvasController?.finish()
             if mode == .pixel { pixels.finish() }
         }
@@ -333,7 +334,8 @@ final class Editor {
         withCameraAnimation { $0.frame(modeling.selectionBounds ?? visibleProject.sceneBounds ?? references.bounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2))) }
     }
 
-    /// Moves the camera to an object, or to a layer with everything attached to it, and circles that from then on.
+    /// Moves the camera to an object, or to a layer with everything attached to it, and circles that from then on. How close it is and where
+    /// it looks from stays the same.
     func focus(on item: Project.OutlineRow.Item) {
         guard let part = project.part(item) else { return }
         if mode == .export, export.tab == .render { return export.focus(on: part) }
@@ -344,7 +346,7 @@ final class Editor {
             return object.id == active ? pose : others[object.id] ?? { _ in .rest }
         }])
         guard let first = points.first else { return }
-        withCameraAnimation { $0.frame((points.reduce(first, simd_min), points.reduce(first, simd_max)), space: 1.6, closest: 1.5) }
+        withCameraAnimation { $0.target = (points.reduce(first, simd_min) + points.reduce(first, simd_max)) / 2 }
     }
 
     /// Moves the model into the free part of the canvas when panels reach its middle. Rig does that on its own, because its

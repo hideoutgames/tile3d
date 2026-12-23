@@ -331,11 +331,11 @@ final class RigController: CanvasController {
         guard let id = pick(touch)?.bone else { return nil }
         select(id)
         var actions = [
-            UIAction(title: String(localized: "Rename")) { [weak self] _ in self?.renaming = id },
-            UIAction(title: String(localized: "Add Child")) { [weak self] _ in self?.extend(id) }
+            UIAction(title: String(localized: "Rename"), image: UIImage(systemName: "pencil")) { [weak self] _ in self?.renaming = id },
+            UIAction(title: String(localized: "Add Child"), image: UIImage(systemName: "plus")) { [weak self] _ in self?.extend(id) }
         ]
-        if canMirror(id) { actions.append(UIAction(title: String(localized: "Mirror")) { [weak self] _ in self?.mirror(id) }) }
-        actions.append(UIAction(title: String(localized: "Delete"), attributes: .destructive) { [weak self] _ in self?.delete(id) })
+        if canMirror(id) { actions.append(UIAction(title: String(localized: "Mirror"), image: UIImage(systemName: "arrow.left.and.right.righttriangle.left.righttriangle.right")) { [weak self] _ in self?.mirror(id) }) }
+        actions.append(UIAction(title: String(localized: "Delete"), image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in self?.delete(id) })
         return UIMenu(children: actions)
     }
 }

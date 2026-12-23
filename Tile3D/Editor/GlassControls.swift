@@ -124,7 +124,8 @@ private struct ToolButton<Value: Hashable>: View {
     private func select() { withAnimation(.snappy(duration: 0.22)) { selection = item.value } }
 }
 
-private nonisolated struct CornerMark: Shape {
+/// The sign that a button has others behind it.
+nonisolated struct CornerMark: Shape {
     func path(in rect: CGRect) -> Path {
         Path { path in
             path.move(to: CGPoint(x: rect.maxX, y: rect.minY))

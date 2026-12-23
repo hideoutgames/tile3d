@@ -27,6 +27,7 @@ extension PixelController {
     private func selectColor(at point: PixelPoint) {
         let region = selectable
         guard let image = layer?.image, let spot = region.place(point.x, point.y) else { return selection = nil }
+        if focus == nil, let tile = sheet?.tile(at: spot), tile != lastTile { lastTile = tile }
         selection = wandStaysConnected ? PixelMask(connectedTo: spot, of: image, in: region) : PixelMask(image[spot.x, spot.y], of: image, in: region)
     }
 
@@ -59,19 +60,29 @@ extension PixelController {
     func endSelecting() {
         switch action {
         case .marquee(let start, let hadSelection):
+            noteSelectedTile()
             // A tap next to a selection removes it. Without one, it takes the whole tile.
             guard selection == nil, dragLabel == nil, !hadSelection, let sheet, let spot = selectable.place(start.x, start.y) else { return }
             selection = PixelMask(sheet.area(ofTile: sheet.tile(at: spot)).intersection(sheet.bounds))
+            noteSelectedTile()
         case .lasso:
             // A tap is no loop.
             selection = lassoPath.count > 2 ? PixelMask(lasso: lassoPath, in: selectable.area) : nil
             lassoPath = []
+            noteSelectedTile()
         case .move(_, let start) where shownLift == nil && drawingTool == .wand:
             selectColor(at: start)
         case .move, .scale:
             if let lift = shownLift { put(lift) }
         default: break
         }
+    }
+
+    /// Whoever selects something chooses the tile below it as well, or the first one of several.
+    private func noteSelectedTile() {
+        guard focus == nil, let sheet, let area = selection?.bounds else { return }
+        let tile = selectedTiles?.corner ?? sheet.tile(at: PixelPoint(x: (area.x + area.maxX) / 2, y: (area.y + area.maxY) / 2))
+        if tile != lastTile, sheet.contains(tile: tile) { lastTile = tile }
     }
 
     /// The part of the sheet that can be selected right now.
@@ -107,6 +118,7 @@ extension PixelController {
         shownLift = nil
         commit()
         selection = lift.selection
+        noteSelectedTile()
         if let revision = layer?.image.revision { lifts[revision] = lift }
     }
 

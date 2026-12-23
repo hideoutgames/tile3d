@@ -33,7 +33,7 @@ extension ReferenceController {
     /// The closest one that a touch meets.
     func hit(_ touch: CanvasTouch) -> (reference: Reference, stand: PictureStand, share: SIMD2<Float>, distance: Float)? {
         standing.compactMap { reference, stand in
-            stand.faces(touch.camera) ? stand.hit(touch.ray).map { (reference, stand, $0.share, $0.distance) } : nil
+            reference.isTwoSided || stand.faces(touch.camera) ? stand.hit(touch.ray).map { (reference, stand, $0.share, $0.distance) } : nil
         }.min { $0.distance < $1.distance }
     }
 
@@ -88,18 +88,18 @@ extension ReferenceController {
         isHidden = false
         update(id) { $0.isVisible = true }
         select(id)
-        guard let stand = self[id]?.stand else { return }
+        guard let reference = self[id], let stand = reference.stand else { return }
         let view = CGRect(origin: .zero, size: editor.canvasFrame.size).insetBy(dx: 40, dy: 40)
-        let isSeen = editor.camera.canSee(stand) && editor.camera.project(stand.middle, in: editor.canvasFrame.size).map(view.contains) ?? false
+        let isSeen = editor.camera.canSee(stand, of: reference) && editor.camera.project(stand.middle, in: editor.canvasFrame.size).map(view.contains) ?? false
         if !isSeen { look(at: stand) }
     }
 
-    /// Moves the camera to a picture, and circles its middle from then on.
+    /// Moves the camera to a picture, and circles its middle from then on. It stays as close as it was.
     func focus(on id: Reference.ID) {
-        guard let stand = self[id]?.stand else { return }
+        guard let reference = self[id], let stand = reference.stand else { return }
         editor.withCameraAnimation { camera in
-            camera.frame(stand.bounds)
-            if !camera.canSee(stand) { camera.face(stand) }
+            camera.target = stand.middle
+            if !camera.canSee(stand, of: reference) { camera.face(stand) }
         }
     }
 
@@ -129,7 +129,7 @@ extension ReferenceController {
     /// Resting a finger on a picture offers to take it in hand, after everything else that the mode offers there.
     func menu(_ touch: CanvasTouch, after menu: UIMenu?) -> UIMenu? {
         guard editor.mode != .pixel, adjusted == nil, let hit = hit(touch), (editor.modeling.sceneHit(touch)?.distance ?? .infinity) > hit.distance else { return menu }
-        let action = UIAction(title: String(localized: "Adjust Picture")) { [weak self] _ in self?.adjust(hit.reference.id) }
+        let action = UIAction(title: String(localized: "Adjust Picture"), image: UIImage(systemName: "photo")) { [weak self] _ in self?.adjust(hit.reference.id) }
         return UIMenu(children: (menu?.children ?? []) + [action])
     }
 
@@ -141,15 +141,14 @@ extension ReferenceController {
         // Nothing of the mode would react now.
         if adjusted != nil { (frame.overlay.topSolids, frame.overlay.topLines, frame.overlay.topPoints, frame.overlay.preview) = ([], [], [], nil) }
         for (reference, stand) in standing.sorted(by: { simd_distance($0.stand.middle, camera.position) > simd_distance($1.stand.middle, camera.position) }) {
-            let isAdjusted = reference.id == selection
-            if stand.faces(camera) || isAdjusted, let texture = texture(of: reference) {
+            if reference.isTwoSided || stand.faces(camera), let texture = texture(of: reference) {
                 frame.references.append(StandingPicture(
                     stand: stand, texture: texture, opacity: Float(reference.opacity), hasHardPixels: picture(of: reference)?.hasHardPixels ?? false))
             } else if !editor.hidesTools {
                 // Tells where it is without covering anything.
                 frame.overlay.outline(stand.corners, colors.label.opacity(0.2), width: 1.5)
             }
-            if isAdjusted { drawHandles(of: stand, into: &frame, size: size) }
+            if reference.id == selection { drawHandles(of: stand, into: &frame, size: size) }
         }
     }
 
@@ -172,8 +171,11 @@ extension ReferenceController {
 }
 
 private extension OrbitCamera {
-    /// From the side, a picture is not more than a line, and from behind only its outline shows.
-    func canSee(_ stand: PictureStand) -> Bool { dot(stand.normal, directionToViewer(from: stand.middle)) > 0.25 }
+    /// From the side, a picture is not more than a line.
+    func canSee(_ stand: PictureStand, of reference: Reference) -> Bool {
+        let angle = dot(stand.normal, directionToViewer(from: stand.middle))
+        return (reference.isTwoSided ? abs(angle) : angle) > 0.25
+    }
 
     /// Looks at a picture exactly from the front.
     mutating func face(_ stand: PictureStand) {

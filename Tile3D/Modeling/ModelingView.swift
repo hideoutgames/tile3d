@@ -40,8 +40,8 @@ struct ModelingView: View {
         return max(min(overlap, (size.height - tools) / 2), 0)
     }
 
-    /// How far the choice of handles moves up in its corner. Nil when it has to be in the bar instead.
-    private var handleLift: CGFloat? { HandlePad.lift(in: size, tools: toolHeight, bar: barReach, barHeight: modeling.barHeight) }
+    /// Where the choice of handles stands in its corner. Nil when it has to be in the bar instead.
+    private var handlePlace: HandleBar.Place? { HandleBar.place(in: size, tools: toolHeight, bar: barReach, barHeight: modeling.barHeight) }
 
     /// For a connected keyboard. The menu bar has the ones that work in several modes.
     private var shortcuts: some View {
@@ -74,16 +74,16 @@ struct ModelingView: View {
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
 
-            if modeling.canChooseHandles, let handleLift {
-                HandlePad(modeling: modeling)
+            if modeling.canChooseHandles, let handlePlace {
+                HandleBar(modeling: modeling, isFolded: handlePlace.isFolded)
                     .coversCanvas()
-                    .padding(.bottom, handleLift)
+                    .padding(.bottom, handlePlace.lift)
                     .makesWay(for: editor.references)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
                     .transition(.opacity.combined(with: .scale(0.9, anchor: .bottomLeading)))
             }
 
-            ModelBar(editor: editor, modeling: modeling, showsHandles: handleLift == nil) { barReach = $0 }
+            ModelBar(editor: editor, modeling: modeling, showsHandles: handlePlace == nil) { barReach = $0 }
                 .makesWay(for: editor.references)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
@@ -96,6 +96,6 @@ struct ModelingView: View {
         .animation(.snappy(duration: 0.25), value: modeling.tool)
         .animation(.snappy(duration: 0.25), value: showsTiles)
         .animation(.snappy(duration: 0.25), value: modeling.canChooseHandles)
-        .animation(.snappy(duration: 0.25), value: handleLift)
+        .animation(.snappy(duration: 0.25), value: handlePlace)
     }
 }

@@ -268,16 +268,25 @@ final class PixelOverlay {
     private func placeSteps(_ sheet: Sheet, in view: PixelCanvasView) {
         // A selection has its own handles in the same places.
         let controller = view.controller, isBusy = view.touch.action != .idle || controller.selection != nil
-        let frame = view.focus.map { view.rect(sheet.workArea(ofTile: $0)) } ?? .zero, area = view.clearArea.insetBy(dx: -34, dy: -34)
+        // They wait where the view is going, so that they never run away from a finger that taps them again and again.
+        let frame = view.focus.map { view.restingRect(sheet.workArea(ofTile: $0)) } ?? .zero, area = view.clearArea.insetBy(dx: 14, dy: 14)
         for (x, y, button) in steps {
-            let place = CGPoint(
-                x: x == 0 ? frame.midX : x < 0 ? frame.minX - 34 : frame.maxX + 34,
-                y: y == 0 ? frame.midY : y < 0 ? frame.minY - 34 : frame.maxY + 34)
+            let place = Self.stepPlace(x: x, y: y, around: frame, in: area)
             let isCovered = controller.sidePanel?.insetBy(dx: -22, dy: -22).contains(place) ?? false
-            let isShown = controller.canStep(x: x, y: y) && !isBusy && area.contains(place) && !isCovered
+            let isShown = controller.canStep(x: x, y: y) && !isBusy && !isCovered
             if button.isHidden == isShown { button.isHidden = !isShown }
             button.center = place
         }
+    }
+
+    /// Next to a tile, or as far inside of it as a button has to be to stay in sight. Around a tile that is out of sight, all of them wait
+    /// together at the edge.
+    static func stepPlace(x: Int, y: Int, around tile: CGRect, in area: CGRect) -> CGPoint {
+        func along(_ step: Int, _ low: CGFloat, _ high: CGFloat, _ start: CGFloat, _ end: CGFloat) -> CGFloat {
+            let gap: CGFloat = 140, first = min(max(low - 34, start), end - gap), last = max(min(high + 34, end), first + gap)
+            return step == 0 ? (first + last) / 2 : step < 0 ? first : last
+        }
+        return CGPoint(x: along(x, tile.minX, tile.maxX, area.minX, area.maxX), y: along(y, tile.minY, tile.maxY, area.minY, area.maxY))
     }
 
     // MARK: Hover

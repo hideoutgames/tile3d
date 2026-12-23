@@ -10,7 +10,7 @@ Tiles, blocks and shapes take their texture from a tile sheet and snap to its pi
 
 * **Model** places tiles, blocks and shapes such as planes, stairs and spheres. It edits points, edges, faces, whole layers and whole objects.
 * **Pixel** draws tile sheets, with layers and a palette, next to a live view of the model. It also paints right on the model.
-* **Rig** fits a skeleton into people, animals and birds, or adds single bones. Models work without a rig.
+* **Rig** fits a skeleton into people, animals and birds, or adds single bones. What each bone moves is worked out by the app and can be painted by hand, and Auto Weights starts over. Models work without a rig.
 * **Animate** poses bones and layers and sets keys on a timeline. Motions such as walking or jumping are ready to use for rigged models.
 * **Export** writes a whole scene or single objects as GLB or FBX, with settings for Blender, Godot, Unity, Unreal Engine and Haptic. Tiles get a border in the texture and stand out a tiny bit where they lie on others, so that engines show no lines between them and nothing flickers. Models that should share a texture can keep the whole sheet instead, with a switch under Details. It also renders pictures, videos, GIFs and sprite sheets.
 
@@ -44,7 +44,7 @@ Blur makes a scene look like a tiny model on a table. The model is sharp where p
 
 A new project starts with a cube in the middle. It comes with a palette of plain colors, with stone tiles by Kenney, or with your own picture of tiles from Photos or Files. The size of the tiles and the gaps between them are recognized. The app brings no models of its own, and every project can become a template to start from.
 
-The list of the scene shows folders, objects, the layers of each object, and the parts of a layer that stand on their own. Folders keep objects or layers together, and Focus lets the camera circle anything in the list. On the canvas, every tap on the same thing goes one level deeper: the object, the layer, the part.
+The list of the scene shows folders, objects, the layers of each object, and the parts of a layer that stand on their own. Folders keep objects or layers together, and Focus moves the camera to anything in the list, without coming closer. On the canvas, every tap on the same thing goes one level deeper: the object, the layer, the part.
 
 Copied objects can be pasted into other projects.
 
@@ -68,7 +68,7 @@ Models from other apps become objects like any other: GLB, glTF, FBX, OBJ, USDZ,
 
 Sketches, photos and sprites can stay in sight while you build, in every mode. They come from Photos, Files, the camera or the clipboard, or are dropped on the canvas. One finger moves a picture, two make it larger or smaller, and a tap shows what else can be done with it.
 
-For tracing, a picture stands in the scene behind the model, seen exactly from the front, the side or above. In Pixel mode, a finger that rests on a picture takes a color from it.
+For tracing, a picture stands in the scene behind the model, seen exactly from the front, the side or above. It shows from both sides, and its menu has a switch for that. In Pixel mode, a finger that rests on a picture takes a color from it.
 
 ## Touch
 

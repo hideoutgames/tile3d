@@ -30,7 +30,7 @@ struct PixelView: View {
             .animation(.snappy(duration: 0.25), value: pixels.usesBrush)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
 
-            if !pixels.paintsOnModel {
+            if !pixels.paintsOnModel || pixels.motionArea != nil {
                 TileBar(pixels: pixels)
                     .coversCanvas()
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -63,24 +63,27 @@ struct PixelView: View {
     }
 }
 
-/// Switches between all tiles and a single one.
+/// Switches between all tiles and a single one, and lets the chosen one move. That also works for a tile that was picked on the model.
 private struct TileBar: View {
     @Bindable var pixels: PixelController
 
     var body: some View {
+        let isOnSheet = !pixels.paintsOnModel, isInFocus = isOnSheet && pixels.focus != nil
         HStack(spacing: 2) {
-            BarButton(
-                title: pixels.focus == nil ? "Work on One Tile" : "Show All Tiles",
-                symbol: pixels.focus == nil ? "plus.magnifyingglass" : "square.grid.3x3") { pixels.toggleFocus() }
-            if pixels.focus != nil, !pixels.isTight {
+            if isOnSheet {
+                BarButton(
+                    title: isInFocus ? "Show All Tiles" : "Work on One Tile", symbol: isInFocus ? "square.grid.3x3" : "plus.magnifyingglass") { pixels.toggleFocus() }
+            }
+            if isInFocus, !pixels.isTight {
                 BarButton(title: "Repeat Tile", symbol: "repeat", isOn: pixels.isRepeating) { pixels.isRepeating.toggle() }
             }
             if let area = pixels.motionArea { TileMotionButton(editor: pixels.editor, area: area, edge: .top) }
-            if pixels.focus != nil { TileMenu(pixels: pixels) }
+            if isInFocus { TileMenu(pixels: pixels) }
         }
         .glassBar()
-        .animation(.snappy(duration: 0.25), value: pixels.focus == nil)
+        .animation(.snappy(duration: 0.25), value: isInFocus)
         .animation(.snappy(duration: 0.25), value: pixels.motionArea == nil)
+        .animation(.snappy(duration: 0.25), value: isOnSheet)
     }
 }
 

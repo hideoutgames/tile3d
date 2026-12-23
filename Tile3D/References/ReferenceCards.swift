@@ -177,6 +177,7 @@ struct ReferenceMenu: View {
             }
             .pickerStyle(.inline)
             .labelsHidden()
+            Toggle("Two-Sided", systemImage: "square.2.layers.3d", isOn: Binding { picture.isTwoSided } set: { isOn in references.update(picture.id) { $0.isTwoSided = isOn } })
         }
         Menu("Replace", systemImage: "arrow.trianglehead.2.clockwise.rotate.90") { ReferenceSources(references: references, replaced: picture.id) }
         Button("Remove", systemImage: "trash", role: .destructive) { references.question = .removal }

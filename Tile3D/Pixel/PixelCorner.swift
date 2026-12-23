@@ -44,8 +44,12 @@ extension PixelController {
         if paintsOnModel, let (id, pixels) = hovered.first, let pixel = pixels.first, let face = shownProject.face(id), face.sheet == sheet?.id {
             return sheet?.tile(at: pixel)
         }
-        return focus ?? lastTile
+        return chosenTile
     }
+
+    /// The tile that everything means that is about a single one. On the model, that is the last one touched there, whatever is in
+    /// focus on the sheet.
+    var chosenTile: PixelPoint? { paintsOnModel ? lastTile : focus ?? lastTile }
 
     /// Outlines every face that shows the tile in focus, or the one that was picked with the move tool.
     func decoratePreview(_ frame: inout SceneFrame, size: CGSize) {

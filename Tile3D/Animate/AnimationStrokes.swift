@@ -382,12 +382,15 @@ extension AnimationController {
         guard case .part(let target) = find(touch) else { return nil }
         select(target)
         var actions = [
-            UIAction(title: String(localized: "Add Key")) { [weak self] _ in self?.addKey() },
-            UIAction(title: String(localized: "Reset")) { [weak self] _ in self?.resetSelection() }
+            UIAction(title: String(localized: "Add Key"), image: UIImage(systemName: "plus.diamond")) { [weak self] _ in self?.addKey() },
+            UIAction(title: String(localized: "Reset"), image: UIImage(systemName: "arrow.counterclockwise")) { [weak self] _ in self?.resetSelection() }
         ]
-        if canPin { actions.append(UIAction(title: isPinned ? String(localized: "Unpin") : String(localized: "Pin")) { [weak self] _ in self?.togglePin() }) }
+        if canPin {
+            let title = isPinned ? String(localized: "Unpin") : String(localized: "Pin")
+            actions.append(UIAction(title: title, image: UIImage(systemName: isPinned ? "pin.slash" : "pin")) { [weak self] _ in self?.togglePin() })
+        }
         if canMirrorSelection {
-            actions.append(UIAction(title: String(localized: "Mirror to Other Side")) { [weak self] _ in self?.mirrorSelection() })
+            actions.append(UIAction(title: String(localized: "Mirror to Other Side"), image: UIImage(systemName: "arrow.left.arrow.right")) { [weak self] _ in self?.mirrorSelection() })
         }
         return UIMenu(children: actions)
     }

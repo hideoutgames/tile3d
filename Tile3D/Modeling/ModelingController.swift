@@ -331,28 +331,28 @@ final class ModelingController: CanvasController {
         guard let hit = sceneHit(touch) else {
             guard tool.places, drawingPlane.direction != .automatic || !plane.isFloor else { return nil }
             return UIMenu(children: [
-                UIAction(title: String(localized: "Reset Grid")) { [weak self] _ in self?.drawingPlane.reset() }
+                UIAction(title: String(localized: "Reset Grid"), image: UIImage(systemName: "arrow.counterclockwise")) { [weak self] _ in self?.drawingPlane.reset() }
             ])
         }
         let mesh = hit.mesh
         if editsCollision {
             func take() { if !selection.faces.contains(hit.face) { select(parts: hit.seen.connected(to: hit.face), of: hit.layer) } }
             return UIMenu(children: [
-                UIAction(title: String(localized: "Draw Here")) { [weak self] _ in self?.alignPlane(to: hit.face, in: mesh) },
-                UIAction(title: String(localized: "Duplicate")) { [weak self] _ in
+                UIAction(title: String(localized: "Draw Here"), image: UIImage(systemName: "grid")) { [weak self] _ in self?.alignPlane(to: hit.face, in: mesh) },
+                UIAction(title: String(localized: "Duplicate"), image: UIImage(systemName: "plus.square.on.square")) { [weak self] _ in
                     take()
                     self?.duplicateSelection()
                 },
-                UIAction(title: String(localized: "Delete"), attributes: .destructive) { [weak self] _ in
+                UIAction(title: String(localized: "Delete"), image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in
                     take()
                     self?.deleteSelection()
                 }
             ])
         }
         return UIMenu(children: [
-            UIAction(title: String(localized: "Pick Tile")) { [weak self] _ in self?.pickTile(mesh.faces[hit.face]) },
-            UIAction(title: String(localized: "Draw Here")) { [weak self] _ in self?.alignPlane(to: hit.face, in: mesh) },
-            UIAction(title: String(localized: "Select Connected")) { [weak self] _ in
+            UIAction(title: String(localized: "Pick Tile"), image: UIImage(systemName: "eyedropper")) { [weak self] _ in self?.pickTile(mesh.faces[hit.face]) },
+            UIAction(title: String(localized: "Draw Here"), image: UIImage(systemName: "grid")) { [weak self] _ in self?.alignPlane(to: hit.face, in: mesh) },
+            UIAction(title: String(localized: "Select Connected"), image: UIImage(systemName: "point.3.connected.trianglepath.dotted")) { [weak self] _ in
                 guard let self else { return }
                 enter(hit)
                 editor.activeLayerID = hit.layer
@@ -364,17 +364,17 @@ final class ModelingController: CanvasController {
     private func objectMenu(_ touch: CanvasTouch) -> UIMenu? {
         guard let hit = sceneHit(touch) else {
             guard editor.canPasteObjects || editor.canPasteLayers else { return nil }
-            return UIMenu(children: [UIAction(title: String(localized: "Paste")) { [weak self] _ in self?.paste() }])
+            return UIMenu(children: [UIAction(title: String(localized: "Paste"), image: UIImage(systemName: "doc.on.clipboard")) { [weak self] _ in self?.paste() }])
         }
         if !selection.layers.isEmpty, hit.object == editor.project.activeObjectID {
             if !movedLayers.contains(hit.layer) { select(layers: [hit.layer]) }
         } else if !selection.objects.contains(hit.object) {
             goInside(hit)
         }
-        let duplicate = UIAction(title: String(localized: "Duplicate")) { [weak self] _ in self?.duplicateSelection() }
-        let linked = UIAction(title: String(localized: "Linked Copy")) { [weak self] _ in self?.duplicateWhole(linked: true) }
-        let copy = UIAction(title: String(localized: "Copy")) { [weak self] _ in self?.copyWhole() }
-        let delete = UIAction(title: String(localized: "Delete"), attributes: .destructive) { [weak self] _ in self?.deleteSelection() }
+        let duplicate = UIAction(title: String(localized: "Duplicate"), image: UIImage(systemName: "plus.square.on.square")) { [weak self] _ in self?.duplicateSelection() }
+        let linked = UIAction(title: String(localized: "Linked Copy"), image: UIImage(systemName: "link")) { [weak self] _ in self?.duplicateWhole(linked: true) }
+        let copy = UIAction(title: String(localized: "Copy"), image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in self?.copyWhole() }
+        let delete = UIAction(title: String(localized: "Delete"), image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in self?.deleteSelection() }
         return UIMenu(children: [duplicate] + (selection.objects.isEmpty ? [] : [linked]) + (takesParts ? [] : [copy]) + [delete])
     }
 }

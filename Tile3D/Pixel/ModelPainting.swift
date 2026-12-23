@@ -31,7 +31,8 @@ nonisolated struct TileArea: Hashable {
     var sheet: UUID
     var area: PixelRect
 
-    init(_ face: Face) { (sheet, area) = (face.sheet, face.pixelArea) }
+    init(sheet: UUID, area: PixelRect) { (self.sheet, self.area) = (sheet, area) }
+    init(_ face: Face) { self.init(sheet: face.sheet, area: face.pixelArea) }
 }
 
 /// Drawing right on the model.

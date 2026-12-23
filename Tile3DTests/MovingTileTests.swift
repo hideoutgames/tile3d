@@ -985,8 +985,8 @@ struct MovingEditorTests {
 
     @Test func selectedTilesCanMove() {
         let editor = editor(), pixels = editor.pixels!
-        editor.mode = .pixel
         #expect(pixels.motionArea == nil)
+        editor.mode = .pixel
         pixels.lastTile = PixelPoint(x: 3, y: 0)
         #expect(pixels.motionArea == Waterside.water)
         // A finger does not have to be exact.
@@ -994,6 +994,81 @@ struct MovingEditorTests {
         #expect(pixels.motionArea == PixelRect(x: 0, y: 384, width: 48, height: 16))
         pixels.selection = PixelMask(PixelRect(x: 7, y: 383, width: 44, height: 18))
         #expect(pixels.motionArea == Waterside.water)
+    }
+
+    /// Whatever tool somebody chooses a tile with, it is the one that moves.
+    @Test func everyWayToChooseATileCounts() {
+        let editor = editor(), pixels = editor.pixels!
+        editor.mode = .pixel
+        func drag(_ tool: PixelTool, _ places: [(Int, Int)]) {
+            pixels.tool = tool
+            pixels.deselect()
+            pixels.begin(at: PixelPoint(x: places[0].0, y: places[0].1), isTap: places.count == 1)
+            for (x, y) in places.dropFirst() { pixels.move(to: PixelPoint(x: x, y: y)) }
+            pixels.end()
+        }
+        drag(.select, [(50, 3)])
+        #expect(pixels.selection?.bounds == Waterside.water && pixels.motionArea == Waterside.water)
+        drag(.select, [(110, 334), (129, 354)])
+        #expect(pixels.motionArea == Waterside.fire)
+        drag(.select, [(4, 196), (9, 199)])
+        #expect(pixels.motionArea == Waterside.grass)
+        drag(.lasso, [(114, 306), (126, 307), (120, 317), (114, 312)])
+        #expect(pixels.motionArea == Waterside.reeds)
+        drag(.wand, [(52, 6)])
+        #expect(pixels.selection != nil && pixels.motionArea == Waterside.water)
+        // Without the selection, it is still the last one.
+        pixels.deselect()
+        #expect(pixels.motionArea == Waterside.water)
+        // A tile that is picked next to several selected ones counts instead of them, until something else is selected.
+        let row = PixelRect(x: 0, y: 384, width: 48, height: 16)
+        pixels.selection = PixelMask(row)
+        #expect(pixels.motionArea == row)
+        pixels.pick(PixelPoint(x: 7, y: 21))
+        #expect(pixels.motionArea == Waterside.fire && pixels.selection != nil)
+        pixels.selection = PixelMask(row)
+        #expect(pixels.motionArea == row)
+    }
+
+    /// The Tiles panel in Model mode and the sheet in Pixel mode mean the same tile.
+    @Test func theTileFromModelModeIsChosenInPixelMode() throws {
+        let editor = editor(), pixels = editor.pixels!, modeling = editor.modeling!
+        func go() {
+            editor.mode = .model
+            editor.mode = .pixel
+        }
+        modeling.brush.area = PixelRect(x: 7, y: 21, width: 1, height: 1)
+        go()
+        #expect(pixels.motionArea == Waterside.fire)
+        // Whoever picks another one here finds it again after a look at the model.
+        pixels.pick(PixelPoint(x: 0, y: 12))
+        go()
+        #expect(pixels.motionArea == Waterside.grass)
+        modeling.brush.area = PixelRect(x: 7, y: 19, width: 1, height: 1)
+        go()
+        #expect(pixels.motionArea == Waterside.reeds)
+        // What selected tiles show comes before the tile for the next ones.
+        editor.mode = .model
+        let mesh = editor.activeLayer!.mesh, face = try #require(mesh.faces.firstIndex { $0.pixelArea == Waterside.water })
+        modeling.tool = .select
+        modeling.select(faces: [face])
+        go()
+        #expect(pixels.motionArea == Waterside.water)
+    }
+
+    /// While the model is in front, the last tile that was touched there counts, whatever is in focus on the sheet.
+    @Test func tilesOnTheModelCanMoveToo() throws {
+        let editor = editor(), pixels = editor.pixels!, size = CGSize(width: 1000, height: 800)
+        editor.mode = .pixel
+        pixels.focus(on: PixelPoint(x: 7, y: 21))
+        #expect(pixels.motionArea == Waterside.fire)
+        pixels.paintsOnModel = true
+        editor.camera = OrbitCamera(target: SIMD3(-1, 0, 0), yaw: 0, pitch: 1.2, distance: 9)
+        let place = try #require(editor.camera.project(SIMD3(-1.5, -0.1, 0.5), in: size))
+        pixels.tap(CanvasTouch(location: place, size: size, camera: editor.camera))
+        #expect(pixels.motionArea == Waterside.water && pixels.markedTile == PixelPoint(x: 3, y: 0))
+        pixels.paintsOnModel = false
+        #expect(pixels.motionArea == Waterside.fire)
     }
 
     // MARK: Painting on the model

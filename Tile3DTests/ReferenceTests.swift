@@ -111,7 +111,7 @@ struct ReferenceTests {
     @Test func unknownFilesKeepTheirPictures() throws {
         let id = UUID(), old = Data(#"[{"id": "\#(id)", "width": 4, "height": 3}]"#.utf8)
         let reference = try #require(JSONDecoder().decode([Reference].self, from: old).first)
-        #expect(reference == Reference(id: id, width: 4, height: 3) && reference.stand == nil && reference.opacity == 1)
+        #expect(reference == Reference(id: id, width: 4, height: 3) && reference.stand == nil && reference.opacity == 1 && reference.isTwoSided)
         let new = Data(#"[{"id": "\#(id)", "width": 4, "height": 3, "place": "left", "size": 0.5, "opacity": 0.4, "stand": {"curve": 3}, "tint": 1}]"#.utf8)
         let next = try #require(JSONDecoder().decode([Reference].self, from: new).first)
         #expect(next.size == 0.5 && next.opacity == 0.4 && next.stand == nil && next.place == .zero)
@@ -121,11 +121,12 @@ struct ReferenceTests {
         var reference = Reference(width: 40, height: 24, picture: Self.quarters(40, 24).pngData)
         (reference.place, reference.size, reference.opacity) = (SIMD2(1, 0.25), 0.5, 0.6)
         reference.stand = PictureStand(right: -.right, up: .up, foot: SIMD3(1, 0, -2), size: SIMD2(4, 2))
+        reference.isTwoSided = false
         let url = URL.temporaryDirectory.appending(path: "\(UUID()).tile3d", directoryHint: .isDirectory)
         _ = try ProjectPackage.write(SavedProject(project: Look.cube(), references: [reference]), to: url)
         let saved = try #require(ProjectPackage.open(url).saved.references.first)
         #expect(saved == reference && saved.picture == reference.picture)
-        for change in [{ $0.place.x = 0 }, { $0.size = 1 }, { $0.opacity = 1 }, { $0.stand = nil }, { $0.stand?.foot.y = 1 }] as [(inout Reference) -> Void] {
+        for change in [{ $0.place.x = 0 }, { $0.size = 1 }, { $0.opacity = 1 }, { $0.stand = nil }, { $0.stand?.foot.y = 1 }, { $0.isTwoSided = true }] as [(inout Reference) -> Void] {
             var other = reference
             change(&other)
             #expect(other != reference)
@@ -401,19 +402,14 @@ struct ReferenceTests {
 
     /// The camera looks the same way as before, and circles the picture from then on. The first one is behind the camera.
     @Test(arguments: [PictureStand(foot: SIMD3(30, 2, 40), size: SIMD2(3, 9)), PictureStand(.floor, facing: OrbitCamera(yaw: 0, pitch: 0.5))])
-    func focusShowsAWholePicture(stand: PictureStand) async throws {
+    func focusGoesToAPicture(stand: PictureStand) async throws {
         let editor = editor(), references = editor.references!, reference = try await add(Self.quarters(40, 30), to: editor)
         references.update(reference.id) { $0.stand = stand }
         references.select(reference.id)
-        (editor.camera.yaw, editor.camera.pitch) = (0.6, 0.3)
+        (editor.camera.yaw, editor.camera.pitch, editor.camera.distance) = (0.6, 0.3, 7.5)
         references.focus(on: reference.id)
         let camera = editor.settledCamera
-        #expect(simd_distance(camera.target, stand.middle) < 1e-4 && camera.yaw == 0.6 && camera.pitch == 0.3)
-        for size in [layout.window, CGSize(width: layout.window.height, height: layout.window.width)] {
-            for corner in stand.corners {
-                #expect(CGRect(origin: .zero, size: size).contains(try #require(camera.project(corner, in: size))))
-            }
-        }
+        #expect(simd_distance(camera.target, stand.middle) < 1e-4 && camera.yaw == 0.6 && camera.pitch == 0.3 && camera.distance == 7.5)
         #expect(references.selection == reference.id)
 
         // From the side, there would be nothing to see.
@@ -598,11 +594,22 @@ struct ReferenceTests {
         #expect(try color(whole, SIMD3(-0.3, 0.5, 0.5), camera) == color(empty, SIMD3(-0.3, 0.5, 0.5), camera))
         let faded = try await image(camera, opacity: 0.5), behind = try color(empty, upperLeft, camera), mixed = try color(faded, upperLeft, camera)
         #expect(abs(Int(mixed.r) - (Int(Self.red.r) + Int(behind.r)) / 2) < 4 && abs(Int(mixed.g) - (Int(Self.red.g) + Int(behind.g)) / 2) < 4)
-        // From behind, only the model shows.
+        // From behind it is the other way around, and it hides the model there.
         var back = camera
         back.yaw = .pi
-        let frame = editor.sceneFrame(camera: back, colors: Look.colors(), size: size, isPreview: false)
-        #expect(frame.references.isEmpty && !frame.overlay.lines.isEmpty)
+        references.update(reference.id) { $0.stand?.foot.z = -1 }
+        let mirrored = try await image(back)
+        for (x, y, wanted) in [(-1, 2, Self.red), (1, 2, Self.green), (-1, 0.5, Self.blue), (-0.3, 0.5, Self.blue)] as [(Float, Float, RGBA)] {
+            #expect(try isClose(color(mirrored, SIMD3(x, y, -1), back), wanted, by: 2))
+        }
+        // Whoever wants it to stay out of the way there only sees its outline, no matter whether it is in hand.
+        references.update(reference.id) { $0.isTwoSided = false }
+        for selection in [nil, reference.id] {
+            references.selection = selection
+            let frame = editor.sceneFrame(camera: back, colors: Look.colors(), size: size, isPreview: false)
+            #expect(frame.references.isEmpty && !frame.overlay.lines.isEmpty)
+            #expect(editor.sceneFrame(camera: camera, colors: Look.colors(), size: size, isPreview: false).references.count == 1)
+        }
     }
 
     // MARK: Colors

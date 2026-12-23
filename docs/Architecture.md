@@ -131,7 +131,7 @@ A `Reference` belongs to the document and not to the `Project`. That is why undo
 
 A card remembers its place as a share of the window, so it stays in its corner in a window of any shape. Where it shows is worked out by `CardLayout` every time, and is another place for as long as something covers the first one. Panels, bars and tools tell where they are with `coversCanvas`. Everything that uses `glassPanel` or `glassBar` does that already.
 
-`PictureStand` is the place of a picture in the scene, along its axes. Touches go through it to whatever is being built. Only while its controls show, `ReferenceController` takes the touches instead of the mode, and a `PictureGrip` turns them into another place or size. From behind, only an outline shows, because the back would hide the model.
+`PictureStand` is the place of a picture in the scene, along its axes. Touches go through it to whatever is being built. Only while its controls show, `ReferenceController` takes the touches instead of the mode, and a `PictureGrip` turns them into another place or size. With `isTwoSided` turned off, only an outline shows from behind, so the back never hides the model.
 
 ## Motion
 

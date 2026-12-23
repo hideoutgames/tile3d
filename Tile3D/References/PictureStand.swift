@@ -24,7 +24,7 @@ nonisolated struct PictureStand: Codable, Equatable, Sendable {
         return [foot - half, foot + half, foot + half + rise, foot - half + rise]
     }
 
-    /// Whether a camera sees the front. The back shows nothing, because it would only be in the way of the model.
+    /// Whether a camera sees the front.
     func faces(_ camera: OrbitCamera) -> Bool { dot(camera.isOrthographic ? camera.back : camera.position - foot, normal) > 0 }
 
     /// Where a ray meets the picture, from 0 to 1 to the right and down.

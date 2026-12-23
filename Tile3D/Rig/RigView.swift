@@ -226,7 +226,10 @@ private struct BrushBar: View {
                 modes
                 if hasSize { sizeSlider.frame(width: 140) }
                 if !rigging.isRigid { strengthSlider.frame(width: 140) }
-                BothSidesButton(rigging: rigging)
+                HStack(spacing: 2) {
+                    BothSidesButton(rigging: rigging)
+                    autoButton
+                }
             }
             .glassBar()
             .padding(.horizontal, 96)
@@ -252,8 +255,13 @@ private struct BrushBar: View {
                     }
             }
             BothSidesButton(rigging: rigging)
+            autoButton
         }
         .glassBar()
+    }
+
+    private var autoButton: some View {
+        BarButton(title: "Auto Weights", symbol: AutoWeightsButton.symbol) { rigging.paintAutomatically() }
     }
 
     private var hasSize: Bool { !rigging.isRigid || rigging.tileScope == .tiles }

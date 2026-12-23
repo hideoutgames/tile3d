@@ -636,6 +636,18 @@ struct RigControllerTests {
         editor.undo()
         try await finishWeights(editor)
         #expect(editor.project.keepsWeights && editor.project.layers[0].mesh.faces.map(\.bone) == painted)
+        grouped(editor) { rig.paintAutomatically() }
+        try await finishWeights(editor)
+        let automatic = editor.project.layers[0].mesh.faces.map(\.bone)
+        #expect(!editor.project.keepsWeights && automatic != painted && editor.project.weightStyle == .rigid)
+        // Once more changes nothing, and is no step to undo.
+        let count = editor.changeCount
+        grouped(editor) { rig.paintAutomatically() }
+        try await finishWeights(editor)
+        #expect(editor.changeCount == count && editor.project.layers[0].mesh.faces.map(\.bone) == automatic)
+        editor.undo()
+        try await finishWeights(editor)
+        #expect(editor.project.keepsWeights && editor.project.layers[0].mesh.faces.map(\.bone) == painted)
     }
 
     @Test func undoBringsBackTheWeightsOfAMovedJoint() async throws {

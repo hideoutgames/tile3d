@@ -39,6 +39,7 @@ private struct SkeletonMenu: View {
                 if rigging.canTurn {
                     Button("Turn Skeleton", systemImage: "arrow.trianglehead.clockwise.rotate.90") { rigging.turn() }
                 }
+                AutoWeightsButton(rigging: rigging)
                 Menu("Mirror Weights", systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right") {
                     Button("Left to Right") { rigging.mirrorWeights(from: .left) }
                     Button("Right to Left") { rigging.mirrorWeights(from: .right) }
@@ -173,11 +174,11 @@ private struct WeightPicker: View {
     var body: some View {
         VStack(spacing: 8) {
             if isPainted {
-                Button { rigging.setWeightStyle(editor.project.weightStyle) } label: {
+                Button { rigging.paintAutomatically() } label: {
                     HStack {
                         Text("Painted by hand").foregroundStyle(.secondary)
                         Spacer()
-                        Image(systemName: "arrow.counterclockwise").accessibilityLabel("Start Over")
+                        Image(systemName: AutoWeightsButton.symbol).foregroundStyle(.tint).accessibilityLabel("Auto Weights")
                     }
                     .font(.footnote.weight(.medium))
                     .padding(.horizontal, 8)
@@ -195,6 +196,14 @@ private struct WeightPicker: View {
         }
         .animation(.snappy(duration: 0.2), value: isPainted)
     }
+}
+
+/// Lets the app decide again what every bone moves.
+struct AutoWeightsButton: View {
+    static let symbol = "wand.and.sparkles"
+    let rigging: RigController
+
+    var body: some View { Button("Auto Weights", systemImage: Self.symbol) { rigging.paintAutomatically() } }
 }
 
 /// The outline of a bone the way the canvas draws it.

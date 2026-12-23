@@ -7,6 +7,12 @@ struct SheetViews {
     struct View: Equatable {
         var center: CGPoint
         var scale: CGFloat
+
+        /// Shows one place where the other one was.
+        mutating func follow(from old: PixelRect, to new: PixelRect) {
+            center.x += CGFloat(new.x + new.maxX - old.x - old.maxX) / 2
+            center.y += CGFloat(new.y + new.maxY - old.y - old.maxY) / 2
+        }
     }
 
     private var sheets: [UUID: View] = [:]

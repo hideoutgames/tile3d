@@ -53,14 +53,16 @@ import simd
         #expect(abs(typed.change.scale[axis] - 1.5) < 1e-5 && simd_distance(typed.center, SIMD3(0, 1, 0) - way) < 1e-5)
     }
 
-    /// The pad stands in the corner, moves up when the bar needs the room, and leaves the corner when the tools reach that far.
-    @Test func thePadNeedsRoomBelowTheTools() {
-        func lift(_ width: CGFloat, _ height: CGFloat, _ bar: ClosedRange<CGFloat>, _ barHeight: CGFloat = 50) -> CGFloat? {
-            HandlePad.lift(in: CGSize(width: width, height: height), tools: 425, bar: bar, barHeight: barHeight)
+    /// The choice is a line in the corner where that fits beside the bar, a single button where it does not, and above the bar when that fills
+    /// the whole width.
+    @Test func theChoiceMakesUseOfTheRoom() {
+        func place(_ width: CGFloat, _ height: CGFloat, _ bar: ClosedRange<CGFloat>, _ barHeight: CGFloat = 50) -> HandleBar.Place? {
+            HandleBar.place(in: CGSize(width: width, height: height), tools: 425, bar: bar, barHeight: barHeight)
         }
         // The size of an iPad with 11 inches, without the margins, in both directions.
-        #expect(lift(1148, 740, 157...990) == 0 && lift(788, 1100, 0...788, 112) == 124)
-        #expect(lift(1148, 740, 90...990) == nil && lift(1148, 600, 200...900) == nil && lift(500, 1100, 0...500, 174) == nil)
+        #expect(place(1148, 740, 192...990) == .init() && place(1148, 740, 150...990) == .init(isFolded: true) && place(788, 1100, 0...788, 112) == .init(lift: 124))
+        // Without room below the tools, it is in the bar.
+        #expect(place(1148, 640, 20...990) == nil && place(1148, 540, 200...900) == nil && place(500, 1100, 0...500, 174) == nil)
     }
 
     @Test func aChoiceIsOfferedWhereThereIsOne() throws {

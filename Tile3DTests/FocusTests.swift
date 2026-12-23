@@ -22,22 +22,17 @@ struct FocusTests {
 
     private func middle(_ bounds: (min: SIMD3<Float>, max: SIMD3<Float>)) -> SIMD3<Float> { (bounds.min + bounds.max) / 2 }
 
-    private func corners(_ bounds: (min: SIMD3<Float>, max: SIMD3<Float>)) -> [SIMD3<Float>] {
-        (0..<8).map { SIMD3($0 & 1 == 0 ? bounds.min.x : bounds.max.x, $0 & 2 == 0 ? bounds.min.y : bounds.max.y, $0 & 4 == 0 ? bounds.min.z : bounds.max.z) }
-    }
-
     @Test func theCameraCirclesAnObject() throws {
         let scene = scene(), editor = editor(scene.project)
-        (editor.camera.yaw, editor.camera.pitch) = (1.2, 0.3)
+        (editor.camera.yaw, editor.camera.pitch, editor.camera.distance) = (1.2, 0.3, 9.5)
         for object in [scene.tree, scene.crate] {
             editor.focus(on: .object(object.id))
             let camera = editor.settledCamera, bounds = try #require(object.bounds)
             #expect(simd_distance(camera.target, middle(bounds)) < 0.05)
-            // It looks from the same side as before, and all of the object is in view.
-            #expect(camera.yaw == 1.2 && camera.pitch == 0.3)
-            let places = try corners(bounds).map { try #require(camera.project($0, in: size)) }
-            #expect(places.allSatisfy { CGRect(origin: .zero, size: size).insetBy(dx: 40, dy: 40).contains($0) })
-            #expect(places.map(\.y).max()! - places.map(\.y).min()! > 200)
+            // It looks from the same side as before, and from just as far away.
+            #expect(camera.yaw == 1.2 && camera.pitch == 0.3 && camera.distance == 9.5)
+            let place = try #require(camera.project(middle(bounds), in: size))
+            #expect(hypot(place.x - 500, place.y - 400) < 8)
         }
         // Whoever turns the view now goes around the crate.
         let before = editor.settledCamera
@@ -54,9 +49,8 @@ struct FocusTests {
         #expect(Set(part.layers.filter(\.isVisible).map(\.name)).isSuperset(of: ["Head", "Ear"]))
         editor.focus(on: .layer(ear.id))
         #expect(simd_distance(editor.settledCamera.target, middle(try #require(ear.mesh.bounds))) < 0.02)
-        let close = editor.settledCamera.distance
         editor.focus(on: .object(cat.activeObjectID))
-        #expect(editor.settledCamera.distance > close)
+        #expect(simd_distance(editor.settledCamera.target, middle(try #require(cat.bounds))) < 0.05)
     }
 
     @Test func hiddenThingsCanBeFound() throws {
@@ -115,10 +109,10 @@ struct FocusTests {
         editor.mode = .export
         export.kind = .picture
         export.place(area, in: size)
+        let before = editor.settledCamera
         editor.focus(on: .object(scene.crate.id))
-        let camera = editor.settledCamera, places = try corners(try #require(scene.crate.bounds)).map { try #require(camera.project($0, in: size)) }
-        #expect(places.allSatisfy(area.contains))
-        #expect(abs((places.map(\.x).max()! + places.map(\.x).min()!) / 2 - area.midX) < 3)
-        #expect(places.map(\.y).max()! - places.map(\.y).min()! > 300 || places.map(\.x).max()! - places.map(\.x).min()! > 300)
+        let camera = editor.settledCamera, bounds = try #require(scene.crate.bounds), place = try #require(camera.project(middle(bounds), in: size))
+        #expect(hypot(place.x - area.midX, place.y - area.midY) < 8)
+        #expect(camera.distance == before.distance && camera.yaw == before.yaw && camera.pitch == before.pitch)
     }
 }

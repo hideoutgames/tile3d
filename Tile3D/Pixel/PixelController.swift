@@ -79,8 +79,10 @@ final class PixelController: CanvasController {
     /// The tile itself when one of its pictures is in focus.
     @ObservationIgnored private(set) var focusHome: PixelPoint?
     @ObservationIgnored var views = SheetViews()
-    /// The tile that was drawn on or picked last.
+    /// The tile that was drawn on, selected or picked last.
     var lastTile: PixelPoint?
+    /// What was chosen in Model mode the last time that somebody came from there.
+    @ObservationIgnored var modelChoice: TileArea?
     /// Shows the tile next to itself, and lets strokes continue on the opposite side.
     var isRepeating = false {
         didSet { if isRepeating != oldValue { views.forgetTile() } }
@@ -92,7 +94,9 @@ final class PixelController: CanvasController {
     /// The next tile that is tapped trades places with this one.
     var swapSource: PixelPoint?
 
-    var selection: PixelMask?
+    var selection: PixelMask? { didSet { isTileNewer = false } }
+    /// A tile was picked after the selection was made, so that is what people mean now.
+    private(set) var isTileNewer = false
     /// The freehand loop that is being drawn.
     var lassoPath: [PixelPoint] = []
     @ObservationIgnored var lifts = LiftHistory()
@@ -100,6 +104,8 @@ final class PixelController: CanvasController {
     @ObservationIgnored var shownLift: Lift?
     /// The tile in the middle of the view, where pasted pictures land.
     @ObservationIgnored var visibleTile = PixelPoint(x: 0, y: 0)
+    /// Whether any of the tile in focus is in sight.
+    @ObservationIgnored var seesFocus = true
 
     // MARK: Moving tiles
 
@@ -196,6 +202,12 @@ final class PixelController: CanvasController {
         guard let layer, layer.isLocked || !layer.isVisible else { return layer != nil }
         editor.notice = layer.isLocked ? Editor.Notice(text: "Layer Is Locked", symbol: "lock") : Editor.Notice(text: "Layer Is Hidden", symbol: "eye.slash")
         return false
+    }
+
+    /// Picks a tile, even next to a selection.
+    func pick(_ tile: PixelPoint) {
+        lastTile = tile
+        isTileNewer = true
     }
 
     private func surfaceChanged() {
