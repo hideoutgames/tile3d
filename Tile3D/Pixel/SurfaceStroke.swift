@@ -73,6 +73,9 @@ nonisolated struct SurfaceStroke {
         for (sheet, points) in changed { draw(points, sheet: sheet) { _ in true } }
     }
 
+    /// Draws pixels that no face shows at rest, such as the other pictures of something that moves.
+    mutating func paint(_ points: [PixelPoint], sheet: Int) { draw(points, sheet: sheet) { _ in true } }
+
     private mutating func addThin(_ path: [SurfaceSpot?], hand: Int) {
         var changed: [Int: [PixelPoint]] = [:], trail = trails[hand] ?? []
         defer { trails[hand] = trail }

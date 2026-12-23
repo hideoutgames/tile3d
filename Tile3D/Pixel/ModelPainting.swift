@@ -324,7 +324,6 @@ private nonisolated extension Project {
             sheets[index].dropLostGlow()
         }
     }
-
 }
 
 nonisolated extension Project {

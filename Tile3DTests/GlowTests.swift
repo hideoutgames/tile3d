@@ -240,6 +240,29 @@ struct GlowTests {
         #expect(sheet(editor).composite[0, 0] == .white)
     }
 
+    /// A flame that shines in only one of its pictures would flicker.
+    @Test func aTapReachesAllPicturesOfSomethingThatMoves() {
+        let editor = makeEditor(), pixels = editor.pixels!
+        editor.inOneStep { editor.change { $0.sheets[0].moving = [MovingTile(width: 16, height: 16, frames: [PixelPoint(x: 0, y: 0), PixelPoint(x: 16, y: 0)])] } }
+        drag(editor, [(5, 5)], isTap: true)
+        // The lamp, and the yellow row in the second picture.
+        #expect(count(editor) == 80 && glow(editor, 16, 8) == 255 && glow(editor, 31, 8) == 255 && glow(editor, 16, 9) == 0)
+        drag(editor, [(20, 8)], isTap: true)
+        #expect(sheet(editor).glow == nil)
+        // The same on the model, which shows the first picture, and with the slider.
+        pixels.paintsOnModel = true
+        editor.inOneStep { pixels.tap(touch(SIMD3(0.5, 0.5, 1), editor)) }
+        #expect(count(editor) == 80)
+        editor.inOneStep { pixels.dim(to: 0.4) }
+        #expect(glow(editor, 5, 5) == 102 && glow(editor, 20, 8) == 102)
+        editor.mode = .model
+        editor.modeling.tool = .shade(.glow)
+        editor.inOneStep { editor.modeling.tap(touch(SIMD3(0.5, 0.5, 1), editor)) }
+        #expect(sheet(editor).glow == nil)
+        editor.undo()
+        #expect(count(editor) == 80)
+    }
+
     @Test func layersTakeTheirLightAlong() {
         var sheet = lampSheet()
         sheet.setGlow(200, of: PixelMask(PixelRect(x: 4, y: 4, width: 8, height: 8)))

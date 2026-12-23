@@ -21,6 +21,23 @@ nonisolated extension PixelMask {
         }
     }
 
+    /// The same thing in another picture of something that moves: everything with the colors of these pixels, and every shade of the first one.
+    func found(in area: PixelRect, of image: PixelImage, like first: RGBA) -> PixelMask? {
+        let area = area.intersection(image.bounds), lab = first.lab
+        guard !area.isEmpty else { return nil }
+        var known: [RGBA: Bool] = [:]
+        for point in points { known[image[point.x, point.y]] = true }
+        var bits: [Bool] = []
+        for y in area.y..<area.maxY {
+            for x in area.x..<area.maxX {
+                let color = image[x, y], answer = known[color] ?? (color.a > 0 && simd_distance(color.lab, lab) <= Self.likeness)
+                known[color] = answer
+                bits.append(answer)
+            }
+        }
+        return PixelMask(area, bits: bits)
+    }
+
     /// The connected pixels that belong together in any way.
     init?(connectedTo start: PixelPoint, inside region: PixelRegion, of bounds: PixelRect, where belongs: (Int, Int) -> Bool) {
         let area = region.area.intersection(bounds)
