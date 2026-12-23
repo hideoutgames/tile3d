@@ -181,6 +181,23 @@ struct LevelControllerTests {
         #expect(paint?.x == 32 && paint?.y == 32 && cell(0, 3).side == cell(1, 3).side)
     }
 
+    @Test func aFilledWallChangesAsAWhole() throws {
+        floor()
+        levels.tool = .wall(.room)
+        drag(at(1.5, 1.5), at(5.5, 4.5))
+        showModel()
+        let old = cell(1, 1).side
+        levels.tool = .fill(isEverywhere: false)
+        levels.choose { $0.area = PixelRect(x: 1, y: 2, width: 1, height: 3) }
+        tap(3.5, 5, y: 1.5)
+        #expect(cell(1, 1).side != old && cell(1, 1).side == cell(5, 4).side && cell(3, 3).solid == 0)
+        // Three tiles above each other keep their order from the top down.
+        let paint = try #require(map.paint(cell(1, 1).side))
+        #expect(paint.height == 3 && paint.width == 1 && paint.x == 16 && paint.y == 32)
+        // The ground is still what it was, because the finger was on the wall.
+        #expect(cell(0, 0).floor == cell(7, 7).floor && cell(1, 1).floor == cell(0, 0).floor)
+    }
+
     @Test func raisingWorksOnBothSides() {
         floor()
         levels.tool = .raise(.cell)
@@ -311,10 +328,13 @@ struct LevelControllerTests {
         tap(2.5, 2.5)
         tap(2.5, 2.5)
         #expect(levels.selection.count == 12)
-        // Without anything selected, a new tile is for drawing.
-        levels.clearSelection()
-        levels.finishChoosing()
-        #expect(levels.tool == .tile(.free))
+        // Without anything selected, a new tile is for drawing, and so it is with an eraser in hand.
+        for tool in [LevelTool.select, .erase, .mark(isOpen: true)] {
+            levels.clearSelection()
+            levels.tool = tool
+            levels.finishChoosing()
+            #expect(levels.tool == .tile(.free))
+        }
     }
 
     // MARK: Layers

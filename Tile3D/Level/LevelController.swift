@@ -267,7 +267,7 @@ final class LevelController: CanvasController {
         guard editor.project.sheet(tile.sheet) != nil else { return }
         editor.showSheet(tile.sheet)
         choose { $0.area = tile.area }
-        paintSelection()
+        finishChoosing()
     }
 
     func noteTile(_ choice: Choice) {
@@ -286,10 +286,10 @@ final class LevelController: CanvasController {
         return LevelBrush(isThere ? choice.brush : TileBrush(), of: sheet, cell: ground.stack.cell)
     }
 
-    /// Whoever picks a tile while nothing is selected wants to draw with it.
+    /// Whoever picks a tile with a tool that has no use for it wants to draw with it.
     func finishChoosing() {
-        guard tool == .select else { return }
-        if selection.isEmpty {
+        guard tool == .select || tool.target == nil else { return }
+        if tool != .select || selection.isEmpty {
             tool = latestTools.first { if case .tile = $0 { true } else { false } } ?? .tile(.free)
         } else {
             paintSelection()
