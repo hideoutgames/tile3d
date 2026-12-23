@@ -14,6 +14,7 @@ struct SheetMenu: View {
             .pickerStyle(.inline)
             Section {
                 Button("Add Sheet", systemImage: "plus") { isAdding = true }
+                Menu("Color Palettes", systemImage: "swatchpalette") { PaletteChoices { editor.use($0) } }
                 Button("Edit Sheet", systemImage: "pencil") { isEditing = true }
                 if editor.mode == .pixel {
                     Button("Adjust Colors", systemImage: "slider.horizontal.3") { editor.pixels.beginAdjusting() }

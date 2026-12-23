@@ -119,6 +119,7 @@ extension AnimationController {
 
     /// The handle that a finger means. Where several are close to each other, one that is behind the model has to be a lot closer.
     func nearestHandle(_ touch: CanvasTouch) -> (handle: Handle, gap: CGFloat)? {
+        guard CanvasSettings.shared.showsBones else { return nil }
         let near = handles(matrices(currentPose)).compactMap { handle -> (handle: Handle, gap: CGFloat)? in
             guard let point = touch.camera.project(handle.place, in: touch.size) else { return nil }
             let gap = hypot(point.x - touch.location.x, point.y - touch.location.y)
@@ -182,7 +183,8 @@ extension AnimationController {
     }
 
     private func nearestBone(_ touch: CanvasTouch, _ matrices: [Int: simd_float4x4]) -> (id: Int, gap: CGFloat)? {
-        editor.project.skeleton.bones.compactMap { bone -> (id: Int, gap: CGFloat)? in
+        guard CanvasSettings.shared.showsBones else { return nil }
+        return editor.project.skeleton.bones.compactMap { bone -> (id: Int, gap: CGFloat)? in
             guard let matrix = matrices[bone.id],
                   let a = touch.camera.project(matrix.transform(point: bone.head), in: touch.size),
                   let b = touch.camera.project(matrix.transform(point: bone.tail), in: touch.size) else { return nil }

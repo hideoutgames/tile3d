@@ -124,6 +124,8 @@ final class RigController: CanvasController {
         selection?.part = .whole
         chainStart = nil
         trail = []
+        // Nobody can add to something that cannot be seen.
+        if tool == .add { CanvasSettings.shared.showsBones = true }
         if tool == .add, let selection { chainStart = .joint(Joint(bone: selection.bone, end: .tail)) }
         if tool == .paint, selection == nil { selectFirst() }
     }
@@ -147,7 +149,7 @@ final class RigController: CanvasController {
         let size = canvasSize, offset = SIMD2(PanelLayout.aside(for: panels, in: size), 0)
         let covered = size.height > 0 ? min(Float(galleryHeight / size.height), 0.5) : 0
         guard editor.settledCamera.offset != offset || editor.settledCamera.coveredHeight != covered else { return }
-        editor.withCameraAnimation { ($0.offset, $0.coveredHeight) = (offset, covered) }
+        editor.withCameraAnimation { ($0.offset, $0.coveredWidth, $0.coveredHeight) = (offset, abs(offset.x), covered) }
     }
 
     private func continueWithActiveObject() {
@@ -206,13 +208,19 @@ final class RigController: CanvasController {
         return pieces
     }
 
+    /// The bone under a finger. Nobody can mean one that is hidden.
+    func pick(_ touch: CanvasTouch) -> BoneSelection? {
+        CanvasSettings.shared.showsBones ? skeleton.pick(at: touch.location, camera: touch.camera, size: touch.size) : nil
+    }
+
     func volume(_ touch: CanvasTouch) -> VolumeHit? { VolumeHit(touch.ray, layers: editor.project.layers, pieces: pieces) }
 
     func tap(_ touch: CanvasTouch) {
         ghost = nil
         if let other = otherObject(touch) { return editor.continueWith(other) }
         switch tool {
-        case .select: selection = skeleton.pick(at: touch.location, camera: touch.camera, size: touch.size)
+        // Without bones to tap on, the tile under the finger tells which bone is meant.
+        case .select: selection = pick(touch) ?? (CanvasSettings.shared.showsBones ? nil : bones(under: touch).first.map { BoneSelection(bone: $0.id) })
         case .add: placeJoint(touch)
         // Bones run through the middle of what they move, so picking one here would get in the way of painting.
         case .paint: paintOnce(touch)
@@ -223,7 +231,7 @@ final class RigController: CanvasController {
     /// Another object under a finger, unless there is something of this one that the finger can mean.
     private func otherObject(_ touch: CanvasTouch) -> UUID? {
         let isTaken = switch tool {
-        case .select: skeleton.pick(at: touch.location, camera: touch.camera, size: touch.size) != nil
+        case .select: pick(touch) != nil
         case .add: isInChain || skeleton.pickJoint(at: touch.location, camera: touch.camera, size: touch.size) != nil
         case .paint: false
         case .test: testGrab(touch) != nil
@@ -318,7 +326,7 @@ final class RigController: CanvasController {
                 UIAction(title: bone.name, state: bone.id == selection?.bone ? .on : .off) { [weak self] _ in self?.select(bone.id) }
             })
         }
-        guard let id = skeleton.pick(at: touch.location, camera: touch.camera, size: touch.size)?.bone else { return nil }
+        guard let id = pick(touch)?.bone else { return nil }
         select(id)
         var actions = [
             UIAction(title: String(localized: "Rename")) { [weak self] _ in self?.renaming = id },

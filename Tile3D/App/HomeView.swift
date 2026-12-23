@@ -367,7 +367,7 @@ private struct StarterRow: View {
         ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: size * 0.13) {
                 card("Empty") { EmptyFloor().padding(size * 0.1) } start: {
-                    start(NewProject(project: .tileSet(), name: String(localized: "Untitled")))
+                    start(NewProject(project: .starter(), name: String(localized: "Untitled")))
                 }
                 ForEach(StarterScene.allCases) { scene in
                     card(scene.title) { ModelPictureView(key: scene.pictureKey) { scene.open() } } start: {

@@ -22,7 +22,7 @@ extension AnimationController {
         if showsGhosts { addGhosts(to: &frame) }
         if showsPath { drawPath(into: &frame) }
         let matrices = matrices(pose)
-        drawBones(matrices, into: &frame, size: size)
+        if CanvasSettings.shared.showsBones { drawBones(matrices, into: &frame, size: size) }
         drawSelection(matrices, into: &frame)
         if let gizmo {
             var active: Gizmo.Handle?

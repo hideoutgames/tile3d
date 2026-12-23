@@ -66,7 +66,7 @@ struct PanelTests {
         // The whole model fits into the narrow part that is left.
         var camera = OrbitCamera()
         camera.frame((SIMD3(-3, 0, -3), SIMD3(3, 4, 3)))
-        camera.offset.x = aside
+        (camera.offset.x, camera.coveredWidth) = (aside, abs(aside))
         for x in [Float(-3), 3] { for y in [Float(0), 4] { for z in [Float(-3), 3] {
             let place = camera.project(SIMD3(x, y, z), in: size)!
             #expect(place.x > 60 && place.x < second.minX + 20, "\(place)")

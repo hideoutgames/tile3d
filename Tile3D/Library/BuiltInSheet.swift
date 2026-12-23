@@ -36,6 +36,22 @@ nonisolated enum BuiltInSheet: String, CaseIterable, Identifiable, Sendable {
 }
 
 extension Editor {
+    /// Gives a palette to build with. It takes the place of colors that nothing uses yet, or becomes a sheet of its own.
+    func use(_ palette: BuiltInPalette) {
+        let sheet = Sheet.starter(palette: palette.colors, name: palette.id == BuiltInPalette.standard.id ? String(localized: "Colors") : String(localized: palette.name))
+        if let known = project.sheet(like: sheet) { return showSheet(known.id) }
+        let used = project.usedSheets, plain = Set(BuiltInPalette.all.map { Sheet.starter(palette: $0.colors).composite.pixels })
+        // Colors that somebody has chosen for painting stay.
+        let isUntouched = BuiltInPalette.all.contains { $0.colors == project.palette } || project.palette == Palette.tileSet
+        let old = activeSheet.flatMap { used.contains($0.id) || !plain.contains($0.composite.pixels) ? nil : project.sheetIndex($0.id) }
+        change { project in
+            if isUntouched { project.palette = palette.colors }
+            if let old { project.sheets[old] = sheet } else { project.sheets.append(sheet) }
+        }
+        showSheet(sheet.id)
+        modeling.brush = TileBrush()
+    }
+
     /// Adds a sheet that comes with the app, or goes to it when the project has it already.
     func add(_ sheet: BuiltInSheet) {
         guard let sheet = sheet.open() else { return }

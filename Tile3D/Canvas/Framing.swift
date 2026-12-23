@@ -117,7 +117,7 @@ nonisolated extension OrbitCamera {
     ) {
         guard !points.isEmpty, area.width > 1, area.height > 1 else { return }
         target = center
-        coveredHeight = 0
+        (coveredHeight, coveredWidth) = (0, 0)
         distance = max(points.map { simd_distance($0, center) }.max()! * 4, 1)
         // The closer the camera gets, the more the shape on screen changes, so this takes a few rounds.
         for _ in 0..<8 {

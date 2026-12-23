@@ -83,7 +83,7 @@ struct PaletteTests {
     }
 
     @Test func shadingWalksAlongRampsInRows() {
-        let steps = PaletteSteps(BuiltInPalette.all[1].colors), row = BuiltInPalette.all[1].colors.prefix(8)
+        let steps = PaletteSteps(BuiltInPalette.own[0].colors), row = BuiltInPalette.own[0].colors.prefix(8)
         for (dark, light) in zip(row, row.dropFirst()) {
             #expect(steps.step(from: dark, lighter: true) == light && steps.step(from: light, lighter: false) == dark)
         }
@@ -145,6 +145,9 @@ struct PaletteTests {
             #expect(palette.colors.allSatisfy { $0.a == 255 })
         }
         #expect(Set(BuiltInPalette.all.map(\.id)).count == BuiltInPalette.all.count)
+        #expect(BuiltInPalette.popular.map(\.colors.count) == [16, 16, 32, 32, 46, 64, 64, 64])
+        #expect(BuiltInPalette.popular.allSatisfy { Set($0.colors).count == $0.colors.count })
+        #expect(BuiltInPalette.popular[0].colors[8] == RGBA(r: 255, g: 0, b: 77, a: 255))
     }
 
     @Test func sortingKeepsEveryColor() {

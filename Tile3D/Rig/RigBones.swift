@@ -192,7 +192,7 @@ extension RigController {
     // MARK: Moving joints
 
     var gizmo: Gizmo? {
-        guard tool == .select, let selection, let bone = selectedBone else { return nil }
+        guard tool == .select, CanvasSettings.shared.showsBones, let selection, let bone = selectedBone else { return nil }
         let center = switch selection.part {
         case .whole: (bone.head + bone.tail) / 2
         case .head: bone.head
@@ -203,7 +203,7 @@ extension RigController {
 
     /// The end of the selected bone under a finger, which can be dragged right away.
     private func selectedJoint(at touch: CanvasTouch) -> BonePart? {
-        guard let bone = selectedBone else { return nil }
+        guard CanvasSettings.shared.showsBones, let bone = selectedBone else { return nil }
         return [BonePart.tail, .head].first { part in
             guard let place = touch.camera.project(part == .tail ? bone.tail : bone.head, in: touch.size) else { return false }
             return hypot(place.x - touch.location.x, place.y - touch.location.y) < 22
@@ -212,7 +212,8 @@ extension RigController {
 
     /// Any joint can be dragged without selecting it first. Between joints a drag still turns the view.
     func canMoveJoint(_ touch: CanvasTouch) -> Bool {
-        gizmo?.handle(at: touch.location, camera: touch.camera, size: touch.size) != nil || selectedJoint(at: touch) != nil
+        guard CanvasSettings.shared.showsBones else { return false }
+        return gizmo?.handle(at: touch.location, camera: touch.camera, size: touch.size) != nil || selectedJoint(at: touch) != nil
             || skeleton.pickJoint(at: touch.location, camera: touch.camera, size: touch.size) != nil
     }
 
@@ -225,7 +226,7 @@ extension RigController {
             } else if handle == nil, let joint = skeleton.pickJoint(at: touch.location, camera: touch.camera, size: touch.size) {
                 selection = BoneSelection(bone: joint.bone, part: joint.end == .head ? .head : .tail)
                 handle = .center
-            } else if handle == nil, let picked = skeleton.pick(at: touch.location, camera: touch.camera, size: touch.size) {
+            } else if handle == nil, let picked = pick(touch) {
                 selection = picked
                 handle = .center
             }

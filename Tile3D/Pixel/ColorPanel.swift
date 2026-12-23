@@ -187,13 +187,7 @@ private struct PaletteMenu: View {
 
     var body: some View {
         Menu {
-            Section("Palettes") {
-                ForEach(BuiltInPalette.all) { palette in
-                    Button { pixels.usePalette(palette.colors) } label: {
-                        Label { Text(palette.name) } icon: { Image(uiImage: PaletteStrip.image(of: palette.colors)) }
-                    }
-                }
-            }
+            Menu("Palettes", systemImage: "swatchpalette") { PaletteChoices { pixels.usePalette($0.colors) } }
             Section {
                 Button("Colors from Sheet", systemImage: "square.grid.3x3") { pixels.useSheetColorsAsPalette() }
                 Button("Import", systemImage: "square.and.arrow.down") { isImporting = true }
@@ -216,6 +210,23 @@ private struct PaletteMenu: View {
     }
 
     private static let types: [UTType] = [.image, .plainText] + PaletteFile.extensions.compactMap { UTType(filenameExtension: $0) }
+}
+
+/// All palettes that come with the app, for a menu.
+struct PaletteChoices: View {
+    let choose: (BuiltInPalette) -> Void
+
+    var body: some View {
+        ForEach([[BuiltInPalette.standard], BuiltInPalette.popular, BuiltInPalette.own], id: \.first?.id) { group in
+            Section {
+                ForEach(group) { palette in
+                    Button { choose(palette) } label: {
+                        Label { Text(palette.name) } icon: { Image(uiImage: PaletteStrip.image(of: palette.colors)) }
+                    }
+                }
+            }
+        }
+    }
 }
 
 /// A small picture of a palette for menus.

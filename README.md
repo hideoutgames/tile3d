@@ -18,7 +18,7 @@ Tiles, blocks and shapes take their texture from a tile sheet and snap to its pi
 
 ![The templates Cottage, Tower, Island, Room and Hero](docs/Templates.png)
 
-A new project starts empty, with one of these templates, with a template of your own, or with a picture of tiles from Photos or Files. The size of the tiles and the gaps between them are recognized.
+A new project starts empty with a palette of plain colors, with one of these templates, with a template of your own, or with a picture of tiles from Photos or Files. The size of the tiles and the gaps between them are recognized.
 
 The scenes consist of separate objects, so they can be taken apart. Copied objects can be pasted into other projects.
 
@@ -50,5 +50,7 @@ Open `Tile3D.xcodeproj` in Xcode 27 or later and run it on an iPad or simulator 
 ## Credits
 
 The tile set, the templates and the library objects were made for Tile3D.
+
+The palettes PICO-8 by Lexaloffle, Sweetie 16 by GrafxKid, Endesga 32 and Endesga 64 by ENDESGA, DawnBringer 32 by DawnBringer, Resurrect 64 by Kerrie Lake, AAP-64 by Adigun A. Polack and Apollo by AdamCYounis are shared by their authors on [Lospec](https://lospec.com/palette-list).
 
 The sheets Stone, Sand, Marble and Rock are [Pixel Platformer Blocks](https://kenney.nl/assets/pixel-platformer-blocks) by Kenney, released under CC0.

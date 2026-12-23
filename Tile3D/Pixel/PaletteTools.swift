@@ -236,9 +236,11 @@ nonisolated struct BuiltInPalette: Identifiable, Sendable {
 
     private static func tone(_ lightness: Double, _ chroma: Double, _ hue: Double) -> RGBA { Palette.oklch(lightness: lightness, chroma: chroma, hue: hue) }
 
+    static let standard = BuiltInPalette(name: "Standard", colors: Palette.standard)
+    static let all = [standard] + popular + own
+
     /// Eight colors make a row in the panel, so ramps are eight or four steps long.
-    static let all: [BuiltInPalette] = [
-        BuiltInPalette(name: "Standard", colors: Palette.standard),
+    static let own: [BuiltInPalette] = [
         // Grass, earth, pine, sky and stone for places out in the open.
         BuiltInPalette(name: "Meadow", colors:
             ramp(8, hue: (172, 110), chroma: 0.14, lightness: (0.27, 0.92))

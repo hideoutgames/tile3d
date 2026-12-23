@@ -75,7 +75,7 @@ extension RigController {
                 bones[index].tail = matrix.transform(point: bones[index].tail)
             }
         }
-        draw(bones, into: &frame, size: size)
+        if settings.showsBones { draw(bones, into: &frame, size: size) }
         if tool == .add { drawChain(into: &frame, size: size) }
         if tool == .paint { drawRing(into: &frame, size: size) }
         if let gizmo {

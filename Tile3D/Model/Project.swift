@@ -214,8 +214,8 @@ nonisolated struct Sheet: Codable, Identifiable, Sendable {
     }
 
     /// Plain color tiles, so that a new model can be built right away.
-    static func starter(palette: [RGBA]) -> Sheet {
-        let tile = 16, columns = 8, rows = 8
+    static func starter(palette: [RGBA], name: String = String(localized: "Colors")) -> Sheet {
+        let tile = 16, columns = 8, rows = max((palette.count + columns - 1) / columns, 1)
         var image = PixelImage(width: tile * columns, height: tile * rows)
         image.edit { out in
             for y in 0..<tile * rows {
@@ -225,7 +225,7 @@ nonisolated struct Sheet: Codable, Identifiable, Sendable {
                 }
             }
         }
-        return Sheet(name: String(localized: "Colors"), image: image, tileSize: tile)
+        return Sheet(name: name, image: image, tileSize: tile)
     }
 }
 

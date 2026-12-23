@@ -14,7 +14,7 @@ extension RigController {
     /// The bone under a finger, or the bone that moves the tile there.
     func testGrab(_ touch: CanvasTouch) -> TestGrab? {
         var found: (bone: Bone, place: SIMD3<Float>)?
-        if let bone = skeleton.pick(at: touch.location, camera: touch.camera, size: touch.size).flatMap({ skeleton.bone($0.bone) }) {
+        if let bone = pick(touch).flatMap({ skeleton.bone($0.bone) }) {
             guard let distance = touch.ray.distance(toPlaneAt: (bone.head + bone.tail) / 2, normal: touch.camera.back) else { return nil }
             found = (bone, touch.ray.point(at: distance))
         } else if let bone = bones(under: touch).first, let hit = volume(touch) {

@@ -250,8 +250,9 @@ final class Editor {
         let aside = mode == .pixel ? 0 : PanelLayout.aside(for: panels, in: canvasFrame.size)
         middleShift = CGFloat(aside) / 2 * canvasFrame.width
         guard mode != .rig, settledCamera.offset != SIMD2(aside, 0) else { return }
+        func move(_ camera: inout OrbitCamera) { (camera.offset, camera.coveredWidth) = (SIMD2(aside, 0), abs(aside)) }
         // Nothing should move yet when a project has just been opened.
-        if opened.duration(to: .now) < .seconds(1) { camera.offset = SIMD2(aside, 0) } else { withCameraAnimation { $0.offset = SIMD2(aside, 0) } }
+        if opened.duration(to: .now) < .seconds(1) { move(&camera) } else { withCameraAnimation(move) }
     }
 
     /// Shows the point that the camera circles, for as long as it is being moved.
@@ -294,6 +295,7 @@ final class Editor {
                 next.distance = start.distance + (end.distance - start.distance) * eased
                 next.target = simd_mix(start.target, end.target, SIMD3(repeating: eased))
                 next.coveredHeight = start.coveredHeight + (end.coveredHeight - start.coveredHeight) * eased
+                next.coveredWidth = start.coveredWidth + (end.coveredWidth - start.coveredWidth) * eased
                 next.offset = simd_mix(start.offset, end.offset, SIMD2(repeating: eased))
                 camera = next
                 if t >= 1 { return cameraGoal = nil }
@@ -340,6 +342,8 @@ final class CanvasSettings {
     var showsEdges = CanvasSettings.stored("canvas.edges", true) { didSet { store("canvas.edges", showsEdges) } }
     var showsGrid = CanvasSettings.stored("canvas.grid", true) { didSet { store("canvas.grid", showsGrid) } }
     /// Grids that stand on the floor, in addition to the floor itself.
+    /// In Rig and Animate. Without them nothing covers the model, and parts are chosen by a tap on the model itself.
+    var showsBones = CanvasSettings.stored("canvas.bones", true) { didSet { store("canvas.bones", showsBones) } }
     var showsVerticalGrid = CanvasSettings.stored("canvas.verticalGrid", false) { didSet { store("canvas.verticalGrid", showsVerticalGrid) } }
     var showsJoystick = CanvasSettings.stored("canvas.joystick", false) { didSet { store("canvas.joystick", showsJoystick) } }
     /// One finger draws like the Pencil does, and two fingers turn the view.

@@ -120,6 +120,9 @@ struct EditorView: View {
             if editor.mode == .model {
                 Toggle("Library", systemImage: "shippingbox", isOn: $settings.showsLibrary)
             }
+            if editor.mode == .rig || editor.mode == .animate, editor.project.hasRig {
+                Toggle("Bones", systemImage: "point.3.connected.trianglepath.dotted", isOn: $settings.showsBones)
+            }
             Toggle("View", systemImage: "slider.horizontal.3", isOn: $showsOptions)
                 .popover(isPresented: $showsOptions) { ViewOptions(editor: editor) { setToolsHidden(true) } }
         }

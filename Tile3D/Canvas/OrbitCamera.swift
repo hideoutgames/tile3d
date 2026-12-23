@@ -11,7 +11,9 @@ nonisolated struct OrbitCamera: Sendable, Equatable {
     var isOrthographic = false
     /// The share of the view that a panel along the bottom covers. The scene shrinks into the free part above it.
     var coveredHeight: Float = 0
-    /// Moves the point of interest away from the middle of the view. At 1 it reaches the edge. The scene shrinks into the narrower side.
+    /// The share of the width that panels cover. The scene shrinks into what is left, and `offset` moves it there.
+    var coveredWidth: Float = 0
+    /// Moves the point of interest away from the middle of the view. At 1 it reaches the edge.
     var offset = SIMD2<Float>.zero
 
     static let fieldOfView: Float = 0.7
@@ -27,7 +29,7 @@ nonisolated struct OrbitCamera: Sendable, Equatable {
 
     /// The field of view belongs to the shorter side, so turning the iPad never cuts off the model.
     private func visibleHeight(aspect: Float) -> Float {
-        let free = 1 - coveredHeight, width = aspect * (1 - abs(offset.x))
+        let free = 1 - coveredHeight, width = aspect * (1 - coveredWidth)
         return visibleLength / min(width / free, 1) / free
     }
 

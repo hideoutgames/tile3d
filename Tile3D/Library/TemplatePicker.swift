@@ -30,7 +30,7 @@ struct TemplatePicker: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 32) {
                     grid {
-                        card(String(localized: "Empty")) { EmptyFloor().padding(28) } action: { finish(.tileSet(), name: String(localized: "Untitled")) }
+                        card(String(localized: "Empty")) { EmptyFloor().padding(28) } action: { finish(.starter(), name: String(localized: "Untitled")) }
                         ForEach(StarterScene.allCases) { scene in
                             card(String(localized: scene.title)) {
                                 ModelPictureView(key: scene.pictureKey) { scene.open() }
