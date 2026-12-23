@@ -66,6 +66,15 @@ struct ReferencePictures {
             }])
         }
     }
+    /// The button for pasting comes from the system, and only shows its colors with a picture on the clipboard.
+    @Test func paste() async throws {
+        let old = UIPasteboard.general.items, references = try await editor(nil, []).references!
+        UIPasteboard.general.image = UIImage(systemName: "star")
+        defer { UIPasteboard.general.items = old }
+        for (name, style) in [("light", UIUserInterfaceStyle.light), ("dark", .dark)] {
+            try await ViewPicture.save("references-paste-\(name)", size: CGSize(width: 340, height: 160), style: style, wait: .seconds(1.5), FirstReference(references: references) { _ in })
+        }
+    }
     @Test func dark() async throws { try await save("references-dark", cards(.animate, selects: true), size: portrait, style: .dark) }
 
     /// More pictures in the scene than its panel has room for.
