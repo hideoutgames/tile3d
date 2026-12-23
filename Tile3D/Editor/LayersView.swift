@@ -7,14 +7,18 @@ import UniformTypeIdentifiers
 /// The last 44 points of the header belong to the button that closes the panel around it.
 struct LayersView: View {
     let editor: Editor
+    /// How many rows there are, for the panel around the list.
+    @Binding var count: Int
     @State private var list: OutlineState
 
-    init(editor: Editor) {
+    init(editor: Editor, count: Binding<Int> = .constant(0)) {
         self.editor = editor
+        _count = count
         _list = State(initialValue: OutlineState(editor.project))
     }
 
     var body: some View {
+        let rows = rows
         VStack(spacing: 0) {
             OutlineHeader(editor: editor, list: list)
             OutlineList(editor: editor, list: list, rows: rows, active: editor.markedRow)
@@ -26,9 +30,10 @@ struct LayersView: View {
                         LinearGradient(colors: [.black, .black.opacity(list.isAtEnd ? 1 : 0)], startPoint: .top, endPoint: .bottom).frame(height: 20)
                     }
                 }
-            ReferenceRows(references: editor.references)
+            ReferenceRows(references: editor.references, rowsAbove: rows.count)
         }
         .frame(minWidth: 220, idealWidth: Metrics.panelWidth, minHeight: 140, idealHeight: 400)
+        .onChange(of: rows.count, initial: true) { count = rows.count }
         .onChange(of: editor.project.activeObjectID) { list.open(editor.project.activeObjectID, in: editor.project) }
         // Whatever is taken in hand on the canvas goes before a folder in the list.
         .onChange(of: editor.markedRow) { list.folder = nil }
@@ -86,8 +91,11 @@ final class OutlineState {
     /// Shows the layers of an object, wherever it is.
     func open(_ object: UUID, in project: Project) {
         opened = object
-        var next = project.objects.first { $0.id == object }?.folder
-        while let id = next, folded.remove(id) != nil || project.folder(id)?.parent != id { next = project.folder(id)?.parent }
+        var next = project.objects.first { $0.id == object }?.folder, seen: Set<UUID> = []
+        while let id = next, seen.insert(id).inserted {
+            folded.remove(id)
+            next = project.folder(id)?.parent
+        }
     }
 
     func setFolded(_ isFolded: Bool, _ item: Project.OutlineRow.Item) {

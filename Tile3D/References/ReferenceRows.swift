@@ -6,6 +6,8 @@ struct ReferenceRows: View {
     private static let height: CGFloat = 44
     private static let edge: CGFloat = 6
     let references: ReferenceController
+    /// How many rows the objects have.
+    let rowsAbove: Int
     @Environment(\.panelHeight) private var panelHeight
 
     /// With many pictures, half a row more shows that there are others.
@@ -13,7 +15,7 @@ struct ReferenceRows: View {
 
     /// In a low panel, pictures take what the objects leave, but at least half of it.
     private var shownHeight: CGFloat {
-        let project = references.editor.project, room = panelHeight - 46, objects = CGFloat(project.objects.count + project.layers.count) * Self.height + 8
+        let room = panelHeight - 46, objects = CGFloat(rowsAbove) * Self.height + 8
         return min(Self.height(for: references.listed.count), max(room - objects, room / 2))
     }
 

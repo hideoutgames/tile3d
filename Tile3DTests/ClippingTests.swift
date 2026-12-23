@@ -58,10 +58,16 @@ import Testing
         let (mesh, sheet) = wall(), all = Set(mesh.vertices.indices)
         #expect(moved(mesh, sheet, all) { $0 + SIMD3(1, 2, 3) }.faces[0].uv == mesh.faces[0].uv)
         let turn = simd_quatf(angle: 0.7, axis: .forward), tilt = simd_quatf(angle: 1.1, axis: simd_normalize(SIMD3(1, 2, 0)))
+        // Around a corner that stays where it is, the middle, and a place far away.
         for rotation in [turn, tilt] {
-            let next = moved(mesh, sheet, all) { rotation.act($0) }
-            #expect((0..<4).allSatisfy { simd_distance(next.faces[0].uv(at: $0), mesh.faces[0].uv(at: $0)) < 0.01 })
+            for pivot in [SIMD3<Float>.zero, SIMD3(0.5, 0.5, 0), SIMD3(-3, 2, 5)] {
+                let next = moved(mesh, sheet, all) { rotation.act($0 - pivot) + pivot }
+                #expect(next.faces[0].uv == mesh.faces[0].uv)
+            }
         }
+        // Turned and made twice as small in one go.
+        let both = moved(mesh, sheet, all, keepsShape: false) { turn.act($0 - SIMD3(0.5, 0.5, 0)) * 0.5 }
+        #expect(zip(both.faces[0].uv.indices, [SIMD2<Float>(20, 12), SIMD2(28, 12), SIMD2(28, 4), SIMD2(20, 4)]).allSatisfy { simd_distance(both.faces[0].uv(at: $0), $1) < 0.01 })
         // Half as large around its middle, it shows the middle of the picture.
         let small = moved(mesh, sheet, all, keepsShape: false) { ($0 - SIMD3(0.5, 0.5, 0)) * 0.5 + SIMD3(0.5, 0.5, 0) }
         #expect(picture(small) == ["25 25 0": SIMD2(20, 12), "75 25 0": SIMD2(28, 12), "75 75 0": SIMD2(28, 4), "25 75 0": SIMD2(20, 4)])

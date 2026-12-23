@@ -333,10 +333,11 @@ import UIKit
         modeling.tool = .select
         modeling.elementKind = .object
         // From outside of everything to the other side.
+        let start = CanvasTouch(location: CGPoint(x: 5, y: 5), size: Self.size, camera: editor.camera)
+        let end = CanvasTouch(location: CGPoint(x: 1190, y: 790), size: Self.size, camera: editor.camera)
         editor.inOneStep {
-            func at(_ x: CGFloat, _ y: CGFloat) -> CanvasTouch { CanvasTouch(location: CGPoint(x: x, y: y), size: Self.size, camera: editor.camera) }
-            modeling.beginStroke(at(5, 5))
-            modeling.moveStroke(at(1190, 790))
+            modeling.beginStroke(start)
+            modeling.moveStroke(end)
             modeling.endStroke()
         }
         #expect(modeling.takesParts && modeling.selection.faces.count == 12)
