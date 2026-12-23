@@ -7,12 +7,13 @@ struct MovingPicture: UIViewRepresentable {
     var swings = false
     /// Shows a tile next to itself, so that people see how it goes on.
     var repeats = false
-    @Environment(\.accessibilityReduceMotion) private var isStill
+    @Environment(\.accessibilityReduceMotion) private var reducesMotion
 
     func makeUIView(context: Context) -> MovingPictureView { MovingPictureView() }
 
     func updateUIView(_ view: MovingPictureView, context: Context) {
-        view.show(pictures, rate: rate, swings: swings, repeats: repeats, isStill: isStill)
+        // Whoever has switched moving tiles on for the model wants to see them here too.
+        view.show(pictures, rate: rate, swings: swings, repeats: repeats, isStill: reducesMotion && !CanvasSettings.shared.movesTiles)
     }
 }
 

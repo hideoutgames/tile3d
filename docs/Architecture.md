@@ -9,6 +9,7 @@ Tile3D is a SwiftUI app for iPad with a Metal canvas.
 * `SceneObject` is one thing in the scene, with layers, bones and clips of its own. Everything in it is stored where it is in the scene. `Project.layers`, `skeleton` and `clips` are those of the active object.
 * `ModelLayer` has a `Mesh` of quads and triangles. Vertices are shared, so moving one keeps the surface closed. Texture coordinates are sheet pixels with the origin at the top left.
 * `Sheet` is a tile sheet with pixel layers. `Project.pixelsPerUnit` sets how many sheet pixels make one unit in space.
+* `MovingTile` is a tile that shows several pictures one after another. All of them are ordinary tiles on the same sheet. See below.
 * `Skeleton` keeps bones in model space, parents first. Bone ids never change. Vertices store up to four bone ids with weights that add up to 1.
 * `Clip` has one `Track` per bone or layer. A `Pose` is relative to the model at rest, along the axes of the scene.
 * A layer can follow another one of its object. `Project.layerMatrices` is the only place that works out where layers end up.
@@ -40,13 +41,25 @@ Each mode has a controller and a view. The controller implements `CanvasControll
 
 A `SceneFrame` describes one image with values only, and `Renderer` draws it when something has changed.
 
-* `SceneGeometry` keeps meshes and sheets on the graphics chip. Tiles share no corners, so each knows the exact part of the sheet that it shows and never touches its neighbors. After an edit only the tiles that changed are written again. Clear pixels live in a texture of their own and are drawn last, from back to front.
+* `SceneGeometry` keeps meshes and sheets on the graphics chip. Tiles share no corners, so each knows the exact part of the sheet that it shows and never touches its neighbors. After an edit only the tiles that changed are written again. Clear pixels live in a texture of their own and are drawn last, from back to front. Tiles are sorted by sheet and by moving tile, because all tiles of one draw call show the same picture.
 * `LightMaps` holds the shadow map, a map of what is close to the ground, and a map of how open every visible place is. Each is drawn again only when something it depends on has changed.
 * `Setting.metal` draws everything behind the model in one go: the backdrop, the shadow on the floor and the grid.
 * Colors are drawn exactly as painted without light, and never brighter than that with it.
 * The shaders share `Scene.h`. Its structs have twins in Swift, so change both.
 
 Older iPads have to fill many pixels with a small graphics chip, so a few rules keep the canvas fast. Tiles without holes must not blend or discard, because then the chip skips what is hidden. Shaders that run for every pixel have no loops, and leave early where nothing is to be done. `CanvasPace` measures every image. When the chip cannot keep up, images get fewer pixels while the camera moves, and all of them again a tenth of a second after it stops.
+
+## Moving tiles
+
+A `MovingTile` lists the places of its pictures on the sheet. Its first picture is the tile itself, and the tiles of the model always point there. Showing another one only takes an offset for the texture, `MeshUniforms.shift`, which engines can do as well. A tile moves when its texture lies inside of the first picture.
+
+* `TileMotion` has the ready made motions. `TileShape` looks at a tile, such as whether it is painted from edge to edge or stands on the ground, and says for every pixel of a picture where it comes from and how many steps lighter it gets. Nothing else can happen, so pixels stay whole. `TileColors` finds these steps, in the tile itself first and then in the palette. As the first picture never changes, movement is measured from there, and light that is added comes after it and is gone before it returns.
+* `MovingTiles` puts pictures on the sheet and keeps them together. New ones go to free places, and the sheet grows by as many rows as they need. `Sheet.ownHeight` remembers how tall it was, so that it shrinks again when nothing is left there. Moving pictures around never changes a mesh, because the first place stays the same and only its content changes.
+* Every change goes through `Project.updatePictures`. Pictures of a ready made motion follow when somebody draws on their tile. Once somebody draws on one of the others, all pictures are theirs, and `MovingTile.motion` is nil.
+* `TileMotionTrial` is open for as long as the gallery is. Every try starts from the project before, so all of them together are one step for undo.
+* All moving tiles go by the same clock, on the model, in the gallery and in the Tiles panel, where the system plays them. `Editor.movesTiles` says when they rest, for example while somebody paints on the model.
+
+`SceneCanvasView` sleeps until the next picture of a tile that it shows. Such an image has the same detail as the one before and says nothing about the speed of the chip, so `CanvasPace` never hears of it. Shadows are only drawn again when a moving tile has holes.
 
 ## Modeling
 
@@ -92,7 +105,9 @@ Dragging in the timeline always starts from the clip as it was when the finger c
 
 `ExportScene` turns a project into neutral parts, joints, materials and curves. `GLBExporter` and `FBXExporter` only write it down. An object on its own stands in the middle. In a scene, every object is a part that holds its layers and its skeleton.
 
-Pictures come from the same renderer as the canvas. A `RenderPlan` says what is shown at every moment and how it looks. It plays whole rounds of every clip, so that all objects are back at the start when a video repeats. The canvas draws it inside the frame, and `RenderWriter` writes a copy of it as a picture, video, GIF or sprite sheet, so both always match.
+A moving tile has a material of its own in both. GLB files move its texture from picture to picture, with `KHR_texture_transform` and `KHR_animation_pointer`. FBX has no way to say that and shows the first picture.
+
+Pictures come from the same renderer as the canvas. A `RenderPlan` says what is shown at every moment and how it looks. It plays whole rounds of every clip and every moving tile, so that everything is back at the start when a video repeats. The canvas draws it inside the frame, and `RenderWriter` writes a copy of it as a picture, video, GIF or sprite sheet, so both always match.
 
 ## Interface rules
 

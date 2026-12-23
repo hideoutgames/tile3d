@@ -16,6 +16,8 @@ Tiles, blocks and shapes take their texture from a tile sheet and snap to its pi
 
 In Model and Pixel, a mirror repeats everything on the other side: left and right, front and back, up and down, or any of them together. It shows where it stands, and a handle moves it.
 
+Tiles can move. Water flows, fire flickers and grass sways: the Motion button shows the chosen tile in every ready made motion, and one tap lets all of these tiles in the model do the same. Tiles that lie side by side on a sheet can play in turn, and Pixel mode has a strip for drawing the pictures by hand. Videos, GIFs, sprites and GLB files keep the motion.
+
 ## Starting
 
 ![The templates Cottage, Tower, Island, Room and Hero](docs/Templates.png)

@@ -183,7 +183,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
     @objc private func comeBack() { setNeedsDisplay() }
 
     private func tick() {
-        if window?.windowScene?.activationState != .background { super.setNeedsDisplay() }
+        if let scene = window?.windowScene, scene.activationState != .background { super.setNeedsDisplay() }
     }
 
     // MARK: Touches

@@ -53,6 +53,8 @@ struct TileMotionButton: View {
 struct TileMotionGallery: View {
     let trial: TileMotionTrial
     let close: () -> Void
+    /// Nothing would happen on the model otherwise, and nobody would know why.
+    @State private var showsSwitch = !CanvasSettings.shared.movesTiles
 
     var body: some View {
         VStack(spacing: 16) {
@@ -63,6 +65,7 @@ struct TileMotionGallery: View {
                 drawCard
             }
             MotionControls(trial: trial)
+            if showsSwitch { Toggle("Moving Tiles", isOn: Bindable(CanvasSettings.shared).movesTiles).frame(width: CardSize.width) }
         }
         .padding(18)
         .fixedSize()
@@ -101,6 +104,7 @@ private enum CardSize {
     static let side: CGFloat = 72
     static let gap: CGFloat = 12
     static let radius: CGFloat = 16
+    static let width = 4 * side + 3 * gap
 }
 
 /// A square picture with a name, one of which is chosen.
@@ -207,7 +211,7 @@ private struct MotionControls: View {
             .accessibilityValue(SpeedScale.title(trial.speed))
             .disabled(choice == .none)
         }
-        .frame(width: 4 * CardSize.side + 3 * CardSize.gap, height: 40)
+        .frame(width: CardSize.width, height: 40)
         .animation(.snappy(duration: 0.2), value: choice)
         .sensoryFeedback(.selection, trigger: SpeedScale.stops.contains(trial.speed) ? trial.speed : 0) { _, stop in stop != 0 }
     }

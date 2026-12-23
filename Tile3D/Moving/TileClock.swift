@@ -25,12 +25,12 @@ extension SceneFrame {
 extension Editor {
     /// Whether moving tiles go on by themselves right now.
     ///
-    /// Whoever paints on the model needs it to hold still, because a pixel can only be hit while it stays where it is. Pictures and videos
-    /// decide about time on their own.
+    /// Whoever paints on the model or takes a color from it needs it to hold still, because a pixel can only be hit while it stays where it
+    /// is. Pictures and videos decide about time on their own.
     var movesTiles: Bool {
         guard CanvasSettings.shared.movesTiles else { return false }
         switch mode {
-        case .pixel: return !pixels.paintsOnModel || pixels.tool == .move && pixels.surfaceStroke == nil
+        case .pixel: return !pixels.paintsOnModel || pixels.tool == .move && pixels.surfaceStroke == nil && !pixels.isPicking
         case .export: return export.tab == .model
         case .model, .rig, .animate: return true
         }

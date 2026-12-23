@@ -36,6 +36,20 @@ struct MovingTileViews {
         try await gallery("gallery-row", tile(0, 24, 3, 1)) { $0.choose(.turns) }
     }
 
+    /// Projects to open in the simulator, one in which nothing moves yet and one with everything.
+    @Test func scenes() throws {
+        var project = Waterside.project()
+        for name in ["Moving Pond", "Moving Pond 2"] {
+            let url = URL(filePath: ViewPicture.folder!).appending(path: "\(name).tile3d")
+            try ProjectPackage.write(project).write(to: url, options: .atomic, originalContentsURL: nil)
+            project.animate(Waterside.water, onSheet: 0, with: .flow)
+            project.animate(Waterside.fire, onSheet: 0, with: .flicker)
+            project.animate(Waterside.grass, onSheet: 0, with: .sway)
+            project.animate(Waterside.reeds, onSheet: 0, with: .sway)
+            project.animate(tile(3, 1), onSheet: 0, with: .flow)
+        }
+    }
+
     @Test func panel() async throws {
         let editor = editor()
         editor.change { $0.animate(tile(3, 0), onSheet: 0, with: .flow) }

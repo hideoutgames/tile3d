@@ -154,7 +154,7 @@ nonisolated extension Project {
 
     /// Free places for pictures as large as an area. They end up next to each other, so that people can still find their way around the sheet.
     private mutating func placesForPictures(_ count: Int, like area: PixelRect, onSheet index: Int) -> [PixelPoint]? {
-        let sheet = sheets[index], size = sheet.tileSize, width = max(area.width / size, 1), height = max(area.height / size, 1)
+        let sheet = sheets[index], size = sheet.tileSize, width = (area.width + size - 1) / size, height = (area.height + size - 1) / size
         let columns = max(min(count, sheet.columns / width), 1), rows = (count + columns - 1) / columns
         guard let start = freePlace(for: PixelSize(width: columns * width, height: rows * height), sheet: index, growsBy: rows * height) else { return nil }
         if sheets[index].height > sheet.height { sheets[index].ownHeight = sheet.ownHeight ?? sheet.height }
