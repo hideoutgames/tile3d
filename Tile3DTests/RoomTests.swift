@@ -73,6 +73,13 @@ import Testing
         #expect(folded == [CGRect(x: 71, y: 64, width: 272, height: 420)])
     }
 
+    /// Lists only scroll right at their edges while something is dragged, and faster the closer it is.
+    @Test func listsScrollAtTheirEdges() {
+        let speeds = [-5, 0, 10, 19, 21, 200, 379, 381, 400].map { EdgeScroller.speed(at: $0, height: 400) }
+        #expect(speeds.prefix(4).allSatisfy { $0 < 0 } && speeds[4...6] == [0, 0, 0] && speeds[7] > 0 && speeds[8] > speeds[7])
+        #expect(speeds[0] == speeds[1] && speeds[1] < speeds[2] && speeds[2] < speeds[3])
+    }
+
     /// Folders are there to take things in, so most of their row does that.
     @Test func foldersCatchWhatIsDroppedOnThem() {
         #expect([0.1, 0.5, 0.83, 0.95].map { OutlineZone(share: $0, isFolder: true) } == [.above, .inside, .inside, .below])
