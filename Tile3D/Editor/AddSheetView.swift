@@ -90,7 +90,7 @@ struct AddSheetView: View {
 
     private func paste(_ providers: [NSItemProvider]) {
         guard let picture = providers.first(where: \.isPicture)?.picture else { return failed = true }
-        Task { use(await picture(), name: nil) }
+        Task { use(await picture.value, name: nil) }
     }
 
     private func use(_ data: Data?, name: String?) {

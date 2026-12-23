@@ -4,10 +4,12 @@ import simd
 nonisolated struct ConvexShape: Sendable {
     var sides: [[SIMD3<Float>]]
 
-    /// The smallest one around some points. Nil when all of them lie in one plane.
+    /// The smallest one around some points. Nil when all of them lie in one plane, or so close to it that nothing is left between the sides.
     init?(around points: [SIMD3<Float>]) {
-        guard let hull = Hull(Array(Set(points)).map(SIMD3<Double>.init)) else { return nil }
+        guard let first = points.first, let hull = Hull(Array(Set(points)).map(SIMD3<Double>.init)) else { return nil }
         sides = hull.polygons.map { $0.map(SIMD3<Float>.init) }
+        let size = (points.reduce(first, simd_max) - points.reduce(first, simd_min)).max()
+        guard sides.count > 3, volume > size * size * size * 1e-6 else { return nil }
     }
 
     /// A box, with the sides of another shape cut off it until there is no big difference any more. Nothing of that shape sticks out.

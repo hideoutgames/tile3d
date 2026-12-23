@@ -218,7 +218,7 @@ struct RetimingTests {
     }
 
     @Test func noKeyIsFarFromItsPlace() {
-        var random = SystemRandomNumberGenerator()
+        var random = SeededRandom(seed: 60)
         for _ in 0..<60 {
             let length = Int.random(in: 6...40, using: &random)
             func some() -> [Int] { Array(0...length).shuffled(using: &random).prefix(.random(in: 1...length, using: &random)).sorted() }

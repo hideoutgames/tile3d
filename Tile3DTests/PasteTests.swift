@@ -20,7 +20,7 @@ import UniformTypeIdentifiers
     @Test func picturesOfOtherAppsAreRead() async throws {
         let mixed = provider([("com.apple.uikit.image", Data("own".utf8)), ("public.png", picture.pngData)])
         #expect(mixed.isPicture)
-        let data = try #require(await mixed.picture()), read = try #require(PixelImage(data: data))
+        let data = try #require(await mixed.picture.value), read = try #require(PixelImage(data: data))
         #expect(read.width == 3 && read.height == 2 && read.pixels == picture.pixels)
         let text = provider([("public.utf8-plain-text", Data("Hello".utf8))])
         #expect(!text.isPicture)
@@ -34,6 +34,6 @@ import UniformTypeIdentifiers
             return nil
         }
         #expect(broken.isPicture)
-        #expect(await broken.picture() == nil)
+        #expect(await broken.picture.value == nil)
     }
 }

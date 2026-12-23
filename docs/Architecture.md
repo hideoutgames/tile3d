@@ -22,7 +22,7 @@ Tile3D is a SwiftUI app for iPad with a Metal canvas.
 
 `RootView` shows the main menu and opens a project on top of it. The menu has two tabs, and both are a `HomePage`, with the same cards, menus, search and selection. What differs is the `ProjectStore` behind it. The one for projects knows those in the folder of the app, and bookmarks to those from elsewhere. An open project is a `ProjectSession`, which ties an `Editor` to a `ProjectFile`. That is a `UIDocument`, which saves by itself. When a file cannot be saved, the session stays alive and asks people what to do, even after they left the project. Versions that another device has saved at the same time become projects of their own. Every project keeps a picture of itself for the menu and the Files app. It is drawn when the project closes, or by the store when it is missing.
 
-`HomeLayout` and `PickerLayout` work out all sizes for a window of any shape, so tests can check them without one. The sky is a gradient with a few pictures of clouds, which the system moves without waking the app, and `SkyScroll` lets them follow the cards. No view is made again while people scroll, and no model is read for the menu. `MenuSpeedTests` measures all of that.
+`HomeLayout` works out all sizes for a window of any shape, so tests can check them without one. The sky is a gradient with a few pictures of clouds, which the system moves without waking the app, and `SkyScroll` lets them follow the cards. No view is made again while people scroll, and no model is read for the menu. `MenuSpeedTests` measures all of that.
 
 ## Library and templates
 

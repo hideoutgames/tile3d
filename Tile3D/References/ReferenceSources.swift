@@ -160,10 +160,10 @@ extension ReferenceController {
 
     /// Adds everything from the clipboard or from below a finger that is a picture.
     func add(_ providers: [NSItemProvider], at point: CGPoint? = nil, replacing replaced: Reference.ID? = nil) {
-        // `map` would forget that every source may be asked from anywhere.
-        var sources: [Source] = []
-        for provider in providers where provider.isPicture { sources.append(provider.picture) }
-        add(sources, at: point, replacing: replaced)
+        add(providers.filter(\.isPicture).map { provider in
+            let picture = provider.picture
+            return { await picture.value }
+        }, at: point, replacing: replaced)
     }
 }
 
