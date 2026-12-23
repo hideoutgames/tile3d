@@ -42,25 +42,42 @@ extension AnimationController {
             return (id: bone.id, head: matrix.transform(point: bone.head), tail: matrix.transform(point: bone.tail))
         }
         for bone in bones.sorted(by: { dot($0.head, camera.back) < dot($1.head, camera.back) }) {
-            BoneShape(head: bone.head, tail: bone.tail).draw(
+            // The character matters more than its bones, and bones leave room for the dots at their ends.
+            let isSelected = selection == .bone(bone.id), way = bone.tail - bone.head, length = simd_length(way)
+            let gap = min(camera.unitsPerPoint(at: bone.head, in: size) * 6 / max(length, 1e-5), 0.22)
+            BoneShape(head: bone.head + way * gap, tail: bone.tail - way * gap).draw(
                 into: &frame.overlay, camera: camera, size: size,
-                color: selection == .bone(bone.id) ? colors.selection : BoneShape.color, outline: BoneShape.outline)
+                color: isSelected ? colors.selection : BoneShape.color.opacity(0.5), outline: BoneShape.outline.opacity(isSelected ? 1 : 0.5))
         }
         var active: Handle.Kind?
         if case .handle(let handle, _) = stroke { active = handle.kind }
-        for handle in handles(matrices).reversed() {
-            let isActive = active == handle.kind
-            switch handle.kind {
-            case .end(let bone):
-                // A pinned end is filled, as if a pin was stuck into it.
-                let isPinned = pins.contains(bone)
-                frame.overlay.point(
-                    handle.place, isActive ? colors.selection : isPinned ? colors.accent : .white, size: 16,
-                    border: isPinned ? .white : colors.accent, borderWidth: 3, onTop: true)
-            case .joint: frame.overlay.point(handle.place, isActive ? colors.selection : .white, size: 11, border: colors.accent, borderWidth: 2, onTop: true)
-            case .body: frame.overlay.point(handle.place, isActive ? colors.selection : .white, size: 20, border: colors.accent, borderWidth: 5, onTop: true)
-            }
+        for handle in handles(matrices).reversed() { draw(handle, isActive: active == handle.kind, into: &frame, size: size) }
+    }
+
+    /// Small bones get small dots, and what is behind the model only shines through.
+    private func draw(_ handle: Handle, isActive: Bool, into frame: inout SceneFrame, size: CGSize) {
+        let camera = frame.camera, accent = frame.colors.accent, project = editor.project
+        // A pinned end is filled, as if a pin was stuck into it.
+        let isPinned = handle.kind == .end(bone: handle.bone) && pins.contains(handle.bone)
+        let (largest, border): (Float, Float) = switch handle.kind {
+        case .end: (16, 3)
+        case .joint: (11, 2)
+        case .body: (20, 5)
         }
+        let length = handle.kind == .body(bone: handle.bone) ? (project.bounds.map { simd_distance($0.min, $0.max) } ?? 1) * 0.3 : project.skeleton.bone(handle.bone)?.length ?? 0
+        let share = isActive ? 1 : min(max(length / camera.unitsPerPoint(at: handle.place, in: size) * 0.4 / largest, 0.5), 1)
+        let color = isActive ? frame.colors.selection : isPinned ? accent : .white, edge = isPinned ? .white : accent
+        func dot(at place: SIMD3<Float>, opacity: Float, onTop: Bool) {
+            frame.overlay.point(place, color.opacity(opacity), size: largest * share, border: edge.opacity(opacity), borderWidth: border * share, onTop: onTop)
+        }
+        dot(at: handle.place, opacity: isActive ? 1 : 0.35, onTop: true)
+        dot(at: handle.place + camera.directionToViewer(from: handle.place) * room(around: handle.bone), opacity: 1, onTop: false)
+    }
+
+    /// How far the surface of a bone's own part may be in front of its joints.
+    func room(around bone: Int) -> Float {
+        let own = bounds(of: bone).map { simd_distance($0.min, $0.max) / 2 } ?? 0
+        return min(max(own, (editor.project.skeleton.bone(bone)?.length ?? 0) / 2), editor.camera.distance * 0.3)
     }
 
     // MARK: Selection

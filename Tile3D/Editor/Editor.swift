@@ -246,13 +246,19 @@ final class Editor {
 
     @ObservationIgnored private var cameraTask: Task<Void, Never>?
 
-    /// Eases the camera to a new place.
+    /// Where the camera is on its way to, while it moves.
+    @ObservationIgnored private var cameraGoal: OrbitCamera?
+    /// The camera after everything that is still moving it.
+    var settledCamera: OrbitCamera { cameraGoal ?? camera }
+
+    /// Eases the camera to a new place. A change that comes while it is still on its way adds to the one before.
     func withCameraAnimation(_ change: (inout OrbitCamera) -> Void) {
         let start = camera
-        var end = start
+        var end = settledCamera
         change(&end)
         cameraTask?.cancel()
-        guard !UIAccessibility.isReduceMotionEnabled else { return camera = end }
+        guard !UIAccessibility.isReduceMotionEnabled else { return (camera, cameraGoal) = (end, nil) }
+        cameraGoal = end
         let turn = remainder(end.yaw - start.yaw, 2 * .pi)
         cameraTask = Task {
             let began = ContinuousClock.now
@@ -267,7 +273,7 @@ final class Editor {
                 next.coveredHeight = start.coveredHeight + (end.coveredHeight - start.coveredHeight) * eased
                 next.offset = simd_mix(start.offset, end.offset, SIMD2(repeating: eased))
                 camera = next
-                if t >= 1 { break }
+                if t >= 1 { return cameraGoal = nil }
                 try? await Task.sleep(for: .milliseconds(8))
             }
         }

@@ -823,6 +823,38 @@ struct AnimationControllerTests {
         #expect(animation.selection == nil)
     }
 
+    @Test func aHeadWithEyesIsPulledAtItsTop() throws {
+        let editor = Editor(document: ProjectDocument(project: try #require(StarterScene.hero.open()))), animation = editor.animation!
+        editor.mode = .animate
+        let skeleton = editor.project.skeleton
+        func bone(_ name: String) throws -> Bone { try #require(skeleton.bones.first { $0.name == name }) }
+        let head = try bone("Head"), lids = try bone("Eyelids"), hand = try bone("Hand.R")
+        #expect(skeleton.limb(endingAt: lids.id).map(\.name) == ["Eyelids"] && skeleton.limb(endingAt: head.id).map(\.name) == ["Head"])
+        #expect(skeleton.limb(endingAt: hand.id).map(\.name) == ["Upper Arm.R", "Forearm.R", "Hand.R"])
+        let handles = animation.handles([:])
+        #expect(handles.first { $0.bone == head.id }?.kind == .end(bone: head.id) && handles.first { $0.bone == head.id }?.place == head.tail)
+        // Every arm and leg has its two joints and its end, every scarf the same, and then there are the head, the lids and the body.
+        #expect(handles.count == 6 * 3 + 3)
+    }
+
+    @Test func whatIsInFrontIsTakenFirst() throws {
+        let project = RigidPartTests.rigged(Body.grown, .person), editor = Editor(document: ProjectDocument(project: project)), animation = editor.animation!
+        editor.mode = .animate
+        // From its left side, the left hand hides the right one.
+        (editor.camera.yaw, editor.camera.pitch, editor.camera.distance) = (.pi / 2 - 0.02, 0, 9)
+        func hand(_ name: String) throws -> Bone { try #require(project.skeleton.bones.first { $0.name == name }) }
+        let near = try hand("Forearm.L"), far = try hand("Forearm.R"), touch = touch(far.tail, editor)
+        let gap = editor.camera.project(near.tail, in: touch.size).map { hypot($0.x - touch.location.x, $0.y - touch.location.y) }!
+        #expect(gap > 1 && gap < 12)
+        #expect(animation.nearestHandle(touch)?.handle.bone == near.id)
+        // From the other side it is the other way around, and with room between them the finger decides.
+        editor.camera.yaw = -.pi / 2 + 0.02
+        #expect(animation.nearestHandle(self.touch(near.tail, editor))?.handle.bone == far.id)
+        editor.camera.yaw = 0.3
+        #expect(animation.nearestHandle(self.touch(near.tail, editor))?.handle.bone == near.id)
+        #expect(animation.nearestHandle(self.touch(far.tail, editor))?.handle.bone == far.id)
+    }
+
     @Test func layersAnimateWithoutARig() {
         let editor = editor(isRigged: false), animation = editor.animation!
         let head = editor.project.layers.last!

@@ -184,7 +184,7 @@ final class ExportController: CanvasController {
         let isFirst = modelingCamera == nil, wasFitted = isFitted
         (pictureArea, canvasSize) = (area, size)
         if isFirst {
-            modelingCamera = editor.camera
+            modelingCamera = editor.settledCamera
             if let pictureCamera {
                 editor.withCameraAnimation { $0 = pictureCamera }
                 return

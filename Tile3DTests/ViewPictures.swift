@@ -127,6 +127,12 @@ struct ViewPictures {
         try ProjectPackage.write(project).write(to: url, options: .atomic, originalContentsURL: nil)
     }
 
+    /// The hero of the app, whose many small bones are the hardest case for everything on the canvas.
+    @Test func hero() throws {
+        let url = URL(filePath: ViewPicture.folder!).appending(path: "Motion Hero.tile3d")
+        try ProjectPackage.write(try #require(StarterScene.hero.open())).write(to: url, options: .atomic, originalContentsURL: nil)
+    }
+
     /// The canvas of Animate mode with everything that it can show.
     @Test func posing() async throws {
         let editor = self.editor(RigidPartTests.rigged(Body.grown, .person))

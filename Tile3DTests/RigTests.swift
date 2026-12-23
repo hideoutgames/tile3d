@@ -452,6 +452,41 @@ struct WeightBrushTests {
 
 @MainActor
 struct RigControllerTests {
+    @Test func theModelMovesBesidePanelsAndAboveTheGallery() async throws {
+        let project = RigidPartTests.rigged(Body.grown, .person), editor = Editor(document: ProjectDocument(project: project)), rigging = editor.rigging!
+        let size = CGSize(width: 1316, height: 907), bones = CGRect(x: 1004, y: 102, width: 295, height: 596), scene = CGRect(x: 695, y: 102, width: 295, height: 394)
+        editor.mode = .rig
+        rigging.panels = [bones]
+        rigging.canvasSize = size
+        // One panel at the edge is not in the way.
+        #expect(editor.settledCamera.offset == .zero)
+        rigging.panels = [bones, scene]
+        try await Task.sleep(for: .milliseconds(500))
+        let middle = try #require(editor.camera.project(editor.camera.target, in: size))
+        #expect(editor.camera == editor.settledCamera && abs(middle.x - (90 + scene.minX) / 2) < 1)
+        // Something short at the top does not cover the middle.
+        rigging.panels = [bones, CGRect(x: 695, y: 102, width: 295, height: 170)]
+        #expect(editor.settledCamera.offset == .zero)
+        rigging.galleryHeight = 190
+        #expect(editor.settledCamera.coveredHeight > 0.2)
+        // Whoever goes on with something else gets the whole canvas back, also in the middle of the way.
+        rigging.panels = [bones, scene]
+        editor.mode = .model
+        #expect(editor.settledCamera.offset == .zero && editor.settledCamera.coveredHeight == 0)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(editor.camera.offset == .zero && editor.camera.coveredHeight == 0)
+    }
+
+    @Test func cameraMovesAddUp() async throws {
+        let editor = Editor(document: ProjectDocument(project: .starter()))
+        editor.withCameraAnimation { $0.distance = 20 }
+        try await Task.sleep(for: .milliseconds(60))
+        editor.withCameraAnimation { $0.coveredHeight = 0.2 }
+        #expect(editor.settledCamera.distance == 20)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(editor.camera.distance == 20 && editor.camera.coveredHeight == 0.2 && editor.settledCamera == editor.camera)
+    }
+
     private let size = CGSize(width: 1100, height: 800)
 
     private func makeEditor(_ project: Project) -> Editor {

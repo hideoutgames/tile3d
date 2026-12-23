@@ -128,8 +128,14 @@ nonisolated extension Skeleton {
     func limb(endingAt id: Int) -> [Bone] {
         guard let end = bone(id) else { return [] }
         var limb = [end]
-        while limb.count < 3, let parent = bone(limb[0].parent), children(of: parent.id).count == 1 { limb.insert(parent, at: 0) }
+        while limb.count < 3, let parent = bone(limb[0].parent), next(after: parent) != nil { limb.insert(parent, at: 0) }
         return limb
+    }
+
+    /// The only bone that goes on where this one ends. One that sits somewhere beside it, like an eye on a head, does not.
+    func next(after bone: Bone) -> Bone? {
+        let children = children(of: bone.id)
+        return children.count == 1 && simd_distance(children[0].head, bone.tail) < bone.length * 0.35 ? children[0] : nil
     }
 
     /// Which way a limb folds when it is straight. Knees go forward, elbows and the back legs of animals go back.
