@@ -79,6 +79,18 @@ final class ModelingController: CanvasController {
     /// Tiles that were drawn with, latest first.
     var recentTiles: [RecentTile] = []
 
+    // Painting with objects
+    var stamp = ObjectStamp() {
+        didSet { if stamp.turn != oldValue.turn || stamp.variation != oldValue.variation { plannedStamp = nil } }
+    }
+    var isErasingStamps = false
+    var showsStampSources = false
+    /// The next copy, chosen in advance.
+    @ObservationIgnored var plannedStamp: StampPlan?
+    /// Copies that were painted since the project was opened.
+    @ObservationIgnored var stampedCopies: Set<UUID> = []
+    @ObservationIgnored var stampFiles: [String: Project] = [:]
+
     // Shading
     var shadeStrength: Float = 0.5
     var shadeColor = RGBA(r: 255, g: 176, b: 92, a: 255)
@@ -101,6 +113,8 @@ final class ModelingController: CanvasController {
         case marquee(from: CGPoint, to: CGPoint, kept: ModelSelection, map: ScreenMap?)
         case transform(Transformation, from: Ray)
         case origin(OriginStroke)
+        case stamp(StampStroke)
+        case eraseStamps
         /// The mirror itself is being moved.
         case mirror
     }
@@ -114,6 +128,8 @@ final class ModelingController: CanvasController {
     enum Preview {
         case tiles(Mesh)
         case face(UUID, Int)
+        /// The next copy of an object, with sheets that may not be a part of the project yet.
+        case stamp(Mesh, [Sheet])
         /// Where a cut would begin, and what it looks like on every side of the mirror.
         case cut(UUID, Mesh.CutStart, [Mesh.Cut])
     }
@@ -183,7 +199,7 @@ final class ModelingController: CanvasController {
             return editor.mirror.begin(axis, touch)
         }
         // Whatever changes a surface goes on with the object that it belongs to.
-        if !tool.places, tool != .select, let hit = sceneHit(touch) {
+        if !tool.places, tool != .select, tool != .stamp, let hit = sceneHit(touch) {
             enter(hit)
             drawingPlane.lastPlace = hit.point
         }
@@ -201,6 +217,7 @@ final class ModelingController: CanvasController {
             if tool.usesBrush { noteTile() }
             applyToFaces(touch)
         case .shade: beginShading(touch)
+        case .stamp: beginStamping(touch)
         }
     }
 
@@ -217,6 +234,8 @@ final class ModelingController: CanvasController {
         case .marquee(let from, _, let kept, let map): moveMarquee(from: from, kept: kept, map: map, touch)
         case .transform(let transformation, let start): moveTransforming(transformation, from: start, touch)
         case .origin(let moving): moveOrigin(moving, touch)
+        case .stamp(let painting): moveStamping(painting, touch)
+        case .eraseStamps: eraseStamps(touch)
         case .mirror: dragLabel = editor.mirror.move(touch) ?? dragLabel
         }
     }
@@ -237,6 +256,7 @@ final class ModelingController: CanvasController {
             settleOrigin()
             endChange()
         case .faces, .shade: endChange()
+        case .stamp, .eraseStamps: endStamping()
         }
         stroke = .none
         dragLabel = nil
@@ -277,6 +297,7 @@ final class ModelingController: CanvasController {
         case .draw: preview = tilePreview(touch).map { .tiles($0) }
         case .block, .solid: preview = solidHandle(at: touch) == nil ? shapePreview(touch).map { .tiles($0) } : nil
         case .fill, .clear: preview = sceneHit(touch).map { .face($0.layer, $0.face) }
+        case .stamp: preview = stampPreview(touch).map { .stamp($0.mesh, $0.sheets) }
         case .cut: planCut(touch)
         }
     }
@@ -314,8 +335,8 @@ final class ModelingController: CanvasController {
         } else if !selection.objects.contains(hit.object) {
             select(objects: [hit.object])
         }
-        return UIMenu(children: [
-            UIAction(title: String(localized: "Duplicate")) { [weak self] _ in self?.duplicateWhole() },
+        let linked = UIAction(title: String(localized: "Linked Copy")) { [weak self] _ in self?.duplicateWhole(linked: true) }
+        return UIMenu(children: [UIAction(title: String(localized: "Duplicate")) { [weak self] _ in self?.duplicateWhole() }] + (selection.layers.isEmpty ? [linked] : []) + [
             UIAction(title: String(localized: "Copy")) { [weak self] _ in self?.copyWhole() },
             UIAction(title: String(localized: "Delete"), attributes: .destructive) { [weak self] _ in self?.deleteWhole() }
         ])

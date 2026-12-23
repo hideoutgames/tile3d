@@ -34,13 +34,15 @@ extension Editor {
     }
 
     /// Makes copies and returns their ids. A copy that was moved since it was made passes its movement on to the next copy,
-    /// so that petals go around a flower and steps go up a stair.
+    /// so that petals go around a flower and steps go up a stair. Linked copies follow every change of the others from then on.
     @discardableResult
-    func duplicateObjects(_ ids: Set<UUID>) -> Set<UUID> {
+    func duplicateObjects(_ ids: Set<UUID>, linked: Bool = false) -> Set<UUID> {
         var copies: Set<UUID> = []
         change { project in
             for object in project.objects where ids.contains(object.id) {
-                var copy = object.copied(named: project.freeObjectName(like: object.name))
+                if linked { project.prepareLink(of: object.id) }
+                guard let index = project.objectIndex(object.id) else { continue }
+                var copy = project.objects[index].copied(named: project.freeObjectName(like: object.name))
                 let movement = CanvasSettings.shared.repeatsMovement ? object.sinceCopy?.matrix : nil
                 copy.sinceCopy = SceneObject.Movement(.identity)
                 if let movement, movement != .identity { copy.transform(by: movement) }
@@ -52,7 +54,16 @@ extension Editor {
         return copies
     }
 
-    func duplicateObject(_ id: UUID) { duplicateObjects([id]) }
+    /// Copies of linked objects are linked as well, until somebody separates them.
+    func unlinkObjects(_ ids: Set<UUID>) {
+        change { project in for id in ids { project.updateObject(id) { $0.unlink() } } }
+        notice = Notice(text: "Independent", symbol: "personalhotspot.slash")
+    }
+
+    /// Whether an object follows others.
+    func hasLinkedCopies(_ id: UUID) -> Bool { project.linkedCopies(of: id).count > 1 }
+
+    func duplicateObject(_ id: UUID, linked: Bool = false) { duplicateObjects([id], linked: linked) }
     func deleteObject(_ id: UUID) { deleteObjects([id]) }
     func copyObject(_ id: UUID) { copyObjects([id]) }
 

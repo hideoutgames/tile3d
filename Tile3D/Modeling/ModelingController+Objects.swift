@@ -304,14 +304,14 @@ extension ModelingController {
 
     // MARK: Actions
 
-    func duplicateWhole() {
+    func duplicateWhole(linked: Bool = false) {
         if !selection.layers.isEmpty {
             let copies = editor.duplicateLayers(selection.layers)
             guard !copies.isEmpty else { return }
             copiedLayers = selection.layers
             select(layers: copies)
         } else if !selection.objects.isEmpty {
-            selection = ModelSelection(objects: editor.duplicateObjects(selection.objects))
+            selection = ModelSelection(objects: editor.duplicateObjects(selection.objects, linked: linked))
         }
     }
 

@@ -169,6 +169,35 @@ import Testing
         #expect(project.objects.count == 5 && project.linkedCopies(of: first).count == 4)
     }
 
+    /// Three trees take one row, which stands for the one in hand.
+    @Test func copiesShareARow() {
+        func rows(_ openLinks: Set<UUID> = []) -> [Project.OutlineRow] { editor.project.outline(folded: Set(editor.project.objects.map(\.id)), openLinks: openLinks) }
+        editor.activate(third)
+        #expect(rows().map(\.item.id) == [third] && rows()[0].copies == 3)
+        editor.activate(first)
+        #expect(rows().map(\.item.id) == [first])
+        editor.addObject()
+        #expect(rows().count == 2 && rows().contains { $0.copies == 3 } && rows().contains { $0.copies == 1 })
+        let group = object(first).link!.group, open = rows([group])
+        #expect(open.count == 4 && open.filter { $0.copies == 3 }.count == 1)
+        editor.unlinkObjects([second])
+        #expect(rows().count == 3)
+        editor.unlinkObjects([third])
+        // Nothing is left to be linked with.
+        #expect(rows().allSatisfy { $0.copies == 1 } && !editor.hasLinkedCopies(first))
+    }
+
+    @Test func duplicatesGoOnTheSameWay() {
+        CanvasSettings.shared.repeatsMovement = true
+        let fourth = editor.duplicateObjects([second], linked: true).first!
+        editor.transformObjects([fourth], by: simd_float4x4(translation: SIMD3(2, 0, 0)))
+        let fifth = editor.duplicateObjects([fourth]).first!
+        #expect(editor.project.linkedCopies(of: first).count == 5)
+        #expect(simd_distance(object(fifth).origin, object(second).origin + SIMD3(4, 0, 0)) < 1e-4)
+        edit(fifth) { $0.layers[0].mesh.updateVertices([1]) { $1.position.y += 0.5 } }
+        expectSame("a change in a copy of a copy")
+    }
+
     /// A forest has to follow a finger.
     @Test func manyCopiesFollowQuickly() {
         var project = Project.starter()

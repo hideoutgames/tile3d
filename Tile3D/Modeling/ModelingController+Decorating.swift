@@ -171,6 +171,9 @@ extension ModelingController {
         case .tiles(let mesh):
             frame.overlay.preview = mesh
             for edge in mesh.uniqueEdges { frame.overlay.line(mesh.position(edge.a), mesh.position(edge.b), accent.opacity(0.7), width: 1.5) }
+        case .stamp(let mesh, let sheets):
+            PlacingPreview(mesh: mesh, sheets: sheets).add(to: &frame)
+            frame.overlay.previewOpacity = 0.75
         case .face(let layer, let face):
             guard let mesh = editor.project.allLayers.first(where: { $0.id == layer })?.mesh, face < mesh.faces.count else { return }
             var color = accent

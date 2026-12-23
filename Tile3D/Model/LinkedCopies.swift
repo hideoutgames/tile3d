@@ -99,11 +99,18 @@ nonisolated extension Project {
         return objects.filter { $0.link?.group == group }.map(\.id)
     }
 
+    /// From now on, every copy of an object always looks the same as the object.
+    mutating func prepareLink(of id: UUID) {
+        updateObject(id) { object in
+            if object.link == nil { object.link = ObjectLink(group: UUID()) }
+            object.nameTwins()
+        }
+    }
+
     /// Makes a copy that will always look the same. Returns its id.
     mutating func addLinkedCopy(of id: UUID, named name: String) -> UUID? {
+        prepareLink(of: id)
         guard let index = objectIndex(id) else { return nil }
-        if objects[index].link == nil { objects[index].link = ObjectLink(group: UUID()) }
-        objects[index].nameTwins()
         let copy = objects[index].copied(named: name)
         add(copy, after: id)
         return copy.id

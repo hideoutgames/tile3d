@@ -49,6 +49,7 @@ struct ModelBar: View {
             ModelMirrorButton(editor: editor).glassBar()
             ShadeBar(style: style, modeling: modeling)
         case .fill, .clear: ModelMirrorButton(editor: editor).glassBar()
+        case .stamp: StampBar(editor: editor, modeling: modeling)
         }
     }
 
@@ -286,6 +287,7 @@ private struct SelectionBar: View {
                 Button("Copy", systemImage: "doc.on.doc") { modeling.copyWhole() }
                 Button("Paste", systemImage: "doc.on.clipboard") { modeling.paste() }.disabled(!modeling.canPaste)
             }
+            if !modeling.selection.objects.isEmpty { LinkMenu(editor: editor, objects: modeling.selection.objects) }
             Section {
                 flipMenu { modeling.flipWhole(axis: $0) }
                 if modeling.selection.objects.count > 1 {
