@@ -135,6 +135,7 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
                     title(size: layout.titleSize)
+                        .id(tab)
                         .frame(maxWidth: layout.titleWidth, alignment: .leading)
                         .frame(height: layout.headerHeight, alignment: .bottomLeading)
                         .padding(.bottom, layout.isCompact ? 16 : 26)
@@ -165,6 +166,7 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
                 search = ""
                 endSelecting()
             }
+            .onChange(of: search) { scroller.scrollTo(tab, anchor: .top) }
         }
         .scrollDismissesKeyboard(.immediately)
         .scrollEdgeEffectStyle(.soft, for: .all)
@@ -187,6 +189,8 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
             if hasSearch { Color.clear.searchable(text: $search, placement: .toolbar) }
         }
         .onChange(of: hasSearch) { if !hasSearch { search = "" } }
+        // Everything that was found has been deleted.
+        .onChange(of: store.items.count) { old, new in if new < old, self.items.isEmpty { search = "" } }
         .transition(.opacity)
     }
 

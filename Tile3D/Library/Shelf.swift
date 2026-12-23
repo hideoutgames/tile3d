@@ -7,6 +7,14 @@ enum Shelf {
     static let objects = ProjectStore(folder: .documentsDirectory.appending(path: "Library", directoryHint: .isDirectory), pictureSize: 320)
 }
 
+extension Shelf {
+    /// What was opened from Files: an object of the library, or a project, which is easy to find again from then on.
+    static func item(at url: URL) -> ProjectItem {
+        let id = ProjectItem(url: url, modified: .now).id
+        return objects.items.first { $0.id == id } ?? ProjectStore.shared.add(url)
+    }
+}
+
 /// How the cards of projects and objects are sorted.
 enum ProjectOrder: String {
     case date, name

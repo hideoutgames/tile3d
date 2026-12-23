@@ -64,6 +64,7 @@ struct SkyView: View {
 /// image on the way, so nothing flashes or jumps.
 final class SharedSky {
     fileprivate lazy var canvas = SkyCanvasView()
+    fileprivate let places = NSHashTable<SkyPlace>.weakObjects()
     /// The world above the cards changes from day to day.
     let world: StarterScene
 
@@ -105,10 +106,12 @@ private struct SkyCanvas: UIViewRepresentable {
 private final class SkyPlace: UIView {
     private let shared: SharedSky
     var arrange: ((SkyCanvasView) -> Void)? { didSet { show() } }
+    private var hasCanvas: Bool { shared.canvas.superview === self }
 
     init(_ shared: SharedSky) {
         self.shared = shared
         super.init(frame: .zero)
+        shared.places.add(self)
     }
 
     @available(*, unavailable)
@@ -116,7 +119,7 @@ private final class SkyPlace: UIView {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        show()
+        if window != nil { take() } else if hasCanvas { shared.places.allObjects.first { $0.window != nil }?.take() }
     }
 
     override func layoutSubviews() {
@@ -124,9 +127,13 @@ private final class SkyPlace: UIView {
         show()
     }
 
+    private func take() {
+        addSubview(shared.canvas)
+        show()
+    }
+
     private func show() {
-        guard window != nil, let arrange else { return }
-        if shared.canvas.superview !== self { addSubview(shared.canvas) }
+        guard hasCanvas, let arrange else { return }
         shared.canvas.frame = bounds
         arrange(shared.canvas)
     }

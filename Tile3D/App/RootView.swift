@@ -11,7 +11,7 @@ struct RootView: View {
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        HomeView(namespace: namespace, open: open, openFile: { open(ProjectStore.shared.add($0)) })
+        HomeView(namespace: namespace, open: open, openFile: { open(Shelf.item(at: $0)) })
             .environment(\.isCovered, session != nil)
             .fullScreenCover(item: $session) { session in
                 EditorScreen(session: session, close: close)
@@ -24,7 +24,7 @@ struct RootView: View {
             .onOpenURL { url in
                 close()
                 // The main menu turns pictures into new projects, and takes 3D files into the library.
-                if !url.isPicture, !ModelImport.isModel(url) { open(ProjectStore.shared.add(url)) }
+                if !url.isPicture, !ModelImport.isModel(url) { open(Shelf.item(at: url)) }
             }
             .alert("The project can’t be opened.", isPresented: $failed) {}
             .task {
