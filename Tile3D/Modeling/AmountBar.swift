@@ -88,6 +88,8 @@ private struct AmountField: View {
             .onTapGesture { focus = .text }
             BarButton(title: "More", symbol: "plus") { set(amount.value + step) }
         }
+        // A stack offers the same room to everything in it, and longer numbers would lose their unit.
+        .fixedSize()
         .buttonRepeatBehavior(.enabled)
         .onChange(of: amount, initial: true) { if !isFocused || typed != amount.value { text = written } }
         .onChange(of: text) { if isFocused, let typed { set(typed) } }

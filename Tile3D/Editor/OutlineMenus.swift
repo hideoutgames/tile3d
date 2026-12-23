@@ -16,13 +16,13 @@ struct OutlineObjectMenu: View {
             let folder = editor.addFolder(with: chosen.contains(id) ? chosen : [id])
             (list.folder, list.renaming) = (folder, folder)
         }
+        MergeOverlappingButton { editor.mergeOverlapping(in: .object(id)) }
+            .disabled(editor.project.objects.first { $0.id == id }?.layers.contains { $0.isEditable && !$0.mesh.isEmpty } != true)
         Section {
             Button("Add Collision", systemImage: "cube.transparent") { editor.addCollision(to: id) }
                 .disabled(editor.project.objects.first { $0.id == id }?.isEmpty != false)
             Button("Add Empty Collision", systemImage: "square.dashed") { editor.addCollision(nil, to: id) }
         }
-        MergeOverlappingButton { editor.mergeOverlapping(in: .object(id)) }
-            .disabled(editor.project.objects.first { $0.id == id }?.layers.contains { $0.isEditable && !$0.mesh.isEmpty } != true)
         Section {
             Button("Copy", systemImage: "document.on.document") { editor.copyObject(id) }
             if list.canPaste { Button("Paste", systemImage: "document.on.clipboard") { editor.pasteObjects() } }

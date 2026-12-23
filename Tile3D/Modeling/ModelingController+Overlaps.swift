@@ -87,7 +87,7 @@ extension ModelingController {
         return Editor.Notice(text: text, symbol: symbolForOverlaps)
     }
 
-    static let symbolForOverlaps = "square.on.square.intersection.dashed"
+    static let symbolForOverlaps = "arrow.right.and.line.vertical.and.arrow.left"
 
     // MARK: Typing
 
