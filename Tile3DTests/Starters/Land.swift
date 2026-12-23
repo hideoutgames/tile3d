@@ -79,78 +79,17 @@ struct Land {
 
     private func sides() -> Sculptor {
         var part = Sculptor(), dice = Dice(salt &* 77 &+ 29)
-        let starts = (0..<5).map { _ in Float(dice.roll(0...628)) / 100 }
-        func ring(_ wide: Float, _ low: Float, corners: Int, uneven: Float) -> [SIMD3<Float>] {
-            (0..<corners).map { index in
-                // Between two corners of the outline, so that every ring follows its shape.
-                let at = Float(index) / Float(corners) * Float(outline.count), first = Int(at), share = at - Float(first)
-                let p = simd_mix(outline[first % outline.count], outline[(first + 1) % outline.count], SIMD2(repeating: share))
-                // The earth bulges at the same places on every level, and hangs down farther there.
-                let angle = Float(index) / Float(corners) * 2 * .pi, bulge = sin(angle * 5 + starts[0]) * 0.6 + sin(angle * 8 + starts[1]) * 0.4
-                return SIMD3(p.x, 0, p.y) * wide * (1 + bulge * uneven * 0.085) - SIMD3(0, low * (1 + (bulge * 0.5 + sin(angle * 3 + starts[2]) * 0.5) * uneven * 0.16), 0)
-            }
-        }
-        let edge = outline.map { SIMD3($0.x, 0, $0.y) }, grass = ring(0.986, 15.9, corners: outline.count, uneven: 0)
-        let reach = outline.map { simd_length($0) }.reduce(0, +) / Float(outline.count)
+        let edge = outline.map { SIMD3($0.x, 0, $0.y) }, grass = outline.map { SIMD3($0.x * 0.986, -15.9, $0.y * 0.986) }
         for side in outline.indices {
             let next = (side + 1) % outline.count, middle = (outline[side] + outline[next]) / 32
             let isPath = paths.contains(SIMD2(Int(middle.x.rounded(.down)), Int(middle.y.rounded(.down))))
-            part.face([grass[side], grass[next], edge[next], edge[side]], isPath ? Tile.dirt : Skin(0, 1, dice.roll(0...6), 0))
+            part.face([grass[side], grass[next], edge[next], edge[side]], isPath ? Tile.dirt : Tile.grassSide.at(dice.roll(0...6), 0))
         }
-        // The pieces are about as large as a tile. Rings with the same number of corners do not shift against each other, so most
-        // pieces fit into one tile. Near the middle, half of the corners are enough.
-        let steps: [(wide: Float, low: Float, uneven: Float)] = [(0.94, 0.33, 0.5), (0.85, 0.46, 0.9), (0.73, 0.56, 1), (0.59, 0.64, 1), (0.45, 0.69, 0.9), (0.3, 0.73, 0.7), (0.14, 0.76, 0.4)]
-        var last = grass, rings = [grass]
-        for (level, step) in steps.enumerated() {
-            let next = ring(step.wide, step.low * depth, corners: level < 5 ? outline.count : outline.count / 2, uneven: step.uneven)
-            part.narrowing(next, last) { index in level < 2 ? (index % 7 == 3 ? Tile.stonyDirt : Tile.dirt) : (index + level) % 4 == 0 ? Tile.gravel : Tile.dirt }
-            last = next
-            rings.append(next)
-        }
-        part.tip(last, SIMD3(0, -depth * 0.77, 0), Tile.dirt)
-        // Blocks of stone hang down in groups. In each one they stand close together and end at different heights.
-        let groups: [(angle: Float, far: Float, rocks: [(across: Float, out: Float, size: Float, long: Float)])] = [
-            (0.3, 0.52, [(0, 0, 14, 47), (14, 5, 10, 21), (-13, -6, 11, 34)]),
-            (1.9, 0.6, [(0, 0, 13, 21), (12, -7, 10, 35)]),
-            (3.3, 0.48, [(0, 0, 14, 34), (9, -12, 11, 49)]),
-            (4.8, 0.58, [(0, 0, 12, 28)])
-        ]
-        for (index, group) in groups.enumerated() {
-            let angle = group.angle + starts[3], out = SIMD3(cos(angle), 0, sin(angle)), across = SIMD3(-out.z, 0, out.x)
-            for rock in group.rocks {
-                let far = group.far * reach + rock.out, start = -depth * (0.7 - group.far * group.far * 0.5)
-                hangingRock(&part, at: out * far + across * rock.across + SIMD3(0, start, 0), radius: rock.size, long: rock.long * reachOfRocks, turn: starts[4] + rock.across + Float(index))
-            }
-        }
-        for angle in roots {
-            let corner = Int((angle / 360 * Float(outline.count)).rounded()) % outline.count, next = (corner + 1) % outline.count
-            root(&part, from: simd_mix(rings[3][corner], rings[4][corner], SIMD3(repeating: 0.3)), long: 27)
-            root(&part, from: simd_mix(rings[3][next], rings[4][next], SIMD3(repeating: 0.7)), long: 12)
+        let steps: [Underside.Step] = [(0.94, 0.33, 0.5), (0.85, 0.46, 0.9), (0.73, 0.56, 1), (0.59, 0.64, 1), (0.45, 0.69, 0.9), (0.3, 0.73, 0.7), (0.14, 0.76, 0.4)]
+        Underside(outline: outline, salt: salt, depth: depth, steps: steps, reachOfRocks: reachOfRocks, roots: roots).build(in: &part, below: grass) { level, side in
+            level < 2 ? (side % 7 == 3 ? Tile.stonyDirt : Tile.dirt) : (side + level) % 4 == 0 ? Tile.gravel : Tile.dirt
         }
         return part
-    }
-
-    /// A block that gets narrower in steps and ends almost flat, as if it had broken off.
-    private func hangingRock(_ part: inout Sculptor, at place: SIMD3<Float>, radius: Float, long: Float, turn: Float) {
-        let sides = radius > 12 ? 6 : 5, levels = max(Int((long / 14).rounded(.up)), 1), lean = SIMD3(cos(turn * 3), 0, sin(turn * 3)) * radius * 0.2
-        var last = Sculptor.ring(sides, radius * 0.96, y: 0, at: place, turn: turn)
-        for level in 1...levels {
-            let share = Float(level) / Float(levels), wide = radius * (1 - share * share * 0.5) * (level % 2 == 1 && levels > 1 ? 1.04 : 0.97)
-            let next = Sculptor.ring(sides, wide, y: -long * share + (level == levels ? radius * 0.2 : 0), at: place + lean * share, turn: turn)
-            part.grownBand(next, last, share > 0.66 && levels > 1 ? Tile.boulderShade : Tile.boulder)
-            last = next
-        }
-        part.tip(last, place + lean * 1.7 - SIMD3(0, long + radius * 0.16, 0), Tile.boulderShade)
-    }
-
-    /// Starts wide inside the earth and gets thinner until it is one pixel wide.
-    private func root(_ part: inout Sculptor, from place: SIMD3<Float>, long: Float) {
-        let out = simd_normalize(place * SIMD3(1, 0, 1)), across = SIMD3(-out.z, 0, out.x), start = place - out * 3 + SIMD3(0, 4, 0)
-        let way: [(share: Float, out: Float, across: Float, radius: Float)] = [(0, 0, 0, 3.4), (0.24, 2, 0.5, 1.9), (0.5, 2.6, 2, 1.3), (0.78, 1.4, 1.4, 0.9), (1, 2.4, 2, 0.55)]
-        let rings = way.map { step in
-            Sculptor.ring(3, step.radius, y: -(long + 6) * step.share, at: start + out * step.out + across * step.across, turn: 0.4)
-        }
-        for (high, low) in zip(rings, rings.dropFirst()) { part.band(low, high) { Skin(5, 1, $0 * 4 % 11, 0) } }
     }
 
     // MARK: On top
@@ -187,6 +126,89 @@ struct Land {
             part.face([foot - along * 8, foot + along * 8, foot + along * 8 + up, foot - along * 8 + up], dice.roll(0...2) == 0 ? Tile.fern : Tile.grass, along: along)
         }
         return part
+    }
+}
+
+/// What hangs below an outline. It gets narrower in steps, with blocks of stone below it.
+struct Underside {
+    /// How wide and how low a ring is, as a share of the outline and the depth, and how much it bulges.
+    typealias Step = (wide: Float, low: Float, uneven: Float)
+
+    let outline: [SIMD2<Float>]
+    let salt: UInt64
+    var top: Float = 0
+    let depth: Float
+    /// From one ring to the next it is about as far as a tile is long.
+    let steps: [Step]
+    var reachOfRocks: Float = 1
+    var roots: [Float] = []
+
+    func build(in part: inout Sculptor, below first: [SIMD3<Float>], skin: (_ level: Int, _ side: Int) -> Skin) {
+        var dice = Dice(salt &* 77 &+ 29)
+        let starts = (0..<5).map { _ in Float(dice.roll(0...628)) / 100 }
+        func ring(_ step: Step, corners: Int) -> [SIMD3<Float>] {
+            (0..<corners).map { index in
+                // Between two corners of the outline, so that every ring follows its shape.
+                let at = Float(index) / Float(corners) * Float(outline.count), first = Int(at), share = at - Float(first)
+                let p = simd_mix(outline[first % outline.count], outline[(first + 1) % outline.count], SIMD2(repeating: share))
+                // It bulges at the same places on every level, and hangs down farther there.
+                let angle = Float(index) / Float(corners) * 2 * .pi, bulge = sin(angle * 5 + starts[0]) * 0.6 + sin(angle * 8 + starts[1]) * 0.4
+                let wide = step.wide * (1 + bulge * step.uneven * 0.085), low = step.low * depth * (1 + (bulge * 0.5 + sin(angle * 3 + starts[2]) * 0.5) * step.uneven * 0.16)
+                return SIMD3(p.x * wide, top - low, p.y * wide)
+            }
+        }
+        // Rings with the same number of corners do not shift against each other, so most pieces fit into one tile. Near the middle,
+        // half of the corners are enough.
+        var rings = [first]
+        for (level, step) in steps.enumerated() {
+            rings.append(ring(step, corners: level < steps.count - 2 ? outline.count : outline.count / 2))
+            part.narrowing(rings[level + 1], rings[level]) { skin(level, $0) }
+        }
+        part.tip(rings.last!, SIMD3(0, top - depth * (steps.last!.low + 0.01), 0), skin(steps.count, 0))
+
+        // Blocks of stone hang down in groups. In each one they stand close together and end at different heights.
+        let groups: [(angle: Float, far: Float, rocks: [(across: Float, out: Float, size: Float, long: Float)])] = [
+            (0.3, 0.52, [(0, 0, 14, 47), (14, 5, 10, 21), (-13, -6, 11, 34)]),
+            (1.9, 0.6, [(0, 0, 13, 21), (12, -7, 10, 35)]),
+            (3.3, 0.48, [(0, 0, 14, 34), (9, -12, 11, 49)]),
+            (4.8, 0.58, [(0, 0, 12, 28)])
+        ]
+        let reach = outline.map { simd_length($0) }.reduce(0, +) / Float(outline.count)
+        for (index, group) in groups.enumerated() {
+            let angle = group.angle + starts[3], out = SIMD3(cos(angle), 0, sin(angle)), across = SIMD3(-out.z, 0, out.x)
+            for rock in group.rocks {
+                let far = group.far * reach + rock.out, start = top - depth * (0.7 - group.far * group.far * 0.5)
+                hangingRock(&part, at: out * far + across * rock.across + SIMD3(0, start, 0), radius: rock.size, long: rock.long * reachOfRocks, turn: starts[4] + rock.across + Float(index))
+            }
+        }
+        for angle in roots {
+            let corner = Int((angle / 360 * Float(outline.count)).rounded()) % outline.count, next = (corner + 1) % outline.count
+            root(&part, from: simd_mix(rings[3][corner], rings[4][corner], SIMD3(repeating: 0.3)), long: 27)
+            root(&part, from: simd_mix(rings[3][next], rings[4][next], SIMD3(repeating: 0.7)), long: 12)
+        }
+    }
+
+    /// A block that gets narrower in steps and ends almost flat, as if it had broken off.
+    private func hangingRock(_ part: inout Sculptor, at place: SIMD3<Float>, radius: Float, long: Float, turn: Float) {
+        let sides = radius > 12 ? 6 : 5, levels = max(Int((long / 14).rounded(.up)), 1), lean = SIMD3(cos(turn * 3), 0, sin(turn * 3)) * radius * 0.2
+        var last = Sculptor.ring(sides, radius * 0.96, y: 0, at: place, turn: turn)
+        for level in 1...levels {
+            let share = Float(level) / Float(levels), wide = radius * (1 - share * share * 0.5) * (level % 2 == 1 && levels > 1 ? 1.04 : 0.97)
+            let next = Sculptor.ring(sides, wide, y: -long * share + (level == levels ? radius * 0.2 : 0), at: place + lean * share, turn: turn)
+            part.grownBand(next, last, share > 0.66 && levels > 1 ? Tile.boulderShade : Tile.boulder)
+            last = next
+        }
+        part.tip(last, place + lean * 1.7 - SIMD3(0, long + radius * 0.16, 0), Tile.boulderShade)
+    }
+
+    /// Starts wide inside the earth and gets thinner until it is one pixel wide.
+    private func root(_ part: inout Sculptor, from place: SIMD3<Float>, long: Float) {
+        let out = simd_normalize(place * SIMD3(1, 0, 1)), across = SIMD3(-out.z, 0, out.x), start = place - out * 3 + SIMD3(0, 4, 0)
+        let way: [(share: Float, out: Float, across: Float, radius: Float)] = [(0, 0, 0, 3.4), (0.24, 2, 0.5, 1.9), (0.5, 2.6, 2, 1.3), (0.78, 1.4, 1.4, 0.9), (1, 2.4, 2, 0.55)]
+        let rings = way.map { step in
+            Sculptor.ring(3, step.radius, y: -(long + 6) * step.share, at: start + out * step.out + across * step.across, turn: 0.4)
+        }
+        for (high, low) in zip(rings, rings.dropFirst()) { part.band(low, high) { Tile.bark.at($0 * 4 % 11, 0) } }
     }
 }
 
@@ -233,9 +255,9 @@ struct Pond {
             }
             part.ground([a, far[0]] + (between.map { [$0] } ?? []) + [far[1], b], y: 0, skin: grass)
             let foot = SIMD3(0, Self.level, 0), left = SIMD3(b.x, 0, b.y), right = SIMD3(a.x, 0, a.y)
-            part.face([left + foot, right + foot, right, left], Skin(0, 1, Int(run) % 8, 0))
+            part.face([left + foot, right + foot, right, left], Tile.grassSide.at(Int(run) % 8, 0))
             // The water starts with a light line.
-            part.face([wet[next], wet[index], a, b].map { SIMD3($0.x, Self.level, $0.y) }, Skin(1, 17, 2, 3), along: SIMD3(a.x - b.x, 0, a.y - b.y))
+            part.face([wet[next], wet[index], a, b].map { SIMD3($0.x, Self.level, $0.y) }, Tile.shore.at(2, 3), along: SIMD3(a.x - b.x, 0, a.y - b.y))
             part.ground([wet[index], wet[next], shallow[next], shallow[index]], y: Self.level) { _, _ in Tile.shallow }
             part.ground([shallow[index], shallow[next], deep[next], deep[index]], y: Self.level) { _, _ in Tile.water }
             run += simd_distance(a, b)
@@ -258,4 +280,18 @@ struct Pond {
         }
         return part
     }
+}
+
+extension [SIMD2<Float>] {
+    /// The same outline farther out, or farther in with a negative distance. All sides stay parallel.
+    func moved(out distance: Float) -> [SIMD2<Float>] {
+        indices.map { index in
+            let from = simd_normalize(self[index] - self[(index + count - 1) % count]), to = simd_normalize(self[(index + 1) % count] - self[index])
+            let out = SIMD2(-from.y, from.x), way = simd_normalize(out + SIMD2(-to.y, to.x))
+            return self[index] + way * distance / dot(way, out)
+        }
+    }
+
+    /// At one height in space.
+    func at(_ y: Float) -> [SIMD3<Float>] { map { SIMD3($0.x, y, $0.y) } }
 }

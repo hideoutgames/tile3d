@@ -14,15 +14,15 @@ struct ShelfItem: Identifiable, Hashable {
 /// A folder of saved projects that the app offers for reuse. The folder is visible in Files, so items can be shared.
 @Observable
 final class Shelf {
-    static let templates = Shelf(folder: "Templates")
-    static let objects = Shelf(folder: "Library")
+    static let templates = Shelf(folder: .documentsDirectory.appending(path: "Templates", directoryHint: .isDirectory))
+    static let objects = Shelf(folder: .documentsDirectory.appending(path: "Library", directoryHint: .isDirectory))
 
     private(set) var items: [ShelfItem] = []
     private let folder: URL
     @ObservationIgnored private var previews: [URL: (date: Date, image: UIImage)] = [:]
 
-    private init(folder: String) {
-        self.folder = URL.documentsDirectory.appending(path: folder, directoryHint: .isDirectory)
+    init(folder: URL) {
+        self.folder = folder
         reload()
     }
 
@@ -58,7 +58,7 @@ final class Shelf {
 
     func preview(of item: ShelfItem) -> UIImage? {
         if let cached = previews[item.url], cached.date == item.modified { return cached.image }
-        guard let image = UIImage(contentsOfFile: item.url.appending(path: ProjectPackage.previewFile).path()) else { return nil }
+        guard let image = UIImage(contentsOfFile: item.url.appending(path: ProjectPackage.previewFile).path(percentEncoded: false)) else { return nil }
         previews[item.url] = (item.modified, image)
         return image
     }
@@ -68,7 +68,7 @@ final class Shelf {
         let clean = name.trimmingCharacters(in: .whitespacesAndNewlines).replacing("/", with: "-").replacing(":", with: "-")
         let base = clean.isEmpty ? String(localized: "Untitled") : clean
         var url = folder.appending(path: "\(base).tile3d", directoryHint: .isDirectory), number = 2
-        while FileManager.default.fileExists(atPath: url.path()) {
+        while FileManager.default.fileExists(atPath: url.path(percentEncoded: false)) {
             url = folder.appending(path: "\(base) \(number).tile3d", directoryHint: .isDirectory)
             number += 1
         }

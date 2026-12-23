@@ -10,6 +10,13 @@ struct Habit {
     let frames: Int
     let act: (Setter) -> Void
 
+    /// Goes around once. `pose` tells where a part is at an angle from 0 to 2 pi.
+    static func around(_ name: String, _ parts: [String], frames: Int = 96, every step: Int = 8, pose: @escaping (_ part: String, _ angle: Float) -> Pose) -> Habit {
+        Habit(name: name, frames: frames) { set in
+            for part in parts { for frame in stride(from: 0, through: frames, by: step) { set(part, frame, pose(part, Float(frame) / Float(frames) * 2 * .pi), .smooth) } }
+        }
+    }
+
     // MARK: Fire
 
     /// A flame of pixels does not bend. It turns over, hops to the side and sinks into the embers, like the pictures of an old game.

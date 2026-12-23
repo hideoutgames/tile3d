@@ -566,7 +566,7 @@ extension URL {
 }
 
 private extension ProjectItem {
-    var isInCloud: Bool { url.path().contains("/Mobile%20Documents/") || url.path(percentEncoded: false).contains("/Mobile Documents/") }
+    var isInCloud: Bool { url.path(percentEncoded: false).contains("/Mobile Documents/") }
 }
 
 extension ProjectPackage {
