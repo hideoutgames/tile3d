@@ -8,7 +8,10 @@ struct Tile3DApp: App {
     }
 
     var body: some Scene {
-        WindowGroup { RootView() }
+        WindowGroup {
+            // Files open in the window that is there. Without this, each of them would leave another hidden window behind.
+            RootView().handlesExternalEvents(preferring: ["*"], allowing: ["*"])
+        }
             .commands { EditorCommands() }
     }
 }
