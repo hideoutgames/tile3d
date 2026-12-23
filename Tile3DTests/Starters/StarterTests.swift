@@ -20,27 +20,20 @@ struct StarterTests {
     private func build(_ scene: StarterScene) -> Project {
         switch scene {
         case .cottage: Cottage.project()
-        case .tower: Scene.tower()
+        case .tower: Tower.project()
         case .island: Scene.island()
         case .room: Room.project()
         case .hero: Hero.project()
         }
     }
 
-    private func build(_ object: StarterObject) -> Project {
-        var project = Scene.project(object.rawValue, [Thing(String(localized: object.title), Piece.object(object))])
-        project.objects[0].origin = project.objects[0].foot ?? .zero
-        return project
-    }
+    private func build(_ object: StarterObject) -> Project { Piece.project(object) }
 
     // MARK: Checks
 
     /// Every pixel is a square of the same size. These are not done yet.
     private static let uneven: Set<String> = [
-        "cottage Land",
-        "tower Land", "tower Tower",
-        "island Boat", "island Island", "island Palm", "island Palm 2",
-        "room Fireplace"
+        "island Boat", "island Island", "island Palm", "island Palm 2"
     ]
 
     @Test(arguments: StarterScene.allCases) func sceneIsClean(_ scene: StarterScene) throws { try check(build(scene), scene.rawValue) }
@@ -80,6 +73,23 @@ struct StarterTests {
         if Self.pictures != nil { try draw(project, name) }
     }
 
+    /// A loop ends where it starts, so that nobody can tell where that is.
+    @Test(arguments: StarterScene.allCases) func loopsClose(_ scene: StarterScene) {
+        for object in build(scene).objects {
+            for clip in object.clips where clip.loops {
+                for layer in object.layers {
+                    // Pixel flames jump from one picture to the next on purpose.
+                    guard clip.tracks.first(where: { $0.target == .layer(layer.id) })?.keys.contains(where: { $0.easing == .hold }) != true else { continue }
+                    let end = clip.pose(of: .layer(layer.id), at: Double(clip.frameCount) - 0.01), start = clip.pose(of: .layer(layer.id), at: 0)
+                    // Whatever is too small to be seen may jump back to where it came from.
+                    guard max(end.scale.max(), start.scale.max()) > 0.05 else { continue }
+                    #expect(simd_distance(end.translation, start.translation) < 0.02 && simd_distance(end.scale, start.scale) < 0.02, "\(scene.rawValue) \(object.name) \(clip.name) \(layer.name)")
+                    #expect((end.rotation.inverse * start.rotation).angle < 0.02, "\(scene.rawValue) \(object.name) \(clip.name) \(layer.name)")
+                }
+            }
+        }
+    }
+
     @Test func filesAreUpToDate() throws {
         guard Self.resources == nil else { return }
         for scene in StarterScene.allCases {
@@ -95,6 +105,7 @@ struct StarterTests {
     private func expectSame(_ saved: Project, _ built: Project, _ name: String) {
         #expect(saved.objects.map(\.name) == built.objects.map(\.name) && saved.objects.map(\.origin) == built.objects.map(\.origin), "\(name) has changed")
         #expect(saved.allLayers.map(\.mesh.faces) == built.allLayers.map(\.mesh.faces), "\(name) has changed")
+        #expect(saved.objects.map { $0.clips.map { $0.tracks.map(\.keys) } } == built.objects.map { $0.clips.map { $0.tracks.map(\.keys) } }, "\(name) moves differently")
     }
 
     // MARK: Pictures
@@ -124,14 +135,34 @@ struct StarterTests {
         try banner.pngData.write(to: Self.pictures!.appending(path: "banner.png"))
     }
 
+    /// What moves in a clip, at eight moments.
+    private func draw(_ clip: Clip, of object: SceneObject, in project: Project, _ name: String) throws {
+        let moments = (0..<8).map { Double(clip.frameCount) * Double($0) / 8 }, square = CGSize(width: 400, height: 400)
+        var moving = project
+        moving.objects = [object]
+        moving.activeObjectID = object.id
+        moving.layers.removeAll { layer in moments.allSatisfy { clip.pose(of: .layer(layer.id), at: $0).isRest } }
+        guard let folder = Self.pictures, let bounds = moving.bounds else { return }
+        var camera = OrbitCamera()
+        camera.fit(moving.outerPoints(moments.map { moment in { clip.pose(of: $0, at: moment) } }), around: (bounds.min + bounds.max) / 2, into: CGRect(x: 40, y: 40, width: 320, height: 320), of: square)
+        for (index, moment) in moments.enumerated() {
+            var frame = SceneFrame(project: project.merged(), camera: camera, plane: WorkPlane(), colors: CanvasColors(UITraitCollection(userInterfaceStyle: .light)))
+            frame.apply { clip.pose(of: $0, at: moment) }
+            let image = Renderer.pictures?.picture(of: frame, width: 400, height: 400, background: RGBA(r: 222, g: 224, b: 230, a: 255))
+            try image?.pngData.write(to: folder.appending(path: "motion-\(name)-\(object.name)-\(clip.name)-\(index).png".replacing(" ", with: "")))
+        }
+    }
+
     /// From the front, the back and above, with a list of what everything costs.
     private func draw(_ project: Project, _ name: String) throws {
         if let folder = Self.pictures {
             let lines = project.objects.map { object in "\(object.name): " + object.layers.map { "\($0.name) \($0.mesh.faces.count)" }.joined(separator: ", ") }
             try lines.joined(separator: "\n").write(to: folder.appending(path: "\(name).txt"), atomically: true, encoding: .utf8)
         }
+        for object in project.objects { for clip in object.clips { try draw(clip, of: object, in: project, name) } }
         let project = project.merged()
         guard let folder = Self.pictures, let bounds = project.bounds else { return }
+        try Renderer.thumbnail(of: project, size: 480)?.pngData.write(to: folder.appending(path: "\(name)-card.png"))
         let side = StarterScene(rawValue: name) == nil ? 480 : 1400
         let square = CGSize(width: side, height: side), area = CGRect(origin: .zero, size: square).insetBy(dx: CGFloat(side) * 0.05, dy: CGFloat(side) * 0.05)
         for (suffix, yaw, pitch) in [("", Float(0.6), Float(0.4)), ("-back", 3.75, 0.35), ("-above", 0.6, 1.2)] {

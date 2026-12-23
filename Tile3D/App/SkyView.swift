@@ -158,12 +158,12 @@ final class SkyScene {
         var camera: OrbitCamera
 
         @MainActor init?(_ project: Project?) {
-            guard let project = project?.merged(), let bounds = project.bounds else { return nil }
+            guard let project = project?.merged(), let bounds = project.withoutHaze.bounds else { return nil }
             let middle = (bounds.min + bounds.max) / 2
             layers = project.layers
             camera = SkyScene.view
             let view = CGRect(x: 0, y: 0, width: 1000, height: 1000), border = view.width * (1 - Self.share) / 2
-            camera.fit(project.outerPoints([{ _ in .rest }]), around: middle, into: view.insetBy(dx: border, dy: border), of: view.size)
+            camera.fit(project.withoutHaze.outerPoints([{ _ in .rest }]), around: middle, into: view.insetBy(dx: border, dy: border), of: view.size)
         }
     }
 

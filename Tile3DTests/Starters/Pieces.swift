@@ -8,7 +8,7 @@ enum Tile {
     static let water = Skin(3, 0), waterSide = Skin(3, 1), deepWater = Skin(3, 2)
     static let rockTop = Skin(4, 0), rock = Skin(4, 1), darkRock = Skin(4, 2)
     static let logEnd = Skin(5, 0), bark = Skin(5, 1), mossyBark = Skin(5, 2)
-    static let crateTop = Skin(6, 0), crate = Skin(6, 1), crateBottom = Skin(6, 2)
+    static let crateTop = Skin(6, 0), crate = Skin(6, 1), crateBottom = Skin(6, 2), barrelTop = Skin(7, 0)
     static func path(_ column: Int, _ row: Int) -> Skin { Skin(column, 3 + row) }
     /// Wood with its grain upright, four pixels wide, and lying down, two pixels high.
     static let post = Skin(0, 7), board = Skin(5, 4, 0, 1)
@@ -152,17 +152,16 @@ enum Piece {
         return part
     }
 
-    /// Stones around crossed logs. The flames are a part of their own, so that they can flicker.
-    static func campfire() -> (base: Sculptor, flames: Sculptor) {
-        var base = Sculptor(), flames = Sculptor()
+    /// Stones around crossed logs, without the flames.
+    static func campfire() -> Sculptor {
+        var base = Sculptor()
         for index in 0..<7 {
             let angle = Float(index) / 7 * 2 * .pi
             base.add(pebble(6, height: 4, salt: UInt64(index) + 60), at: SIMD3(cos(angle) * 9, 0, sin(angle) * 9))
         }
         base.add(log(1, radius: 2.4), at: SIMD3(0, 0, -1))
         base.add(log(1, radius: 2.4), at: SIMD3(0, 1.5, 0), quarters: 1)
-        flames.plant(SIMD3(0, 3, 0), Tile.flame)
-        return (base, flames)
+        return base
     }
 
     static func sign() -> Sculptor {
