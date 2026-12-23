@@ -12,6 +12,7 @@ struct PixelBar: View {
             if let offer = pixels.offer { OfferBar(count: offer.bystanders.count, accept: pixels.acceptOffer) }
             if let (tile, frame) = pixels.focusedPicture {
                 PictureStrip(pixels: pixels, tile: tile, frame: frame)
+                    .coversCanvas(isBar: true)
                     // In a narrow window the card in the corner is right beside it.
                     .padding(.trailing, pixels.isNarrow ? PixelStage.cornerSize.width + 12 : 0)
                     .transition(.scale(scale: 0.9).combined(with: .opacity))

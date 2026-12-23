@@ -66,6 +66,8 @@ struct ToolMemory: Codable, Equatable {
     /// The sheet that tiles are chosen from, and the layer that is worked on.
     var sheet: UUID?
     var layer: UUID?
+    /// Pictures to build from are out of sight. Nil in most projects, and in all that were saved before there were any.
+    var hidesReferences: Bool?
 }
 
 extension Editor {
@@ -73,7 +75,7 @@ extension Editor {
         get {
             ToolMemory(
                 modeling: modeling.memory, pixels: pixels.memory, rigging: rigging.memory, poseTool: animation.tool, mirror: mirror.memory,
-                sheet: activeSheet?.id, layer: activeLayer?.id)
+                sheet: activeSheet?.id, layer: activeLayer?.id, hidesReferences: references.isHidden ? true : nil)
         }
         set {
             // Whatever is gone by now is left out.
@@ -84,6 +86,7 @@ extension Editor {
             rigging.memory = newValue.rigging
             if animation.tools.contains(newValue.poseTool) { animation.tool = newValue.poseTool }
             mirror.memory = newValue.mirror
+            references.isHidden = newValue.hidesReferences ?? false
         }
     }
 }

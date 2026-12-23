@@ -35,6 +35,7 @@ struct EditorView: View {
                 }
             }
             if editor.mode == .export, editor.export.tab == .render { PictureFrame(export: editor.export) }
+            ReferenceCards(editor: editor)
             if !editor.hidesTools {
                 Group {
                     modeView
@@ -52,6 +53,10 @@ struct EditorView: View {
                 }
                 .transition(.opacity)
             }
+            ReferenceControls(editor: editor)
+        }
+        .backgroundPreferenceValue(CanvasCover.self) { cover in
+            Color.clear.task(id: cover) { (editor.references.layout.covers, editor.references.bars) = (cover.panels, cover.bars) }
         }
         .overlay(alignment: .top) {
             if isNarrow, !editor.hidesTools { modePicker.padding(.top, 8) }
@@ -138,6 +143,7 @@ struct EditorView: View {
                 Toggle("Collisions", systemImage: "cube.transparent", isOn: $settings.showsCollisions)
                     .onChange(of: settings.showsCollisions) { if !settings.showsCollisions { editor.leaveCollision() } }
             }
+            if editor.references.isAllowed { ReferenceSwitch(references: editor.references) }
             Toggle("View", systemImage: "slider.horizontal.3", isOn: $showsOptions)
                 .popover(isPresented: $showsOptions) { ViewOptions(editor: editor) { setToolsHidden(true) } }
         }
@@ -194,7 +200,7 @@ private struct UndoButtons: View {
 private struct CanvasLabel: View {
     let editor: Editor
 
-    private var dragLabel: String? { editor.mode == .pixel ? editor.pixels.dragLabel : editor.canvasController?.dragLabel }
+    private var dragLabel: String? { editor.references.dragLabel ?? (editor.mode == .pixel ? editor.pixels.dragLabel : editor.canvasController?.dragLabel) }
     private var isShown: Bool { dragLabel != nil || editor.notice != nil }
 
     var body: some View {

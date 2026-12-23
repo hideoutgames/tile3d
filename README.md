@@ -44,6 +44,12 @@ The library keeps objects that you save, for use in all of your projects. Tap on
 
 Models from other apps become objects like any other: GLB, glTF, FBX, OBJ, USDZ, STL, PLY and VOX files, alone or as a folder with everything that belongs to them. They stand upright in a sensible size and bring their textures, colors, lights, bones, motions and collisions along. Triangles that were a quad once are one again, textures that repeat are cut into tiles, and groups become folders, so all of it can be edited and painted as if it had been made here. A scene that was exported from here comes back with all of its objects. Only USDZ files leave their bones and motions behind.
 
+## Pictures to build from
+
+Sketches, photos and sprites can stay in sight while you build, in every mode. They come from Photos, Files, the camera or the clipboard, or are dropped on the canvas. One finger moves a picture, two make it larger or smaller, and a tap shows what else can be done with it.
+
+For tracing, a picture stands in the scene behind the model, seen exactly from the front, the side or above. In Pixel mode, a finger that rests on a picture takes a color from it.
+
 ## Touch
 
 | Gesture | Result |
@@ -62,6 +68,8 @@ With Draw with Finger turned on, one finger draws, and two fingers turn and zoom
 ## Files
 
 Projects are `.tile3d` packages that save automatically, together with every step that led to them. Undo still works after a project was closed. They are kept in the Tile3D folder in the Files app, together with templates and library objects. Projects from other places, such as iCloud Drive, stay where they are.
+
+Pictures to build from are saved with the project, but they never show in anything that you export.
 
 ## Building
 

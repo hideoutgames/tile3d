@@ -40,6 +40,7 @@ struct SidePanels: View {
                     panel(kind)
                         .background { TypingDetector { isTyping in if isTyping { typing = kind } else if typing == kind { typing = nil } } }
                         .gesture(TouchWatch(change: anchor.noteTouch))
+                        .environment(\.panelHeight, place.height)
                         .frame(width: place.width, height: place.height)
                         .offset(x: place.minX, y: place.minY)
                         // The panel that somebody types into may have to cover the others.
@@ -83,7 +84,7 @@ struct SidePanels: View {
         switch kind {
         case .layers:
             let rows = editor.mode == .pixel ? editor.pixels.sheet?.layers.count ?? 1 : sceneRows
-            let ideal = editor.mode == .pixel ? CGFloat(rows) * 44 + 108 : CGFloat(rows) * 44 + 54
+            let ideal = editor.mode == .pixel ? CGFloat(rows) * 44 + 108 : CGFloat(rows) * 44 + 54 + ReferenceRows.height(for: editor.references.listed.count)
             return PanelLayout.Height(least: 170, ideal: min(max(ideal, 170), 420))
         case .library:
             return PanelLayout.Height(least: 230, ideal: min(max(LibraryView.height(for: Shelf.objects.items.count), 230), 460))

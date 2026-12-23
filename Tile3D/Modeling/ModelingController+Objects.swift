@@ -323,8 +323,9 @@ extension ModelingController {
         if !selection.layers.isEmpty { editor.copyLayers(selection.layers) } else if !selection.objects.isEmpty { editor.copyObjects(selection.objects) }
     }
 
-    /// Adds what is on the clipboard: objects to the scene, and layers to the active object.
+    /// Adds what is on the clipboard: objects to the scene, and layers to the active object. A picture becomes one to build from.
     func paste() {
+        if !editor.canPasteLayers, !editor.canPasteObjects { return editor.references.paste() }
         if editor.canPasteLayers {
             let pasted = editor.pasteLayers()
             if !pasted.isEmpty { select(layers: pasted) }

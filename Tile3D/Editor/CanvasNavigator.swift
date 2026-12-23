@@ -20,11 +20,13 @@ struct CanvasNavigator: View {
     var body: some View {
         ZStack {
             Compass(editor: editor)
+                .coversCanvas()
                 .padding(.trailing, max(editor.canvasController?.trailingInset ?? 0, shift))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
                 .animation(.snappy(duration: 0.25), value: shift)
             if CanvasSettings.shared.showsJoystick {
                 Joystick(isActive: Bindable(editor).movesOrbitPoint) { editor.camera.travel($0) }
+                    .coversCanvas()
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             }
         }

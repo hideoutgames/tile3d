@@ -56,7 +56,7 @@ extension PixelController {
         if editor.mirror.grabbed(touch) != nil { return true }
         guard tool != .move || isPicking else { return false }
         surface.update(editor.project)
-        return surface.spot(touch.ray) != nil
+        return surface.spot(touch.ray) != nil || isPicking && editor.references.loupe(touch) != nil
     }
 
     var editsOnlyWhereGrabbed: Bool { true }
@@ -85,6 +85,7 @@ extension PixelController {
             modelTouch = ModelTouch(movesMirror: true)
             return editor.mirror.begin(axis, touch)
         }
+        if editor.references.canPick(touch) { isPicking = true }
         if isPicking { return pickOnModel(touch) }
         modelTouch = ModelTouch(waiting: touch)
         guard !touch.isPencil else { return hasPencil = true }
@@ -230,7 +231,7 @@ extension PixelController {
 
     private func pickOnModel(_ touch: CanvasTouch) {
         surface.update(editor.project)
-        guard let spot = surface.spot(touch.ray) else { return loupe = nil }
+        guard let spot = surface.spot(touch.ray) else { return loupe = editor.references.loupe(touch) }
         pick(at: spot.at.pixel, sheet: spot.sheet, location: touch.location)
     }
 

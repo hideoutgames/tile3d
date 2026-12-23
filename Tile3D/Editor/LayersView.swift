@@ -30,6 +30,7 @@ struct LayersView: View {
                         LinearGradient(colors: [.black, .black.opacity(list.isAtEnd ? 1 : 0)], startPoint: .top, endPoint: .bottom).frame(height: 20)
                     }
                 }
+            ReferenceRows(references: editor.references, rowsAbove: rows.count)
         }
         .frame(minWidth: 220, idealWidth: Metrics.panelWidth, minHeight: 140, idealHeight: 400)
         .onChange(of: rows.count, initial: true) { count = rows.count }

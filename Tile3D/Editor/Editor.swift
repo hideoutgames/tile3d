@@ -65,6 +65,7 @@ final class Editor {
     private(set) var rigging: RigController!
     private(set) var animation: AnimationController!
     private(set) var export: ExportController!
+    private(set) var references: ReferenceController!
     @ObservationIgnored private var openChange: Project?
     /// The project before the first change of this moment. A tap may change several things, and all of them are one step.
     @ObservationIgnored private var momentStart: Project?
@@ -79,6 +80,7 @@ final class Editor {
         rigging = RigController(editor: self)
         animation = AnimationController(editor: self)
         export = ExportController(editor: self)
+        references = ReferenceController(editor: self)
         refreshUndoState()
         frameModel()
     }
@@ -235,6 +237,7 @@ final class Editor {
         pixels.validate()
         rigging.validate()
         animation.validate()
+        references.validate()
     }
 
     /// Changes the mesh of the active layer.
@@ -299,6 +302,7 @@ final class Editor {
             frame.edgeOpacity = 0
         }
         if !isPreview, !hidesTools { addCollisions(to: &frame) }
+        if !isPreview { references.show(in: &frame, size: size) }
         placing?.add(to: &frame)
         // Whatever is being placed has brought its own sheets by now.
         if movesTiles { frame.showPictures(at: CACurrentMediaTime()) }
@@ -313,7 +317,7 @@ final class Editor {
     /// Fits the camera to the selection, or to the whole model.
     func focus() {
         if mode == .pixel, !pixels.paintsOnModel { return pixels.showAll() }
-        withCameraAnimation { $0.frame(modeling.selectionBounds ?? project.sceneBounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2))) }
+        withCameraAnimation { $0.frame(modeling.selectionBounds ?? project.sceneBounds ?? references.bounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2))) }
     }
 
     /// Moves the camera to an object, or to a layer with everything attached to it, and circles that from then on.
