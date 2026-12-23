@@ -121,6 +121,20 @@ struct PlacingTests {
         #expect(editor.project.objects.map(\.name) == ["Castle", "Wall"])
     }
 
+    /// What comes from the library goes on moving, and two of a kind do not share their parts.
+    @MainActor @Test func thingsBringTheirMotionsAlong() throws {
+        let editor = Editor(document: ProjectDocument(project: .tileSet()))
+        for _ in 0..<2 { editor.place(try #require(StarterObject.cat.open()), name: "Cat") }
+        #expect(editor.project.objects.count == 2)
+        for cat in editor.project.objects {
+            let parts = Set(cat.layers.map(\.id)), clip = try #require(cat.clips.first)
+            #expect(clip.tracks.count == 4 && clip.tracks.allSatisfy { if case .layer(let id) = $0.target { parts.contains(id) } else { false } })
+            let head = try #require(cat.layers.first { $0.name == "Head" })
+            #expect(cat.layers.first { $0.name == "Ear" }?.parent == head.id)
+        }
+        #expect(Set(editor.project.allLayers.map(\.id)).count == 10)
+    }
+
     @MainActor @Test func aFigureKeepsItsBonesAndMotions() throws {
         let editor = Editor(document: ProjectDocument(project: .tileSet()))
         let hero = try #require(StarterScene.hero.open())

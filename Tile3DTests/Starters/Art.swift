@@ -26,7 +26,7 @@ extension Art {
     // Fire and light
     static let dish = room(2, 0), brass = room(2, 0, 5), wax = room(2, 0, 11), waxTop = room(2, 0, 13), soot = room(3, 0)
     static let embers = room(2, 3), ash = room(2, 3, 0, 9), logEnd = room(3, 3), bark = room(4, 5), glow = room(0, 6)
-    static let lantern = room(7, 3), lanternPlate = room(7, 3, 0, 8), iron = Art(Skin(3, 9, 4, 9)), spark = Art(Skin(6, 18, 10, 9))
+    static let lantern = room(7, 3), lanternPlate = room(7, 3, 0, 8), iron = Art(Skin(3, 9, 4, 9))
     // Stone and clay
     static let lintel = room(2, 4), keystone = room(2, 4, 0, 4), trim = room(2, 4, 0, 10), slabEdge = room(0, 4, 0, 13), edge = room(0, 4)
     static let pot = room(5, 4), potRim = room(5, 4, 0, 6), chimneyPot = room(6, 4), chimneyPotTop = room(6, 4, 0, 5)
@@ -36,7 +36,7 @@ extension Art {
     // Things
     /// Five covers next to each other, 5 pixels wide
     static let spines = room(4, 2), covers = room(4, 2, 0, 8), pages = room(5, 2, 9, 8), openBook = room(5, 6, 5)
-    static let landscape = room(6, 2), portrait = room(6, 2, 0, 9), heart = room(3, 3, 9)
+    static let landscape = room(6, 2), portrait = room(6, 2, 0, 9)
     static let jug = room(7, 2), jugTop = room(7, 2, 5), jar = room(7, 2, 10), jarTop = room(7, 2, 10, 5), mug = room(7, 2, 5, 5), mugTop = room(7, 2, 5, 10)
     static let bowl = room(7, 2, 0, 5), bowlTop = room(7, 2, 0, 8)
     // Walls
