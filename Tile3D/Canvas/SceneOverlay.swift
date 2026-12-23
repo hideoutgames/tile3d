@@ -36,6 +36,8 @@ nonisolated struct SceneOverlay {
     /// Textured faces shown before they are placed.
     var preview: Mesh?
     var previewOpacity: Float = 0.7
+    /// Large ones that rarely change. They stay apart, so that nobody has to copy thousands of lines for every image.
+    var still: [SceneOverlay] = []
     var showsGrid = false
     /// Bone whose weights are shown as colors.
     var weightBone: Int?

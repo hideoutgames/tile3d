@@ -24,6 +24,10 @@ A new project starts empty with a palette of plain colors, with one of these tem
 
 The scenes consist of separate objects, so they can be taken apart. Copied objects can be pasted into other projects.
 
+Linked copies always look the same: change one tree, and all of them change. The object brush paints with whole objects, from the scene or the library, and turns and scales every copy a little, which makes a forest out of one tree.
+
+A collision is a layer of an object that games bump into and that no picture ever shows. The app makes one that follows the model with a few simple shapes, or you begin with an empty one. Every shape in it can be moved, cut and pulled like anything else, new ones come from the same tools, and each layer has an outline in its own color. Exported models bring them along, named the way Godot and Unreal Engine expect it.
+
 The library keeps objects that you save, for use in all of your projects. Tap one to place it, or pull it out to where it belongs.
 
 ## Touch
@@ -43,11 +47,15 @@ With Draw with Finger turned on, one finger draws, and two fingers turn and zoom
 
 ## Files
 
-Projects are `.tile3d` packages that save automatically. They are kept in the Tile3D folder in the Files app, together with templates and library objects. Projects from other places, such as iCloud Drive, stay where they are.
+Projects are `.tile3d` packages that save automatically, together with every step that led to them. Undo still works after a project was closed. They are kept in the Tile3D folder in the Files app, together with templates and library objects. Projects from other places, such as iCloud Drive, stay where they are.
 
 ## Building
 
 Open `Tile3D.xcodeproj` in Xcode 27 or later and run it on an iPad or simulator with iPadOS 27. [docs/Architecture.md](docs/Architecture.md) explains how the code is organized.
+
+## License
+
+The code is here to be read. All rights are reserved, see [LICENSE](LICENSE). Whatever you make with the app is yours.
 
 ## Credits
 

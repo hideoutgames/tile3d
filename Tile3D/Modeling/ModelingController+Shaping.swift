@@ -180,6 +180,7 @@ extension ModelingController {
         guard let mesh = editor.activeLayer?.mesh, !selection.faces.isEmpty, let index = editor.project.layerIndex(editor.activeLayer?.id) else { return }
         let faces = everywhere.faces
         var layer = ModelLayer(name: String(localized: "Layer \(editor.project.layers.count + 1)"))
+        (layer.collision, layer.ignoresBones) = (editor.project.layers[index].collision, editor.project.layers[index].ignoresBones)
         layer.mesh = mesh.extracting(faces)
         editor.change { project in
             project.layers[index].mesh.removeFaces(faces)
@@ -192,7 +193,7 @@ extension ModelingController {
     func weldSelection() {
         let old = selection
         var map: (vertices: [Int], faces: [Int?]) = ([], [])
-        editor.changeMesh { map = $0.weld() }
+        editor.changeMesh { map = $0.weld(keepsShapesApart: editsCollision) }
         guard !map.vertices.isEmpty else { return }
         var next = ModelSelection()
         next.faces = Set(old.faces.compactMap { map.faces[$0] })

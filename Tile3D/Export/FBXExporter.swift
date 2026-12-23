@@ -17,6 +17,7 @@ nonisolated enum FBXExporter {
         let joints = file.addJoints(of: scene)
         let parts = file.addParts(of: scene, materials: materials, joints: joints)
         file.addRigs(of: scene, parts: parts, joints: joints)
+        file.addColliders(of: scene, parts: parts, joints: joints)
         for animation in scene.animations { file.add(animation, parts: parts, joints: joints) }
         return file.encoded(name: name, animations: scene.animations)
     }
@@ -240,6 +241,74 @@ private nonisolated struct FBXFile {
         let stretch = simd_distance(face.uv(at: 0) + face.uv(at: 2), face.uv(at: 1) + face.uv(at: 3))
         let isEven = bend <= 1e-4 * simd_distance(points[0], points[2]) && stretch <= 1e-3
         return isEven ? [[0, 1, 2, 3]] : face.triangles.map { [$0.0, $0.1, $0.2] }
+    }
+
+    /// Shapes that things bump into are plain meshes. Engines recognize them by their names.
+    mutating func addColliders(of scene: ExportScene, parts: [Int64], joints: [Int64]) {
+        var materials: [Collision.Hue: Int64] = [:]
+        for collider in scene.colliders {
+            let model = addModel(collider.name, type: "Mesh", translation: .zero), mesh = collider.mesh
+            let polygons = mesh.faces.flatMap { face -> [Int32] in
+                let corners = face.indices.map(Int32.init)
+                return corners.dropLast() + [~corners.last!]
+            }
+            let normals = mesh.faces.indices.flatMap { index -> [Double] in
+                let normal = mesh.normal(of: index)
+                return mesh.faces[index].indices.flatMap { _ in [Double(normal.x), Double(normal.y), Double(normal.z)] }
+            }
+            connect(add("Geometry", name: collider.name, kind: "Geometry", type: "Mesh", [
+                .properties([]),
+                FBXNode("GeometryVersion", .int32(124)),
+                FBXNode("Vertices", .doubles(mesh.vertices.flatMap { [Double($0.position.x), Double($0.position.y), Double($0.position.z)] })),
+                FBXNode("PolygonVertexIndex", .int32s(polygons)),
+                FBXNode("LayerElementNormal", .int32(0), children: [
+                    FBXNode("Version", .int32(101)),
+                    FBXNode("Name", .string("")),
+                    FBXNode("MappingInformationType", .string("ByPolygonVertex")),
+                    FBXNode("ReferenceInformationType", .string("Direct")),
+                    FBXNode("Normals", .doubles(normals))
+                ]),
+                FBXNode("LayerElementMaterial", .int32(0), children: [
+                    FBXNode("Version", .int32(101)),
+                    FBXNode("Name", .string("")),
+                    FBXNode("MappingInformationType", .string("AllSame")),
+                    FBXNode("ReferenceInformationType", .string("IndexToDirect")),
+                    FBXNode("Materials", .int32s([0]))
+                ]),
+                FBXNode("Layer", .int32(0), children: [FBXNode("Version", .int32(100))] + ["LayerElementNormal", "LayerElementMaterial"].map {
+                    FBXNode("LayerElement", children: [FBXNode("Type", .string($0)), FBXNode("TypedIndex", .int32(0))])
+                })
+            ]), to: model)
+            if collider.isShown {
+                let material = materials[collider.hue] ?? addMaterial(for: collider.hue)
+                materials[collider.hue] = material
+                connect(material, to: model)
+            }
+            switch collider.parent {
+            case .part(let index): connect(model, to: parts[index])
+            case .joint(let index): connect(model, to: joints[index])
+            case nil: connect(model, to: Self.sceneID)
+            }
+        }
+    }
+
+    /// See-through, in the color of the outline.
+    private mutating func addMaterial(for hue: Collision.Hue) -> Int64 {
+        let color = hue.color, one = FBXNode.Value.double(1), none = FBXNode.Value.double(0)
+        return add("Material", name: "Collision \(hue.rawValue.capitalized)", kind: "Material", [
+            FBXNode("Version", .int32(102)),
+            FBXNode("ShadingModel", .string("phong")),
+            FBXNode("MultiLayer", .int32(0)),
+            .properties([
+                .property("DiffuseColor", "Color", "", "A", .double(color.x), .double(color.y), .double(color.z)),
+                .animatable("DiffuseFactor", 1),
+                .property("SpecularColor", "Color", "", "A", none, none, none),
+                .animatable("SpecularFactor", 0),
+                .property("TransparentColor", "Color", "", "A", one, one, one),
+                .animatable("TransparencyFactor", 1 - Collision.Hue.opacity),
+                .animatable("Opacity", Collision.Hue.opacity)
+            ])
+        ])
     }
 
     // MARK: Rig

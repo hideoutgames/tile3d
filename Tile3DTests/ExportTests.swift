@@ -718,7 +718,8 @@ private struct GLBReader: ReadableModel {
                 let attributes = primitive.object("attributes")
                 let positions = floats(attributes.int("POSITION")!).map { SIMD3($0) }
                 let normals = floats(attributes.int("NORMAL")!).map { SIMD3($0) }
-                let uvs = floats(attributes.int("TEXCOORD_0")!).map { SIMD2($0) }
+                // Collisions have no picture.
+                let uvs = attributes.int("TEXCOORD_0").map(floats)?.map { SIMD2($0) } ?? Array(repeating: .zero, count: positions.count)
                 var matrices = Array(repeating: places[index], count: positions.count)
                 if let skin = node.int("skin").map({ list("skins")[$0] }) {
                     let joints = skin["joints"] as! [Int]
@@ -1163,8 +1164,8 @@ private struct FBXReader: ReadableModel {
                 positions = positions.map { places[id]!.transform(point: $0) }
             }
             let normals = geometry["LayerElementNormal"]!["Normals"]!.values[0].numbers.map(Float.init)
-            let uvs = geometry["LayerElementUV"]!["UV"]!.values[0].numbers.map(Float.init)
-            let uvIndices = geometry["LayerElementUV"]!["UVIndex"]!.values[0].numbers.map(Int.init)
+            let uvs = geometry["LayerElementUV"].map { $0["UV"]!.values[0].numbers.map(Float.init) } ?? [0, 0]
+            let uvIndices = geometry["LayerElementUV"].map { $0["UVIndex"]!.values[0].numbers.map(Int.init) } ?? Array(repeating: 0, count: normals.count / 3)
             result[name(of: model)] = geometry["PolygonVertexIndex"]!.values[0].numbers.enumerated().map { corner, index in
                 let vertex = index < 0 ? ~Int(index) : Int(index), uv = uvIndices[corner] * 2
                 return Corner(
@@ -1179,4 +1180,143 @@ private struct FBXReader: ReadableModel {
 private extension Data {
     /// Reads a little endian value from any offset, counted from the first byte.
     func loadUnaligned<T>(_ offset: Int, as type: T.Type) -> T { withUnsafeBytes { $0.loadUnaligned(fromByteOffset: offset, as: type) } }
+}
+
+// MARK: Collisions
+
+struct ColliderTests {
+    private func bounds(_ corners: [Corner]?) -> [Float] {
+        guard let points = corners?.map(\.position), let first = points.first else { return [] }
+        let low = points.reduce(first, simd_min), high = points.reduce(first, simd_max)
+        return [low.x, low.y, low.z, high.x, high.y, high.z].map { ($0 * 100).rounded() / 100 }
+    }
+
+    private func bounds(_ mesh: Mesh, times scale: Float = 1, plus offset: SIMD3<Float> = .zero) -> [Float] {
+        let low = mesh.bounds!.min * scale + offset, high = mesh.bounds!.max * scale + offset
+        return [low.x, low.y, low.z, high.x, high.y, high.z].map { ($0 * 100).rounded() / 100 }
+    }
+
+    private func collision(of object: SceneObject) -> Mesh { object.layers.first(where: \.isCollision)!.mesh }
+
+    /// Every engine goes by its own names, and people do not have to know any of them.
+    @Test(arguments: Format.allCases) fileprivate func namesTellEnginesWhatToDo(format: Format) throws {
+        var project = Sample.still(), options = ExportOptions()
+        #expect(project.addCollision(.box, to: project.activeObjectID) != nil)
+        options.scale = 2
+        #expect(try Set(format.read(project, options: options).corners(clip: nil, seconds: 0).keys) == ["Tower"])
+        for (naming, name) in [(CollisionNaming.godot, "Collision-convcolonly"), (.unreal, "UCX_Tower_01"), (.plain, "Collision")] {
+            options.collisions = naming
+            let file = try format.read(project, options: options), corners = try file.corners(clip: nil, seconds: 0)
+            #expect(Set(corners.keys) == ["Tower", name])
+            #expect(bounds(corners[name]) == bounds(collision(of: project.objects[0]), times: 2 * file.unitsPerMetre))
+        }
+        // Hidden ones stay at home.
+        project.layers[0].isVisible = false
+        #expect(try Set(format.read(project, options: options).corners(clip: nil, seconds: 0).keys) == ["Tower"])
+    }
+
+    @Test(arguments: Format.allCases) fileprivate func shapesBecomeConvexOnes(format: Format) throws {
+        var project = Sample.still(), options = ExportOptions(), mesh = Mesh()
+        // Two boxes that touch, one tile, and a corner with a dent.
+        func box(_ corner: SIMD3<Float>, _ count: SIMD3<Int>) -> Mesh {
+            var mesh = Mesh()
+            mesh.addBlocks(at: corner, count: count, size: 1, uv: { _, _ in Sample.tile(0, 0) }, sheet: project.sheets[0].id)
+            return mesh
+        }
+        mesh.append(box(.zero, .one).withoutSeams())
+        mesh.append(box(.right, SIMD3(3, 1, 1)).withoutSeams())
+        var angle = box(SIMD3(0, 5, 0), SIMD3(4, 1, 4))
+        angle.addBlocks(at: SIMD3(0, 6, 0), count: SIMD3(1, 4, 4), size: 1, uv: { _, _ in Sample.tile(0, 0) }, sheet: project.sheets[0].id)
+        mesh.append(angle.withoutSeams())
+        let id = project.addCollision(nil, to: project.activeObjectID)!
+        project.layers[project.layerIndex(id)!].name = "Walls"
+        project.layers[project.layerIndex(id)!].mesh = mesh
+
+        func names(_ naming: CollisionNaming) throws -> [String] {
+            options.collisions = naming
+            return try format.read(project, options: options).corners(clip: nil, seconds: 0).keys.filter { $0 != "Tower" }.sorted()
+        }
+        #expect(try names(.godot) == ["Walls 2-convcolonly", "Walls 3-colonly", "Walls-convcolonly"])
+        #expect(try names(.plain) == ["Walls Collision"])
+        // Nothing with a dent is allowed there, so the corner is two shapes.
+        #expect(try names(.unreal) == ["UCX_Tower_01", "UCX_Tower_02", "UCX_Tower_03", "UCX_Tower_04"])
+        let corners = try format.read(project, options: options).corners(clip: nil, seconds: 0)
+        #expect(!corners.filter { $0.key.hasPrefix("UCX") }.values.contains { bounds($0) == bounds(angle, times: format == .fbx ? 100 : 1) })
+    }
+
+    @Test(arguments: Format.allCases) fileprivate func everyObjectOfASceneHasItsOwn(format: Format) throws {
+        var project = Sample.still(), options = ExportOptions()
+        let first = project.activeObjectID
+        var wall = SceneObject.empty(named: "Wall")
+        wall.origin = SIMD3(6, 0, 2)
+        wall.layers[0].mesh.addBlock(at: SIMD3(6, 0, 2), size: 2, uv: { _ in Sample.tile(0, 0) }, sheet: project.sheets[0].id)
+        project.add(wall)
+        #expect(project.addCollision(.box, to: first) != nil && project.addCollision(.box, to: wall.id) != nil)
+        // Something that nobody sees, but everybody bumps into.
+        var border = SceneObject.empty(named: "Border")
+        border.layers[0].mesh.addBlock(at: SIMD3(-9, 0, -9), size: 4, uv: { _ in Sample.tile(0, 0) }, sheet: project.sheets[0].id)
+        border.layers[0].collision = Collision(hue: .pink)
+        border.layers[0].name = "Edge"
+        project.add(border)
+
+        options.collisions = .godot
+        let file = try format.read(project, options: options), corners = try file.corners(clip: nil, seconds: 0), unit = file.unitsPerMetre
+        #expect(Set(corners.keys).count == 5)
+        #expect(bounds(corners["Collision-convcolonly"]) == bounds(collision(of: project.objects.first { $0.id == first }!), times: unit))
+        #expect(bounds(corners["Collision 2-convcolonly"]) == bounds(collision(of: project.objects.first { $0.id == wall.id }!), times: unit))
+        #expect(bounds(corners["Edge-convcolonly"]) == bounds(border.layers[0].mesh, times: unit))
+        #expect(file.parents["Collision 2-convcolonly"] == "Wall" && file.parents["Edge-convcolonly"] == "Border")
+        // On its own it is worth a file as well, but only with collisions.
+        let alone = project.isolating(border.id)
+        #expect(try Set(format.read(alone, options: options).corners(clip: nil, seconds: 0).keys) == ["Edge-convcolonly"])
+        #expect(throws: ExportError.self) { try format.read(alone) }
+    }
+
+    @Test(arguments: Format.allCases) fileprivate func hitBoxesMoveWithTheirBones(format: Format) throws {
+        var project = Sample.rigged(), options = ExportOptions()
+        let bones = project.skeleton.bones, sheet = project.sheets[0].id
+        let id = project.addCollision(nil, to: project.activeObjectID)!, index = project.layerIndex(id)!
+        project.layers[index].ignoresBones = nil
+        for (bone, height) in [(bones[0], Float(0.5)), (bones[1], 2)] {
+            var mesh = Mesh()
+            mesh.addBlock(at: SIMD3(0, height, 0), size: 1, uv: { _ in Sample.tile(0, 0) }, sheet: sheet)
+            mesh.updateFaces { $1.bone = Int32(bone.id) }
+            project.layers[index].mesh.append(mesh)
+        }
+        options.collisions = .godot
+        let file = try format.read(project, options: options), corners = try file.corners(clip: nil, seconds: 0), unit = file.unitsPerMetre
+        let boxes = ["Collision-convcolonly", "Collision 2-convcolonly"]
+        #expect(boxes.map { bounds(corners[$0]) }.sorted { $0[1] < $1[1] } == [Float(0.5), 2].map { [0, $0 * unit, 0, unit, ($0 + 1) * unit, unit] })
+        // In motion they are somewhere else.
+        let clip = try #require(file.clips.first), moved = try file.corners(clip: clip, seconds: 0.4)
+        #expect(boxes.contains { bounds(moved[$0]) != bounds(corners[$0]) })
+        // Characters get their bodies inside of that engine.
+        options.collisions = .unreal
+        #expect(try !format.read(project, options: options).corners(clip: nil, seconds: 0).keys.contains { $0.hasPrefix("UCX") })
+    }
+
+    @Test func enginesWithoutARuleSeeThroughThem() throws {
+        var project = Sample.still(), options = ExportOptions()
+        #expect(project.addCollision(.simple, to: project.activeObjectID) != nil)
+        options.collisions = .plain
+        let file = try GLBReader(GLBExporter.data(for: project, name: "Test", options: options))
+        try file.validate()
+        let node = try #require(file.list("nodes").first { $0["name"] as? String == "Collision" })
+        #expect(node.object("extras")["collision"] as? String == "convex")
+        let material = file.list("materials")[file.list("meshes")[node.int("mesh")!].list("primitives")[0].int("material")!]
+        #expect(material["alphaMode"] as? String == "BLEND" && material.object("pbrMetallicRoughness").numbers("baseColorFactor")?[3] == 0.25)
+        let model = try FBXReader(FBXExporter.data(for: project, name: "Test", options: options))
+        #expect(model.objects.contains { $0.name == "Material" && $0.values[1].text.hasPrefix("Collision Green") })
+        // Others take the mesh away, so it needs no look.
+        options.collisions = .godot
+        #expect(try GLBReader(GLBExporter.data(for: project, name: "Test", options: options)).list("materials").count == file.list("materials").count - 1)
+    }
+
+    @Test func theSettingDependsOnWhereItGoes() throws {
+        #expect(ModelDestination.allCases.filter { !$0.takesCollisions } == [.haptic])
+        // Settings from before there were collisions still open.
+        let old = Data(#"{"format":"glb","includesRig":true,"includesAnimations":false,"isDoubleSided":true,"isUnlit":false,"scale":2}"#.utf8)
+        let settings = try JSONDecoder().decode(ModelSettings.self, from: old)
+        #expect(settings.includesCollisions == nil && settings.scale == 2 && !settings.includesAnimations)
+    }
 }

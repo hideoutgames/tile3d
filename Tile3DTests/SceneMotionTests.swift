@@ -199,7 +199,6 @@ struct SceneMotionTests {
         project.add(friend)
         project.activate(hero)
         let editor = Editor(document: ProjectDocument(project: project))
-        editor.undoManager = UndoManager()
         editor.mode = mode
         editor.camera = OrbitCamera(target: SIMD3(1, 1, 0), yaw: 0, pitch: 0, distance: 8)
         Self.editors.append(editor)

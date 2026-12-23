@@ -57,7 +57,7 @@ nonisolated extension Project {
         var result = Outermost<SIMD3<Float>>()
         for object in objects where object.isVisible {
             // Everything that follows the same bone keeps its shape, so only its own outermost points matter.
-            let parts = object.layers.filter(\.isVisible).map { layer in
+            let parts = object.layers.filter(\.isShown).map { layer in
                 var groups: [Int32: Outermost<Vertex>] = [:]
                 for vertex in layer.mesh.vertices {
                     let slot = (0..<4).max { vertex.weights[$0] < vertex.weights[$1] }!

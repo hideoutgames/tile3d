@@ -34,6 +34,13 @@ nonisolated struct GLTF: Encodable, Sendable {
         var mesh: Int?
         var skin: Int?
         var children: [Int]?
+        var extras: Extras?
+
+        /// A note for engines that make a body out of a mesh.
+        nonisolated struct Extras: Encodable, Sendable {
+            /// Either "convex", when no connected part of the mesh has a dent, or "mesh".
+            var collision: String
+        }
     }
 
     nonisolated struct Mesh: Encodable, Sendable {
@@ -44,7 +51,7 @@ nonisolated struct GLTF: Encodable, Sendable {
     nonisolated struct Primitive: Encodable, Sendable {
         var attributes: [String: Int]
         var indices: Int
-        var material: Int
+        var material: Int?
     }
 
     nonisolated struct Material: Encodable, Sendable {
@@ -56,7 +63,8 @@ nonisolated struct GLTF: Encodable, Sendable {
         var extensions: Extensions?
 
         nonisolated struct Surface: Encodable, Sendable {
-            var baseColorTexture: TextureReference
+            var baseColorTexture: TextureReference?
+            var baseColorFactor: [Double]?
             var metallicFactor = 0.0
             var roughnessFactor = 1.0
         }
