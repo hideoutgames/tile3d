@@ -415,6 +415,71 @@ struct GlowTests {
         #expect(both.count == 40 && both.color.x > alone.color.x)
     }
 
+    // MARK: Pictures
+
+    /// A block that shines on all sides, with nothing behind it.
+    private func lampFrame(night: Float, isShining: Bool = true) -> SceneFrame {
+        var project = Project.starter()
+        project.sheets = [Sheet(name: "Lamp", image: PixelImage(width: 16, height: 16, fill: yellow), tileSize: 16)]
+        if isShining { project.sheets[0].setGlow(255, of: PixelMask(project.sheets[0].bounds)) }
+        project.layers[0].mesh.addBlock(at: SIMD3(-0.5, 0, -0.5), size: 1, uv: { _ in Look.tile(0, 0) }, sheet: project.sheets[0].id)
+        var frame = Look.frame(project, OrbitCamera(target: SIMD3(0, 0.5, 0), yaw: 0, pitch: 0, distance: 6))
+        frame.night = night
+        return frame
+    }
+
+    private func picture(_ frame: SceneFrame, width: Int, height: Int, background: RGBA? = nil) throws -> PixelImage {
+        let renderer = try #require(Renderer.pictures)
+        return try #require(renderer.picture(of: frame, width: width, height: height, background: background))
+    }
+
+    private func distance(_ a: RGBA, _ b: RGBA) -> Int { max(abs(Int(a.r) - Int(b.r)), abs(Int(a.g) - Int(b.g)), abs(Int(a.b) - Int(b.b))) }
+
+    @Test func whatShinesKeepsItsColorAtNight() throws {
+        func middle(night: Float, isShining: Bool) throws -> RGBA { try picture(lampFrame(night: night, isShining: isShining), width: 300, height: 300)[150, 150] }
+        #expect(distance(try middle(night: 1, isShining: true), yellow) < 30)
+        #expect(try middle(night: 1, isShining: false).r < yellow.r / 2)
+        // By day it is only a little brighter than everything else.
+        #expect(distance(try middle(night: 0, isShining: true), try middle(night: 0, isShining: false)) < 40)
+    }
+
+    /// The light in the air stays in pictures that are placed on top of something else.
+    @Test func clearPicturesKeepTheHalo() throws {
+        let clear = try picture(lampFrame(night: 1), width: 400, height: 400), blue = RGBA(r: 20, g: 24, b: 60, a: 255)
+        let filled = try picture(lampFrame(night: 1), width: 400, height: 400, background: blue)
+        // Just above the block, and far away from it.
+        let edge = try #require((0..<400).first { clear[200, $0].a == 255 })
+        #expect((20...250).contains(clear[200, edge - 8].a) && clear[4, 4].a == 0)
+        #expect(clear[200, edge - 8].r > clear[200, edge - 8].b)
+        for y in stride(from: 2, to: edge - 2, by: 5) { #expect(distance(clear[200, y].over(blue), filled[200, y]) < 20, "row \(y)") }
+    }
+
+    /// A GIF only has pixels that are there or not, so there is no light in empty air.
+    @Test func hardEdgesHaveNoHalo() async throws {
+        let renderer = try #require(Renderer.pictures)
+        var frame = lampFrame(night: 1)
+        frame.light.castsShadows = false
+        func faint(_ style: PictureStyle) async throws -> Int {
+            let image = try #require(Renderer.image(from: try await renderer.texture(of: frame, style: style, width: 96, height: 96)))
+            #expect(image[48, 48].a == 255 && image[2, 2].a == 0)
+            return image.pixels.count { $0.a > 0 && $0.a < 255 }
+        }
+        #expect(try await faint(PictureStyle(isPixelated: true, hasHardEdges: true)) == 0)
+        #expect(try await faint(PictureStyle(isPixelated: true)) > 20)
+    }
+
+    /// Large pictures are drawn in pieces, and light crosses from one to the next.
+    @Test func piecesOfAPictureFitTogether() throws {
+        // The first piece ends in the middle of the block.
+        let picture = try picture(lampFrame(night: 1), width: 4096, height: 1200, background: .black)
+        for y in stride(from: 10, to: 1190, by: 12) {
+            let steps = (2040..<2056).map { distance(picture[$0, y], picture[$0 + 1, y]) }
+            #expect(steps[7] <= 4, "row \(y): \(steps)")
+        }
+        let edge = try #require((0..<1200).first { picture[2048, $0].r > 200 })
+        #expect((20..<200).contains(picture[2048, edge - 30].r))
+    }
+
     // MARK: Remembering
 
     @Test func theToolComesBackTheWayItWasLeft() throws {

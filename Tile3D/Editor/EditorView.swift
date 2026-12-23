@@ -76,6 +76,7 @@ struct EditorView: View {
             Button("Save") { saveTemplate() }
         }
         .pencilPalette(editor: editor)
+        .preferredColorScheme(editor.isInTheDark ? .dark : settings.appearance.scheme)
         .focusedSceneValue(\.editor, editor)
         .onPencilDoubleTap { _ in
             guard pencilTap != .ignore, pencilTap != .runSystemShortcut else { return }

@@ -53,4 +53,17 @@ extension Editor {
         if mode == .export, export.tab == .render { return export.plan.isNight }
         return needsNight || CanvasSettings.shared.isNight
     }
+
+    /// Whether the canvas that fills the window is dark, so that everything on top of it has to be dark as well.
+    /// The flat sheet stays bright with other tools, because colors are chosen there.
+    var isInTheDark: Bool { mode == .pixel && !pixels.paintsOnModel ? needsNight : isNight }
+}
+
+extension UIView {
+    /// The look that somebody has chosen for the app, also while the interface is dark because of the night.
+    var dayTraits: UITraitCollection {
+        let chosen: UIUserInterfaceStyle? = CanvasSettings.shared.appearance.scheme.map { $0 == .dark ? .dark : .light }
+        guard let style = chosen ?? window?.windowScene?.traitCollection.userInterfaceStyle, style != traitCollection.userInterfaceStyle else { return traitCollection }
+        return traitCollection.modifyingTraits { $0.userInterfaceStyle = style }
+    }
 }

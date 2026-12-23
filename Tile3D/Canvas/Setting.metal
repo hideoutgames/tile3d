@@ -40,7 +40,13 @@ static half groundShade(float2 pixel, float3 place, constant Uniforms &uniforms,
 }
 
 /// The light of lamps on the ground, as a color on screen. The ground is not much brighter than a stone.
-static half3 pool(half3 lamps, float tones) { return withTones(min(pow(lamps * 0.22h, 1.0h / 2.2h), 1.0h), lamps.g > 0.002h ? tones : 0); }
+static half3 pool(half3 lamps, float2 pixel, float tones) {
+    half3 light = min(pow(lamps * 0.22h, 1.0h / 2.2h), 1.0h);
+    if (tones <= 0) return light;
+    // Flat tones alone would end in a hard edge on a floor that has no pattern of its own. The faintest one would only scatter dots.
+    half bright = max(light.r, max(light.g, light.b)), steps = half(tones) * 2;
+    return light * (floor(max(bright * steps - 1, 0.0h) + half(spread(uint2(pixel)))) / steps / max(bright, 0.001h));
+}
 
 /// Darkens whatever is behind the ground. Nothing else of the ground shows.
 fragment half4 groundFragment(GroundVaryings in [[stage_in]],
@@ -58,14 +64,12 @@ fragment half4 groundFragment(GroundVaryings in [[stage_in]],
     // Pictures without a background must not cut a shadow off at their edge.
     if (fade > 0) {
         float2 inside = min(in.position.xy, uniforms.viewport - in.position.xy) / (uniforms.viewport * fade);
-        half edge = half(smoothstep(0.0, 1.0, min(inside.x, inside.y)));
-        shade *= edge;
-        lamps *= edge;
+        shade *= half(smoothstep(0.0, 1.0, min(inside.x, inside.y)));
     }
     half4 dark = half4(half3(tone.rgb), 1) * shade;
-    if (uniforms.hasLamps <= 0) return dark;
-    // Light takes the place of what is below it as far as it is bright, so that it also shows where nothing is.
-    half3 light = pool(lamps, uniforms.tones);
+    // Without a background there is no floor that light could fall on.
+    if (uniforms.hasLamps <= 0 || fade > 0) return dark;
+    half3 light = pool(lamps, in.position.xy, uniforms.tones);
     half bright = max(light.r, max(light.g, light.b));
     return half4(light, bright) + dark * (1 - bright);
 }
@@ -235,7 +239,7 @@ fragment float4 settingFragment(FullscreenVaryings in [[stage_in]],
             half shade = groundShade(in.position.xy, place, uniforms, occlusionView, occlusionMap, distanceMap, facingMap, contactMap, lampMap, lamps);
             color = mix(color, setting.shadow.rgb, float(shade) * setting.shadow.a);
             if (uniforms.hasLamps > 0) {
-                float3 light = float3(pool(lamps, uniforms.tones));
+                float3 light = float3(pool(lamps, in.position.xy, uniforms.tones));
                 color = light + color * (1 - light);
             }
         }

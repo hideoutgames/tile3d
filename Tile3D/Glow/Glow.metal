@@ -109,7 +109,7 @@ fragment half4 haloFragment(FullscreenVaryings in [[stage_in]], constant HaloUni
     light *= soft;
     bright *= soft;
     if (halo.tones > 0) {
-        half shown = floor(bright * half(halo.tones) + noise) / half(halo.tones);
+        half shown = floor(max(bright * half(halo.tones) - 0.5h, 0.0h) + noise) / half(halo.tones);
         light *= shown / max(bright, 0.001h);
         bright = shown;
     } else if (bright > 0.002h) {

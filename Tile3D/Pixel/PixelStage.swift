@@ -48,11 +48,6 @@ final class PixelStageView: UIView {
         modelPane = StagePane(model)
         isOnModel = editor.pixels.paintsOnModel
         super.init(frame: .zero)
-        // Both canvases have this background too, so their edges do not show while they move.
-        backgroundColor = UIColor { traits in
-            let color = MainActor.assumeIsolated { CanvasColors(traits).background }
-            return UIColor(red: CGFloat(color.x), green: CGFloat(color.y), blue: CGFloat(color.z), alpha: 1)
-        }
         panel.cornerConfiguration = .corners(radius: .fixed(Double(Metrics.panelRadius)))
         for view in [sheetPane, modelPane, panel] { addSubview(view) }
         for pane in [sheetPane, modelPane] { pane.tap.addTarget(self, action: #selector(tapCorner)) }
@@ -69,6 +64,9 @@ final class PixelStageView: UIView {
 
     override func updateProperties() {
         super.updateProperties()
+        // Both canvases have this background too, so their edges do not show while they move.
+        let color = CanvasColors(dayTraits).at(night: editor.isInTheDark ? 1 : 0).background
+        backgroundColor = UIColor(red: CGFloat(color.x), green: CGFloat(color.y), blue: CGFloat(color.z), alpha: 1)
         if editor.pixels.paintsOnModel != isOnModel {
             isOnModel.toggle()
             trade()

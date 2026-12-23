@@ -166,8 +166,8 @@ struct RenderPlan {
         return PictureStyle(
             background: background, outline: settings.hasOutline ? .init(color: settings.outlineColor, width: settings.outlineWidth) : nil,
             isPixelated: settings.isPixelated, fadesShadows: background == .clear,
-            // Pixel art has no pixels that are only half there.
-            hasHardEdges: background == .clear && settings.isPixelated)
+            // A GIF would turn the faint light around a lamp into single bright dots.
+            hasHardEdges: background == .clear && kind == .video)
     }
 
     // MARK: Size

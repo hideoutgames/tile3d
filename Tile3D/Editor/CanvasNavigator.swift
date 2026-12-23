@@ -16,6 +16,7 @@ struct CanvasNavigator: View {
             }
         }
         .padding(.bottom, editor.canvasController?.bottomInset ?? 0)
+        .animation(.snappy(duration: 0.25), value: editor.pixels.offer == nil)
     }
 }
 

@@ -106,7 +106,7 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
             renderer?.draw(SheetScene(
                 sheet: sheet, offset: offset, scale: scale, focus: brightArea, dimming: dimming, repeating: repeating,
                 barHeight: isClean ? 0 : barInsets.top, showsGrid: CanvasSettings.shared.showsGrid && !isClean,
-                showsFrame: !isClean, shownScale: cornerScale ?? 1, night: night, traits: traitCollection), in: self)
+                showsFrame: !isClean, shownScale: cornerScale ?? 1, night: night, traits: dayTraits), in: self)
             overlay.update(for: self, sheet: sheet)
             let area = clearArea, middle = sheet.tile(at: pixel(at: CGPoint(x: area.midX, y: area.midY)))
             controller.visibleTile = PixelPoint(x: min(max(middle.x, 0), sheet.columns - 1), y: min(max(middle.y, 0), sheet.rows - 1))

@@ -138,7 +138,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
         let start = CACurrentMediaTime()
         let frame = withObservationTracking {
             editor.sceneFrame(
-                camera: camera, colors: CanvasColors(traitCollection), size: bounds.size, isPreview: isPreview, night: nightfall.amount(isNight: editor.isNight, at: start))
+                camera: camera, colors: CanvasColors(dayTraits), size: bounds.size, isPreview: isPreview, night: nightfall.amount(isNight: editor.isNight, at: start))
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in self?.setNeedsDisplay() }
         }

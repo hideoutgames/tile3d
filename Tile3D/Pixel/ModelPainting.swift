@@ -63,7 +63,7 @@ extension PixelController {
     var turnsWithTwoFingers: Bool { true }
     /// The view compass makes room for the sheet in the corner.
     var trailingInset: CGFloat { PixelStage.cornerSize.width + 12 }
-    var bottomInset: CGFloat { isNarrow ? PixelStage.barHeight : 0 }
+    var bottomInset: CGFloat { isNarrow ? PixelStage.barHeight * (offer == nil ? 1 : 2) : 0 }
 
     /// Points out the tile below the finger on the small sheet, without changing anything.
     private func pickTile(_ touch: CanvasTouch) {

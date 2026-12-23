@@ -162,6 +162,43 @@ struct GlowPictures {
         try lines.joined(separator: "\n").write(to: #require(Look.folder).appending(path: "glow-speed.txt"), atomically: true, encoding: .utf8)
     }
 
+    /// Pictures and animations without a background, on top of a dark and a bright one.
+    @Test func clear() async throws {
+        let renderer = try #require(Renderer.pictures), lit = Look.lit(try scene(.cottage))
+        var frame = Look.frame(lit, camera(lit, closer: 1.15))
+        frame.night = 1
+        func save(_ image: PixelImage, _ name: String) throws {
+            for (place, color) in [("dark", RGBA(r: 30, g: 34, b: 62, a: 255)), ("bright", RGBA(r: 236, g: 236, b: 240, a: 255))] {
+                var shown = image
+                shown.recolor(PixelMask(image.bounds)) { _, _, old in old.over(color) }
+                try Look.save(shown, "glow-clear-\(name)-\(place)")
+            }
+        }
+        for (name, style, side, scale) in [
+            ("smooth", PictureStyle(fadesShadows: true), 768, 1), ("pixels", PictureStyle(isPixelated: true, fadesShadows: true), 128, 6),
+            ("hard", PictureStyle(isPixelated: true, fadesShadows: true, hasHardEdges: true), 128, 6),
+            ("filled", PictureStyle(background: .gradient(RGBA(r: 9, g: 14, b: 38, a: 255), RGBA(r: 45, g: 60, b: 104, a: 255)), isPixelated: true), 128, 6)
+        ] {
+            let image = try #require(Renderer.image(from: try await renderer.texture(of: frame, style: style, width: side, height: side, scale: scale)))
+            try save(image, name)
+        }
+        // The same on a floor.
+        var lantern = Look.frame(Look.lantern(), camera(Look.lantern(), yaw: 0.5, pitch: 0.55, closer: 1.2))
+        lantern.night = 1
+        let style = PictureStyle(background: .color(RGBA(r: 24, g: 28, b: 48, a: 255)), isPixelated: true)
+        try save(try #require(Renderer.image(from: try await renderer.texture(of: lantern, style: style, width: 128, height: 128, scale: 6))), "lantern")
+        for (name, style, side, scale) in [
+            ("gif", PictureStyle(fadesShadows: true), 480, 1), ("gif-hard", PictureStyle(fadesShadows: true, hasHardEdges: true), 480, 1),
+            ("gif-pixels", PictureStyle(isPixelated: true, fadesShadows: true), 120, 4), ("gif-pixels-hard", PictureStyle(isPixelated: true, fadesShadows: true, hasHardEdges: true), 120, 4)
+        ] {
+            let image = try #require(Renderer.image(from: try await renderer.texture(of: frame, style: style, width: side, height: side)))
+            var writer = GIFWriter(size: PixelSize(width: side, height: side), scale: scale, palette: GIFPalette(samples: [image]), hasClearPixels: true)
+            writer.add(image, hundredths: 7)
+            let source = try #require(CGImageSourceCreateWithData(writer.finish() as CFData, nil)), read = try #require(CGImageSourceCreateImageAtIndex(source, 0, nil))
+            try save(try #require(UIImage(cgImage: read).pngData().flatMap(PixelImage.init(data:))), name)
+        }
+    }
+
     @Test func lamps() throws {
         for (name, project) in [("lava", Look.lava()), ("lantern", Look.lantern())] {
             let lit = name == "lava" ? Look.lit(project) : project
