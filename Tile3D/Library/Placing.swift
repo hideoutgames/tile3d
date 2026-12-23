@@ -1,5 +1,4 @@
 import SwiftUI
-import UniformTypeIdentifiers
 import simd
 
 // MARK: Saving
@@ -20,12 +19,10 @@ extension Editor {
 
     private func save(_ piece: Project?, name: String) {
         guard let piece else { return }
-        do {
+        Task {
             // Numbers only make sense in the scene.
-            try Shelf.objects.save(piece, name: name.replacing(/\s\d+$/, with: ""))
-            notice = Notice(text: "Saved", symbol: "checkmark")
-        } catch {
-            notice = Notice(text: "Could Not Save", symbol: "exclamationmark.triangle")
+            let isSaved = await LibraryImport.shared.save(piece, name: name.replacing(/\s\d+$/, with: ""))
+            if isSaved { notice = Notice(text: "Saved", symbol: "checkmark") }
         }
     }
 }
@@ -79,6 +76,24 @@ extension Editor {
     func place(_ model: Project, name: String, along ray: Ray) {
         guard let piece = PlacedObject(model, pixelsPerUnit: project.pixelsPerUnit) else { return }
         place(model, name: name, by: offset(of: piece, along: ray))
+    }
+
+    /// Places 3D files right in the scene, in one step. The first one goes to where the ray leads, and the others next to it.
+    func place(_ files: [URL], in folder: TemporaryFolder, along ray: Ray) {
+        Task {
+            let models = await LibraryImport.shared.models(in: files)
+            withExtendedLifetime(folder) {}
+            guard !models.isEmpty else { return }
+            beginChange()
+            var view = camera
+            for (index, model) in models.enumerated() {
+                guard let piece = PlacedObject(model.project, pixelsPerUnit: project.pixelsPerUnit) else { continue }
+                let offset = index == 0 ? offset(of: piece, along: ray) : project.freeOffset(for: piece, near: view, cell: cell)
+                if index == 0 { view.target = (piece.low + piece.high) / 2 + offset }
+                place(model.project, name: model.name, by: offset)
+            }
+            endChange()
+        }
     }
 
     /// Adds a model to the scene as an object of its own and continues with it.
@@ -315,25 +330,13 @@ extension Editor {
     }
 }
 
-/// A model that is dragged over from Files.
-private nonisolated struct DroppedModel: Transferable, Sendable {
-    var name: String
-    var project: Project
-
-    static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(importedContentType: .tile3DProject) { received in
-            DroppedModel(name: received.file.deletingPathExtension().lastPathComponent, project: try ProjectPackage.read(FileWrapper(url: received.file)))
-        }
-    }
-}
-
 extension View {
-    /// Lets objects from the library and models from Files be dropped into the scene below.
+    /// Lets objects from the library and 3D files from other apps be dropped into the scene below.
     func placesDroppedObjects(_ editor: Editor) -> some View {
         onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { editor.canvasFrame = $0 }
-            .dropDestination(for: DroppedModel.self) { models, session in
-                let ray = editor.camera.ray(through: session.location, in: editor.canvasFrame.size)
-                for model in models { editor.place(model.project, name: model.name, along: ray) }
-            }
+            .onDrop(of: ModelDrop.types, delegate: ModelDrop { point in
+                let ray = editor.camera.ray(through: point, in: editor.canvasFrame.size)
+                return { files, folder in editor.place(files, in: folder, along: ray) }
+            })
     }
 }

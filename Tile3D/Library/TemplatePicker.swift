@@ -13,7 +13,7 @@ struct NewProject {
 struct TemplatePicker: View {
     /// Called with the choice, right before the picker closes itself. Closing it without a choice calls nothing.
     let choose: (NewProject) -> Void
-    @State private var shelf = Shelf.templates
+    private let shelf = Shelf.templates
     @State private var path: [SheetPicture]
     @State private var layout = PickerLayout()
     @State private var failed = false
@@ -42,7 +42,7 @@ struct TemplatePicker: View {
                             Text("My Templates").font(.title3.bold()).accessibilityAddTraits(.isHeader)
                             grid {
                                 ForEach(shelf.items) { item in
-                                    card(item.name) { SavedPicture(image: shelf.preview(of: item)) } action: { finish(try? shelf.open(item), name: item.name, picture: shelf.preview(of: item)) }
+                                    card(item.name) { SavedPicture(item: item, in: shelf) } action: { open(item) }
                                         .shelfMenu(item, in: shelf)
                                 }
                             }
@@ -65,7 +65,7 @@ struct TemplatePicker: View {
         }
         .presentationSizing(.page)
         .alert("The template can’t be opened.", isPresented: $failed) {}
-        .onAppear { shelf.reload() }
+        .task { await shelf.reload() }
     }
 
     private func grid(@ViewBuilder content: () -> some View) -> some View {
@@ -76,6 +76,10 @@ struct TemplatePicker: View {
         Button(action: action) { ModelCard(title: Text(name), shape: layout.shape) { picture() } }
             .buttonStyle(CardButtonStyle())
             .accessibilityLabel(name)
+    }
+
+    private func open(_ item: ProjectItem) {
+        Task { finish(try? await ProjectPackage.load(item.url), name: item.name, picture: shelf.picture(of: item)) }
     }
 
     private func finish(_ project: Project?, name: String, picture: UIImage? = nil) {
@@ -109,18 +113,21 @@ nonisolated struct PickerLayout: Equatable {
     }
 }
 
-/// The preview that was saved with a project.
+/// The picture that was saved with a project.
 struct SavedPicture: View {
-    let image: UIImage?
+    let item: ProjectItem
+    let store: ProjectStore
+
+    init(item: ProjectItem, in store: ProjectStore) { (self.item, self.store) = (item, store) }
 
     var body: some View {
-        if let image {
+        if let image = store.picture(of: item) {
             Image(uiImage: image)
                 .interpolation(image.size.width < 300 ? .none : .medium)
                 .resizable()
                 .aspectRatio(contentMode: .fit)
                 .padding(8)
-        } else {
+        } else if store.isEmpty(item) {
             Image(systemName: "cube").font(.largeTitle).foregroundStyle(.tertiary)
         }
     }

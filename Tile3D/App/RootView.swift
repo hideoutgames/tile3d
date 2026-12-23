@@ -23,16 +23,21 @@ struct RootView: View {
             .onChange(of: session) { old, _ in old?.close() }
             .onOpenURL { url in
                 close()
-                // The main menu turns pictures into new projects.
-                if !url.isPicture { open(ProjectStore.shared.add(url)) }
+                // The main menu turns pictures into new projects, and takes 3D files into the library.
+                if !url.isPicture, !ModelImport.isModel(url) { open(ProjectStore.shared.add(url)) }
             }
             .alert("The project can’t be opened.", isPresented: $failed) {}
             .task {
                 await ProjectStore.shared.reload()
-                if session == nil, let last, let item = ProjectStore.shared.items.first(where: { $0.id == last }) { open(item) }
+                if session == nil, let last, let item = (ProjectStore.shared.items + Shelf.objects.items).first(where: { $0.id == last }) { open(item) }
             }
             .onChange(of: phase) {
-                if phase == .active { Task { await ProjectStore.shared.reload() } } else { session?.save() }
+                if phase == .active {
+                    Task {
+                        await ProjectStore.shared.reload()
+                        await Shelf.objects.reload()
+                    }
+                } else { session?.save() }
             }
             .preferredColorScheme(CanvasSettings.shared.appearance.scheme)
     }

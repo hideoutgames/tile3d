@@ -281,8 +281,23 @@ extension Renderer {
     /// A small picture of a whole project, or of its first sheet when there is no model yet. Objects that move are shown
     /// the way their first animation starts.
     static func thumbnail(of project: Project, size: Int = 512) -> PixelImage? {
+        guard let frame = thumbnailFrame(of: project, size: size) else { return project.sheets.first.map(\.composite) }
+        return pictures?.picture(of: frame, width: size, height: size)
+    }
+
+    /// The same picture, drawn without holding up the interface.
+    static func picture(of project: Project, size: Int = 512) async -> PixelImage? {
+        guard let frame = thumbnailFrame(of: project, size: size) else { return project.sheets.first.map(\.composite) }
+        guard let texture = try? await pictures?.texture(of: frame, style: PictureStyle(), width: size, height: size) else { return nil }
+        return await pixels(of: texture)
+    }
+
+    @concurrent private nonisolated static func pixels(of texture: sending any MTLTexture) async -> PixelImage { image(from: texture) }
+
+    /// Nil when there is no model yet.
+    private static func thumbnailFrame(of project: Project, size: Int) -> SceneFrame? {
         let solid = project.withoutHaze
-        guard let bounds = solid.sceneBounds else { return project.sheets.first.map(\.composite) }
+        guard let bounds = solid.sceneBounds else { return nil }
         let start: Project.ObjectPose = { object in
             guard let clip = object.clips.first else { return { _ in .rest } }
             return { clip.pose(of: $0, at: 0) }
@@ -297,7 +312,7 @@ extension Renderer {
         }
         // The edge of a small picture would cut the shadow off.
         frame.light.shadesGround = false
-        return pictures?.picture(of: frame, width: size, height: size)
+        return frame
     }
 }
 

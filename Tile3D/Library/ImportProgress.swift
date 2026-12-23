@@ -1,0 +1,115 @@
+import SwiftUI
+
+/// How far an import is. A tap stops it, like a download in the App Store.
+struct ImportRing: View {
+    let importer: LibraryImport
+
+    var body: some View {
+        Button(action: importer.stop) {
+            ZStack {
+                if importer.total == 0 {
+                    ProgressView()
+                } else {
+                    Circle().stroke(.quaternary, lineWidth: 2.5)
+                    Circle()
+                        .trim(from: 0, to: Double(importer.done) / Double(importer.total))
+                        .stroke(.tint, style: StrokeStyle(lineWidth: 2.5, lineCap: .round))
+                        .rotationEffect(.degrees(-90))
+                        .animation(.linear(duration: 0.2), value: importer.done)
+                    RoundedRectangle(cornerRadius: 1.5).fill(.tint).frame(width: 7, height: 7)
+                }
+            }
+            .frame(width: 22, height: 22)
+            .frame(width: 44, height: 44)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+        .accessibilityLabel("Stop Import")
+        .accessibilityValue("\(importer.done) of \(importer.total)")
+    }
+}
+
+/// The ring with numbers, for the main menu.
+struct ImportNote: View {
+    let importer: LibraryImport
+
+    var body: some View {
+        ZStack {
+            if importer.isSlow {
+                HStack(spacing: 0) {
+                    ImportRing(importer: importer)
+                    if importer.total > 0 {
+                        Text("\(importer.done) of \(importer.total)")
+                            .font(.callout.weight(.medium))
+                            .monospacedDigit()
+                            .padding(.trailing, 18)
+                            .accessibilityHidden(true)
+                    }
+                }
+                .frame(height: 44)
+                .glassEffect(.regular, in: .capsule)
+                .transition(.opacity.combined(with: .offset(y: 8)))
+            }
+        }
+        .animation(.snappy(duration: 0.3), value: importer.isSlow)
+    }
+}
+
+extension View {
+    /// Tells people what did not work in the library, as soon as nothing covers this view and nobody is in the middle of something.
+    func showsLibraryReports(isCovered: Bool = false, isBusy: @escaping () -> Bool = { false }) -> some View {
+        modifier(LibraryReports(isCovered: isCovered, isBusy: isBusy))
+    }
+}
+
+private struct LibraryReports: ViewModifier {
+    let isCovered: Bool
+    let isBusy: () -> Bool
+    private let importer = LibraryImport.shared
+    @State private var report: LibraryImport.Report?
+    @State private var isShown = false
+
+    func body(content: Content) -> some View {
+        content
+            .task(id: isCovered ? nil : importer.report?.id) {
+                guard !isCovered, importer.report != nil else { return }
+                while isBusy() { guard (try? await Task.sleep(for: .milliseconds(300))) != nil else { return } }
+                report = importer.takeReport()
+                isShown = report != nil
+            }
+            .alert(report?.title ?? "", isPresented: $isShown) {} message: {
+                if let report, !report.message.isEmpty { Text(report.message) }
+            }
+    }
+}
+
+extension View {
+    /// Scrolls to what comes into the library, unless somebody has scrolled away meanwhile. `begin` is called when an import starts.
+    func followsImport(_ importer: LibraryImport?, _ scroller: ScrollViewProxy, begin: @escaping () -> Void) -> some View {
+        modifier(FollowImport(importer: importer, scroller: scroller, begin: begin))
+    }
+}
+
+private struct FollowImport: ViewModifier {
+    let importer: LibraryImport?
+    let scroller: ScrollViewProxy
+    let begin: () -> Void
+    @State private var isFollowing = true
+    @State private var seen: ProjectItem.ID?
+
+    func body(content: Content) -> some View {
+        content
+            .onScrollPhaseChange { _, phase in if phase == .interacting { isFollowing = false } }
+            .onChange(of: importer?.isRunning) {
+                guard importer?.isRunning == true else { return }
+                isFollowing = true
+                begin()
+            }
+            .task(id: importer?.arrival) {
+                guard let arrival = importer?.arrival, arrival != seen else { return }
+                seen = arrival
+                if isFollowing { withAnimation(.smooth(duration: 0.4)) { scroller.scrollTo(arrival, anchor: .center) } }
+            }
+    }
+}

@@ -1,0 +1,167 @@
+import Foundation
+import Testing
+import UIKit
+import UniformTypeIdentifiers
+@testable import Tile3D
+
+/// Bringing files into the library. What reads them is a stand-in.
+@MainActor @Suite(.timeLimit(.minutes(1)))
+struct LibraryImportTests {
+    private let folder = URL.temporaryDirectory.appending(path: "LibraryImportTests-\(UUID().uuidString)", directoryHint: .isDirectory)
+    private let library: ProjectStore
+
+    init() { library = ProjectStore(folder: folder) }
+
+    /// Files whose name begins with "bad" cannot be read.
+    private func importer(slow: Bool = false) -> LibraryImport {
+        let crate = SamplePiece.crate.project
+        return LibraryImport(into: library, find: { files in files.filter(ModelImport.isModel).map { ModelSource(file: $0) } }, read: { source in
+            if slow { try await Task.sleep(for: .milliseconds(30)) }
+            guard !source.name.hasPrefix("bad") else { throw source.name.hasSuffix("empty") ? ImportError.empty : ImportError.unreadable }
+            return ImportedModel(name: source.name, project: crate)
+        })
+    }
+
+    private func files(_ names: String...) -> [URL] { names.map { URL(filePath: "/kit/\($0)") } }
+
+    private func finish(_ importer: LibraryImport) async throws { while importer.isRunning { try await Task.sleep(for: .milliseconds(10)) } }
+
+    @Test func filesBecomeObjectsInTheOrderOfTheirNames() async throws {
+        let importer = importer()
+        importer.add(files("Tree 10.glb", "Crate.obj", "Tree 9.glb", "Barrel.fbx"))
+        #expect(importer.isRunning)
+        try await finish(importer)
+        #expect(importer.total == 4 && importer.done == 4 && importer.report == nil)
+        #expect(library.items.map(\.name) == ["Barrel", "Crate", "Tree 9", "Tree 10"])
+        #expect(importer.arrival == library.items.first?.id)
+        #expect(library.items.allSatisfy { FileManager.default.fileExists(atPath: $0.url.appending(path: ProjectPackage.previewFile).path(percentEncoded: false)) })
+        // They stay in this order when the folder is read again.
+        await library.reload()
+        #expect(library.items.map(\.name) == ["Barrel", "Crate", "Tree 9", "Tree 10"])
+        #expect(try ProjectPackage.read(FileWrapper(url: library.items[1].url)).objects.count == 1)
+    }
+
+    @Test func whatDoesNotWorkIsToldOnceAndTheRestIsThere() async throws {
+        let importer = importer()
+        importer.add(files("Tree.glb", "bad 1.glb", "bad 2.glb", "Crate.glb", "bad and empty.glb"))
+        try await finish(importer)
+        #expect(library.items.map(\.name) == ["Crate", "Tree"] && importer.done == 5)
+        let report = try #require(importer.takeReport())
+        #expect(report.title == "3 files can’t be imported.")
+        #expect(report.message.contains("bad 1.glb") && report.message.contains("bad 2.glb") && report.message.contains("bad and empty.glb"))
+        #expect(report.message.components(separatedBy: ImportError.unreadable.localizedDescription).count == 2)
+        #expect(report.message.contains(ImportError.empty.localizedDescription))
+        #expect(importer.takeReport() == nil)
+    }
+
+    @Test func filesWithoutAModelAreToldToo() async throws {
+        let importer = importer()
+        importer.add(files("Textures"))
+        try await finish(importer)
+        let report = try #require(importer.takeReport())
+        #expect(report.title == "“Textures” can’t be imported." && !report.message.isEmpty)
+        #expect(library.items.isEmpty)
+    }
+
+    /// Nobody reads a list of a hundred files.
+    @Test func longListsAreCutShort() {
+        let report = LibraryImport.Report((1...100).map { LibraryImport.Failure(file: "\($0).glb", reason: "Broken.") })
+        #expect(report.title == "100 files can’t be imported.")
+        #expect(report.message.contains("5.glb") && !report.message.contains("6.glb") && report.message.contains("95 more"))
+    }
+
+    @Test func moreFilesCanBeAddedMeanwhile() async throws {
+        let importer = importer(slow: true), names = (10..<30).map { "C \($0)" }
+        importer.add(names.map { URL(filePath: "/kit/\($0).glb") })
+        // Files that are opened together arrive one by one.
+        importer.add(files("B.glb"))
+        while importer.done == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        importer.add(files("A.glb"))
+        try await finish(importer)
+        #expect(importer.total == 22 && importer.done == 22)
+        // They line up behind the others. Nothing that is there already has to move.
+        #expect(library.items.map(\.name) == ["B"] + names + ["A"])
+        await library.reload()
+        #expect(library.items.map(\.name) == ["B"] + names + ["A"])
+    }
+
+    @Test func anImportCanBeStopped() async throws {
+        let importer = importer(slow: true)
+        importer.add((0..<200).map { URL(filePath: "/kit/\($0).glb") })
+        while importer.done < 3 { try await Task.sleep(for: .milliseconds(5)) }
+        importer.stop()
+        #expect(!importer.isRunning)
+        let count = library.items.count
+        #expect(count >= 3 && count < 60)
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(library.items.count == count && importer.report == nil)
+        // The next one starts from the beginning.
+        importer.add(files("Tree.glb"))
+        try await finish(importer)
+        #expect(importer.total == 1 && library.items.first?.name == "Tree" && library.items.count == count + 1)
+    }
+
+    @Test func newObjectsComeBeforeOlderOnes() async throws {
+        try await library.save(SamplePiece.crate.project, name: "Old")
+        let importer = importer()
+        importer.add(files("B.glb", "A.glb"))
+        try await finish(importer)
+        #expect(await importer.save(SamplePiece.crate.project, name: "New"))
+        await library.reload()
+        #expect(library.items.map(\.name) == ["New", "A", "B", "Old"])
+    }
+
+    @Test func objectsOfTheAppNeedNoTranslation() async throws {
+        let place = TemporaryFolder(), file = place.url.appending(path: "Lamp.tile3d", directoryHint: .isDirectory)
+        try ProjectPackage.write(SamplePiece.lamp.project).write(to: file, originalContentsURL: nil)
+        try FileManager.default.createDirectory(at: place.url.appending(path: "Broken.tile3d"), withIntermediateDirectories: true)
+        let importer = importer()
+        importer.add([file, place.url.appending(path: "Broken.tile3d")], in: place)
+        try await finish(importer)
+        #expect(library.items.map(\.name) == ["Lamp"])
+        #expect(importer.takeReport()?.title == "“Broken.tile3d” can’t be imported.")
+        #expect(FileManager.default.fileExists(atPath: file.path(percentEncoded: false)))
+    }
+
+    /// The folder of a kit has the same models as GLB, FBX and OBJ.
+    @Test func kitsBringEveryModelOnce() {
+        let kit = ["GLB format/chair.glb", "GLB format/table.glb", "FBX format/Chair.fbx", "FBX format/lamp.fbx", "OBJ format/chair.obj", "OBJ format/lamp.obj", "A/model.glb", "B/model.glb"]
+        let sources = kit.map { ModelSource(file: URL(filePath: "/kit/\($0)")) }
+        #expect(sources.withoutOtherFormats(besides: [URL(filePath: "/kit")]).map { $0.file.lastPathComponent } == ["chair.glb", "table.glb", "lamp.fbx", "model.glb", "model.glb"])
+        // Whoever chooses both by hand gets both.
+        #expect(sources.withoutOtherFormats(besides: [sources[0].file, sources[4].file]).map { $0.file.lastPathComponent }.contains("chair.obj"))
+    }
+
+    /// Whatever can be imported can also be opened from Files and from other apps.
+    @Test func everyFormatOpensFromOtherApps() throws {
+        let documents = try #require(Bundle.main.object(forInfoDictionaryKey: "CFBundleDocumentTypes") as? [[String: Any]])
+        let declared = documents.flatMap { $0["LSItemContentTypes"] as? [String] ?? [] }.compactMap { UTType($0) }
+        #expect(ModelDrop.types.count > 5 && ModelDrop.types.contains(.folder) && !ModelDrop.types.contains(.image))
+        for type in ModelDrop.types where type != .folder {
+            #expect(!type.isDynamic && declared.contains { type.conforms(to: $0) }, "\(type)")
+        }
+        #expect(UTType(filenameExtension: "vox")?.conforms(to: .threeDContent) == true)
+    }
+
+    @Test func savedObjectsGetAPictureInTheBackground() async throws {
+        let importer = importer()
+        #expect(await importer.save(SamplePiece.tree.project, name: "Tree"))
+        let tree = try #require(library.items.first)
+        #expect(importer.arrival == tree.id && importer.report == nil)
+        while library.picture(of: tree) == nil { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(library.picture(of: tree)?.size.width == 512)
+        // A file is in the way of the folder.
+        let blocked = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try Data([1]).write(to: blocked)
+        let other = LibraryImport(into: ProjectStore(folder: blocked))
+        #expect(await other.save(SamplePiece.tree.project, name: "Tree") == false)
+        #expect(other.takeReport()?.title == "The object can’t be saved.")
+    }
+
+    @Test func filesCanBeReadWithoutTheLibrary() async throws {
+        let importer = importer()
+        let models = await importer.models(in: files("Tree.glb", "bad.glb", "Crate.glb"))
+        #expect(models.map(\.name) == ["Crate", "Tree"] && library.items.isEmpty)
+        #expect(importer.takeReport()?.title == "“bad.glb” can’t be imported.")
+    }
+}

@@ -56,6 +56,7 @@ final class ProjectSession: Identifiable, Equatable {
         Task {
             await file.closeProject()
             await ProjectStore.shared.reload()
+            await Shelf.objects.reload()
             UIApplication.shared.endBackgroundTask(time)
         }
     }

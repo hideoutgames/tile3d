@@ -12,21 +12,35 @@ nonisolated struct ProjectItem: Identifiable, Hashable, Sendable {
     var name: String { url.deletingPathExtension().lastPathComponent }
 }
 
-/// All projects: those in the folder of the app, which is visible in Files, and those opened from elsewhere.
+/// The projects in a folder that is visible in Files. The main one also knows projects that were opened from elsewhere.
 @Observable
 final class ProjectStore {
     static let shared = ProjectStore(folder: .documentsDirectory, defaults: .standard)
 
     /// The one changed last comes first.
-    private(set) var items: [ProjectItem] = []
+    private(set) var items: [ProjectItem] = [] { didSet { itemsByName = nil } }
 
-    @ObservationIgnored private let folder: URL
-    @ObservationIgnored private let defaults: UserDefaults
+    @ObservationIgnored let folder: URL
+    /// Where projects from elsewhere are remembered. Nil when there are none.
+    @ObservationIgnored private let defaults: UserDefaults?
+    @ObservationIgnored private let pictureSize: CGFloat
     @ObservationIgnored private var pictures: [String: Picture] = [:]
+    @ObservationIgnored private var pictureUses = 0
+    @ObservationIgnored private var itemsByName: [ProjectItem]?
 
-    init(folder: URL, defaults: UserDefaults) {
-        (self.folder, self.defaults) = (folder, defaults)
+    /// `pictureSize` is how many pixels the pictures on the cards need.
+    init(folder: URL, defaults: UserDefaults? = nil, pictureSize: CGFloat = 512) {
+        (self.folder, self.defaults, self.pictureSize) = (folder, defaults, pictureSize)
         items = Self.sorted(Self.projects(in: folder))
+    }
+
+    /// Comparing hundreds of names takes longer than an image may take, so it only happens when something has changed.
+    func items(in order: ProjectOrder) -> [ProjectItem] {
+        let items = items
+        guard order == .name else { return items }
+        let sorted = itemsByName ?? items.map { ($0, $0.name) }.sorted { $0.1.localizedStandardCompare($1.1) == .orderedAscending }.map(\.0)
+        itemsByName = sorted
+        return sorted
     }
 
     /// Looks for projects that came, went or changed outside the app.
@@ -69,7 +83,9 @@ final class ProjectStore {
     func create(_ project: Project, name: String, preview: PixelImage? = nil) throws -> ProjectItem {
         let url = freeURL(for: name)
         try ProjectPackage.write(project, preview: preview).write(to: url, options: .atomic, originalContentsURL: nil)
-        return insert(url)
+        let item = insert([url])[0]
+        if let preview { show(UIImage(cgImage: preview.cgImage), for: item) }
+        return item
     }
 
     /// Works for the project that is open right now, too.
@@ -109,19 +125,32 @@ final class ProjectStore {
         defer { withExtendedLifetime(access) {} }
         let url = freeURL(for: item.name)
         try FileManager.default.copyItem(at: item.url, to: url)
-        return insert(url)
+        return insert([url])[0]
     }
 
-    /// Deletes a project of the app. One from elsewhere only leaves the list.
-    func delete(_ item: ProjectItem) throws {
-        if item.isElsewhere {
-            bookmarks = bookmarks.filter { bookmark in Self.resolve(bookmark).map { ProjectItem(url: $0, modified: .now).id != item.id } ?? false }
-        } else {
-            try FileManager.default.removeItem(at: item.url)
+    /// Deletes projects of the app. Those from elsewhere only leave the list.
+    func delete(_ projects: [ProjectItem]) throws {
+        // Removing hundreds of small files takes seconds. Moving them away does not, and the rest happens in the background.
+        let trash = URL.temporaryDirectory.appending(path: UUID().uuidString, directoryHint: .isDirectory)
+        try FileManager.default.createDirectory(at: trash, withIntermediateDirectories: true)
+        var gone: Set<ProjectItem.ID> = []
+        defer {
+            if projects.contains(where: \.isElsewhere) {
+                bookmarks = bookmarks.filter { bookmark in Self.resolve(bookmark).map { !gone.contains(ProjectItem(url: $0, modified: .now).id) } ?? false }
+            }
+            for id in gone { pictures[id] = nil }
+            items.removeAll { gone.contains($0.id) }
+            Task { await Self.remove(trash) }
         }
-        pictures[item.id] = nil
-        items.removeAll { $0.id == item.id }
+        for item in projects {
+            if !item.isElsewhere { try FileManager.default.moveItem(at: item.url, to: trash.appending(path: item.url.lastPathComponent)) }
+            gone.insert(item.id)
+        }
     }
+
+    func delete(_ item: ProjectItem) throws { try delete([item]) }
+
+    @concurrent private nonisolated static func remove(_ url: URL) async { try? FileManager.default.removeItem(at: url) }
 
     /// Remembers a file that was opened from Files, so that it is easy to find again.
     func add(_ url: URL) -> ProjectItem {
@@ -134,10 +163,21 @@ final class ProjectStore {
         return item
     }
 
-    private func insert(_ url: URL) -> ProjectItem {
-        let item = ProjectItem(url: url, modified: .now)
-        items.insert(item, at: 0)
-        return item
+    /// How far apart the dates of projects are that come in together, for the order in the list.
+    static let dateStep = 0.00001
+
+    /// Takes projects in that are in the folder already. They count as changed at that time, the first one last, so it is the first one
+    /// in the list. Copies would be as old as their originals otherwise, and go back to them.
+    func insert(_ urls: [URL], at date: Date = .now) -> [ProjectItem] {
+        let new = urls.enumerated().map { index, url in
+            let date = date.addingTimeInterval(-Self.dateStep * Double(index))
+            for file in [url, url.appending(path: ProjectPackage.projectFile)] {
+                try? FileManager.default.setAttributes([.modificationDate: date], ofItemAtPath: file.path(percentEncoded: false))
+            }
+            return ProjectItem(url: url, modified: Self.modificationDate(of: url) ?? date)
+        }
+        items = Self.sorted(new + items)
+        return new
     }
 
     // MARK: Names
@@ -147,7 +187,7 @@ final class ProjectStore {
     }
 
     /// A place that is not taken yet.
-    private func freeURL(for name: String, in place: URL? = nil) -> URL {
+    func freeURL(for name: String, in place: URL? = nil) -> URL {
         let clean = Self.clean(name), base = clean.isEmpty ? String(localized: "Untitled") : clean
         // A copy of "Tower 2" is called "Tower 3", not "Tower 2 2".
         let parts = base.split(separator: " "), last = parts.last.flatMap { Int($0) }
@@ -165,8 +205,8 @@ final class ProjectStore {
     // MARK: Files from elsewhere
 
     private var bookmarks: [Data] {
-        get { defaults.array(forKey: "projects.elsewhere") as? [Data] ?? [] }
-        set { defaults.set(newValue, forKey: "projects.elsewhere") }
+        get { defaults?.array(forKey: "projects.elsewhere") as? [Data] ?? [] }
+        set { defaults?.set(newValue, forKey: "projects.elsewhere") }
     }
 
     private nonisolated static func resolve(_ bookmark: Data) -> URL? {
@@ -182,17 +222,18 @@ final class ProjectStore {
         /// Whether a missing picture means that there is nothing to see.
         fileprivate(set) var isLoaded = false
         @ObservationIgnored fileprivate var date: Date?
+        @ObservationIgnored fileprivate var lastUse = 0
     }
 
     /// The picture that was saved with a project. Answers at once, and loads a missing or outdated one in the background.
     func picture(of item: ProjectItem) -> UIImage? {
-        let picture = pictures[item.id] ?? Picture()
-        pictures[item.id] = picture
+        let picture = entry(for: item)
         if picture.date != item.modified {
             picture.date = item.modified
             Task {
-                var image = await Self.loadPicture(item.url)
+                var image = await Self.loadPicture(item.url, size: pictureSize)
                 if image == nil { image = await Self.drawPicture(item.url) }
+                guard picture.date == item.modified else { return }
                 if let image { picture.image = image }
                 picture.isLoaded = true
             }
@@ -203,16 +244,34 @@ final class ProjectStore {
     /// Whether a project is known to be empty, and not only waiting for its picture.
     func isEmpty(_ item: ProjectItem) -> Bool { pictures[item.id].map { $0.isLoaded && $0.image == nil } ?? false }
 
+    private func show(_ image: UIImage, for item: ProjectItem) {
+        let picture = entry(for: item)
+        (picture.image, picture.isLoaded, picture.date) = (image, true, item.modified)
+    }
+
+    private func entry(for item: ProjectItem) -> Picture {
+        let picture = pictures[item.id] ?? Picture()
+        pictureUses += 1
+        picture.lastUse = pictureUses
+        pictures[item.id] = picture
+        // Hundreds of pictures need a lot of memory, so the ones that nobody has seen for the longest time make room for others.
+        let limit = Int(64_000_000 / (pictureSize * pictureSize * 4))
+        if pictures.count > limit {
+            for (id, _) in pictures.sorted(by: { $0.value.lastUse < $1.value.lastUse }).prefix(limit / 4) { pictures[id] = nil }
+        }
+        return picture
+    }
+
     /// For projects that were saved without a picture.
     private static func drawPicture(_ url: URL) async -> UIImage? {
         guard let project = try? await ProjectPackage.load(url), !project.isSceneEmpty else { return nil }
-        return Renderer.thumbnail(of: project).map { UIImage(cgImage: $0.cgImage) }
+        return await Renderer.picture(of: project).map { UIImage(cgImage: $0.cgImage) }
     }
 
-    @concurrent private nonisolated static func loadPicture(_ url: URL) async -> UIImage? {
+    @concurrent private nonisolated static func loadPicture(_ url: URL, size: CGFloat) async -> UIImage? {
         let access = ScopedAccess(url)
         defer { withExtendedLifetime(access) {} }
-        let file = url.appending(path: ProjectPackage.previewFile).path(percentEncoded: false)
-        return UIImage(contentsOfFile: file)?.preparingForDisplay()
+        guard let image = UIImage(contentsOfFile: url.appending(path: ProjectPackage.previewFile).path(percentEncoded: false)) else { return nil }
+        return image.size.width > size ? image.preparingThumbnail(of: CGSize(width: size, height: size * image.size.height / image.size.width)) : image.preparingForDisplay()
     }
 }

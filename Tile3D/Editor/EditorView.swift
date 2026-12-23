@@ -75,6 +75,7 @@ struct EditorView: View {
             Button("Cancel", role: .cancel) {}
             Button("Save") { saveTemplate() }
         }
+        .showsLibraryReports { editor.canvasFingers > 0 }
         .pencilPalette(editor: editor)
         .focusedSceneValue(\.editor, editor)
         .onPencilDoubleTap { _ in
@@ -86,11 +87,14 @@ struct EditorView: View {
     private func setToolsHidden(_ isHidden: Bool) { withAnimation(.snappy(duration: 0.3)) { editor.hidesTools = isHidden } }
 
     private func saveTemplate() {
-        do {
-            try Shelf.templates.save(editor.project, name: templateName)
-            editor.notice = Editor.Notice(text: "Saved", symbol: "checkmark")
-        } catch {
-            editor.notice = Editor.Notice(text: "Could Not Save", symbol: "exclamationmark.triangle")
+        let project = editor.project, name = templateName
+        Task {
+            do {
+                try await Shelf.templates.save(project, name: name)
+                editor.notice = Editor.Notice(text: "Saved", symbol: "checkmark")
+            } catch {
+                LibraryImport.shared.report(String(localized: "The template can’t be saved."), error)
+            }
         }
     }
 
