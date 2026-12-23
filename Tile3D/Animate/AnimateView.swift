@@ -63,6 +63,7 @@ private struct AnimateShortcuts: View {
     var body: some View {
         Group {
             Button("Play") { animation.togglePlayback() }.keyboardShortcut(.space, modifiers: [])
+            Button("Loop") { animation.setLoops(!animation.shownClip.loops) }.keyboardShortcut("l", modifiers: [])
             Button("Next Frame") { animation.step(by: 1) }.keyboardShortcut(.rightArrow, modifiers: [])
             Button("Previous Frame") { animation.step(by: -1) }.keyboardShortcut(.leftArrow, modifiers: [])
             Button("Next Key") { animation.goToNextKey() }.keyboardShortcut(.rightArrow, modifiers: .option)

@@ -50,6 +50,8 @@ struct RigView: View {
             SkeletonGallery(caption: "Pick a skeleton, or tap the model to place joints") { kind in
                 withAnimation(.snappy(duration: 0.35)) { rigging.fit(kind) }
             }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { rigging.galleryHeight = $0 + 24 }
+            .onDisappear { rigging.galleryHeight = 0 }
         } else {
             switch rigging.tool {
             case .select: BoneBar(rigging: rigging)

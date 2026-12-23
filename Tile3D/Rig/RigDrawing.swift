@@ -54,6 +54,10 @@ nonisolated extension Mesh {
 /// Everything that Rig mode shows on the canvas.
 extension RigController {
     func decorate(_ frame: inout SceneFrame, size: CGSize) {
+        if size != canvasSize {
+            // The project may be closed, or another mode open, before this runs.
+            Task { [weak editor] in if let editor, editor.mode == .rig { editor.rigging.canvasSize = size } }
+        }
         frame.plane = WorkPlane()
         frame.plane.orientation = .floor
         frame.tileLength = editor.activeSheet.map(editor.project.tileLength) ?? 1

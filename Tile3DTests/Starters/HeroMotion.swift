@@ -88,34 +88,16 @@ struct HeroMotion {
         for bone in skeleton.bones {
             let all = poses.map { $0[bone.id] ?? .rest }
             guard all.contains(where: { !$0.matches(.rest) }) else { continue }
-            // Cloth may be a little off, but feet belong on the ground.
+            // Cloth may be a little off, but feet belong on the ground. What happens once is fast and hides more, and with fewer keys
+            // it can be made shorter.
             let isLeg = [.hips, .thigh, .shin, .foot].contains(bone.role)
-            let finder = KeyFinder(
-                poses: all, loops: loops, step: loops && frames > 20 ? 2 : 1, turn: isLeg ? 1.2 : bone.role == .link ? 5 : 2.2,
-                distance: (isLeg ? 0.1 : 0.15) / 16)
-            clip.updateTrack(.bone(bone.id)) { track in
-                finder.keys().forEach { track.setKey($0) }
-                if isLeg { complete(&track, finder) }
-            }
+            let turn: Float = bone.role == .link ? (loops ? 5 : 7) : loops ? (isLeg ? 1.2 : 2.2) : 4.5
+            let distance: Float = loops ? (isLeg ? 0.1 : 0.15) : 0.5
+            let finder = KeyFinder(poses: all, loops: loops, step: loops && frames > 20 ? 2 : 1, turn: turn, distance: distance / 16)
+            clip.updateTrack(.bone(bone.id)) { track in finder.keys().forEach { track.setKey($0) } }
         }
         blink(&clip, at: blinks)
         return clip
-    }
-
-    /// Adds keys wherever a leg is still too far from its motion. The finder gives up when the worst frame has no free place beside it.
-    private func complete(_ track: inout Track, _ finder: KeyFinder) {
-        let end = finder.poses.count - 1
-        while true {
-            let errors = (0...end).map { frame -> (frame: Int, size: Float) in
-                let pose = track.pose(at: Double(frame), loop: finder.loops ? end : nil), wanted = finder.poses[frame]
-                let angle = 2 * acos(min(abs(dot(pose.rotation.vector, wanted.rotation.vector)), 1)) * 180 / .pi
-                return (frame, max(angle / finder.turn, simd_distance(pose.translation, wanted.translation) / finder.distance))
-            }
-            let free = Swift.stride(from: 0, to: end, by: finder.step).filter { track.key(at: $0) == nil }
-            let wrong = errors.filter { $0.size > 1 }.sorted { $0.size > $1.size }
-            guard let next = wrong.lazy.compactMap({ wrong in free.first { abs($0 - wrong.frame) < finder.step } }).first else { return }
-            track.setKey(Keyframe(frame: next, pose: finder.poses[next]))
-        }
     }
 
     /// The closed eyes come out for a moment, without any way in between.
@@ -230,23 +212,29 @@ struct HeroMotion {
 
     /// Moves both feet, half a round apart, and lowers the body until those on the ground can reach it.
     private func stride(_ actor: inout Actor, _ phase: Float, length: Float, lift: Float, ground: Float, flat: ClosedRange<Float>, push: Float, hop: Float = 0) {
-        let steps = actor.body.legs.map { leg in (leg: leg, place: step(phase + (leg.isLeft ? 0 : 0.5), length: length, lift: lift, ground: ground, flat: flat, push: push)) }
-        actor.body.settle(steps.filter { $0.place.lift == 0 }.map { ($0.leg, $0.place.forward) })
-        for (leg, place) in steps { actor.body.step(leg, forward: place.forward, lift: place.lift + (place.lift > 0 ? max(hop, 0) : 0), toes: place.toes) }
+        // Nobody touches the ground between two steps of a run, and both feet rise with the body.
+        let half = (phase * 2 + 1e-4).truncatingRemainder(dividingBy: 1), flight = max((half - 2 * ground) / max(1 - 2 * ground, 1e-4), 0)
+        let leap = hop * 4 * flight * (1 - flight)
+        let steps = actor.body.legs.map { leg in
+            (leg: leg, to: step(phase + (leg.isLeft ? 0 : 0.5), length: length, lift: lift, ground: ground, flat: flat, push: push, leap: leap))
+        }
+        actor.body.settle(steps)
+        for (leg, place) in steps { actor.body.step(leg, to: place) }
     }
 
     /// The path of a foot. It lands on its heel at 0, keeps its pace on the ground, and leaves with its toes. `ground` is the share of a
     /// round that it stands, and `flat` the part of that with the whole sole down. Every turn falls on a frame that can hold a key.
-    private func step(_ phase: Float, length: Float, lift: Float, ground: Float, flat: ClosedRange<Float>, push: Float) -> (forward: Float, lift: Float, toes: Float) {
+    /// A leap takes the foot along while it is in the air.
+    private func step(_ phase: Float, length: Float, lift: Float, ground: Float, flat: ClosedRange<Float>, push: Float, leap: Float) -> Puppet.Footstep {
         let phase = phase - (phase + 1e-4).rounded(.down)
         if phase < ground - 1e-4 {
             let t = max(phase, 0) / ground
-            return (length * (1 - 2 * t), 0, Course((0, -10), (flat.lowerBound, 0), (flat.upperBound, 0), (1, push))[t])
+            return Puppet.Footstep(forward: length * (1 - 2 * t), toes: Course((0, -10), (flat.lowerBound, 0), (flat.upperBound, 0), (1, push))[t])
         }
         let t = (phase - ground) / (1 - ground)
-        return (
-            -length + 2 * length * t * t * (3 - 2 * t), lift * max(Course((0, 0), (0.4, 1), (1, 0))[t], 1e-4),
-            Course((0, push), (0.2, push * 1.2), (0.8, -5), (1, -10))[t])
+        return Puppet.Footstep(
+            forward: -length + 2 * length * t * t * (3 - 2 * t), lift: lift * Course((0, 0), (0.4, 1), (1, 0))[t] + leap,
+            toes: Course((0, push), (0.2, push * 1.2), (0.8, -5), (1, -10))[t])
     }
 
     /// Leans into the wind, with the shield in front and the blade up. He sinks onto the standing leg and flies between two steps.
@@ -257,7 +245,7 @@ struct HeroMotion {
         actor.body.turn(.head, lean: -21 + 4 * cos((phase - 0.52) * 4 * .pi), turn: -11 * swing, tilt: -3 * wave(phase - 0.08))
         actor.arm(isLeft: true, forward: -24 * swing + 14, out: 14, inward: 24, bend: 72)
         actor.arm(isLeft: false, forward: 24 * swing - 14, out: 14, inward: -12, bend: 70, wrist: -4 + 7 * wave(2 * phase - 0.1))
-        stride(&actor, phase, length: 0.27, lift: 0.2, ground: 6 / 16, flat: 1 / 6...3 / 6, push: 34, hop: 0.07 * beat)
+        stride(&actor, phase, length: 0.27, lift: 0.2, ground: 6 / 16, flat: 1 / 6...3 / 6, push: 34, hop: 0.075)
     }
 
     /// Gathers, leaps with the blade held high, and lands on both feet with a short squat.

@@ -16,18 +16,23 @@ private nonisolated struct Stride {
     var ground: Float
     var heel: Float = -18
     var push: Float = 30
+    /// How far everything is behind. Runners land close below the body, and push off far behind it.
+    var back: Float = 0
 
-    /// `phase` is 0 when the foot touches the ground in front.
-    func place(_ phase: Float) -> (forward: Float, lift: Float, toes: Float, isDown: Bool) {
+    /// How far a runner has come between two steps, from 0 to 1. Nobody touches the ground then. It is 0 while one foot stands.
+    func flight(_ phase: Float) -> Float { max((share(phase * 2) - 2 * ground) / (1 - 2 * ground), 0) }
+
+    /// `phase` is 0 when the foot touches the ground in front. A leap takes the foot along while it is in the air.
+    func step(_ phase: Float, leap: Float = 0) -> Puppet.Footstep {
         let phase = share(phase)
         if phase < ground {
             let u = phase / ground
-            return (length * (1 - 2 * u), 0, Course((0, heel), (0.16, 0), (0.62, 0), (1, push))[u], true)
+            return Puppet.Footstep(forward: length * (1 - 2 * u) - back, toes: Course((0, heel), (0.16, 0), (0.62, 0), (1, push))[u])
         }
         let u = (phase - ground) / (1 - ground)
-        return (
-            -length + 2 * length * smooth(u), lift * Course((0, 0), (0.42, 1), (1, 0))[u],
-            Course((0, push), (0.25, push * 1.2), (0.72, heel * 0.4), (1, heel))[u], false)
+        return Puppet.Footstep(
+            forward: -length + 2 * length * smooth(u) - back, lift: lift * Course((0, 0), (0.42, 1), (1, 0))[u] + leap,
+            toes: Course((0, push), (0.25, push * 1.2), (0.72, heel * 0.4), (1, heel))[u])
     }
 }
 
@@ -41,11 +46,10 @@ nonisolated extension Puppet {
 
     /// Lets both feet walk, with the left one touching the ground at 0, and brings the body to the right height.
     private mutating func walk(_ phase: Float, _ stride: Stride) {
-        let steps = legs.map { leg in (leg: leg, place: stride.place(phase + (leg.isLeft ? 0 : 0.5))) }
-        let down = steps.filter(\.place.isDown)
-        settle(down.map { ($0.leg, $0.place.forward) })
-        for step in steps { self.step(step.leg, forward: step.place.forward, lift: step.place.lift, toes: step.place.toes) }
-        if waddles, !down.isEmpty { stand(on: down.map(\.leg)) }
+        let steps = legs.map { (leg: $0, to: stride.step(phase + ($0.isLeft ? 0 : 0.5))) }
+        settle(steps)
+        for (leg, place) in steps { step(leg, to: place) }
+        if waddles { stand(on: steps) }
     }
 
     mutating func personIdle(_ phase: Float) {
@@ -86,13 +90,14 @@ nonisolated extension Puppet {
             let own = isLeft ? phase : phase + 0.5
             arm(isLeft: isLeft, swing: -6 - 56 * swing(own - 0.03), out: 8, bend: 78 + 22 * (0.5 - 0.5 * swing(own - 0.09)))
         }
-        let stride = Stride(length: reach * (waddles ? 0.8 : 0.66), lift: reach * 0.42, ground: 0.36, heel: -8, push: 46)
+        let hasFeet = legs.contains { $0.foot != nil }
+        let stride = Stride(
+            length: reach * (waddles ? 0.8 : hasFeet ? 0.56 : 0.48), lift: reach * 0.42, ground: 0.36, heel: -8, push: 46, back: reach * (hasFeet ? 0.14 : 0.04))
         guard waddles else {
-            for leg in legs {
-                let place = stride.place(phase + (leg.isLeft ? 0 : 0.5))
-                if place.isDown { settle([(leg, place.forward)]) }
-                step(leg, forward: place.forward, lift: place.lift + (place.isDown ? 0 : max(hop * beat, 0)), toes: place.toes)
-            }
+            let flight = stride.flight(phase), leap = hop * 4 * flight * (1 - flight)
+            let steps = legs.map { (leg: $0, to: stride.step(phase + ($0.isLeft ? 0 : 0.5), leap: leap)) }
+            settle(steps)
+            for (leg, place) in steps { step(leg, to: place) }
             return
         }
         for leg in legs { step(leg, forward: stride.length * swing(phase + (leg.isLeft ? 0 : 0.5) - 0.04)) }
@@ -186,16 +191,13 @@ nonisolated extension Puppet {
         self.turn(.head, lean: lean * (hasNeck ? 0.4 : 1), turn: turn * (hasNeck ? 0.5 : 1), tilt: tilt)
     }
 
+    /// The body stands still, because straight legs would bend with every breath.
     mutating func animalIdle(_ phase: Float) {
-        let breath = 0.5 - 0.5 * swing(phase * 2)
-        body(up: -height * 0.012 * breath, lean: 0.6 * wave(phase * 2 - 0.1), around: middle)
         // Looks around, and stays curious for a moment on each side.
         let look = Course((0, 0), (0.12, 0), (0.2, 18), (0.42, 18), (0.52, -14), (0.74, -14), (0.84, 0), (1, 0))[phase]
         let tilt = Course((0, 0), (0.14, 0), (0.24, 9), (0.42, 9), (0.54, -7), (0.74, -7), (0.86, 0), (1, 0))[phase]
         head(lean: 3 * (0.5 - 0.5 * swing(phase * 2 - 0.15)), turn: look, tilt: tilt)
         tail { index in (8, 20 * wave(phase * 5 - index * 0.16)) }
-        for leg in allLegs { step(leg) }
-        if waddles { stand(on: allLegs) }
     }
 
     /// One leg after the other: back left, front left, back right, front right.
@@ -207,10 +209,10 @@ nonisolated extension Puppet {
         head(lean: 4.5 * wave(2 * (phase - 0.1)), turn: -2.5 * swing(phase - 0.06), tilt: -2.5 * wave(phase + 0.02))
         tail { index in (5 + 4 * wave(2 * (phase - 0.14 - index * 0.1)), 13 * wave(phase - 0.1 - index * 0.12)) }
         let stride = Stride(length: reach * (waddles ? 0.42 : 0.4), lift: reach * 0.2, ground: 0.6)
-        let steps = legs.map { ($0, stride.place(phase + ($0.isLeft ? 0 : 0.5))) } + frontLegs.map { ($0, stride.place(phase + ($0.isLeft ? 0.75 : 0.25))) }
-        settle(steps.filter(\.1.isDown).map { ($0.0, $0.1.forward) })
-        for (leg, place) in steps { step(leg, forward: place.forward, lift: place.lift) }
-        if waddles { stand(on: steps.filter(\.1.isDown).map(\.0)) }
+        let steps = legs.map { (leg: $0, to: stride.step(phase + ($0.isLeft ? 0 : 0.5))) } + frontLegs.map { (leg: $0, to: stride.step(phase + ($0.isLeft ? 0.75 : 0.25))) }
+        settle(steps)
+        for (leg, place) in steps { step(leg, to: place) }
+        if waddles { stand(on: steps) }
     }
 
     /// Both back legs push, both front legs catch.
@@ -222,9 +224,11 @@ nonisolated extension Puppet {
         tail { index in (24 + 18 * wave(phase - 0.12 - index * 0.14), 0) }
         let stride = Stride(length: reach * 0.8, lift: reach * 0.36, ground: 0.34)
         for (leg, start) in legs.map({ ($0, $0.isLeft ? Float(0) : -0.09) }) + frontLegs.map({ ($0, $0.isLeft ? Float(-0.5) : -0.59) }) {
-            let place = stride.place(phase + start)
             if leg.canBend {
-                step(leg, forward: place.forward, lift: place.lift + (place.isDown ? 0 : max(hop * swing(phase - 0.42), 0)))
+                // A gallop has one leap per round, and every foot joins it when it leaves the ground.
+                var place = stride.step(phase + start)
+                place.lift += max(hop * swing(phase - 0.42), 0) * min(place.lift / stride.lift * 3, 1)
+                step(leg, to: place)
             } else {
                 step(leg, forward: stride.length * swing(phase + start - 0.05))
             }
@@ -291,7 +295,7 @@ nonisolated extension Puppet {
 
     mutating func birdIdle(_ phase: Float) {
         let breath = 0.5 - 0.5 * swing(phase * 2)
-        body(up: -height * 0.012 * breath, lean: 2 * wave(phase * 2 - 0.1))
+        body(lean: 2 * wave(phase * 2 - 0.1))
         // Birds move their heads in quick jerks and then hold still.
         let look = Course((0, 0), (0.1, 0), (0.14, 34), (0.36, 34), (0.4, -10), (0.56, -10), (0.6, -38), (0.8, -38), (0.85, 0), (1, 0))[phase]
         let tilt = Course((0, 0), (0.22, 0), (0.26, 16), (0.36, 16), (0.41, 0), (0.66, 0), (0.7, -14), (0.8, -14), (0.86, 0), (1, 0))[phase]

@@ -492,6 +492,73 @@ struct MotionTests {
         #expect((0...jump.frameCount).map { height(project, jump, Double($0)) }.max()! > size * 0.15)
     }
 
+    /// What a puppet does over a round, a hundred times: how high its body is, and where its left foot touches the ground.
+    private func act(_ index: Int, _ motion: Motion, stands ground: Float = 0.3) -> (hips: [Float], contact: [Float]) {
+        let body = Body.all[index], project = RigidPartTests.rigged(body.project, body.kind)
+        var puppet = Puppet(skeleton: project.skeleton, places: project.layers.flatMap { $0.mesh.vertices.map(\.position) }), hips: [Float] = [], contact: [Float] = []
+        for step in 0..<100 {
+            let phase = Float(step) / 100
+            puppet.rest()
+            switch (body.kind, motion) {
+            case (.person, .run): puppet.personRun(phase)
+            case (.person, _): puppet.personWalk(phase)
+            case (.animal, _): puppet.animalWalk(phase)
+            default: puppet.birdWalk(phase)
+            }
+            let skeleton = puppet.skeleton, matrices = Dictionary(uniqueKeysWithValues: zip(skeleton.bones.map(\.id), skeleton.skinMatrices { puppet.poses[$0] ?? .rest }))
+            hips.append(matrices[puppet.root!.id]!.transform(point: puppet.root!.head).y / puppet.height)
+            guard phase > 0.01, phase < ground - 0.01 else { continue }
+            let leg = puppet.legs.first { $0.isLeft }!, matrix = matrices[(leg.foot ?? leg.bones.last!).id]!
+            let low = leg.sole.min { matrix.transform(point: $0).y < matrix.transform(point: $1).y }!
+            contact.append(dot(matrix.transform(point: low) - low, puppet.forward) / puppet.height)
+        }
+        return (hips, contact)
+    }
+
+    @Test(arguments: Body.all.indices) func nobodyDropsWhenAFootLands(index: Int) {
+        let body = Body.all[index]
+        guard [.person, .animal, .bird].contains(body.kind) else { return }
+        for motion in body.kind == .person ? [Motion.walk, .run] : [.walk] {
+            let hips = act(index, motion).hips
+            let steepest = zip(hips, hips.dropFirst() + [hips[0]]).map { abs($0 - $1) }.max()!
+            #expect(steepest < 0.018, "\(body.name) \(motion): \(steepest)")
+        }
+    }
+
+    /// The ground goes by at one pace, so a foot that stands on it has to do the same, also while it rolls over its toes.
+    @Test(arguments: [(Motion.walk, Float(0.54)), (.run, 0.36)]) func feetKeepUpWithTheGround(motion: Motion, ground: Float) {
+        let contact = act(Body.all.firstIndex { $0.name == "humanoid" }!, motion, stands: ground).contact
+        let steps: [Float] = zip(contact, contact.dropFirst()).map { $1 - $0 }
+        let pace = steps.reduce(0, +) / Float(steps.count), uneven = steps.map { abs($0 - pace) }.max()!
+        #expect(pace < 0 && uneven < -pace * 0.02)
+    }
+
+    @Test(arguments: Body.all.indices) func nobodyKneelsWhileStanding(index: Int) throws {
+        let body = Body.all[index], project = RigidPartTests.rigged(body.project, body.kind)
+        guard [.person, .animal, .bird].contains(body.kind) else { return }
+        let idle = try clip(.idle, project)
+        for bone in project.skeleton.bones where [.shin, .frontShin].contains(bone.role) {
+            for frame in 0...idle.frameCount {
+                let angle = idle.pose(of: .bone(bone.id), at: Double(frame)).rotation.angle * 180 / .pi
+                #expect(min(angle, 360 - angle) < 6, "\(body.name) \(bone.name) at \(frame): \(angle)")
+            }
+        }
+    }
+
+    @Test func theFinderGoesOnBesideAPlaceThatHasNoRoom() {
+        // A jerk on an odd frame cannot be caught by keys on even frames, but the slow swing around it can.
+        let poses = (0...24).map { frame in
+            Pose(rotation: simd_quatf(angle: (frame == 7 ? 1.2 : 0) + 0.8 * cos(Float(frame) / 24 * 4 * .pi), axis: .up))
+        }
+        let finder = KeyFinder(poses: poses, loops: true, step: 2, turn: 2, distance: 0.01)
+        var track = Track(target: .bone(0))
+        finder.keys().forEach { track.setKey($0) }
+        #expect(track.keys.allSatisfy { $0.frame.isMultiple(of: 2) } && track.keys.count < 13)
+        for frame in 0...24 where frame != 7 {
+            #expect(abs(dot(track.pose(at: Double(frame), loop: 24).rotation.vector, poses[frame].rotation.vector)) > cos(2.6 / 2 * .pi / 180), "\(frame)")
+        }
+    }
+
     /// Keys land on whole frames, and feet may not slip or sink because of that.
     @Test(arguments: [15, 17, 31, 36, 48, 71]) func feetStayOnTheGroundAtAnyLength(length: Int) throws {
         for (body, kind) in [(Body.grown, SkeletonKind.person), (Body.dog(), .animal)] {
@@ -503,6 +570,25 @@ struct MotionTests {
                 #expect(abs(gap) < size * 0.05, "\(kind) with \(length) frames at \(frame): \(gap)")
             }
         }
+    }
+
+    /// Fast motion has keys on neighboring frames. It still has to get shorter, and nobody may sink into the ground for it.
+    @Test(arguments: Body.all.indices) func everyClipGetsShorter(index: Int) throws {
+        let body = Body.all[index], project = RigidPartTests.rigged(body.project, body.kind), size = project.bounds!.max.y / Figure.pixel
+        for motion in Motion.all(for: body.kind) {
+            let clip = try clip(motion, project), half = clip.retimed([], by: 0.5)
+            #expect(Double(half.length) < Double(clip.frameCount) * 0.87, "\(body.name) \(motion): \(half.length) of \(clip.frameCount)")
+            #expect(half.clip.allKeys.count == clip.allKeys.count)
+            guard [.person, .animal, .bird].contains(body.kind) else { continue }
+            func deepest(_ clip: Clip) -> Float { (0...clip.frameCount * 2).map { -height(project, clip, Double($0) / 2) }.max()! }
+            #expect(deepest(half.clip) < deepest(clip) + size * 0.025, "\(body.name) \(motion)")
+        }
+    }
+
+    /// He is the first one that people try this with. His run is over in 16 frames and has no time to give away.
+    @Test(arguments: ["Idle", "Walk", "Jump", "Strike"]) func theHeroGetsShorterToo(name: String) throws {
+        let clip = try #require(StarterScene.hero.open()?.clips.first { $0.name == name }), half = clip.retimed([], by: 0.5)
+        #expect(Double(half.length) < Double(clip.frameCount) * 0.85 && half.clip.allKeys.count == clip.allKeys.count)
     }
 
     @Test func turnedModelsMoveTheSameWay() throws {

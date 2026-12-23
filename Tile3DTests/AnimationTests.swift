@@ -1,4 +1,5 @@
 import Foundation
+import SwiftUI
 import simd
 import Testing
 import UIKit
@@ -171,7 +172,7 @@ struct RetimingTests {
         let clip = clip([left: [4, 6, 10], right: [6, 20]])
         let keys = clip.keys(at: 4).union(clip.keys(at: 6)).union(clip.keys(at: 10))
         let wide = clip.stretched(keys, from: 4, end: 10, to: 16)
-        #expect(Set(wide.keys.map(\.frame)) == [4, 8, 16] && wide.length == 12 && wide.limit == nil)
+        #expect(Set(wide.keys(keys).map(\.frame)) == [4, 8, 16] && wide.length == 12 && wide.limit == nil)
         #expect(frames(wide.clip, left) == [4, 8, 16] && frames(wide.clip, right) == [8, 20])
         #expect(wide.clip.pose(of: left, at: 8).translation.x == 6)
         // The other way around, the last key stays.
@@ -184,7 +185,7 @@ struct RetimingTests {
         #expect(frames(clip.stretched(clip.allKeys, from: 0, end: 10, to: 15).clip, left) == [0, 5, 11, 15])
         for wanted in 1...24 {
             let result = clip.stretched(clip.allKeys, from: 0, end: 10, to: wanted)
-            #expect(result.clip.allKeys.count == 6 && result.keys == result.clip.allKeys && frames(result.clip, left).last == result.length)
+            #expect(result.clip.allKeys.count == 6 && result.keys(clip.allKeys) == result.clip.allKeys && frames(result.clip, left).last == result.length)
             // The poses stay in their order as well.
             #expect(result.clip.track(left)?.keys.map(\.pose.translation.x) == [0, 3, 7, 10])
         }
@@ -203,6 +204,44 @@ struct RetimingTests {
         #expect(frames(next.clip, left) == [0, 3, 5, 6] && next.limit == .longest)
         // Whoever goes back gets the same clip again.
         #expect(clip.stretched(some, from: 0, end: 4, to: 4).clip.allKeys == clip.allKeys)
+    }
+
+    @Test func crowdedKeysMakeRoomTogether() {
+        // Half of these are half a frame apart, and both tracks have a pose at 10 and at 12.
+        let clip = clip([left: [0, 10, 11, 12, 13, 24], right: [10, 12]]), half = clip.resized(to: 12, keysFollow: true)
+        #expect(half.length == 12 && half.limit == nil)
+        #expect(frames(half.clip, left) == [0, 4, 5, 6, 7, 12] && frames(half.clip, right) == [4, 6])
+        #expect(half.keys(clip.keys(at: 12)) == half.clip.keys(at: 6))
+        // The more of them there are, the sooner it ends.
+        let dense = Tile3DTests.clip([left: Array(0...12) + [24]]), least = dense.resized(to: 1, keysFollow: true)
+        #expect(least.limit == .shortest && least.length > 18 && least.clip.allKeys.count == 14)
+    }
+
+    @Test func noKeyIsFarFromItsPlace() {
+        var random = SystemRandomNumberGenerator()
+        for _ in 0..<60 {
+            let length = Int.random(in: 6...40, using: &random)
+            func some() -> [Int] { Array(0...length).shuffled(using: &random).prefix(.random(in: 1...length, using: &random)).sorted() }
+            var clip = clip([left: some(), right: some(), .bone(2): some()])
+            clip.frameCount = length
+            var last = Int.max
+            for wanted in (1...length * 2).reversed() {
+                let result = clip.resized(to: wanted, keysFollow: true), share = Double(result.length) / Double(length)
+                #expect(result.clip.allKeys.count == clip.allKeys.count && result.clip.frameCount == result.length)
+                // Keys on the same frame are still on the same frame, and in the same order.
+                let frames = clip.keyFrames.map { result.frames[$0]! }
+                #expect(frames == frames.sorted() && frames.first! >= 0 && frames.last! <= result.length)
+                #expect(result.keys(clip.allKeys) == result.clip.allKeys)
+                #expect(clip.keyFrames.allSatisfy { abs(Double(result.frames[$0]!) - Double($0) * share) <= 1.0001 })
+                // Wherever rounding alone is enough, nothing else happens.
+                let rounded = clip.tracks.map { $0.keys.map { Int((Double($0.frame) * share).rounded()) } }
+                if rounded.allSatisfy({ Set($0).count == $0.count }) { #expect(result.clip.tracks.map { $0.keys.map(\.frame) } == rounded) }
+                // "Shortest" is only said when that is true.
+                #expect(result.length <= last && (result.length == wanted || result.length > wanted))
+                if result.limit == .shortest { #expect(clip.resized(to: 1, keysFollow: true).length == result.length) }
+                last = result.length
+            }
+        }
     }
 
     @Test func keysFollowTheLengthOrEndIt() {
@@ -225,7 +264,7 @@ struct RetimingTests {
         // Everything between two frames takes its time, and what follows comes later or earlier.
         let part = clip.allKeys.filter { (6...12).contains($0.frame) }, slow = clip.retimed(part, by: 2), fast = clip.retimed(part, by: 0.5)
         #expect(frames(slow.clip, left) == [0, 6, 18, 26] && frames(slow.clip, right) == [6, 18] && slow.clip.frameCount == 30)
-        #expect(frames(fast.clip, left) == [0, 6, 9, 17] && fast.clip.frameCount == 21 && fast.keys.map(\.frame).max() == 9)
+        #expect(frames(fast.clip, left) == [0, 6, 9, 17] && fast.clip.frameCount == 21 && fast.keys(part).map(\.frame).max() == 9)
         // A single track does not push the others around. It takes the room that there is.
         let own = part.filter { $0.target == left }, wide = clip.retimed(own, by: 4)
         #expect(frames(wide.clip, left) == [0, 6, 19, 20] && frames(wide.clip, right) == [6, 12] && wide.limit == .longest && wide.clip.frameCount == 24)
@@ -667,7 +706,7 @@ struct AnimationControllerTests {
         // Without following, the same drag only makes room.
         animation.keysFollowLength = false
         defer { animation.keysFollowLength = true }
-        step(animation.editor) { animation.setLength(40, of: before) }
+        step(animation.editor) { animation.setLength(40, from: animation.state) }
         #expect(animation.shownClip.frameCount == 40 && animation.shownClip.allKeys == before.allKeys)
     }
 
@@ -676,15 +715,68 @@ struct AnimationControllerTests {
         animation.setTime(12)
         step(animation.editor) { animation.retime(by: 0.5) }
         #expect(animation.shownClip.frameCount == 12 && animation.time == 6 && animation.editor.notice != nil)
-        // The keys of the ready made walk are two frames apart, so this is as short as it gets.
+        // Where there is no room left, nothing happens, and there is nothing to undo.
+        step(animation.editor) { animation.setLength(1, from: animation.state) }
         let shortest = animation.shownClip.allKeys
         animation.retime(by: 0.5)
-        #expect(animation.shownClip.allKeys == shortest && animation.shownClip.frameCount == 12)
+        #expect(animation.shownClip.allKeys == shortest && shortest.count == before.allKeys.count)
+        animation.editor.undo()
         animation.editor.undo()
         #expect(animation.shownClip.allKeys == before.allKeys && animation.shownClip.frameCount == 24)
         // A single moment cannot take more or less time.
         animation.selectKeys(animation.shownClip.keys(at: 0))
         #expect(!animation.canRetime && view.animation === animation)
+    }
+
+    @Test func thePlayheadStaysWithItsPose() {
+        let (_, animation) = timeline()
+        animation.setTime(8)
+        animation.selectKeys(animation.shownClip.keys(at: 8))
+        animation.beginLengthDrag()
+        // One frame after the other, as a slow finger does.
+        for length in (12...24).reversed() { animation.dragLength(to: length) }
+        #expect(animation.time == 4 && animation.selectedKeys == animation.shownClip.keys(at: 4))
+        for length in 12...60 { animation.dragLength(to: length) }
+        #expect(animation.time == 20 && animation.selectedKeys == animation.shownClip.keys(at: 20))
+        animation.dragLength(to: 24)
+        #expect(animation.time == 8)
+        animation.dragLength(to: 30)
+        animation.cancelKeyDrag()
+        #expect(animation.time == 8 && animation.shownClip.frameCount == 24 && animation.selectedKeys == animation.shownClip.keys(at: 8))
+    }
+
+    @Test func loopingIsOneStep() {
+        let (_, animation) = timeline(), editor = animation.editor
+        animation.setTime(7)
+        step(editor) { animation.setLoops(false) }
+        #expect(!animation.shownClip.loops && animation.time == 7)
+        editor.undo()
+        #expect(animation.shownClip.loops)
+        // Where nothing moves yet, there is nothing to switch, and no clip appears because of it.
+        let still = self.editor()
+        still.animation.setLoops(false)
+        #expect(still.project.clips.isEmpty)
+    }
+
+    @Test(arguments: [(900.0, 160.0, 356.0), (600, 230, 182), (440, 142, 160)]) func theMiddleGivesWay(width: Double, right: Double, middle: Double) async throws {
+        final class Places { var frames: [Int: CGRect] = [:] }
+        let places = Places(), widths = [160, 188, right]
+        let row = MiddleLayout {
+            ForEach(0..<3, id: \.self) { index in
+                Color.red.frame(width: widths[index], height: 40).onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { places.frames[index] = $0 }
+            }
+        }
+        let host = UIHostingController(rootView: row.frame(width: width, height: 46))
+        let window = UIWindow(windowScene: try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first))
+        window.frame = CGRect(x: 0, y: 0, width: width, height: 46)
+        host.safeAreaRegions = []
+        window.rootViewController = host
+        window.isHidden = false
+        for _ in 0..<50 where places.frames.count < 3 { try await Task.sleep(for: .milliseconds(10)) }
+        #expect(places.frames[0]?.minX == 0 && places.frames[2]?.maxX == CGFloat(width))
+        // In the middle, or as close to it as the right side allows, but never on top of the left side.
+        #expect(places.frames[1]?.minX == CGFloat(middle))
+        window.isHidden = true
     }
 
     @Test func aDragOnTheSpeedIsOneStep() {
@@ -764,6 +856,38 @@ struct AnimationControllerTests {
         #expect(animation.selection == Humanoid.bone("Upper Arm.L", in: editor.project))
         animation.tap(CanvasTouch(location: CGPoint(x: 5, y: 5), size: CGSize(width: 1210, height: 834), camera: editor.camera))
         #expect(animation.selection == nil)
+    }
+
+    @Test func aHeadWithEyesIsPulledAtItsTop() throws {
+        let editor = Editor(document: ProjectDocument(project: try #require(StarterScene.hero.open()))), animation = editor.animation!
+        editor.mode = .animate
+        let skeleton = editor.project.skeleton
+        func bone(_ name: String) throws -> Bone { try #require(skeleton.bones.first { $0.name == name }) }
+        let head = try bone("Head"), lids = try bone("Eyelids"), hand = try bone("Hand.R")
+        #expect(skeleton.limb(endingAt: lids.id).map(\.name) == ["Eyelids"] && skeleton.limb(endingAt: head.id).map(\.name) == ["Head"])
+        #expect(skeleton.limb(endingAt: hand.id).map(\.name) == ["Upper Arm.R", "Forearm.R", "Hand.R"])
+        let handles = animation.handles([:])
+        #expect(handles.first { $0.bone == head.id }?.kind == .end(bone: head.id) && handles.first { $0.bone == head.id }?.place == head.tail)
+        // Every arm and leg has its two joints and its end, every scarf the same, and then there are the head, the lids and the body.
+        #expect(handles.count == 6 * 3 + 3)
+    }
+
+    @Test func whatIsInFrontIsTakenFirst() throws {
+        let project = RigidPartTests.rigged(Body.grown, .person), editor = Editor(document: ProjectDocument(project: project)), animation = editor.animation!
+        editor.mode = .animate
+        // From its left side, the left hand hides the right one.
+        (editor.camera.yaw, editor.camera.pitch, editor.camera.distance) = (.pi / 2 - 0.02, 0, 9)
+        func hand(_ name: String) throws -> Bone { try #require(project.skeleton.bones.first { $0.name == name }) }
+        let near = try hand("Forearm.L"), far = try hand("Forearm.R"), touch = touch(far.tail, editor)
+        let gap = editor.camera.project(near.tail, in: touch.size).map { hypot($0.x - touch.location.x, $0.y - touch.location.y) }!
+        #expect(gap > 1 && gap < 12)
+        #expect(animation.nearestHandle(touch)?.handle.bone == near.id)
+        // From the other side it is the other way around, and with room between them the finger decides.
+        editor.camera.yaw = -.pi / 2 + 0.02
+        #expect(animation.nearestHandle(self.touch(near.tail, editor))?.handle.bone == far.id)
+        editor.camera.yaw = 0.3
+        #expect(animation.nearestHandle(self.touch(near.tail, editor))?.handle.bone == near.id)
+        #expect(animation.nearestHandle(self.touch(far.tail, editor))?.handle.bone == far.id)
     }
 
     @Test func layersAnimateWithoutARig() {

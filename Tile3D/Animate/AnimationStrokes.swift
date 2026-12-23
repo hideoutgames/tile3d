@@ -94,10 +94,10 @@ extension AnimationController {
         var result: [Handle] = []
         for bone in skeleton.bones {
             let children = skeleton.children(of: bone.id)
-            if children.isEmpty || selection == .bone(bone.id) && children.count != 1 {
+            if let next = skeleton.next(after: bone) {
+                if skeleton.isInLimb(bone.id) { result.append(Handle(kind: .joint(bone: bone.id), place: place(next, next.head))) }
+            } else if children.count < 2 || selection == .bone(bone.id) {
                 result.append(Handle(kind: .end(bone: bone.id), place: place(bone, bone.tail)))
-            } else if let child = children.first, children.count == 1, skeleton.isInLimb(bone.id) {
-                result.append(Handle(kind: .joint(bone: bone.id), place: place(child, child.head)))
             }
         }
         if let root = skeleton.root { result.append(Handle(kind: .body(bone: root.id), place: place(root, root.head))) }
@@ -108,15 +108,29 @@ extension AnimationController {
 
     private func grab(_ touch: CanvasTouch) -> Grab? {
         guard !isPlaying else { return nil }
-        let nearest = handles(matrices(currentPose)).compactMap { handle in
-            touch.camera.project(handle.place, in: touch.size).map { (handle, hypot($0.x - touch.location.x, $0.y - touch.location.y)) }
-        }.min { $0.1 < $1.1 }
+        let nearest = nearestHandle(touch)
         if let (handle, gap) = nearest, gap < 15 { return .handle(handle) }
         if let gizmo, let handle = gizmo.handle(at: touch.location, camera: touch.camera, size: touch.size) { return .gizmo(handle, gizmo) }
         if let (handle, gap) = nearest, gap < 26 { return .handle(handle) }
         // A layer that is selected already turns along with the finger.
         if tool == .rotate, case .layer(let id) = selection, let hit = hit(touch), hit.layer == id { return .layer(id, hit.place) }
         return nil
+    }
+
+    /// The handle that a finger means. Where several are close to each other, one that is behind the model has to be a lot closer.
+    func nearestHandle(_ touch: CanvasTouch) -> (handle: Handle, gap: CGFloat)? {
+        let near = handles(matrices(currentPose)).compactMap { handle -> (handle: Handle, gap: CGFloat)? in
+            guard let point = touch.camera.project(handle.place, in: touch.size) else { return nil }
+            let gap = hypot(point.x - touch.location.x, point.y - touch.location.y)
+            return gap < 26 ? (handle, gap) : nil
+        }
+        guard near.count > 1 else { return near.first }
+        let behind = Set(near.map(\.handle.bone).filter { bone in
+            let place = near.first { $0.handle.bone == bone }!.handle.place
+            guard let point = touch.camera.project(place, in: touch.size), let hit = hit(CanvasTouch(location: point, size: touch.size, camera: touch.camera)) else { return false }
+            return simd_distance(hit.place, touch.camera.position) < simd_distance(place, touch.camera.position) - room(around: bone)
+        })
+        return near.min { $0.gap + (behind.contains($0.handle.bone) ? 12 : 0) < $1.gap + (behind.contains($1.handle.bone) ? 12 : 0) }
     }
 
     /// The front of the posed model under a finger.
@@ -183,11 +197,9 @@ extension AnimationController {
 
     func tap(_ touch: CanvasTouch) {
         // A tap means the part, unless it lands right on a handle.
-        let handle = handles(matrices(currentPose)).first { handle in
-            touch.camera.project(handle.place, in: touch.size).map { hypot($0.x - touch.location.x, $0.y - touch.location.y) < 13 } ?? false
-        }
+        let nearest = nearestHandle(touch)
         selectedKeys = []
-        if let handle { return select(.bone(handle.bone)) }
+        if let nearest, nearest.gap < 13 { return select(.bone(nearest.handle.bone)) }
         switch find(touch) {
         case .part(let target): select(target)
         case .object(let id): editor.continueWith(id)

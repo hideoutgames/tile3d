@@ -24,6 +24,8 @@ extension AnimationController {
 
     func selectKeys(_ keys: Set<KeyID>) { selectedKeys = keys }
 
+    var state: TimelineState { TimelineState(clip: shownClip, keys: selectedKeys, time: time) }
+
     /// The first and last frame of the selected keys, when there is a stretch of time between them.
     var selectedSpan: ClosedRange<Int>? {
         let frames = selectedKeys.map(\.frame)
@@ -33,10 +35,10 @@ extension AnimationController {
 
     /// Starts moving keys. Grabbing one that is not selected selects it.
     func beginKeyDrag(_ keys: Set<KeyID>) {
-        guard let clip else { return }
+        guard clip != nil else { return }
         pause()
         if !keys.isSubset(of: selectedKeys) { selectedKeys = keys }
-        keyDrag = (clip, selectedKeys)
+        keyDrag = state
         editor.beginChange()
     }
 
@@ -65,9 +67,8 @@ extension AnimationController {
     func cancelKeyDrag() {
         guard let keyDrag else { return }
         (self.keyDrag, stretch) = (nil, nil)
-        selectedKeys = keyDrag.keys
         editor.cancelChange()
-        time = min(time, Double(shownClip.frameCount))
+        (selectedKeys, time) = (keyDrag.keys, keyDrag.time)
     }
 
     func deleteSelectedKeys() {

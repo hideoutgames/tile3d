@@ -36,10 +36,10 @@ nonisolated extension Clip {
 
     var hasKeys: Bool { !tracks.isEmpty }
 
-    /// The frame that shows after some time. Everything starts over at its end, also what would only play once.
+    /// The frame that shows after some time. A loop starts over at its end, and everything else stays there.
     func frame(after seconds: Double) -> Double {
         let frame = max(seconds, 0) * rate, end = Double(max(frameCount, 1))
-        return frame <= end ? frame : frame.truncatingRemainder(dividingBy: end)
+        return frame <= end ? frame : loops ? frame.truncatingRemainder(dividingBy: end) : end
     }
 
     var allKeys: Set<KeyID> { Set(tracks.flatMap { track in track.keys.map { KeyID(target: track.target, frame: $0.frame) } }) }

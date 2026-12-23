@@ -8,13 +8,10 @@ struct TimelinePanel: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ZStack {
-                HStack(spacing: 0) {
-                    ClipButtons(animation: animation)
-                    Spacer()
-                    KeyButtons(animation: animation, showsCount: isWide)
-                }
+            MiddleLayout {
+                ClipButtons(animation: animation)
                 Transport(animation: animation)
+                KeyButtons(animation: animation, showsCount: isWide)
             }
             .padding(.horizontal, 8)
             .frame(height: Self.controlsHeight)
@@ -52,6 +49,22 @@ struct TimelinePanel: View {
     static func height(isExpanded: Bool) -> CGFloat { controlsHeight + timelineHeight(isExpanded: isExpanded) + bottomPadding }
 }
 
+/// Three things in a row: one at each side, and one in the middle that gives way when a side needs the room.
+struct MiddleLayout: Layout {
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        return CGSize(width: proposal.width ?? sizes.reduce(0) { $0 + $1.width }, height: sizes.map(\.height).max() ?? 0)
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let widths = subviews.map { $0.sizeThatFits(.unspecified).width }
+        guard widths.count == 3 else { return }
+        let first = bounds.minX + widths[0], last = bounds.maxX - widths[2] - widths[1]
+        let places = [bounds.minX, max(min(bounds.midX - widths[1] / 2, last), first), bounds.maxX - widths[2]]
+        for (view, x) in zip(subviews, places) { view.place(at: CGPoint(x: x, y: bounds.midY), anchor: .leading, proposal: .unspecified) }
+    }
+}
+
 private struct Transport: View {
     let animation: AnimationController
 
@@ -65,6 +78,10 @@ private struct Transport: View {
             .disabled(!animation.canPlay)
             BarButton(title: "Next Key", symbol: "forward.end.fill") { animation.goToNextKey() }
                 .disabled(!animation.shownClip.hasKeys)
+            Toggle("Loop", systemImage: "repeat", isOn: Binding { animation.shownClip.loops } set: { animation.setLoops($0) })
+                .toggleStyle(BarToggleStyle(height: 40))
+                .disabled(animation.clip == nil)
+                .opacity(animation.clip == nil ? 0.35 : 1)
         }
     }
 }
@@ -155,19 +172,19 @@ private struct ClipButtons: View {
 
 private struct ClipSettings: View {
     @Bindable var animation: AnimationController
-    /// The clip when this opened. New lengths start from it, so that going back and forth changes nothing.
-    @State private var original: Clip
+    /// New lengths start from here.
+    @State private var original: TimelineState
 
     init(animation: AnimationController) {
         self.animation = animation
-        _original = State(initialValue: animation.shownClip)
+        _original = State(initialValue: animation.state)
     }
 
     var body: some View {
         let clip = animation.shownClip
         Form {
             Section {
-                Stepper(value: Binding { clip.frameCount } set: { setLength($0) }, in: Clip.frameRange) {
+                Stepper(value: Binding { clip.frameCount } set: { animation.setLength($0, from: original) }, in: Clip.frameRange) {
                     LabeledContent("Length", value: String(localized: "\(clip.frameCount) frames"))
                 }
                 Toggle("Keys Follow Length", isOn: $animation.keysFollowLength)
@@ -178,16 +195,13 @@ private struct ClipSettings: View {
                 }
                 LabeledContent("Duration", value: Measurement(value: clip.duration, unit: UnitDuration.seconds)
                     .formatted(.measurement(width: .narrow, usage: .asProvided, numberFormatStyle: .number.precision(.fractionLength(0...2)))))
-                Toggle("Loop", isOn: Binding { clip.loops } set: { animation.setLoops($0) })
                 Toggle("Play Stepped", isOn: $animation.isStepped)
             }
         }
-        .frame(width: 330, height: 390)
+        .frame(width: 330, height: 346)
         .scrollBounceBehavior(.basedOnSize)
-        .onChange(of: animation.keysFollowLength) { original = animation.shownClip }
+        .onChange(of: animation.keysFollowLength) { original = animation.state }
     }
-
-    private func setLength(_ frames: Int) { animation.setLength(frames, of: original) }
 }
 
 /// Everything about keys and poses, and the switch for the taller timeline.
