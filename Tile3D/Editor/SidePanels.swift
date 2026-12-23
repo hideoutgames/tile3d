@@ -51,7 +51,7 @@ struct SidePanels: View {
         .onChange(of: frame.size) { lastModePanel = modePanel }
         .onChange(of: frames.map(\.minX).min().map { $0 + frame.minX }, initial: true) { editor.pixels.sidePanelEdge = $1 }
         .onChange(of: frames.map { $0.offsetBy(dx: frame.minX, dy: frame.minY) }, initial: true) { editor.export.sidePanels = $1 }
-        .onChange(of: frames.map { $0.offsetBy(dx: frame.minX, dy: frame.minY) } + [modePanel].compactMap(\.self), initial: true) { editor.rigging.panels = $1 }
+        .onChange(of: frames.map { $0.offsetBy(dx: frame.minX, dy: frame.minY) } + [modePanel].compactMap(\.self), initial: true) { editor.panels = $1 }
         .onDisappear { editor.export.sidePanels = [] }
         .animation(.snappy(duration: 0.28), value: kinds)
         .animation(.snappy(duration: 0.28), value: modePanel)
@@ -144,6 +144,14 @@ nonisolated struct PanelLayout {
             }
         }
         return result
+    }
+
+    /// How far a model moves aside, as a share of half the width, when panels reach the middle of the canvas and would cover it.
+    static func aside(for panels: [CGRect], in size: CGSize) -> Float {
+        let tools: CGFloat = 90
+        let edge = panels.filter { $0.minY < size.height * 0.6 && $0.maxY > size.height * 0.4 }.map(\.minX).min() ?? size.width
+        guard size.width > 0, edge < size.width / 2 + 200, edge > tools + 240 else { return 0 }
+        return Float((tools + edge) / size.width) - 1
     }
 
     /// Moves a panel up, and makes it shorter when it has to be, so that the keyboard does not cover it.

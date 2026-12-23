@@ -144,10 +144,7 @@ final class RigController: CanvasController {
 
     /// Moves the model into the free part of the canvas when panels reach its middle, and above a gallery that would cover its feet.
     private func fitScene() {
-        let size = canvasSize, tools: CGFloat = 90
-        let edge = panels.filter { $0.minY < size.height * 0.6 && $0.maxY > size.height * 0.4 }.map(\.minX).min() ?? size.width
-        let isInTheWay = edge < size.width / 2 + 200 && edge > tools + 240
-        let offset = SIMD2(size.width > 0 && isInTheWay ? Float((tools + edge) / size.width) - 1 : 0, 0)
+        let size = canvasSize, offset = SIMD2(PanelLayout.aside(for: panels, in: size), 0)
         let covered = size.height > 0 ? min(Float(galleryHeight / size.height), 0.5) : 0
         guard editor.settledCamera.offset != offset || editor.settledCamera.coveredHeight != covered else { return }
         editor.withCameraAnimation { ($0.offset, $0.coveredHeight) = (offset, covered) }

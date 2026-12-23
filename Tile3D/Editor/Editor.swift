@@ -30,6 +30,7 @@ final class Editor {
             canvasController?.finish()
             if mode == .pixel { pixels.finish() }
         }
+        didSet { if mode != oldValue { moveAside() } }
     }
     var camera = OrbitCamera()
 
@@ -43,7 +44,18 @@ final class Editor {
     /// A library object that is being dragged over the canvas.
     var placing: PlacingPreview?
     /// Where the canvas is in the window.
-    @ObservationIgnored var canvasFrame = CGRect.zero
+    @ObservationIgnored var canvasFrame = CGRect.zero { didSet { if canvasFrame.size != oldValue.size { moveAside() } } }
+    /// What covers the canvas at its trailing edge, in the window.
+    @ObservationIgnored var panels: [CGRect] = [] {
+        didSet {
+            guard panels != oldValue else { return }
+            rigging.panels = panels
+            moveAside()
+        }
+    }
+    /// How far the middle of the free part of the canvas is from the middle of all of it, in points.
+    private(set) var middleShift: CGFloat = 0
+    @ObservationIgnored private let opened = ContinuousClock.now
 
     private(set) var modeling: ModelingController!
     private(set) var pixels: PixelController!
@@ -229,6 +241,17 @@ final class Editor {
     func focus() {
         if mode == .pixel, !pixels.paintsOnModel { return pixels.showAll() }
         withCameraAnimation { $0.frame(modeling.selectionBounds ?? project.sceneBounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2))) }
+    }
+
+    /// Moves the model into the free part of the canvas when panels reach its middle. Rig does that on its own, because its
+    /// gallery covers the canvas from below as well, and Export has a frame for its pictures.
+    private func moveAside() {
+        guard mode != .export, canvasFrame.width > 0 else { return }
+        let aside = mode == .pixel ? 0 : PanelLayout.aside(for: panels, in: canvasFrame.size)
+        middleShift = CGFloat(aside) / 2 * canvasFrame.width
+        guard mode != .rig, settledCamera.offset != SIMD2(aside, 0) else { return }
+        // Nothing should move yet when a project has just been opened.
+        if opened.duration(to: .now) < .seconds(1) { camera.offset = SIMD2(aside, 0) } else { withCameraAnimation { $0.offset = SIMD2(aside, 0) } }
     }
 
     /// Shows the point that the camera circles, for as long as it is being moved.

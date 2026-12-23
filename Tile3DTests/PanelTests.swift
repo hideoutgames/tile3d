@@ -1,4 +1,5 @@
 import CoreGraphics
+import simd
 import Testing
 @testable import Tile3D
 
@@ -52,6 +53,24 @@ struct PanelTests {
     @Test func aPanelUsesTheRoomBelowTheMode() {
         let result = frames([tall, small], below: CGRect(x: 828, y: 0, width: 272, height: 400))
         #expect(result == [CGRect(x: 544, y: 0, width: 272, height: 460), CGRect(x: 828, y: 412, width: 272, height: 188)])
+    }
+
+    /// Panels in one column leave the model where it is. A second column would cover it.
+    @Test func theModelMovesAsideForASecondColumn() {
+        let size = CGSize(width: 1180, height: 820)
+        let first = CGRect(x: 890, y: 94, width: 272, height: 360), below = CGRect(x: 890, y: 466, width: 272, height: 220), second = CGRect(x: 606, y: 94, width: 272, height: 460)
+        #expect(PanelLayout.aside(for: [first, below], in: size) == 0)
+        let aside = PanelLayout.aside(for: [first, below, second], in: size), middle = (1 + CGFloat(aside)) / 2 * size.width
+        #expect(abs(middle - (90 + second.minX) / 2) < 0.5)
+        #expect(PanelLayout.aside(for: [], in: size) == 0 && PanelLayout.aside(for: [second], in: .zero) == 0)
+        // The whole model fits into the narrow part that is left.
+        var camera = OrbitCamera()
+        camera.frame((SIMD3(-3, 0, -3), SIMD3(3, 4, 3)))
+        camera.offset.x = aside
+        for x in [Float(-3), 3] { for y in [Float(0), 4] { for z in [Float(-3), 3] {
+            let place = camera.project(SIMD3(x, y, z), in: size)!
+            #expect(place.x > 60 && place.x < second.minX + 20, "\(place)")
+        } } }
     }
 
     @Test func onlyAKeyboardAtTheBottomCounts() {

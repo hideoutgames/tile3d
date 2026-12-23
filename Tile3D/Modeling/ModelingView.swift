@@ -21,6 +21,12 @@ struct ModelingView: View {
 
     private var showsTiles: Bool { modeling.tool.usesBrush || modeling.editsTexture }
     private var isNarrow: Bool { size.width < 1000 }
+    /// How tall the sheet may get. It leaves enough room for the scene panel below it, which would cover the model otherwise.
+    private var sheetHeight: CGFloat {
+        let half = size.height * 0.5
+        guard settings.showsLayers else { return max(half, 160) }
+        return max(min(half, size.height - 424), 160)
+    }
     /// Whether some panel covers the upper right.
     private var hasPanel: Bool { showsTiles || settings.showsLayers || settings.showsLibrary }
 
@@ -43,7 +49,7 @@ struct ModelingView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
 
             if showsTiles {
-                TilePanel(editor: editor, modeling: modeling, maxHeight: max(size.height * 0.5, 160))
+                TilePanel(editor: editor, modeling: modeling, maxHeight: sheetHeight)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
