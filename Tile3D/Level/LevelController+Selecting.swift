@@ -48,12 +48,12 @@ extension LevelController {
                 action("Delete", "trash", isDestructive: true) { [weak self] in self?.deleteModel() }
             ])
         }
-        guard let hit = hit(touch), let number = hit.layer, let id = layer?.id, let object = object?.levelStack(around: id) else { return nil }
-        let map = object.stack.maps[number], cell = map[hit.cell]
-        var paint = map.paint(cell.solid != 0 && cell.top != 0 ? cell.top : cell.floor)
+        guard let hit = thing(at: touch), let number = hit.layer, let id = layer?.id, let object = object?.levelStack(around: id) else { return nil }
+        let map = object.stack.maps[number], cell = map[hit.cell], stand = hit.part == .picture ? cell.stand : nil
+        var paint = map.paint(stand != nil ? cell.picture : cell.solid != 0 && cell.top != 0 ? cell.top : cell.floor)
         if case .side(let side, let step) = hit.part { paint = map.sidePaint(at: hit.cell, side, step) }
         var actions: [UIMenuElement] = []
-        if let paint { actions.append(action("Pick Tile", "eyedropper") { [weak self] in self?.pick(paint) }) }
+        if let paint { actions.append(action("Pick Tile", "eyedropper") { [weak self] in self?.pick(paint, as: stand) }) }
         actions.append(action("Select Connected", "point.3.connected.trianglepath.dotted") { [weak self] in
             guard let self else { return }
             tool = .select
@@ -71,12 +71,12 @@ extension LevelController {
         return UIMenu(children: actions)
     }
 
-    /// Goes on drawing with a tile that is in the level already.
-    private func pick(_ paint: LevelPaint) {
+    /// Goes on drawing with a tile that is in the level already, or with something that stands there.
+    private func pick(_ paint: LevelPaint, as stand: LevelStand?) {
         guard let sheet = editor.project.sheet(paint.sheet) else { return }
         let size = sheet.tileSize
         editor.showSheet(sheet.id)
-        if target == nil || tool == .select { tool = latestTools.first { if case .tile = $0 { true } else { false } } ?? .tile(.free) }
+        if let stand { tool = .stand(stand) } else if target == nil || tool == .select { tool = latestTools.first { if case .tile = $0 { true } else { false } } ?? .tile(.free) }
         choose { brush in
             brush = TileBrush(area: PixelRect(
                 x: min(paint.x / size, sheet.columns - 1), y: min(paint.y / size, sheet.rows - 1), width: max(paint.width * paint.size / size, 1), height: max(paint.height * paint.size / size, 1)))
@@ -92,7 +92,7 @@ extension LevelController {
         held = nil
         takeLevel()
         enterLevel(touch)
-        guard let hit = hit(touch), hit.layer != nil else { return clearSelection() }
+        guard let hit = thing(at: touch), hit.layer != nil else { return clearSelection() }
         takeLayer(hit)
         guard let map = layer?.level, !map[hit.cell].isEmpty else { return clearSelection() }
         // Taps gather cells until something is done with them. After that, a tap starts over.
@@ -132,7 +132,7 @@ extension LevelController {
         if held != nil { return model(at: touch) == held ? .model : nil }
         guard !selection.isEmpty else { return nil }
         // On the map, the cells themselves are easier to take than any handle.
-        if isMapInFront { return hit(touch).map { selection.contains($0.cell) } == true ? .cells : nil }
+        if isMapInFront { return [hit(touch), thing(at: touch)].contains { $0.map { selection.contains($0.cell) } == true } ? .cells : nil }
         return gizmo?.handle(at: touch.location, camera: touch.camera, size: touch.size).map(Grip.handle)
     }
 

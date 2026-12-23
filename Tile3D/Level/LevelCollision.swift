@@ -61,7 +61,8 @@ nonisolated struct LevelCollision {
             if let own = cell.slope { slope = Slope(place: place, level: start.height + cell.height, slope: own) }
         }
         if mark == .open { (walls, slope) = (0, nil) }
-        if mark == .blocked, levels | walls != 0 {
+        if mark == .blocked {
+            // Where nothing is, that makes a wall that nobody sees, such as around the edge of a level.
             let height = column.base.height, count = max(Int((Float(2 * stack.cell) / Float(stack.step)).rounded(.up)), 1)
             walls |= LevelStack.bits(height..<height + count)
             slope = nil

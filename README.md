@@ -44,7 +44,7 @@ Choose a tile and draw the floor on the map, the way every map editor works. The
 
 Layers lie on top of each other, so flowers follow a hill when it grows. A layer can also float at a height of its own, as the floor of an upper story.
 
-The switch Collision adds a shape for games that follows every change, with as few boxes as possible: one for a floor, one for each straight piece of a wall, nothing where a door is, and a wedge for a whole ramp. Block and Walk Through mark places where a game should act differently.
+The switch Collision adds a shape for games that follows every change, with as few boxes as possible: one for a floor, one for each straight piece of a wall, nothing where a door is, and a wedge for a whole ramp. Block and Walk Through mark places where a game should act differently. Block works beside the tiles as well, as a wall that nobody sees.
 
 A level is an object in the scene, next to all others, so it can be painted on, rendered and exported like them. It keeps its grid when it is saved. Turn into Model makes ordinary tiles out of it.
 

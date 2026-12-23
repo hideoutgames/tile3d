@@ -12,6 +12,8 @@ nonisolated struct LevelHit: Equatable, Sendable {
         case side(LevelSide, Int)
         /// The underside of an opening.
         case under
+        /// Something that stands on the cell, such as a tree. It may be much larger.
+        case picture
     }
 
     var cell: SIMD2<Int>

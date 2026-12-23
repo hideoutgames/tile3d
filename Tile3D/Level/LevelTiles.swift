@@ -16,6 +16,8 @@ nonisolated struct LevelTiles {
     private(set) var places: [SIMD3<Int32>] = []
     private(set) var faces: [Face] = []
     private(set) var spots: [LevelSpot] = []
+    /// The first place that only pictures need.
+    private(set) var firstPicture = 0
     private var numbers: [SIMD3<Int32>: Int32] = [:]
 
     // The piece with one cell more on every side.
@@ -47,13 +49,16 @@ nonisolated struct LevelTiles {
     private static func index(_ x: Int, _ z: Int) -> Int { (z + 1) * width + x + 1 }
 
     mutating func make() {
+        var pictures: [(paint: LevelPaint, place: SIMD2<Int>)] = []
         for z in 0..<LevelMap.Chunk.size {
             for x in 0..<LevelMap.Chunk.size {
                 let index = Self.index(x, z), cell = cells[index]
                 if cell.exists { addCell(cell, SIMD2(x, z), base: bases[index]) }
-                if let paint = map.paint(cell.picture) { addPicture(paint, cell, SIMD2(x, z), base: bases[index]) }
+                if let paint = map.paint(cell.picture) { pictures.append((paint, SIMD2(x, z))) }
             }
         }
+        firstPicture = places.count
+        for (paint, place) in pictures { addPicture(paint, cells[Self.index(place.x, place.y)], place, base: bases[Self.index(place.x, place.y)]) }
     }
 
     // MARK: Cells
@@ -262,20 +267,11 @@ nonisolated struct LevelTiles {
 
     /// Something that stands on the cell, such as a tree. It may be wider than that.
     private mutating func addPicture(_ paint: LevelPaint, _ cell: LevelCell, _ place: SIMD2<Int>, base: LevelStack.Base) {
-        let width = Float(paint.columns), height = Float(paint.rows * map.cell) / Float(map.step)
-        let slope = cell.slope ?? (cell.height == 0 ? base.slope : nil), low = Float(base.height + cell.height) + (slope?.height(at: SIMD2(0.5, 0.5)) ?? 0)
-        let foot = SIMD2(Float(place.x), Float(place.y) + 0.5), spot = LevelSpot.picture(origin &+ place)
-        func stand(_ start: SIMD2<Float>, _ end: SIMD2<Float>) {
-            add([SIMD3(start.x, low, start.y), SIMD3(end.x, low, end.y), SIMD3(end.x, low + height, end.y), SIMD3(start.x, low + height, start.y)], paint,
-                [SIMD2(0, Float(paint.rows)), SIMD2(width, Float(paint.rows)), SIMD2(width, 0), .zero], nil, spot)
-        }
-        switch cell.stand {
-        case .front: stand(foot, foot + SIMD2(width, 0))
-        case .side: stand(SIMD2(foot.x + 0.5, foot.y + 0.5), SIMD2(foot.x + 0.5, foot.y + 0.5 - width))
-        case .cross:
-            let middle = foot + SIMD2(width / 2, 0), reach = width / 2 * Float(0.5).squareRoot()
-            stand(middle - reach, middle + reach)
-            stand(middle + SIMD2(-reach, reach), middle + SIMD2(reach, -reach))
+        let size = SIMD2(Float(paint.columns), Float(paint.rows)), spot = LevelSpot.picture(origin &+ place)
+        for board in LevelBoard.boards(of: paint, on: cell, at: place, base: base, in: map) {
+            let (start, end) = (board.start, board.end)
+            add([SIMD3(start.x, board.low, start.y), SIMD3(end.x, board.low, end.y), SIMD3(end.x, board.high, end.y), SIMD3(start.x, board.high, start.y)], paint,
+                [SIMD2(0, size.y), size, SIMD2(size.x, 0), .zero], nil, spot)
         }
     }
 

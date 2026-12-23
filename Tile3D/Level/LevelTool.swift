@@ -137,6 +137,14 @@ enum LevelTool: Hashable, Codable {
     var isClearing: Bool { if case .clear = self { true } else { false } }
     var isMark: Bool { if case .mark = self { true } else { false } }
 
+    /// Whether it does something on empty cells as well, as soon as there is a level. A mark there is a wall that nobody sees.
+    var worksOnNothing: Bool {
+        switch self {
+        case .fill, .mark(isOpen: false): true
+        default: false
+        }
+    }
+
     /// Whether it puts something where nothing has been. All others need something to change.
     var adds: Bool {
         switch self {

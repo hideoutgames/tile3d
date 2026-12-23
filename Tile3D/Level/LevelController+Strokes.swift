@@ -98,6 +98,8 @@ extension LevelController {
         case mark(LevelMark)
         case clear(Clearing)
 
+        var takesPictures: Bool { if case .clear(.pictures) = self { true } else { false } }
+
         var needsClosedWay: Bool {
             switch self {
             case .wall, .mark: true
@@ -126,6 +128,24 @@ extension LevelController {
         // Close to the horizon, one cell is as wide as a point.
         let camera = touch.camera, place = ground.stack.fromGrid.transform(point: hit.point)
         return camera.isOrthographic || simd_distance(place, camera.position) < max(camera.distance * 6, 60 * stack.cellLength) ? hit : nil
+    }
+
+    /// What a finger means that takes hold of what is there. A tree is in front of the ground behind it, except where it is clear.
+    func thing(at touch: CanvasTouch) -> LevelHit? {
+        let ground = hit(touch), (stack, layer, _) = reachable, project = editor.project
+        // The eraser only takes away what is on the layer in hand.
+        var picture = stack.picture(touch.ray, onMap: isMapInFront, only: tool.isClearing ? layer : nil) { paint, place in
+            guard let sheet = project.sheet(paint.sheet) else { return false }
+            // A finger is not exact enough for a stem.
+            let image = sheet.composite, reach = max(Float(paint.size) / 8, 1)
+            return [SIMD2<Float>.zero, SIMD2(-1, 0), SIMD2(1, 0), SIMD2(0, -1), SIMD2(0, 1)].contains { way in
+                let pixel = paint.pixel(at: place) + way * reach, x = Int(pixel.x.rounded(.down)), y = Int(pixel.y.rounded(.down))
+                return paint.area.contains(x, y) && image.bounds.contains(x, y) && image[x, y].a > 0
+            }
+        }
+        guard isMapInFront || picture?.distance ?? .infinity < (ground?.distance ?? .infinity) + 1e-3, picture != nil else { return ground }
+        if stack.maps.count < self.ground.stack.maps.count { picture?.layer = self.ground.layer }
+        return picture
     }
 
     /// Another level that is closer to the finger than the one in hand.
@@ -184,10 +204,10 @@ extension LevelController {
         }
         takeLevel()
         enterLevel(touch)
-        guard let hit = hit(touch) else { return }
+        guard let hit = tool.isClearing ? thing(at: touch) : hit(touch) else { return }
         // Every other tool changes what is there.
         if !tool.adds, hit.layer == nil, !tool.isClearing {
-            guard case .fill = tool, layer != nil else { return editor.notice = Editor.Notice(text: "Draw Some Tiles First", symbol: LevelTool.tile(.free).symbol) }
+            guard tool.worksOnNothing, layer != nil else { return editor.notice = Editor.Notice(text: "Draw Some Tiles First", symbol: LevelTool.tile(.free).symbol) }
         }
         guard layer != nil || tool.adds else { return }
         editor.beginChange()
@@ -261,6 +281,9 @@ extension LevelController {
     func moveStroke(_ touch: CanvasTouch) {
         switch stroke {
         case .none: break
+        case .cells(let cells) where cells.action.takesPictures:
+            // Trees go one by one, as soon as the finger comes to them.
+            if let hit = thing(at: touch), hit.part == .picture { draw([hit.cell]) }
         case .cells(var cells):
             guard let place = cell(touch, at: cells.height, near: cells.first), place != cells.last else { return }
             var way = ModelingController.line(from: SIMD3(cells.last, 0), to: SIMD3(place, 0)).map { SIMD2($0.x, $0.y) }
@@ -431,7 +454,7 @@ extension LevelController {
                     cell.slope = nil
                     if cell.side == 0, height != 0 { cell.side = side }
                 }
-            case .mark(let mark): map.update(cells.map(\.place)) { if $1.exists { $1.mark = mark } }
+            case .mark(let mark): map.update(cells.map(\.place)) { if $1.exists || mark != .open { $1.mark = mark } }
             case .clear(let clearing):
                 map.update(cells.map(\.place)) { _, cell in
                     switch clearing {

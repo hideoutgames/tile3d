@@ -92,6 +92,8 @@ nonisolated final class LevelMesher {
     private struct Piece {
         var signature: [Revision] = []
         var places: [SIMD3<Int32>] = []
+        /// Pictures may reach into the pieces around, so all of their places can be shared.
+        var firstPicture = 0
         var faces: [Face] = []
         var spots: [LevelSpot] = []
     }
@@ -138,7 +140,7 @@ nonisolated final class LevelMesher {
                     var piece = Piece(signature: signature)
                     var maker = LevelTiles(map: map, layer: layer, key: key, keepsSpots: keepsSpots) { known[$0].map { ($0.bases[layer], $0.solid) } }
                     maker.make()
-                    (piece.places, piece.faces, piece.spots) = (maker.places, maker.faces, maker.spots)
+                    (piece.places, piece.firstPicture, piece.faces, piece.spots) = (maker.places, maker.firstPicture, maker.faces, maker.spots)
                     pieces[id] = piece
                     parts.append(piece)
                 }
@@ -182,11 +184,11 @@ nonisolated final class LevelMesher {
         faces.reserveCapacity(parts.reduce(0) { $0 + $1.faces.count })
         let scale = SIMD3(map.cellLength, map.stepLength, map.cellLength) / Float(LevelTiles.unit), width = Int32(LevelMap.Chunk.size) * LevelTiles.unit
         for part in parts {
-            let numbers = part.places.map { place -> Int32 in
-                let isBorder = place.x % width == 0 || place.z % width == 0
-                if isBorder, let known = borders[place] { return known }
+            let numbers = part.places.enumerated().map { index, place -> Int32 in
+                let isShared = place.x % width == 0 || place.z % width == 0 || index >= part.firstPicture
+                if isShared, let known = borders[place] { return known }
                 vertices.append(Vertex(position: SIMD3<Float>(place) * scale + SIMD3(0, lift, 0)))
-                if isBorder { borders[place] = Int32(vertices.count - 1) }
+                if isShared { borders[place] = Int32(vertices.count - 1) }
                 return Int32(vertices.count - 1)
             }
             for face in part.faces {

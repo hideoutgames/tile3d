@@ -2,6 +2,7 @@ import CoreGraphics
 import Foundation
 import simd
 import Testing
+import UIKit
 @testable import Tile3D
 
 /// Level mode, used with fingers.
@@ -273,6 +274,24 @@ struct LevelControllerTests {
         #expect(!editor.project.hasCollisions)
     }
 
+    /// Around the edge of a level, a mark stops people from falling off.
+    @Test func wallsThatNobodySees() throws {
+        floor()
+        levels.tool = .mark(isOpen: false)
+        drag(at(8.5, 0.5), at(8.5, 7.5))
+        #expect(count == 72 && cell(8, 0).mark == .blocked && !cell(8, 0).exists && cell(8, 7).mark == .blocked)
+        let shapes = try #require(editor.project.layers.first(where: \.isCollision)?.mesh), bounds = try #require(shapes.bounds)
+        #expect(bounds.min == SIMD3(0, -0.5, 0) && bounds.max == SIMD3(9, 2, 8) && shapes.pieces.count == 2)
+        #expect(editor.project.layers.filter { !$0.isCollision }.allSatisfy { $0.mesh.faces.count == 64 })
+        // Without the mark, nothing is left of them.
+        drag(at(8.5, 0.5), at(8.5, 6.5))
+        #expect(count == 65 && cell(8, 0).isEmpty)
+        // There is nothing to walk through.
+        levels.tool = .mark(isOpen: true)
+        drag(at(9.5, 0.5), at(9.5, 6.5))
+        #expect(count == 65)
+    }
+
     // MARK: Selecting
 
     @Test func cellsCanBeMovedWithoutLosingAnything() {
@@ -393,6 +412,67 @@ struct LevelControllerTests {
         editor.toggleLock(ofLayer: ground)
         tap(6.5, 6.5)
         #expect(cell(6, 6).height == 0 && editor.notice != nil)
+    }
+
+    // MARK: Trees
+
+    /// Two cells wide and three high, with nothing beside the trunk in its lowest row. The foot is in the cell at the left.
+    private func plantTree(at x: Float, _ z: Float) {
+        editor.inOneStep {
+            let width = editor.project.sheets[0].width
+            editor.change { project in
+                project.sheets[0].layers[0].image.edit { pixels in
+                    for y in 32..<48 { for x in 0..<32 where abs(x - 16) > 2 { pixels[y * width + x] = .clear } }
+                }
+            }
+        }
+        levels.choose { $0 = TileBrush(area: PixelRect(x: 0, y: 0, width: 2, height: 3)) }
+        levels.tool = .stand(.front)
+        tap(x, z)
+    }
+
+    /// A tree is larger than its cell, and a finger means what it sees.
+    @Test func fingersTakeTreesByTheirLeaves() throws {
+        floor()
+        plantTree(at: 3.5, 6.5)
+        #expect(cell(3, 6).picture != 0 && cell(3, 6).stand == .front)
+        // On the map it lies on its back, so its leaves are two cells farther up.
+        #expect(levels.thing(at: touch(4.5, 4.5))?.cell == SIMD2(3, 6) && levels.thing(at: touch(4.5, 4.5))?.part == .picture)
+        #expect(levels.thing(at: touch(3.2, 6.5))?.part == .ground && levels.thing(at: touch(5.5, 4.5))?.cell == SIMD2(5, 4))
+        levels.tool = .select
+        tap(4.5, 4.5)
+        #expect(levels.selection == [SIMD2(3, 6)] && levels.canGrab(touch(4.5, 5.5)) && !levels.canGrab(touch(6.5, 5.5)))
+        // Dragged by its leaves, it goes as far as the finger.
+        drag(at(4.5, 4.5), at(5.5, 3.5))
+        #expect(cell(4, 5).picture != 0 && cell(3, 6).picture == 0)
+        editor.undo()
+        // On the model, the ground can be seen beside the trunk, and below the leaves nothing is in the way.
+        showModel()
+        #expect(levels.thing(at: touch(4.5, 6.5, y: 2))?.cell == SIMD2(3, 6))
+        #expect(levels.thing(at: touch(3.2, 6.5, y: 0.5))?.part == .ground)
+        // The eraser takes the tree and leaves the grass.
+        levels.tool = .erase
+        drag(at(4.5, 6.5, 2.5), at(6.5, 6.5, 2.5))
+        #expect(cell(3, 6).picture == 0 && count == 64 && cell(3, 6).floor != 0)
+        editor.undo()
+        // One on another layer stays, and so does the ground below it.
+        levels.addLayer()
+        drag(at(4.5, 6.5, 2.5), at(6.5, 6.5, 2.5))
+        #expect(editor.project.layers[0].level?[SIMD2(3, 6)].picture != 0 && editor.project.layers[0].level?[SIMD2(3, 6)].floor != 0)
+    }
+
+    @Test func treesArePickedToGoOnWith() throws {
+        floor()
+        plantTree(at: 3.5, 6.5)
+        levels.tool = .tile(.free)
+        levels.choose { $0 = TileBrush(area: PixelRect(x: 4, y: 0, width: 1, height: 1)) }
+        let menu = try #require(levels.menu(touch(4.5, 4.5))), pick = try #require(menu.children.first as? UIAction)
+        pick.performWithSender(nil, target: nil)
+        #expect(levels.tool == .stand(.front) && levels.floor.brush.area == PixelRect(x: 0, y: 0, width: 2, height: 3))
+        // Beside the trunk, it is the grass.
+        let other = try #require((levels.menu(touch(3.2, 6.5))?.children.first) as? UIAction)
+        other.performWithSender(nil, target: nil)
+        #expect(levels.tool == .stand(.front) && levels.floor.brush.area == PixelRect(x: 0, y: 0, width: 1, height: 1))
     }
 
     // MARK: Models

@@ -236,6 +236,15 @@ struct LevelTests {
         #expect(collision.floorBoxes.contains { $0.low == SIMD3(2, -3, 2) })
     }
 
+    /// A wide picture may end inside the next piece of the grid, right where another one begins.
+    @Test func picturesShareTheirCorners() {
+        var map = LevelMap(cell: 16, density: 16)
+        let tree = map.number(of: LevelPaint(sheet: Self.sheet, x: 0, y: 0, size: 16, width: 2, height: 3))
+        for x in [15, 17, 19] { (map[SIMD2(x, 3)].picture, map[SIMD2(x, 3)].stand) = (tree, .front) }
+        let mesh = LevelMesher().meshes(of: LevelStack(maps: [map]), layers: [UUID()])[0].mesh
+        #expect(mesh.faces.count == 3 && mesh.vertices.count == 8 && Set(mesh.vertices.map(\.position)).count == 8)
+    }
+
     /// From above, a tree is as thin as paper. Maps show it lying on its back.
     @Test func mapsShowWhatStandsUp() throws {
         var map = Self.floor(SIMD2(0, 0), SIMD2(5, 5)), pictures = LevelFlatPictures()

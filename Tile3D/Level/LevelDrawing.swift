@@ -14,7 +14,7 @@ extension LevelController {
     func hover(_ touch: CanvasTouch?) {
         guard let touch, !isDrawing else { return hovered = nil }
         if tool == .objects { return hovered = editor.modeling.stampPreview(touch).map { .object($0.mesh, $0.sheets) } }
-        guard tool != .select, let hit = hit(touch) else { return hovered = nil }
+        guard tool != .select, let hit = tool.isClearing ? thing(at: touch) : hit(touch) else { return hovered = nil }
         switch tool {
         case .tile, .stand:
             if case .side(let side, let step) = hit.part, !isMapInFront, case .tile = tool { return hovered = .side(hit.cell, side, step) }
@@ -29,7 +29,7 @@ extension LevelController {
     private func preview(at hit: LevelHit) -> Mesh? {
         guard let brush = brush(floor) else { return nil }
         let (stack, layer) = ground, map = stack.maps[layer]
-        if case .stand = tool, isMapInFront { return LevelFlatPictures.flat([(hit.cell, brush.picture)], on: hit.point.y + Float(LevelCell.highest) * 2, in: stack) }
+        if case .stand = tool, isMapInFront { return LevelFlatPictures.flat([(hit.cell, brush.picture)], on: Float(LevelFlatPictures.highest(of: stack)) + 1, in: stack) }
         var piece = LevelMap(cell: map.cell, step: map.step, density: map.density)
         (piece.hasShades, piece.placement) = (false, map.placement)
         piece.elevation = Int(hit.point.y.rounded(.down))
