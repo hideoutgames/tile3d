@@ -8,6 +8,7 @@ Tile3D is a SwiftUI app for iPad with a Metal canvas.
 
 * `SceneObject` is one thing in the scene, with layers, bones and clips of its own. Everything in it is stored where it is in the scene. `Project.layers`, `skeleton` and `clips` are those of the active object.
 * Objects with the same `ObjectLink` are linked copies. Each keeps tiles of its own, right where they are, so nothing else has to know about links. `followLinks` runs after every change and makes the others the same as the one that has changed. Layers find their twins in the other copies by `twin`.
+* Folders for objects are a plain list, and each object names its folder. `sceneTree` puts both together for the list and nobody else has to know them. A folder for layers is a layer without tiles, and what is in it follows it, so moving, hiding, animating and exporting work without anything special.
 * `ModelLayer` has a `Mesh` of quads and triangles. Vertices are shared, so moving one keeps the surface closed. Texture coordinates are sheet pixels with the origin at the top left.
 * A layer with a `Collision` is a shape for games. `isShown` and `pictureLayers` leave it out of everything that is about how a model looks. Its shapes are parts of the mesh that share no points, so whatever welds points there keeps them apart.
 * `Sheet` is a tile sheet with pixel layers. `Project.pixelsPerUnit` sets how many sheet pixels make one unit in space.
@@ -67,6 +68,7 @@ Older iPads have to fill many pixels with a small graphics chip, so a few rules 
 * `ModelMirror` is the mirror that people see and move. It finds the middle of every object by itself. `Mirror` is its geometry, with one `Reflection` for each way from a side to another. A tool changes the side that was touched, and the others follow: `Twins` finds the same point, edge or tile there, `PointMove` and `MirroredPull` take it along, and whatever adds tiles adds their reflections too.
 * Both sides have to stay exact counterparts, because the next change finds twins by the places of their corners. Whoever has to choose between equals, such as where to divide a tile, goes by `Mirror.rank`, which is the same on every side.
 * Quads are always split from their first to their third corner. `chooseDiagonals` turns the corners so that a bent tile looks best, which makes the canvas and every export agree.
+* Parts are tiles that share no point with any others (`Mesh.pieces`). They have no identity of their own, and taking one selects its tiles, see `takesParts`. After a change, only the points that were touched are joined with what they meet, and parts that were moved as a whole stay apart.
 * Selections belong to a version of the mesh. That is how undo brings them back.
 
 ## Pixels

@@ -1,67 +1,101 @@
 import Foundation
 
-/// The scene as a list: objects, and below each one its layers.
+/// The scene as a list: folders and objects, below each object its layers, and below a layer the parts that stand on their own.
 nonisolated extension Project {
     struct OutlineRow: Hashable, Sendable {
         enum Item: Hashable, Sendable {
+            /// Keeps objects together. Folders for layers are layers themselves.
+            case folder(UUID)
             case object(UUID)
             case layer(UUID)
+            /// One of several parts of a layer that share no point with each other, by its number.
+            case part(UUID, Int)
 
             var id: UUID {
                 switch self {
-                case .object(let id), .layer(let id): id
+                case .folder(let id), .object(let id), .layer(let id), .part(let id, _): id
                 }
             }
         }
 
         var item: Item
-        /// The object that this is, or that it belongs to.
-        var object: UUID
-        /// 0 for objects.
+        /// The object that this is, or that it belongs to. Nil for folders.
+        var object: UUID?
+        /// 0 for everything that is not inside of something else.
         var depth: Int
+        /// Whether there are more rows inside, apart from parts.
         var hasChildren: Bool
         /// How many linked copies the row stands for. 1 for everything that has none.
         var copies = 1
+        /// How many parts the layer has.
+        var parts = 1
     }
 
-    /// Every row that is not inside of something folded. Linked copies share one row, which shows the one in hand, until somebody
-    /// opens their link. A forest would fill the whole list otherwise.
-    func outline(folded: Set<UUID>, openLinks: Set<UUID> = []) -> [OutlineRow] {
-        let links = Dictionary(grouping: objects.filter { $0.link != nil }) { $0.link!.group }
-        var shown: Set<UUID> = []
-        return objects.flatMap { object -> [OutlineRow] in
+    /// Every row that is not inside of something folded. Linked copies share one row in each folder, which shows the one in hand, until
+    /// somebody opens their link. A forest would fill the whole list otherwise. Parts only show when somebody wants to see them.
+    func outline(folded: Set<UUID>, openLinks: Set<UUID> = [], openParts: Set<UUID> = [], parts: (ModelLayer) -> Int = { $0.mesh.pieces.count }) -> [OutlineRow] {
+        struct Place: Hashable { var folder: UUID?, group: UUID }
+        let known = Dictionary(objects.map { ($0.id, $0) }) { first, _ in first }
+        let links = Dictionary(grouping: objects.filter { $0.link != nil }) { Place(folder: $0.folder, group: $0.link!.group) }
+        var shown: Set<Place> = []
+
+        func rows(of object: SceneObject, _ depth: Int) -> [OutlineRow] {
             var object = object, copies = 1
-            if let group = object.link?.group, let all = links[group], all.count > 1 {
+            if let group = object.link?.group, case let place = Place(folder: object.folder, group: group), let all = links[place], all.count > 1 {
                 // The number stands on the first one, where everything can be folded again.
-                let isFirst = shown.insert(group).inserted
+                let isFirst = shown.insert(place).inserted
                 guard isFirst || openLinks.contains(group) else { return [] }
                 if isFirst { copies = all.count }
                 if !openLinks.contains(group) { object = all.first { $0.id == activeObjectID } ?? object }
             }
-            let head = OutlineRow(item: .object(object.id), object: object.id, depth: 0, hasChildren: !object.layers.isEmpty, copies: copies)
+            let head = OutlineRow(item: .object(object.id), object: object.id, depth: depth, hasChildren: !object.layers.isEmpty, copies: copies)
             guard !folded.contains(object.id) else { return [head] }
             let view = focusing(on: object.id)
-            return [head] + view.layerTree.compactMap { row in
-                guard !view.ancestors(ofLayer: row.id).contains(where: folded.contains) else { return nil }
-                return OutlineRow(item: .layer(row.id), object: object.id, depth: row.depth + 1, hasChildren: row.hasChildren)
+            return [head] + view.layerTree.flatMap { row -> [OutlineRow] in
+                guard !view.ancestors(ofLayer: row.id).contains(where: folded.contains) else { return [] }
+                let count = row.layer.isFolder ? 1 : parts(row.layer)
+                let layer = OutlineRow(item: .layer(row.id), object: object.id, depth: depth + row.depth + 1, hasChildren: row.hasChildren, parts: count)
+                guard count > 1, openParts.contains(row.id), !folded.contains(row.id) else { return [layer] }
+                return [layer] + (0..<count).map { OutlineRow(item: .part(row.id, $0), object: object.id, depth: layer.depth + 1, hasChildren: false) }
             }
         }
+        func rows(of items: [SceneItem], _ depth: Int) -> [OutlineRow] {
+            items.flatMap { item -> [OutlineRow] in
+                guard let children = item.children else { return known[item.id].map { rows(of: $0, depth) } ?? [] }
+                let head = OutlineRow(item: .folder(item.id), object: nil, depth: depth, hasChildren: !children.isEmpty)
+                return folded.contains(item.id) ? [head] : [head] + rows(of: children, depth + 1)
+            }
+        }
+        return rows(of: sceneTree, 0)
     }
 
-    /// Only what a row stands for, right where it is: an object, or a layer with everything attached to it.
+    /// Only what a row stands for, right where it is: a folder, an object, a layer with everything attached to it, or a part of a layer.
     /// Nil when there are no tiles. What is hidden counts when nothing else is there.
     func part(_ item: OutlineRow.Item) -> Project? {
-        let owner = switch item {
-        case .object(let id): objects.first { $0.id == id }
-        case .layer(let id): object(ofLayer: id)
+        if case .folder(let id) = item {
+            let inside = Set(objects(inFolder: id)), all = objects.filter { inside.contains($0.id) && !$0.isEmpty }, visible = all.filter(\.isVisible)
+            guard let first = visible.first ?? all.first else { return nil }
+            var result = focusing(on: first.id)
+            result.objects = visible.isEmpty ? all : visible
+            for index in result.objects.indices { result.objects[index].isVisible = true }
+            return result
         }
+        let owner = if case .object(let id) = item { objects.first { $0.id == id } } else { object(ofLayer: item.id) }
         guard let owner else { return nil }
         var result = focusing(on: owner.id).solo
         result.objects[0].isVisible = true
         var family = Set(owner.layers.map(\.id))
         if case .layer(let id) = item { family = result.followers(ofLayer: id).union([id]) }
+        if case .part(let id, let number) = item, let index = result.layerIndex(id) {
+            let parts = result.layers[index].mesh.pieces
+            guard parts.indices.contains(number) else { return nil }
+            result.layers[index].mesh = result.layers[index].mesh.extracting(parts[number])
+            family = [id]
+        }
         let tiles = result.layers.filter { family.contains($0.id) && !$0.mesh.isEmpty }, isHidden = !tiles.contains(where: \.isVisible)
         guard !tiles.isEmpty else { return nil }
+        // A collision on its own is something to look at as well.
+        if tiles.allSatisfy(\.isCollision) { for index in result.layers.indices { result.layers[index].collision = nil } }
         for index in result.layers.indices {
             result.layers[index].isVisible = family.contains(result.layers[index].id) && (isHidden || result.layers[index].isVisible)
         }
@@ -117,12 +151,5 @@ nonisolated extension Project {
         guard let index = objectIndex(source), objects[index].layers.isEmpty, objects.count > 1 else { return }
         objects.remove(at: index)
         if activeObjectID == source { activeObjectID = target }
-    }
-
-    /// Puts an object above another one in the list, or below all of them.
-    mutating func moveObject(_ id: UUID, above other: UUID?) {
-        guard id != other, let index = objectIndex(id) else { return }
-        let object = objects.remove(at: index)
-        objects.insert(object, at: objectIndex(other) ?? objects.count)
     }
 }

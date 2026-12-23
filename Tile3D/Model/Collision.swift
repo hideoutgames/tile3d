@@ -216,5 +216,5 @@ nonisolated extension Project {
     }
 
     /// The layer that work goes on with when nothing else says so.
-    var topLayer: ModelLayer? { layers.last { !$0.isCollision } ?? layers.last }
+    var topLayer: ModelLayer? { layers.last { !$0.isCollision && !$0.isFolder } ?? layers.last { !$0.isFolder } ?? layers.last }
 }

@@ -6,8 +6,8 @@ extension ModelingController {
     /// Collisions have no picture, so there is nothing to choose for them.
     var showsTiles: Bool { !editsCollision && (tool.usesBrush || editsTexture) }
 
-    /// Selected tiles show their place on the sheet, where it can be moved.
-    var editsTexture: Bool { tool == .select && !selection.faces.isEmpty }
+    /// Selected tiles show their place on the sheet, where it can be moved. Parts are taken as they are, like objects.
+    var editsTexture: Bool { tool == .select && !selection.faces.isEmpty && !takesParts }
 
     private var texturedFaces: [Int] {
         guard editsTexture, let mesh = editor.activeLayer?.mesh, let sheet = editor.activeSheet?.id else { return [] }

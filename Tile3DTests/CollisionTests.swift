@@ -301,20 +301,20 @@ import UIKit
         modeling.elementKind = .object
         modeling.clearSelection()
         editor.inOneStep { modeling.tap(touch(SIMD3(3.5, 1, 0.5), editor)) }
-        #expect(modeling.takesShapes && modeling.selection.faces.count == 6 && modeling.selectionBounds?.min == SIMD3(3, 0, 0))
+        #expect(modeling.takesParts && modeling.selection.faces.count == 6 && modeling.selectionBounds?.min == SIMD3(3, 0, 0))
         editor.inOneStep { modeling.tap(touch(SIMD3(1, 2, 1), editor)) }
         #expect(modeling.selection.faces.count == 6 && modeling.selectionBounds?.max == SIMD3(2, 2, 2))
         // Choosing the layer in the list takes everything, and a tap goes back to one shape.
         modeling.select(layers: [editor.activeLayer!.id])
         #expect(modeling.takesWhole && modeling.selectsObjects)
         editor.inOneStep { modeling.tap(touch(SIMD3(3.5, 1, 0.5), editor)) }
-        #expect(modeling.takesShapes && modeling.selection.faces.count == 6)
+        #expect(modeling.takesParts && modeling.selection.faces.count == 6)
 
         // It moves, and still is a shape of its own when it touches the other one.
         drag(editor, gizmoSpot(editor, SIMD3(70, 0, 0)), SIMD3(-1, 0, 0))
         #expect(shapes(collision(editor)) == ["0 0 0 200 200 200", "200 0 0 300 100 100"])
         editor.inOneStep { modeling.duplicateSelection() }
-        #expect(collision(editor).pieces.count == 3 && modeling.takesShapes)
+        #expect(collision(editor).pieces.count == 3 && modeling.takesParts)
         editor.inOneStep { modeling.deleteSelection() }
         #expect(collision(editor).pieces.count == 2)
         // Without anything else in the object, the model is still never touched.
@@ -339,7 +339,7 @@ import UIKit
             modeling.moveStroke(at(1190, 790))
             modeling.endStroke()
         }
-        #expect(modeling.takesShapes && modeling.selection.faces.count == 12)
+        #expect(modeling.takesParts && modeling.selection.faces.count == 12)
         modeling.invertSelection()
         #expect(modeling.selection.faces.isEmpty)
         modeling.selectAll()
@@ -349,7 +349,7 @@ import UIKit
         #expect(modeling.selection.points.count == 16)
         modeling.selection.points = [modeling.selection.points.min()!]
         modeling.elementKind = .object
-        #expect(modeling.selection.faces.count == 6 && modeling.takesShapes)
+        #expect(modeling.selection.faces.count == 6 && modeling.takesParts)
     }
 
     /// All tools of a normal layer, one after the other.
@@ -417,7 +417,7 @@ import UIKit
         #expect(editor.activeLayer?.isCollision == true && collision(editor).isEmpty && editor.modeling.tool.places)
         for (index, shape) in CollisionShape.allCases.enumerated() {
             editor.inOneStep { editor.addShape(shape, toCollision: id) }
-            #expect(editor.modeling.takesShapes && !editor.modeling.selection.isEmpty)
+            #expect(editor.modeling.takesParts && !editor.modeling.selection.isEmpty)
             #expect(collision(editor).pieces.count == index + 1)
         }
         editor.undo()

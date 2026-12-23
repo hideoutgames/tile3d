@@ -237,9 +237,12 @@ nonisolated struct PointMove: Sendable {
     private let followers: [(point: Int, leader: Int, reflection: Reflection)]
     /// Tiles that change their shape on the way.
     private let faces: [Int]
+    /// Every tile with a point that moves, and the size of the tiles on their sheets, when their pictures are cut off instead of stretched.
+    private let clipped: (faces: [Int], tileSizes: [UUID: Float])?
 
-    /// `keepsShape` tells that tiles which move as a whole look the same afterwards.
-    init(_ mesh: Mesh, _ points: Set<Int>, keepsShape: Bool, mirror: Mirror?) {
+    /// `keepsShape` tells that tiles which move as a whole look the same afterwards. With the tile sizes of the sheets, tiles that change show
+    /// more or less of their picture instead of stretching it.
+    init(_ mesh: Mesh, _ points: Set<Int>, keepsShape: Bool, mirror: Mirror?, clipping tileSizes: [UUID: Float]? = nil) {
         // Whoever moves everything moves the mirror as well.
         let mirror = points.count < mesh.vertices.count ? mirror : nil
         var groups = [points], leading = points
@@ -259,6 +262,7 @@ nonisolated struct PointMove: Sendable {
             groups = groups.map { $0.filter(isLoose) }
         }
         let moved = groups.reduce(leading) { $0.union($1) }
+        clipped = tileSizes.map { (Array(mesh.faces(using: moved)), $0) }
         faces = mesh.faces(using: moved).filter { face in
             !keepsShape || !groups.contains { group in mesh.faces[face].indices.allSatisfy(group.contains) }
         }
@@ -275,6 +279,7 @@ nonisolated struct PointMove: Sendable {
             }
             for follower in followers { vertices[follower.point].position = follower.reflection(vertices[follower.leader].position) }
         }
+        if let clipped { result.clipTextures(of: clipped.faces, since: mesh, tileSizes: clipped.tileSizes) }
         result.chooseDiagonals(of: faces)
         return result
     }

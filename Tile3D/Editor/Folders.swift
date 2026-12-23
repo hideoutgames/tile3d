@@ -1,0 +1,112 @@
+import Foundation
+
+/// Folders in the list of the scene: for objects, and for layers inside of an object. Every one of these is a single step to undo.
+extension Editor {
+    // MARK: Layers
+
+    /// Adds a folder to the active object, with some of its layers in it or empty, and returns its id.
+    @discardableResult
+    func addLayerFolder(with ids: Set<UUID> = []) -> UUID {
+        var folder = UUID()
+        change { folder = $0.addLayerFolder(with: ids, above: activeLayer?.id) }
+        if ids.isEmpty { activateLayer(folder) } else { take(layer: folder) }
+        return folder
+    }
+
+    /// Works on layers of any object.
+    private func change(inObjectOf id: UUID, _ body: (inout Project) -> Void) {
+        guard let object = project.object(ofLayer: id)?.id else { return }
+        change { $0.within(object, body) }
+        modeling.layersChanged()
+        validate()
+    }
+
+    func dissolveLayerFolder(_ id: UUID) { change(inObjectOf: id) { $0.dissolveLayerFolder(id) } }
+    func deleteLayerFolder(_ id: UUID) { change(inObjectOf: id) { $0.removeLayerFolder(id) } }
+
+    func mergeLayerFolder(_ id: UUID) {
+        var merged: UUID?
+        change(inObjectOf: id) { merged = $0.mergeLayerFolder(id) }
+        if let merged { activateLayer(merged) }
+    }
+
+    /// Locks a layer, or everything in a folder.
+    func toggleLock(ofLayer id: UUID) {
+        change(inObjectOf: id) { project in
+            guard let index = project.layerIndex(id) else { return }
+            let locks = !project.layers[index].isLocked, group = project.layers[index].isFolder ? project.followers(ofLayer: id).union([id]) : [id]
+            for index in project.layers.indices where group.contains(project.layers[index].id) { project.layers[index].isLocked = locks }
+        }
+    }
+
+    /// Goes on with a layer in the folder that is in hand, because a folder itself has no place for tiles.
+    func goIntoFolder() {
+        guard let folder = activeLayer, folder.isFolder else { return }
+        let inside = project.followers(ofLayer: folder.id)
+        if let layer = project.layers.last(where: { inside.contains($0.id) && $0.isEditable && !$0.isCollision }) {
+            activeLayerID = layer.id
+        } else {
+            addLayer()
+        }
+    }
+
+    /// Takes a layer in hand as a whole where that is possible.
+    private func take(layer id: UUID) { if mode == .model { modeling.select(layers: [id]) } else { activateLayer(id) } }
+
+    // MARK: Objects
+
+    /// Adds a folder to the scene, with some objects and folders in it or empty, and returns its id.
+    @discardableResult
+    func addFolder(with ids: Set<UUID> = []) -> UUID {
+        var folder = UUID()
+        change { folder = $0.addFolder(with: ids) }
+        return folder
+    }
+
+    func updateFolder(_ id: UUID, _ body: (inout SceneFolder) -> Void) {
+        change { project in if let index = project.folders.firstIndex(where: { $0.id == id }) { body(&project.folders[index]) } }
+    }
+
+    /// A folder can be seen for as long as anything in it can.
+    func isFolderVisible(_ id: UUID) -> Bool {
+        let inside = Set(project.objects(inFolder: id))
+        return inside.isEmpty || project.objects.contains { inside.contains($0.id) && $0.isVisible }
+    }
+
+    func toggleFolder(_ id: UUID) {
+        let inside = Set(project.objects(inFolder: id)), isVisible = !isFolderVisible(id)
+        change { project in for index in project.objects.indices where inside.contains(project.objects[index].id) { project.objects[index].isVisible = isVisible } }
+    }
+
+    func dissolveFolder(_ id: UUID) { change { $0.dissolveFolder(id) } }
+
+    func deleteFolder(_ id: UUID) {
+        change { $0.removeFolder(id) }
+        modeling.clearSelection()
+        validate()
+    }
+
+    /// Makes copies of a folder and of everything in it, and returns the id of the new folder.
+    @discardableResult
+    func duplicateFolder(_ id: UUID) -> UUID? {
+        var copy: UUID?
+        change { copy = $0.duplicateFolder(id) }
+        return copy
+    }
+
+    /// Makes one object out of everything in a folder, with the name of the folder.
+    func joinFolder(_ id: UUID) {
+        let inside = project.objects(inFolder: id), name = project.folder(id)?.name
+        guard inside.count > 1 else { return }
+        change { project in
+            project.joinObjects(inside)
+            project.updateObject(inside[0]) { $0.name = name ?? $0.name }
+            project.dissolveFolder(id)
+        }
+        modeling.clearSelection()
+        validate()
+    }
+
+    /// Moves an object or a folder in the list.
+    func place(_ id: UUID, inFolder folder: UUID?, above sibling: UUID?) { change { $0.place(id, in: folder, above: sibling) } }
+}

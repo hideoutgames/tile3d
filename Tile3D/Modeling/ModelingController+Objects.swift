@@ -85,15 +85,9 @@ extension ModelingController {
         if editsCollision {
             // Inside of a collision, the next thing to take is one of its shapes.
             selection = ModelSelection()
-            return select(touch)
-        }
-        // One tap takes the whole object, and the next one the layer under the finger, like groups work elsewhere.
-        // With only one layer there is nothing to go into.
-        let isInside = hit.object == editor.project.activeObjectID && (!selection.layers.isEmpty || selection.objects == [hit.object])
-        if isInside, editor.project.layers.count(where: { $0.isEditable && !$0.isCollision && !$0.mesh.isEmpty }) > 1 {
-            select(layers: [hit.layer])
+            select(touch)
         } else {
-            select(objects: [hit.object])
+            goInside(hit)
         }
     }
 

@@ -191,10 +191,13 @@ extension ModelingController {
         selection = ModelSelection(faces: Set(layer.mesh.faces.indices))
     }
 
+    /// Lets what was just moved or made join whatever it meets. Parts that were moved as a whole stay on their own, and so does everything
+    /// that nobody has touched.
     func weldSelection() {
-        let old = selection
+        guard let mesh = editor.activeLayer?.mesh else { return }
+        let old = selection, touched = everywhere.vertices(in: mesh).union(mesh.newPoints(since: meshBeforeChange))
         var map: (vertices: [Int], faces: [Int?]) = ([], [])
-        editor.changeMesh { map = $0.weld(keepsShapesApart: editsCollision) }
+        editor.changeMesh { map = $0.weld(keepsPartsApart: editsCollision || takesParts, only: touched) }
         guard !map.vertices.isEmpty else { return }
         var next = ModelSelection()
         next.faces = Set(old.faces.compactMap { map.faces[$0] })
@@ -204,5 +207,20 @@ extension ModelingController {
             return a >= 0 && b >= 0 && a != b ? Edge(a, b) : nil
         })
         selection = next
+    }
+
+    /// The active layer as it was before the step that is being made.
+    private var meshBeforeChange: Mesh {
+        let id = editor.activeLayer?.id
+        return editor.projectBeforeChange.allLayers.first { $0.id == id }?.mesh ?? Mesh()
+    }
+}
+
+private nonisolated extension Mesh {
+    /// Points at places where none was before.
+    func newPoints(since old: Mesh) -> Set<Int> {
+        guard revision != old.revision else { return [] }
+        let known = Set(old.vertices.map(\.position))
+        return Set(vertices.indices.filter { !known.contains(vertices[$0].position) })
     }
 }
