@@ -34,6 +34,8 @@ A collision is a layer of an object that games bump into and that no picture eve
 
 The library keeps objects that you save, for use in all of your projects. Tap one to place it, or pull it out to where it belongs.
 
+Models from other apps become objects like any other: GLB, glTF, FBX, OBJ, USDZ, STL, PLY and VOX files, alone or as a folder with everything that belongs to them. They stand upright in a sensible size and bring their textures, colors, lights, bones, motions and collisions along. Triangles that were a quad once are one again, textures that repeat are cut into tiles, and groups become folders, so all of it can be edited and painted as if it had been made here. A scene that was exported from here comes back with all of its objects. Only USDZ files leave their bones and motions behind.
+
 ## Touch
 
 | Gesture | Result |

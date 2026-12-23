@@ -121,7 +121,7 @@ private nonisolated struct FBXFile {
 
     // MARK: Models
 
-    private mutating func addModel(_ name: String, type: String, translation: SIMD3<Float>) -> Int64 {
+    private mutating func addModel(_ name: String, type: String, translation: SIMD3<Float>, kind: String? = nil) -> Int64 {
         add("Model", name: name, kind: "Model", type: type, [
             FBXNode("Version", .int32(232)),
             .properties([
@@ -131,7 +131,7 @@ private nonisolated struct FBXFile {
                 Self.transform("Lcl Translation", SIMD3<Double>(translation)),
                 Self.transform("Lcl Rotation", .zero),
                 Self.transform("Lcl Scaling", .one)
-            ]),
+            ] + (kind.map { [.property("Kind", "KString", "", "U", .string($0))] } ?? [])),
             FBXNode("MultiLayer", .int32(0)),
             FBXNode("MultiTake", .int32(0)),
             FBXNode("Shading", .bool(true)),
@@ -147,7 +147,7 @@ private nonisolated struct FBXFile {
     mutating func addParts(of scene: ExportScene, materials: [Int64], joints: [Int64]) -> [Int64] {
         var models: [Int64] = []
         for (index, part) in scene.parts.enumerated() {
-            let model = addModel(part.name, type: part.mesh == nil ? "Null" : "Mesh", translation: scene.offset(ofPart: index))
+            let model = addModel(part.name, type: part.mesh == nil ? "Null" : "Mesh", translation: scene.offset(ofPart: index), kind: part.isObject ? "object" : nil)
             connect(model, to: part.parent.map { models[$0] } ?? Self.sceneID)
             models.append(model)
             guard let mesh = part.mesh else {

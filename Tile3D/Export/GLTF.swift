@@ -36,10 +36,11 @@ nonisolated struct GLTF: Encodable, Sendable {
         var children: [Int]?
         var extras: Extras?
 
-        /// A note for engines that make a body out of a mesh.
         nonisolated struct Extras: Encodable, Sendable {
-            /// Either "convex", when no connected part of the mesh has a dent, or "mesh".
-            var collision: String
+            /// A note for engines that make a body out of a mesh: "convex" when no connected part of it has a dent, or "mesh".
+            var collision: String?
+            /// A note for this app: "object" for a node that holds a whole object of a scene.
+            var kind: String?
         }
     }
 
@@ -116,7 +117,10 @@ nonisolated struct GLTF: Encodable, Sendable {
         var extras: Extras
 
         /// glTF has no place of its own for this, so it is a note for engines that look for one.
-        nonisolated struct Extras: Encodable, Sendable { var loop: Bool }
+        nonisolated struct Extras: Encodable, Sendable {
+            var loop: Bool
+            var frameRate: Double
+        }
 
         nonisolated struct Channel: Encodable, Sendable {
             var sampler: Int

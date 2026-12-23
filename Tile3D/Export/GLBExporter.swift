@@ -80,6 +80,7 @@ private nonisolated struct GLBFile {
         let children = scene.parts.indices.filter { scene.parts[$0].parent == index }
             + scene.rigs.filter { $0.part == index }.map { scene.parts.count + $0.joints.lowerBound }
         var node = GLTF.Node(name: part.name, translation: offset == .zero ? nil : offset.numbers, children: children.isEmpty ? nil : children)
+        if part.isObject { node.extras = GLTF.Node.Extras(kind: "object") }
         if let mesh = part.mesh {
             let groups = Dictionary(grouping: mesh.faces.indices) { part.materials[$0] }
             let primitives = groups.sorted { $0.key < $1.key }.map { material, faces in
@@ -220,7 +221,7 @@ private nonisolated struct GLBFile {
     // MARK: Animations
 
     mutating func add(_ animation: ExportScene.Animation, of scene: ExportScene) {
-        var result = GLTF.Animation(name: animation.name, extras: .init(loop: animation.loops))
+        var result = GLTF.Animation(name: animation.name, extras: .init(loop: animation.loops, frameRate: animation.framesPerSecond))
         var inputs: [[Float]: Int] = [:]
         for (target, path, curve) in animation.channels {
             let times = curve.frames.map { Float(animation.seconds(at: $0)) }

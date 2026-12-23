@@ -106,6 +106,20 @@ Collisions become a `Collider` for each shape, and `CollisionNaming` says how an
 
 Pictures come from the same renderer as the canvas. A `RenderPlan` says what is shown at every moment and how it looks. It plays whole rounds of every clip, so that all objects are back at the start when a video repeats. The canvas draws it inside the frame, and `RenderWriter` writes a copy of it as a picture, video, GIF or sprite sheet, so both always match.
 
+## Import
+
+`ModelImport` finds the models among files that were chosen together, and makes a project of each. Every format has a reader, which translates its file into an `ImportScene` and does nothing else. `ImportBuilder` does the rest, the same way for all of them, so whatever is improved there helps every format.
+
+* Parts find their place first. The model at rest is the one that its joints took hold of, because many files begin in the middle of a motion. Then it gets a size: pixel art goes by the size of its pixels, and everything else keeps its own unless that makes no sense.
+* `ImportLayers` decides what becomes a layer. Kits consist of hundreds of small parts, which are joined by what they hang from or by their names. `ImportFolders` lets layers follow each other and makes folders of nodes that only hold others.
+* A scene from this app comes back with all of its objects. The export leaves a note on their nodes, so whatever is above one of them is a folder of the scene. Every object is built on its own then, and only sheets are shared. Any other file becomes a single object.
+* `ImportPaint` makes sheets. A picture that only holds a color per square, and materials without a picture, become sheets with a tile for every color. What multiplies a picture goes into the tints of the tiles.
+* `ImportTiles` puts two triangles together again when they were a quad, shares points, and cuts tiles where a picture repeats, because sheets never do.
+* `ImportRig` keeps the joints that hold something or move others, and lets each bone end where the next one begins. `ImportClips` works every motion out on the frames of a clip. It keeps the keys of the file, or finds fewer when there is one on every frame.
+* `ImportCollider` knows what engines call the shapes that things bump into. Files repeat points wherever a surface has an edge, so it finds out which polygons surround the same solid.
+
+Nothing in a file can be trusted. `ByteReader`, `TextReader` and `JSONValue` never read beyond the end, numbers that are too large or no numbers at all are dropped, and nodes may lead around in circles. What is missing but not needed, such as a texture, is told by `ImportedModel.note`. A new reader has to go the same way, and a sample of its format belongs into the test that damages files. All samples are made by code in `ImportSamples` and `ImportKits`.
+
 ## Interface rules
 
 * Native controls and Liquid Glass. Shared pieces are in `GlassControls.swift`.
