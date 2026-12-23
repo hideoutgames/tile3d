@@ -106,7 +106,7 @@ struct GLTFSample {
         return primitive
     }
 
-    mutating func mesh(_ name: String = "", _ primitives: [JSON]) -> Int { append(["name": name, "primitives": primitives], to: "meshes") }
+    mutating func mesh(_ name: String, _ primitives: [JSON]) -> Int { append(["name": name, "primitives": primitives], to: "meshes") }
     mutating func node(_ node: JSON) -> Int { append(node, to: "nodes") }
     mutating func add(_ item: JSON, to list: String) -> Int { append(item, to: list) }
 
@@ -251,4 +251,43 @@ extension ImportSample {
     }
 
     static func vox(_ content: Data) -> Data { Data("VOX ".utf8) + numbers(200) + chunk("MAIN", Data(), children: content) }
+}
+
+extension ImportSample {
+    // MARK: FBX as text
+
+    /// The text form of a binary FBX file.
+    static func fbxText(_ binary: Data) throws -> Data {
+        func write(_ record: FBXRecord, _ depth: Int, into text: inout String) {
+            let space = String(repeating: "\t", count: depth)
+            var values: [String] = [], list: [Double]?
+            for value in record.values {
+                switch value {
+                case .integer(let number): values.append("\(number)")
+                case .number(let number): values.append("\(number)")
+                case .text(let string):
+                    let parts = string.components(separatedBy: "\0\u{1}")
+                    values.append("\"\(parts.count > 1 ? "\(parts[1])::\(parts[0])" : string)\"")
+                case .data(let data): values.append("\"\(data.base64EncodedString())\"")
+                case .numbers(let numbers): list = numbers
+                }
+            }
+            text += "\(space)\(record.name): \(values.joined(separator: ","))"
+            if let list {
+                text += "*\(list.count) {\n\(space)\ta: "
+                // Long lists go on in the next line.
+                for (index, number) in list.enumerated() { text += (index == 0 ? "" : index % 20 == 0 ? ",\n" : ",") + (number == number.rounded() && abs(number) < 1e15 ? "\(Int64(number))" : "\(number)") }
+                text += "\n\(space)}\n"
+            } else if !record.children.isEmpty {
+                text += " {\n"
+                for child in record.children { write(child, depth + 1, into: &text) }
+                text += "\(space)}\n"
+            } else {
+                text += "\n"
+            }
+        }
+        var text = "; FBX 7.4.0 project file\n; ----------------------------------------------------\n\n"
+        for record in try FBXRecord.read(binary).children { write(record, 0, into: &text) }
+        return Data(text.utf8)
+    }
 }

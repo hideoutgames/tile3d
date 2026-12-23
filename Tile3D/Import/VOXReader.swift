@@ -18,6 +18,8 @@ nonisolated struct VOXReader {
     /// How strongly a color shines.
     private var lights: [Int: UInt8] = [:]
     private var size = SIMD3<Int>(0, 0, 0)
+    /// The volume of all models together.
+    private var space = 0
 
     static func read(_ data: Data) throws -> ImportScene {
         var reader = VOXReader(), bytes = ByteReader(data)
@@ -38,7 +40,9 @@ nonisolated struct VOXReader {
             switch name {
             case "SIZE": size = SIMD3(Int(try content.next(UInt32.self)), Int(try content.next(UInt32.self)), Int(try content.next(UInt32.self)))
             case "XYZI":
-                guard all(size .> 0), all(size .<= 256), models.count < 2000 else { throw ImportError.unreadable }
+                guard all(size .> 0), all(size .<= 256) else { throw ImportError.unreadable }
+                space += size.x * size.y * size.z
+                guard space < 1 << 28 else { throw ImportError.tooLarge }
                 var model = VoxelModel(size: size)
                 for _ in 0..<Int(try content.next(UInt32.self)) {
                     let place = SIMD3(Int(try content.next(UInt8.self)), Int(try content.next(UInt8.self)), Int(try content.next(UInt8.self)))

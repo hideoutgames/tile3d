@@ -52,6 +52,18 @@ nonisolated struct ImportFiles: Sendable {
         (companions.isEmpty ? neighbors : companions).filter { Self.pictureTypes.subtracting(["dds", "ktx", "ktx2"]).contains($0.pathExtension.lowercased()) }
     }
 
+    /// The only picture that was chosen, or one with a name that fits.
+    func picture(named names: [String]) -> URL? {
+        /// Without capitals, signs, and the word that says what kind of picture it is.
+        func plain(_ name: String) -> String {
+            let words = name.lowercased().split { !$0.isLetter && !$0.isNumber }
+            return words.filter { !["texture", "tex", "diffuse", "albedo", "basecolor", "color", "col", "mat", "material"].contains($0) }.joined()
+        }
+        let pictures = pictures, wanted = Set(names.map(plain)).subtracting([""])
+        if companions.count < 4, pictures.count == 1, !companions.isEmpty { return pictures[0] }
+        return pictures.first { wanted.contains(plain($0.deletingPathExtension().lastPathComponent)) }
+    }
+
     /// Whatever lies in the same folder or one below, as far as the system lets the app look there.
     private var neighbors: [URL] {
         func content(_ folder: URL) -> [URL] {

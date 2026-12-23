@@ -61,6 +61,7 @@ nonisolated struct ImportRig {
 
     /// More layers than this that move on their own become bones, which keep them together.
     private static let mostMovingLayers = 24
+    private static let mostBones = 512
 
     init(_ scene: ImportScene, parts: [ImportScene.Part], places: [simd_float4x4], size: Float) {
         let nodes = scene.nodes, tracks = scene.motions.map(\.tracks)
@@ -110,11 +111,15 @@ nonisolated struct ImportRig {
             var next = nodes[node].parent
             while let index = next, carrying.insert(index).inserted { next = nodes[index].parent }
         }
-        let kept = joints.filter { holding.contains($0) || animated.contains($0) && carrying.contains($0) }
+        var kept = joints.filter { holding.contains($0) || animated.contains($0) && carrying.contains($0) }
+        // Nobody can pose something with this many bones, so it stands still.
+        if kept.count > Self.mostBones { kept = [] }
 
         var names = UniqueNames(), ids: [Int: Int32] = [:]
         for node in kept.sorted() {
-            let parent = closest(nodes[node].parent, in: kept), head = places[node].translation
+            let parent = closest(nodes[node].parent, in: kept), place = places[node].translation
+            // A joint far away from everything is a mistake.
+            let head = simd_reduce_max(simd_abs(place)) < size * 1000 ? place : parent.flatMap { ids[$0] }.flatMap { skeleton.bone(Int($0))?.head } ?? .zero
             let name = nodes[node].name.split(separator: ":").last.map(String.init) ?? ""
             let id = skeleton.add(name: names.next(name, fallback: "Bone"), parent: parent.map { Int(ids[$0]!) }, head: head, tail: head)
             ids[node] = Int32(id)
@@ -158,7 +163,7 @@ nonisolated struct ImportRig {
         }
         var held: [Int: [SIMD3<Float>]] = [:]
         for (part, hold) in zip(parts, holds) {
-            for point in Set(part.corners.map { Int($0.point) }) where point < part.points.count {
+            for point in part.usedPoints {
                 let (bone, isAlone) = hold.main(of: CollectionOfOne(point))
                 if bone >= 0, isAlone || hold.vertex(point, at: .zero).weight(of: Int(bone)) > 0.5 { held[Int(bone), default: []].append(part.points[point]) }
             }
@@ -199,7 +204,7 @@ nonisolated struct ImportRig {
         if bone.name.contains(/(?i)foot|toe|paw|hoof/) {
             // Feet point forward, and end in the middle of their front.
             let way = SIMD3(middle.x, 0, middle.z).normalizedOrZero, far = reach(way), front = points.filter { dot($0 - bone.head, way) > far * 0.9 }
-            if way != .zero { return front.reduce(.zero, +) / Float(front.count) }
+            if !front.isEmpty { return front.reduce(.zero, +) / Float(front.count) }
         }
         if let parent {
             // A hand goes on along the arm, whatever it holds.

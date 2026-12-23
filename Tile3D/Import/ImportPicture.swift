@@ -1,9 +1,23 @@
 import CoreGraphics
 import Foundation
+import ImageIO
 import simd
 
 /// What the import has to know about pictures.
 nonisolated extension PixelImage {
+    /// Reads a picture from a file. Huge ones come in smaller, because they would fill the memory otherwise.
+    init?(importing data: Data, limit: Int) {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil), let notes = CGImageSourceCopyPropertiesAtIndex(source, 0, nil) as? [CFString: Any],
+              let width = notes[kCGImagePropertyPixelWidth] as? Int, let height = notes[kCGImagePropertyPixelHeight] as? Int, width > 0, height > 0 else { return nil }
+        guard max(width, height) > limit else {
+            self.init(data: data)
+            return
+        }
+        let options: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceThumbnailMaxPixelSize: limit]
+        guard let image = CGImageSourceCreateThumbnailAtIndex(source, 0, options as CFDictionary) else { return nil }
+        self.init(image)
+    }
+
     /// The size of the plain squares that the whole picture is made of, which is 1 by 1 for most.
     var plainSquare: PixelSize {
         func divisor(_ a: Int, _ b: Int) -> Int { b == 0 ? a : divisor(b, a % b) }
@@ -115,6 +129,13 @@ nonisolated extension Face {
 }
 
 nonisolated extension ImportScene.Part {
+    /// The points that some polygon has as a corner, in order.
+    var usedPoints: [Int] {
+        var isUsed = [Bool](repeating: false, count: points.count)
+        for polygon in polygons { for corner in corners[Int(polygon.start)..<Int(polygon.start + polygon.count)] { isUsed[Int(corner.point)] = true } }
+        return points.indices.filter { isUsed[$0] }
+    }
+
     /// The space on the picture that a polygon shows.
     func area(of polygon: ImportScene.Polygon) -> (low: SIMD2<Float>, high: SIMD2<Float>) {
         var low = SIMD2<Float>(repeating: .infinity), high = -low

@@ -45,6 +45,7 @@ nonisolated struct OBJReader {
                 normals.append(SIMD3(text.number() ?? 0, text.number() ?? 0, text.number() ?? 0))
             } else if text.skip("f") {
                 readFace(&text, material: material)
+                if part.corners.count > ImportScene.largestModel * 6 { throw ImportError.tooLarge }
             } else if text.skip("usemtl") {
                 let name = text.rest()
                 if materials[name] == nil {

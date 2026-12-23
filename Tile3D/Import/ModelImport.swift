@@ -54,13 +54,48 @@ nonisolated enum ModelImport {
 
     /// Finds all models among files and folders that were chosen together.
     @concurrent static func sources(in urls: [URL]) async -> [ModelSource] {
-        urls.filter(isModel).map { ModelSource(file: $0, companions: urls.filter { !isModel($0) }, access: urls.map(ScopedAccess.init)) }
+        let access = urls.map(ScopedAccess.init)
+        var models: [URL] = [], others: [URL] = []
+        for url in urls {
+            let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true, files = isFolder ? files(in: url) : [url]
+            let found = files.filter(isModel)
+            models += isFolder ? best(of: found, in: url) : found
+            others += files.filter { !isModel($0) }
+        }
+        var seen: Set<URL> = []
+        return models.filter { seen.insert($0).inserted }.map { ModelSource(file: $0, companions: others, access: access) }
+    }
+
+    /// Everything in a folder and the folders in it, up to a number that no kit of models has.
+    private static func files(in folder: URL) -> [URL] {
+        let options: FileManager.DirectoryEnumerationOptions = [.skipsHiddenFiles, .skipsPackageDescendants]
+        guard let content = FileManager.default.enumerator(at: folder, includingPropertiesForKeys: [.isRegularFileKey], options: options) else { return [] }
+        var result: [URL] = []
+        for case let url as URL in content where result.count < 50_000 {
+            if (try? url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true { result.append(url) }
+        }
+        return result
+    }
+
+    /// Kits often bring every model in several formats, with a folder for each. Nobody wants to have them all.
+    private static func best(of models: [URL], in folder: URL) -> [URL] {
+        let words = Set(formats + ["dae", "blend", "blends", "unity", "unreal", "godot"]), start = folder.standardizedFileURL.pathComponents.count
+        func key(_ model: URL) -> String {
+            let folders = model.standardizedFileURL.pathComponents.dropFirst(start).dropLast().map { $0.lowercased() }.filter { name in
+                words.isDisjoint(with: name.split { !$0.isLetter && !$0.isNumber }.map(String.init))
+            }
+            return (folders + [model.deletingPathExtension().lastPathComponent.lowercased()]).joined(separator: "/")
+        }
+        func rank(_ model: URL) -> Int { formats.firstIndex(of: model.pathExtension.lowercased()) ?? formats.count }
+        let sorted = models.sorted { a, b in rank(a) == rank(b) ? a.path().localizedStandardCompare(b.path()) == .orderedAscending : rank(a) < rank(b) }
+        var seen: Set<String> = []
+        return sorted.filter { seen.insert(key($0)).inserted }.sorted { $0.path().localizedStandardCompare($1.path()) == .orderedAscending }
     }
 
     @concurrent static func read(_ source: ModelSource) async throws -> ImportedModel {
         let files = ImportFiles(source)
         guard let data = ImportFiles.read(source.file) else { throw ImportError.unreadable }
-        let scene = switch source.file.pathExtension.lowercased() {
+        var scene = switch source.file.pathExtension.lowercased() {
         case "glb", "gltf": try GLTFReader.read(data, files: files)
         case "fbx": try FBXReader.read(data, files: files)
         case "usdz", "usd", "usdc", "usda": try USDReader.read(source.file)
@@ -71,6 +106,7 @@ nonisolated enum ModelImport {
         default: throw ImportError.unreadable
         }
         try Task.checkCancellation()
+        scene.addLoosePictures(from: files)
         return ImportedModel(name: source.name, project: try ImportBuilder.project(from: scene, named: source.name))
     }
 }

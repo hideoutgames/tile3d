@@ -81,7 +81,7 @@ nonisolated struct ImportBuilder {
     /// Joints may already stand in the first pose of an animation. The model at rest is the one that they took hold of, if
     /// they still agree on where that was.
     private mutating func placeEverything() {
-        for node in scene.nodes { places.append((node.parent.map { places[$0] } ?? space) * node.place) }
+        for index in scene.nodes.indices { places.append(place(of: index)) }
         let grips = parts.map { part in part.skin.map { skin in zip(skin.joints, skin.inverses).map { places[$0] * $1 } } }
         let shared = grips.map { $0.flatMap(Self.shared) }, isBound = zip(grips, shared).allSatisfy { ($0 == nil) == ($1 == nil) }
         if isBound {
@@ -90,7 +90,7 @@ nonisolated struct ImportBuilder {
                 guard let skin = part.skin, let place else { continue }
                 for (joint, inverse) in zip(skin.joints, skin.inverses) where known[joint] == nil && inverse.isUsable { known[joint] = place * inverse.inverse }
             }
-            for (index, node) in scene.nodes.enumerated() where !known.isEmpty { places[index] = known[index] ?? (node.parent.map { places[$0] } ?? space) * node.place }
+            for index in scene.nodes.indices where !known.isEmpty { places[index] = known[index] ?? place(of: index) }
         }
         for index in parts.indices {
             if let grip = grips[index], !isBound {
@@ -103,6 +103,12 @@ nonisolated struct ImportBuilder {
                 place(index, mirrors: matrix.isMirroring) { matrix.transform(point: $0.points[$1]) }
             }
         }
+    }
+
+    /// Where a node is, going by its parent. One that is nowhere stays with its parent.
+    private func place(of node: Int) -> simd_float4x4 {
+        let parent = scene.nodes[node].parent.map { places[$0] } ?? space, place = parent * scene.nodes[node].place
+        return place.isFinite ? place : parent
     }
 
     /// Moves the points of a part, and leaves out polygons without a usable place.
@@ -157,7 +163,7 @@ nonisolated struct ImportBuilder {
             if density > 7.5, density < 64.5 {
                 pixels = Int(density.rounded())
                 scale *= density / Float(pixels)
-            } else if density <= 7.5 || longest * scale * density <= 256 {
+            } else if density > 0.9 && density <= 7.5 || density >= 64.5 && longest * scale * density <= 256 {
                 // The size of the pixels says more than the unit of the file.
                 scale *= density / 16
             }

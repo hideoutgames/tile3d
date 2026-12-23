@@ -87,8 +87,9 @@ nonisolated struct FBXReader {
     private mutating func readScene() throws {
         readSpace()
         // Everything hangs from zero. No model comes twice, not even in a file where they go around in circles.
-        var pending = [(id: Int64(0), parent: Int?.none)]
-        while let (id, parent) = pending.popLast() {
+        var pending = [(id: Int64(0), parent: Int?.none, depth: 0)]
+        while let (id, parent, depth) = pending.popLast() {
+            guard depth < ImportScene.deepestNode else { continue }
             var number = parent
             if id != 0, let object = objects[id] {
                 guard nodes[id] == nil else { continue }
@@ -96,7 +97,7 @@ nonisolated struct FBXReader {
                 nodes[id] = number
                 scene.nodes.append(ImportScene.Node(name: Self.name(of: object), parent: parent, place: Placement(object, self).matrix))
             }
-            pending += children(of: id, "Model").reversed().map { ($0.id, number) }
+            pending += children(of: id, "Model").reversed().map { ($0.id, number, depth + 1) }
         }
         for id in order {
             guard let node = nodes[id], let object = objects[id], number("Show", of: object) != 0, number("Visibility", of: object) != 0 else { continue }
@@ -124,7 +125,7 @@ nonisolated struct FBXReader {
 
     private var frameRate: Double? {
         guard let settings = root["GlobalSettings"], let mode = whole("TimeMode", of: settings) else { return nil }
-        if mode == 14 { return number("CustomFrameRate", of: settings).flatMap { $0 >= 1 ? $0 : nil } }
+        if mode == 14 { return number("CustomFrameRate", of: settings).flatMap { $0 >= 1 && $0 <= 1000 ? $0 : nil } }
         return [1: 120, 2: 100, 3: 60, 4: 50, 5: 48, 6: 30, 7: 30, 8: 30, 9: 30, 10: 25, 11: 24, 13: 24][mode]
     }
 
@@ -208,6 +209,7 @@ nonisolated struct FBXReader {
 
     private mutating func add(_ id: Int64, _ shape: FBXRecord, of modelID: Int64, _ model: FBXRecord, node: Int) throws {
         guard let numbers = shape["Vertices"]?.numbers, let order = shape["PolygonVertexIndex"]?.numbers else { return }
+        if order.count > ImportScene.largestModel * 6 { throw ImportError.tooLarge }
         // Some apps move the shape once more, without its children.
         let own = simd_float4x4(
             translation: vector("GeometricTranslation", of: model), rotation: Placement.turn(vector("GeometricRotation", of: model), [0, 1, 2]), scale: vector("GeometricScaling", of: model, .one))
@@ -353,7 +355,7 @@ nonisolated struct FBXReader {
 
         init?(_ curve: FBXRecord) {
             guard let times = curve["KeyTime"]?.numbers, let values = curve["KeyValueFloat"]?.numbers, !times.isEmpty, times.count == values.count,
-                  zip(times, times.dropFirst()).allSatisfy({ $0 < $1 }) else { return nil }
+                  zip(times, times.dropFirst()).allSatisfy({ $0 < $1 }), times.allSatisfy({ abs($0) < 86_400 * FBXReader.ticks }) else { return nil }
             self.times = times.map { $0 / FBXReader.ticks }
             self.values = values.map { $0.isFinite ? $0 : 0 }
             let flags = curve["KeyAttrFlags"]?.numbers ?? [], slopes = curve["KeyAttrDataFloat"]?.numbers ?? [], counts = curve["KeyAttrRefCount"]?.numbers ?? []
@@ -405,7 +407,9 @@ nonisolated struct FBXReader {
 
     private func motion(_ id: Int64, _ stack: FBXRecord, owners: [Int64: (model: Int64, property: String)], rate: Double?) -> ImportScene.Motion {
         var result = ImportScene.Motion(name: Self.name(of: stack), rate: rate)
-        if let start = number("LocalStart", of: stack), let stop = number("LocalStop", of: stack), stop > start { result.range = start / Self.ticks...stop / Self.ticks }
+        if let start = number("LocalStart", of: stack), let stop = number("LocalStop", of: stack), stop > start, abs(start) + abs(stop) < 86_400 * Self.ticks {
+            result.range = start / Self.ticks...stop / Self.ticks
+        }
         // More layers only add small corrections.
         guard let layer = children(of: id, "AnimationLayer").first else { return result }
         var curves: [Int64: [String: [Curve?]]] = [:]
@@ -430,7 +434,7 @@ nonisolated struct FBXReader {
         for (time, next) in zip(keys, keys.dropFirst()) where !isStepped && next - time > 1e-6 && times.count < 100_000 {
             // Angles do not turn evenly, so larger turns need more keys.
             let isCurved = all.contains { $0.isCurved(after: $0.index(at: time)) } || turns.contains { $0.map { abs($0.value(at: next) - $0.value(at: time)) > 5 } ?? false }
-            let steps = isCurved ? max(Int(((next - time) * rate).rounded()), 1) : 1
+            let steps = isCurved ? max(Int(min((next - time) * rate, 1000).rounded()), 1) : 1
             for step in 1..<max(steps, 1) { times.append(time + (next - time) * Double(step) / Double(steps)) }
             times.append(next)
         }

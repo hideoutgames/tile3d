@@ -135,22 +135,20 @@ nonisolated struct ImportClips {
         var frames = Set(tracks.flatMap(\.times).map { Int((($0 - start) * Double(rate)).rounded()) }).filter(poses.indices.contains)
         // Otherwise a loop would fill the time before the first key and after the last one with a motion of its own.
         if loops { frames.formUnion([0, poses.count - 1]) }
-        if tracks.allSatisfy(\.isStepped) || tracks.allSatisfy(\.isStraight) && frames.count <= max(poses.count / 4, 3) {
-            // Few keys were set by hand, so they stay as they are.
-            let easing: Easing = tracks.allSatisfy(\.isStepped) ? .hold : .linear
-            var keys: [Keyframe] = []
-            for frame in frames.sorted() {
-                if easing == .hold, let last = keys.last, isClose(last.pose, poses[frame], 0.1) { continue }
-                keys.append(Keyframe(frame: frame, pose: poses[frame], easing: easing))
-            }
-            for index in keys.indices.dropLast() where easing == .linear {
-                let next = keys[index + 1]
-                if let last = before[next.frame], isClose(last, keys[index].pose, 0.1), !isClose(last, next.pose, 0.1) { keys[index].easing = .hold }
-            }
-            if loops, keys.count > 2, keys[keys.count - 1].frame == poses.count - 1, isClose(keys[0].pose, keys[keys.count - 1].pose, 0.1) { keys.removeLast() }
-            return keys
+        let isStepped = tracks.allSatisfy(\.isStepped), thinned = isStepped ? [] : KeyThinner(poses: poses, loops: loops, distance: distance).keys()
+        // The keys of the file are exact, so they stay unless far fewer will do.
+        guard isStepped || tracks.allSatisfy(\.isStraight) && frames.count <= max(thinned.count * 3 / 2, 3) else { return thinned }
+        var keys: [Keyframe] = []
+        for frame in frames.sorted() {
+            if isStepped, let last = keys.last, isClose(last.pose, poses[frame], 0.1) { continue }
+            keys.append(Keyframe(frame: frame, pose: poses[frame], easing: isStepped ? .hold : .linear))
         }
-        return KeyThinner(poses: poses, loops: loops, distance: distance).keys()
+        for index in keys.indices.dropLast() where !isStepped {
+            let next = keys[index + 1]
+            if let last = before[next.frame], isClose(last, keys[index].pose, 0.1), !isClose(last, next.pose, 0.1) { keys[index].easing = .hold }
+        }
+        if loops, keys.count > 2, keys[keys.count - 1].frame == poses.count - 1, isClose(keys[0].pose, keys[keys.count - 1].pose, 0.1) { keys.removeLast() }
+        return keys
     }
 }
 

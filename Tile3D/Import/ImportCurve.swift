@@ -15,7 +15,8 @@ nonisolated struct ImportCurve: Sendable {
     init?(times: [Double], values: [SIMD4<Float>], kind: Kind = .lines) {
         let width = kind == .splines ? 3 : 1, count = min(times.count, values.count / width)
         var last = -Double.infinity, kept: [Int] = []
-        for index in 0..<count where times[index].isFinite && times[index] > last {
+        // No motion takes longer than a day.
+        for index in 0..<count where abs(times[index]) < 86_400 && times[index] > last {
             guard (0..<width).allSatisfy({ values[index * width + $0].isFinite }) else { continue }
             kept.append(index)
             last = times[index]
@@ -110,5 +111,7 @@ nonisolated extension simd_float4x4 {
         self.init(SIMD4(numbers[0...3]), SIMD4(numbers[4...7]), SIMD4(numbers[8...11]), SIMD4(numbers[12...15]))
     }
 
-    var isUsable: Bool { columns.0.isFinite && columns.1.isFinite && columns.2.isFinite && columns.3.isFinite && abs(simd_determinant(directions)) > 1e-6 }
+    var isFinite: Bool { columns.0.isFinite && columns.1.isFinite && columns.2.isFinite && columns.3.isFinite }
+    /// Whether it can be turned around.
+    var isUsable: Bool { isFinite && abs(simd_determinant(directions)) > 1e-6 }
 }

@@ -24,15 +24,15 @@ nonisolated struct USDReader {
     // MARK: Objects
 
     private mutating func add(_ root: MDLObject) throws {
-        var pending = [(object: root, parent: Int?.none)]
-        while let (object, parent) = pending.popLast() {
-            guard !object.hidden, scene.nodes.count < 100_000 else { continue }
+        var pending = [(object: root, parent: Int?.none, depth: 0)]
+        while let (object, parent, depth) = pending.popLast() {
+            guard !object.hidden, depth < ImportScene.deepestNode, scene.nodes.count < 100_000 else { continue }
             let number = scene.nodes.count
             scene.nodes.append(ImportScene.Node(name: object.name, parent: parent, place: object.transform?.matrix ?? .identity))
             if let mesh = object as? MDLMesh { try add(mesh, node: number) }
             // An instance shows what hangs from another object.
             let children = object.instance.map { [$0] } ?? object.children.objects
-            pending += children.reversed().map { ($0, number) }
+            pending += children.reversed().map { ($0, number, depth + 1) }
         }
     }
 

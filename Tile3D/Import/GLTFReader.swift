@@ -84,7 +84,7 @@ nonisolated struct GLTFReader {
             let places = sparse["indices"]
             guard let numbers = read(places, count: changed, width: 1, isNormalized: false, type: places["componentType"].int),
                   let new = read(sparse["values"], count: changed, width: width, isNormalized: isNormalized, type: accessor["componentType"].int) else { return nil }
-            for (slot, number) in numbers.enumerated() where number < Float(count) {
+            for (slot, number) in numbers.enumerated() where number >= 0 && number < Float(count) {
                 for part in 0..<width { values[Int(number) * width + part] = new[slot * width + part] }
             }
         }
@@ -163,14 +163,14 @@ nonisolated struct GLTFReader {
 
     /// Goes down from some nodes to everything below. No node comes twice, not even in a file where they go around in circles.
     private mutating func addNodes(_ roots: [Int], showsMeshes: Bool) throws {
-        var pending = roots.reversed().map { (node: $0, parent: Int?.none) }
-        while let (index, parent) = pending.popLast() {
+        var pending = roots.reversed().map { (node: $0, parent: Int?.none, depth: 0) }
+        while let (index, parent, depth) = pending.popLast() {
             let source = json["nodes"][index]
-            guard source.exists, nodes[index] == nil else { continue }
+            guard source.exists, nodes[index] == nil, depth < ImportScene.deepestNode else { continue }
             let number = scene.nodes.count
             nodes[index] = number
             scene.nodes.append(ImportScene.Node(name: source["name"].text ?? "", parent: parent, place: Self.place(of: source)))
-            pending += source["children"].list.compactMap(\.int).reversed().map { ($0, number) }
+            pending += source["children"].list.compactMap(\.int).reversed().map { ($0, number, depth + 1) }
             guard showsMeshes, let mesh = source["mesh"].int else { continue }
             var part = try part(mesh)
             part.node = number
@@ -213,7 +213,7 @@ nonisolated struct GLTFReader {
         let order: [Int32]
         if primitive["indices"].exists {
             guard let numbers = numbers(primitive["indices"].int)?.values else { return }
-            order = numbers.map { Int32($0) }
+            order = numbers.map { Int32(exactly: $0) ?? -1 }
         } else {
             order = (0..<Int32(points.count)).map { $0 }
         }
@@ -262,7 +262,7 @@ nonisolated struct GLTFReader {
             part.skin = ImportScene.Skin(joints: [], inverses: [], influences: empty)
         }
         part.skin!.influences += (0..<count).map { point in
-            ImportScene.Influence(lists.flatMap { list in (0..<4).map { (joint: Int(list.joints[point][$0]), weight: list.weights[point][$0]) } })
+            ImportScene.Influence(lists.flatMap { list in (0..<4).map { (joint: Int(exactly: list.joints[point][$0]) ?? -1, weight: list.weights[point][$0]) } })
         }
     }
 

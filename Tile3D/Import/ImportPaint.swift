@@ -12,9 +12,15 @@ nonisolated struct ImportPaint {
         var isPlain: Bool
         var isSharp = false
         fileprivate var glow: PixelImage?
-        fileprivate var isUsed = false
+        /// The tiles of plain colors that something shows, or anything at all for a picture.
+        fileprivate var used: Set<Int> = []
 
         func area(ofTile number: Int) -> PixelRect { sheet.area(ofTile: PixelPoint(x: number % sheet.columns, y: number / sheet.columns)) }
+
+        fileprivate func number(ofTileAt face: Face) -> Int {
+            let place = sheet.tile(at: PixelPoint(x: face.pixelArea.x, y: face.pixelArea.y))
+            return place.y * sheet.columns + place.x
+        }
 
         /// The place on the picture of the file that a pixel of the sheet shows, from 0 to 1.
         fileprivate func uv(x: Int, y: Int) -> SIMD2<Float> {
@@ -141,7 +147,7 @@ nonisolated struct ImportPaint {
         }
     }
 
-    private static func image(_ picture: ImportScene.Picture) -> PixelImage? { picture.image ?? (picture.data.isEmpty ? nil : PixelImage(data: picture.data)) }
+    private static func image(_ picture: ImportScene.Picture) -> PixelImage? { picture.image ?? (picture.data.isEmpty ? nil : PixelImage(importing: picture.data, limit: largestPhoto * 2)) }
 
     private mutating func add(_ image: PixelImage, named title: String, for users: [Int], parts: [ImportScene.Part], fallback: String) {
         let square = image.plainSquare, columns = image.width / square.width, rows = image.height / square.height
@@ -175,6 +181,8 @@ nonisolated struct ImportPaint {
             for polygon in part.polygons where users.contains(polygon.material) {
                 let area = part.area(of: polygon), low = area.low * size, high = area.high * size
                 all += 1
+                // What repeats is one tile as a whole.
+                if any(high - low .> size * 1.01), let whole = sizes.firstIndex(of: image.width), image.width == image.height { counts[whole] += 1 }
                 for (index, side) in sizes.enumerated() {
                     let start = low / Float(side), way = (high - low) / Float(side) - 1
                     if simd_reduce_max(simd_abs(start - start.rounded(.toNearestOrAwayFromZero))) < 0.02, simd_reduce_max(simd_abs(way)) < 0.02 { counts[index] += 1 }
@@ -354,7 +362,7 @@ nonisolated struct ImportPaint {
         var done: Set<Shown> = [], budget = 64 << 20
         let groups = Dictionary(grouping: tiles, by: \.canvas)
         for (index, tiles) in groups {
-            canvases[index].isUsed = true
+            canvases[index].used = canvases[index].isPlain ? Set(tiles.map { canvases[index].number(ofTileAt: $0.face) }) : [0]
             let canvas = canvases[index], original = canvas.sheet.layers[0].image, width = original.width, hasHoles = original.pixels.contains { $0.a < 255 }
             // In some pictures the alpha stands for something else, such as how smooth a surface is.
             let holes = original.pixels.count { $0.a == 0 }, veils = original.pixels.count { $0.a > 0 && $0.a < 255 }
@@ -382,7 +390,7 @@ nonisolated struct ImportPaint {
                     budget -= 1
                 }
                 if canvas.isPlain {
-                    let area = canvas.sheet.area(ofTile: canvas.sheet.tile(at: PixelPoint(x: tile.face.pixelArea.x, y: tile.face.pixelArea.y))).intersection(original.bounds)
+                    let area = canvas.area(ofTile: canvas.number(ofTileAt: tile.face))
                     for y in area.y..<area.maxY { for x in area.x..<area.maxX { settle(x, y) } }
                 } else {
                     tile.face.forEachPixel(in: original.bounds, settle)
@@ -400,15 +408,17 @@ nonisolated struct ImportPaint {
         var material: Int32
     }
 
-    var sheets: [Sheet] { canvases.filter(\.isUsed).map(\.sheet) }
+    var sheets: [Sheet] { canvases.filter { !$0.used.isEmpty }.map(\.sheet) }
 
     /// The main colors of everything that is used.
     var palette: [RGBA] {
         if canvases.count == 1, canvases[0].isPlain, canvases[0].sheet.layers[0].image.pixels == Sheet.starter(palette: Palette.standard).layers[0].image.pixels {
             return Palette.standard
         }
-        let all = canvases.filter(\.isUsed).flatMap { canvas in
-            canvas.isPlain || canvas.isSharp ? canvas.sheet.composite.dominantColors(limit: 64) : canvas.sheet.composite.typicalColors(limit: 32)
+        let all = canvases.filter { !$0.used.isEmpty }.flatMap { canvas in
+            let image = canvas.sheet.layers[0].image
+            guard !canvas.isPlain else { return canvas.used.sorted().map { image[canvas.area(ofTile: $0).x, canvas.area(ofTile: $0).y] } }
+            return canvas.isSharp ? image.dominantColors(limit: 64) : image.typicalColors(limit: 32)
         }
         return Palette.sorted(Array(Palette.unique(all).prefix(64)))
     }

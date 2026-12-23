@@ -140,12 +140,37 @@ nonisolated struct ImportScene: Sendable {
 
     /// More than this takes too long to draw and to edit.
     static let largestModel = 100_000
+    /// Nothing sensible hangs from as many others as this.
+    static let deepestNode = 200
     private var triangleCount = 0
 
     mutating func add(_ part: Part) throws {
         guard !part.polygons.isEmpty else { return }
         try reserve(part.triangleCount)
         parts.append(part)
+    }
+
+    /// Looks for pictures that the file does not mention, but that were chosen along with it.
+    mutating func addLoosePictures(from files: ImportFiles) {
+        func hasPicture(_ material: Material) -> Bool { material.picture.map { pictures.indices.contains($0) && (pictures[$0].image != nil || !pictures[$0].data.isEmpty) } ?? false }
+        // Without places on a picture there is no use for one.
+        guard !materials.contains(where: hasPicture), parts.contains(where: { part in part.corners.contains { $0.uv != part.corners[0].uv } }) else { return }
+        let name = files.file.deletingPathExtension().lastPathComponent
+        func add(_ names: [String]) -> Int? {
+            guard let url = files.picture(named: names), let data = ImportFiles.read(url) else { return nil }
+            let name = url.deletingPathExtension().lastPathComponent
+            if let known = pictures.firstIndex(where: { $0.name == name && !$0.data.isEmpty }) { return known }
+            pictures.append(Picture(name: name, data: data))
+            return pictures.count - 1
+        }
+        if materials.isEmpty, let picture = add([name]) {
+            materials = [Material(picture: picture, alpha: .unknown)]
+            for part in parts.indices { for polygon in parts[part].polygons.indices { parts[part].polygons[polygon].material = 0 } }
+        }
+        for index in materials.indices {
+            let lost = materials[index].picture.flatMap { pictures.indices.contains($0) ? pictures[$0].name : nil }
+            if let picture = add([lost, materials[index].name, name].compactMap(\.self)) { (materials[index].picture, materials[index].color) = (picture, .white) }
+        }
     }
 
     mutating func updateCorners(_ change: (inout Corner) -> Void) {
