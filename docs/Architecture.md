@@ -7,6 +7,7 @@ Tile3D is a SwiftUI app for iPad with a Metal canvas.
 `Project` holds everything a document contains. All model types are plain values, are `nonisolated`, and carry a `Revision` where they are expensive to compare.
 
 * `SceneObject` is one thing in the scene, with layers, bones and clips of its own. Everything in it is stored where it is in the scene. `Project.layers`, `skeleton` and `clips` are those of the active object.
+* Objects with the same `ObjectLink` are linked copies. Each keeps tiles of its own, right where they are, so nothing else has to know about links. `followLinks` runs after every change and makes the others the same as the one that has changed. Layers find their twins in the other copies by `twin`.
 * `ModelLayer` has a `Mesh` of quads and triangles. Vertices are shared, so moving one keeps the surface closed. Texture coordinates are sheet pixels with the origin at the top left.
 * `Sheet` is a tile sheet with pixel layers. `Project.pixelsPerUnit` sets how many sheet pixels make one unit in space.
 * `Skeleton` keeps bones in model space, parents first. Bone ids never change. Vertices store up to four bone ids with weights that add up to 1.
@@ -58,6 +59,7 @@ Older iPads have to fill many pixels with a small graphics chip, so a few rules 
 * A shape stays a `SolidDraft` for as long as it can be adjusted. It keeps the mesh from before, so the shape can be made again with another size.
 * `Transformation` is what a handle does: move, turn, stretch, scale or pull. It starts from how things were, which is why its amount can still be typed after the drag. The typed one replaces the drag and stays one step for undo.
 * Whole objects and whole layers are only shown somewhere else while they are dragged. `Editor.transformObjects` and `Editor.transformLayers` change them once, at the end, together with their bones, motion and the points they turn around. Copies remember how they were moved in `sinceCopy`, so the next copy can go on the same way.
+* `ObjectStamp` is what the object brush paints with. A file from the library joins the project with its first copy, and all others are made from that one.
 * `DrawingPlane` decides what new things are drawn on. It follows the view only when that rests or is far past the border between two planes.
 * `ModelMirror` is the mirror that people see and move. It finds the middle of every object by itself. `Mirror` is its geometry, with one `Reflection` for each way from a side to another. A tool changes the side that was touched, and the others follow: `Twins` finds the same point, edge or tile there, `PointMove` and `MirroredPull` take it along, and whatever adds tiles adds their reflections too.
 * Both sides have to stay exact counterparts, because the next change finds twins by the places of their corners. Whoever has to choose between equals, such as where to divide a tile, goes by `Mirror.rank`, which is the same on every side.

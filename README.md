@@ -24,6 +24,8 @@ A new project starts empty with a palette of plain colors, with one of these tem
 
 The scenes consist of separate objects, so they can be taken apart. Copied objects can be pasted into other projects.
 
+Linked copies always look the same: change one tree, and all of them change. The object brush paints with whole objects, from the scene or the library, and turns and scales every copy a little, which makes a forest out of one tree.
+
 The library keeps objects that you save, for use in all of your projects. Tap one to place it, or pull it out to where it belongs.
 
 ## Touch
