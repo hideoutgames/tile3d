@@ -45,6 +45,10 @@ final class ExportController: CanvasController {
         get { modelSettings[destination] ?? destination.settings }
         set { modelSettings[destination] = newValue == destination.settings ? nil : newValue }
     }
+    var includesCollisions: Bool {
+        get { model.includesCollisions ?? destination.takesCollisions }
+        set { model.includesCollisions = newValue == destination.takesCollisions ? nil : newValue }
+    }
 
     var render = ExportController.stored("export.render", RenderSettings()) { didSet { if render != oldValue { store("export.render", render) } } }
     /// Whether animations are shown, or everything at rest.
@@ -59,7 +63,10 @@ final class ExportController: CanvasController {
     // MARK: Objects
 
     /// Everything that can be exported by itself.
-    var objects: [SceneObject] { editor.project.objects.filter(\.hasVisibleTiles) }
+    var objects: [SceneObject] { editor.project.objects.filter(isExported) }
+
+    /// Things that are only there to bump into are a part of models, and of no picture.
+    private func isExported(_ object: SceneObject) -> Bool { object.hasVisibleTiles || kind == .model && includesCollisions && object.hasVisibleCollisions }
     /// With a single object there is nothing to choose.
     var hasChoice: Bool { objects.count > 1 }
 
@@ -89,7 +96,7 @@ final class ExportController: CanvasController {
         return objects.first { !$0.clips.isEmpty }.map { project.focusing(on: $0.id) } ?? project
     }
 
-    var exportedObjects: [SceneObject] { project.objects.filter(\.hasVisibleTiles) }
+    var exportedObjects: [SceneObject] { project.objects.filter(isExported) }
 
     var clips: [Clip] { project.clips }
     var isEmpty: Bool { objects.isEmpty }
@@ -290,6 +297,8 @@ final class ExportController: CanvasController {
         guard job == nil else { return }
         // Everything that a file depends on stays the same while it is written.
         let id = UUID(), files = files(named: name), name = files[0].name, project = project, model = model, plan = plan
+        var options = model.options
+        options.collisions = includesCollisions ? destination.collisionNaming : nil
         var scene = SceneFrame(project: project, camera: editor.camera, plane: WorkPlane(), colors: CanvasColors(.current))
         scene.window = SceneWindow(area: pictureArea, in: canvasSize)
         job = id
@@ -311,7 +320,7 @@ final class ExportController: CanvasController {
                     for (index, file) in files.enumerated() {
                         let url = folder.appending(path: "\(file.name).\(model.format.rawValue)")
                         if files.count > 1 { report(Double(index) / Double(files.count)) }
-                        try await Self.writeModel(project, alone: file.object, name: file.name, model, to: url)
+                        try await Self.writeModel(project, alone: file.object, name: file.name, as: model.format, options, to: url)
                         try Task.checkCancellation()
                         urls.append(url)
                     }
@@ -357,11 +366,11 @@ final class ExportController: CanvasController {
         return folder
     }
 
-    @concurrent private nonisolated static func writeModel(_ project: Project, alone object: UUID?, name: String, _ settings: ModelSettings, to url: URL) async throws {
+    @concurrent private nonisolated static func writeModel(_ project: Project, alone object: UUID?, name: String, as format: ModelFormat, _ options: ExportOptions, to url: URL) async throws {
         let project = object.map(project.isolating) ?? project
-        let data = switch settings.format {
-        case .glb: try GLBExporter.data(for: project, name: name, options: settings.options)
-        case .fbx: try FBXExporter.data(for: project, name: name, options: settings.options)
+        let data = switch format {
+        case .glb: try GLBExporter.data(for: project, name: name, options: options)
+        case .fbx: try FBXExporter.data(for: project, name: name, options: options)
         }
         try data.write(to: url, options: .atomic)
     }

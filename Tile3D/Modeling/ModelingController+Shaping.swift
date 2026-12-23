@@ -193,7 +193,7 @@ extension ModelingController {
     func weldSelection() {
         let old = selection
         var map: (vertices: [Int], faces: [Int?]) = ([], [])
-        editor.changeMesh { map = $0.weld() }
+        editor.changeMesh { map = $0.weld(keepsShapesApart: editsCollision) }
         guard !map.vertices.isEmpty else { return }
         var next = ModelSelection()
         next.faces = Set(old.faces.compactMap { map.faces[$0] })

@@ -215,11 +215,11 @@ private struct SelectionBar: View {
     var body: some View {
         HStack(spacing: 0) {
             SnapButton(editor: editor)
-            if modeling.elementKind != .object { ModelMirrorButton(editor: editor) }
+            if modeling.elementKind != .object || modeling.editsCollision { ModelMirrorButton(editor: editor) }
         }
         .glassBar()
         GlassPicker(
-            title: "Select", items: ElementKind.allCases.map { ToolItem(value: $0, title: $0.title, symbol: $0.symbol) },
+            title: "Select", items: ElementKind.allCases.map { ToolItem(value: $0, title: $0 == .object && modeling.editsCollision ? "Shapes" : $0.title, symbol: $0.symbol) },
             selection: $modeling.elementKind, usesSymbols: isNarrow)
             .containerValue(\.isSteady, true)
         selectMenu.glassBar()
@@ -232,6 +232,8 @@ private struct SelectionBar: View {
                 switch modeling.elementKind {
                 case .face:
                     BarButton(title: "Duplicate", symbol: "plus.square.on.square") { modeling.duplicateSelection() }
+                case .object where modeling.takesShapes:
+                    BarButton(title: "Duplicate", symbol: "plus.square.on.square") { modeling.duplicateSelection() }
                 case .object:
                     BarButton(title: "Duplicate", symbol: "plus.square.on.square") { modeling.duplicateWhole() }
                     BarButton(title: "Move Origin", symbol: "scope", isOn: modeling.movesOrigin) { modeling.movesOrigin.toggle() }
@@ -243,7 +245,7 @@ private struct SelectionBar: View {
                     if modeling.selection.points.count > 1 { BarTextButton("Merge") { modeling.mergeSelection() } }
                 }
                 BarButton(title: "Delete", symbol: "trash") { modeling.deleteSelection() }
-                if modeling.elementKind == .object { objectMenu } else { moreMenu }
+                if modeling.takesWhole { objectMenu } else { moreMenu }
             }
             .glassBar()
         }
@@ -257,7 +259,7 @@ private struct SelectionBar: View {
                     if modeling.elementKind != .point {
                         Button("Loop", systemImage: "circle.dashed") { modeling.selectLoop() }
                     }
-                    if modeling.elementKind == .face {
+                    if modeling.elementKind == .face, !modeling.editsCollision {
                         Button("Flat Area", systemImage: "square.dashed.inset.filled") { modeling.selectFlatArea() }
                         Button("Same Tile", systemImage: "square.on.square") { modeling.selectSameTile() }
                         Button("Same Direction", systemImage: "arrow.up.forward") { modeling.selectSameFacing() }
@@ -268,9 +270,9 @@ private struct SelectionBar: View {
                 Button("All", systemImage: "checkmark.circle") { modeling.selectAll() }
                 Button("Invert", systemImage: "circle.lefthalf.filled") { modeling.invertSelection() }
             }
-            if modeling.elementKind == .object {
+            if modeling.takesWhole {
                 Button("Paste", systemImage: "doc.on.clipboard") { modeling.paste() }.disabled(!modeling.canPaste)
-            } else {
+            } else if !modeling.takesShapes {
                 Toggle("Select Through", systemImage: "square.3.layers.3d", isOn: $modeling.selectsThrough)
             }
         } label: {
@@ -319,17 +321,19 @@ private struct SelectionBar: View {
 
     private var moreMenu: some View {
         Menu {
-            if modeling.elementKind == .face {
+            if modeling.takesShapes {
+                flipMenu { modeling.flipSelection(axis: $0) }
+            } else if modeling.elementKind == .face {
                 flipMenu { modeling.flipSelection(axis: $0) }
                 Button("Turn Over", systemImage: "arrow.up.arrow.down") { modeling.turnOverSelection() }
             } else {
                 Button("Merge", systemImage: "arrow.triangle.merge") { modeling.mergeSelection() }
             }
-            Button("Flatten", systemImage: "arrow.down.to.line") { modeling.flattenSelection() }
+            if !modeling.takesShapes { Button("Flatten", systemImage: "arrow.down.to.line") { modeling.flattenSelection() } }
             Button("Snap to Grid", systemImage: "grid") { modeling.snapSelection() }
-            if modeling.elementKind == .face {
+            if !modeling.selection.faces.isEmpty {
                 Button("Move to New Layer", systemImage: "square.3.layers.3d.top.filled") { modeling.moveSelectionToNewLayer() }
-                Button("Move to New Object", systemImage: "cube") { modeling.moveSelectionToNewObject() }
+                if !modeling.editsCollision { Button("Move to New Object", systemImage: "cube") { modeling.moveSelectionToNewObject() } }
             }
         } label: {
             BarSymbol(symbol: "ellipsis")

@@ -170,7 +170,7 @@ final class ModelingController: CanvasController {
         preview = nil
         let revision = editor.activeLayer?.mesh.revision
         draft = tool.solid == nil ? nil : knownDrafts[revision]
-        if elementKind == .object { return validateObjects() }
+        if takesWhole { return validateObjects() }
         knownObject = editor.project.activeObjectID
         let known = knownSelections[revision] ?? ModelSelection()
         if known != selection { selection = known }
@@ -314,6 +314,20 @@ final class ModelingController: CanvasController {
             ])
         }
         let mesh = hit.mesh
+        if editsCollision {
+            func take() { if selection.faces.isDisjoint(with: [hit.face]) { select(faces: mesh.connected(to: hit.face)) } }
+            return UIMenu(children: [
+                UIAction(title: String(localized: "Draw Here")) { [weak self] _ in self?.alignPlane(to: hit.face, in: mesh) },
+                UIAction(title: String(localized: "Duplicate")) { [weak self] _ in
+                    take()
+                    self?.duplicateSelection()
+                },
+                UIAction(title: String(localized: "Delete"), attributes: .destructive) { [weak self] _ in
+                    take()
+                    self?.deleteSelection()
+                }
+            ])
+        }
         return UIMenu(children: [
             UIAction(title: String(localized: "Pick Tile")) { [weak self] _ in self?.pickTile(mesh.faces[hit.face]) },
             UIAction(title: String(localized: "Draw Here")) { [weak self] _ in self?.alignPlane(to: hit.face, in: mesh) },

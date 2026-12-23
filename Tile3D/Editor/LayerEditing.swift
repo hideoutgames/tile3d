@@ -131,7 +131,7 @@ nonisolated extension Project {
     mutating func mergeLayer(_ id: UUID, into target: UUID) {
         guard let from = layerIndex(id), let to = layerIndex(target), from != to else { return }
         layers[to].mesh.append(layers[from].mesh)
-        layers[to].mesh.weld()
+        layers[to].mesh.weld(keepsShapesApart: layers[to].isCollision)
         for index in layers.indices where layers[index].parent == id { layers[index].parent = target }
         removeLayer(id)
     }

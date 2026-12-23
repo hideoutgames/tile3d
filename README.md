@@ -26,6 +26,8 @@ The scenes consist of separate objects, so they can be taken apart. Copied objec
 
 Linked copies always look the same: change one tree, and all of them change. The object brush paints with whole objects, from the scene or the library, and turns and scales every copy a little, which makes a forest out of one tree.
 
+A collision is a layer of an object that games bump into and that no picture ever shows. The app makes one that follows the model with a few simple shapes, or you begin with an empty one. Every shape in it can be moved, cut and pulled like anything else, new ones come from the same tools, and each layer has an outline in its own color. Exported models bring them along, named the way Godot and Unreal Engine expect it.
+
 The library keeps objects that you save, for use in all of your projects. Tap one to place it, or pull it out to where it belongs.
 
 ## Touch

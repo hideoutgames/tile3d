@@ -9,6 +9,7 @@ Tile3D is a SwiftUI app for iPad with a Metal canvas.
 * `SceneObject` is one thing in the scene, with layers, bones and clips of its own. Everything in it is stored where it is in the scene. `Project.layers`, `skeleton` and `clips` are those of the active object.
 * Objects with the same `ObjectLink` are linked copies. Each keeps tiles of its own, right where they are, so nothing else has to know about links. `followLinks` runs after every change and makes the others the same as the one that has changed. Layers find their twins in the other copies by `twin`.
 * `ModelLayer` has a `Mesh` of quads and triangles. Vertices are shared, so moving one keeps the surface closed. Texture coordinates are sheet pixels with the origin at the top left.
+* A layer with a `Collision` is a shape for games. `isShown` and `pictureLayers` leave it out of everything that is about how a model looks. Its shapes are parts of the mesh that share no points, so whatever welds points there keeps them apart.
 * `Sheet` is a tile sheet with pixel layers. `Project.pixelsPerUnit` sets how many sheet pixels make one unit in space.
 * `Skeleton` keeps bones in model space, parents first. Bone ids never change. Vertices store up to four bone ids with weights that add up to 1.
 * `Clip` has one `Track` per bone or layer. A `Pose` is relative to the model at rest, along the axes of the scene.
@@ -60,6 +61,8 @@ Older iPads have to fill many pixels with a small graphics chip, so a few rules 
 * `Transformation` is what a handle does: move, turn, stretch, scale or pull. It starts from how things were, which is why its amount can still be typed after the drag. The typed one replaces the drag and stays one step for undo.
 * Whole objects and whole layers are only shown somewhere else while they are dragged. `Editor.transformObjects` and `Editor.transformLayers` change them once, at the end, together with their bones, motion and the points they turn around. Copies remember how they were moved in `sinceCopy`, so the next copy can go on the same way.
 * `ObjectStamp` is what the object brush paints with. A file from the library joins the project with its first copy, and all others are made from that one.
+* Tools reach either the model or the collision in hand, never both. In a collision, whole things are its shapes, see `takesShapes`, and `CollisionPicture` draws them over the model.
+* `ConvexParts` makes a collision out of a model. A coarse grid knows where the model is solid, and parts are cut in two for as long as the convex shape around them would be too hollow. `Hull` finds that shape.
 * `DrawingPlane` decides what new things are drawn on. It follows the view only when that rests or is far past the border between two planes.
 * `ModelMirror` is the mirror that people see and move. It finds the middle of every object by itself. `Mirror` is its geometry, with one `Reflection` for each way from a side to another. A tool changes the side that was touched, and the others follow: `Twins` finds the same point, edge or tile there, `PointMove` and `MirroredPull` take it along, and whatever adds tiles adds their reflections too.
 * Both sides have to stay exact counterparts, because the next change finds twins by the places of their corners. Whoever has to choose between equals, such as where to divide a tile, goes by `Mirror.rank`, which is the same on every side.
@@ -95,6 +98,8 @@ Dragging in the timeline always starts from the clip as it was when the finger c
 ## Export
 
 `ExportScene` turns a project into neutral parts, joints, materials and curves. `GLBExporter` and `FBXExporter` only write it down. An object on its own stands in the middle. In a scene, every object is a part that holds its layers and its skeleton.
+
+Collisions become a `Collider` for each shape, and `CollisionNaming` says how an engine recognizes them. Unreal Engine only takes convex shapes, so others are divided for it. Engines without any rule get see-through meshes with a note in `extras`.
 
 Pictures come from the same renderer as the canvas. A `RenderPlan` says what is shown at every moment and how it looks. It plays whole rounds of every clip, so that all objects are back at the start when a video repeats. The canvas draws it inside the frame, and `RenderWriter` writes a copy of it as a picture, video, GIF or sprite sheet, so both always match.
 

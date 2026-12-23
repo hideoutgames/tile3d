@@ -146,6 +146,9 @@ private struct ModelOptions: View {
         if objects.contains(where: { !$0.clips.isEmpty }) {
             OptionRow("Animations") { Toggle("Animations", isOn: $export.model.includesAnimations) }
         }
+        if export.project.objects.contains(where: \.hasVisibleCollisions) {
+            OptionRow("Collisions") { Toggle("Collisions", isOn: $export.includesCollisions) }
+        }
         // FBX files cannot say this, so the app that opens them decides.
         if export.model.format == .glb {
             OptionRow("Double Sided") { Toggle("Double Sided", isOn: $export.model.isDoubleSided) }

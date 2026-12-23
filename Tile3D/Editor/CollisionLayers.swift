@@ -28,19 +28,19 @@ extension Collision.Hue {
 extension CollisionShape {
     var title: LocalizedStringResource {
         switch self {
+        case .automatic: "Automatic"
         case .box: "Box"
         case .simple: "Simple Shape"
         case .exact: "Exact Shape"
-        case .empty: "Empty"
         }
     }
 
     var symbol: String {
         switch self {
+        case .automatic: "wand.and.sparkles"
         case .box: "cube"
         case .simple: "diamond"
         case .exact: "scribble.variable"
-        case .empty: "square.dashed"
         }
     }
 }
@@ -48,19 +48,33 @@ extension CollisionShape {
 // MARK: Changing
 
 extension Editor {
-    /// Adds a collision to an object and goes on with it. Ready made ones can be moved and scaled right away.
-    func addCollision(_ shape: CollisionShape, to id: UUID) {
+    /// Adds a collision to an object and goes on with it. One that follows the model can be changed like everything else, and one without a shape
+    /// waits for the first one that is drawn.
+    func addCollision(_ shape: CollisionShape? = .automatic, to id: UUID) {
         var added: UUID?
         change { added = $0.addCollision(shape, to: id) }
         guard let added else { return }
         mode = .model
         CanvasSettings.shared.showsCollisions = true
-        if shape == .empty || project.object(ofLayer: added)?.layers.first(where: { $0.id == added })?.mesh.isEmpty == true {
+        if project.object(ofLayer: added)?.layers.first(where: { $0.id == added })?.mesh.isEmpty != false {
             activateLayer(added)
             modeling.tool = modeling.shape
         } else {
             modeling.select(layers: [added])
         }
+    }
+
+    /// Adds a ready made shape around the model to a collision, next to what is there, and takes it in hand.
+    func addShape(_ shape: CollisionShape, toCollision id: UUID) {
+        guard let object = project.object(ofLayer: id) else { return }
+        let mesh = object.collisionMesh(shape, sheets: project.sheets)
+        mode = .model
+        activateLayer(id)
+        guard !mesh.isEmpty, let index = project.layerIndex(id) else { return }
+        let first = project.layers[index].mesh.faces.count
+        modeling.clearSelection()
+        changeMesh { $0.append(mesh) }
+        modeling.select(shapes: Set(first..<first + mesh.faces.count))
     }
 
     /// Goes back to the model when collisions are hidden, because nobody can work on something that cannot be seen.
@@ -148,19 +162,19 @@ extension Editor {
 
 // MARK: Menus
 
-/// Ready made collisions, and an empty one to build by hand.
-struct CollisionMenu: View {
+/// Ready made shapes for a collision. What people draw into it comes from the same tools as everything else.
+struct CollisionShapeMenu: View {
     let editor: Editor
-    let object: UUID
+    let layer: ModelLayer
 
     var body: some View {
-        Menu("Add Collision", systemImage: "cube.transparent") {
+        Menu("Add Shape", systemImage: "plus") {
             ForEach(CollisionShape.allCases, id: \.self) { shape in
-                Button { editor.addCollision(shape, to: object) } label: { Label { Text(shape.title) } icon: { Image(systemName: shape.symbol) } }
-                    .disabled(shape != .empty && editor.project.objects.first { $0.id == object }?.isEmpty != false)
+                Button { editor.addShape(shape, toCollision: layer.id) } label: { Label { Text(shape.title) } icon: { Image(systemName: shape.symbol) } }
             }
         }
         .menuOrder(.fixed)
+        .disabled(editor.project.object(ofLayer: layer.id)?.isEmpty != false)
     }
 }
 

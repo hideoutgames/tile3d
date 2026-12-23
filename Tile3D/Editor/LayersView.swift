@@ -95,7 +95,11 @@ private struct OutlineHeader: View {
             Menu {
                 Button("New Layer", systemImage: "square.3.layers.3d") { editor.addLayer() }
                 Button("New Object", systemImage: "cube") { editor.addObject() }
-                CollisionMenu(editor: editor, object: editor.project.activeObjectID)
+                Section {
+                    Button("Collision", systemImage: "cube.transparent") { editor.addCollision(to: editor.project.activeObjectID) }
+                        .disabled(editor.project.activeObject.isEmpty)
+                    Button("Empty Collision", systemImage: "square.dashed") { editor.addCollision(nil, to: editor.project.activeObjectID) }
+                }
                 if canPaste { Button("Paste Object", systemImage: "document.on.clipboard") { editor.pasteObjects() } }
             } label: {
                 Image(systemName: "plus")
@@ -360,7 +364,11 @@ private struct ObjectMenu: View {
         Button("Rename", systemImage: "pencil") { list.renaming = id }
         Button("Duplicate", systemImage: "plus.square.on.square") { editor.duplicateObject(id) }
         LinkMenu(editor: editor, objects: [id])
-        CollisionMenu(editor: editor, object: id)
+        Section {
+            Button("Add Collision", systemImage: "cube.transparent") { editor.addCollision(to: id) }
+                .disabled(editor.project.objects.first { $0.id == id }?.isEmpty != false)
+            Button("Add Empty Collision", systemImage: "square.dashed") { editor.addCollision(nil, to: id) }
+        }
         Section {
             Button("Copy", systemImage: "document.on.document") { editor.copyObject(id) }
             if list.canPaste { Button("Paste", systemImage: "document.on.clipboard") { editor.pasteObjects() } }
@@ -411,7 +419,10 @@ private struct LayerMenu: View {
                 Button("Select Contents", systemImage: "checkmark.square") { editor.selectContents(ofLayer: id) }
             }
             Button("Duplicate", systemImage: "plus.square.on.square") { editor.duplicateLayer(id) }
-            if layer.isCollision { CollisionColorMenu(editor: editor, layer: layer) }
+            if layer.isCollision {
+                CollisionShapeMenu(editor: editor, layer: layer)
+                CollisionColorMenu(editor: editor, layer: layer)
+            }
             Section {
                 Button(layer.isLocked ? "Unlock" : "Lock", systemImage: layer.isLocked ? "lock.open" : "lock") {
                     editor.updateLayer(id) { $0.isLocked.toggle() }

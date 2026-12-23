@@ -367,15 +367,19 @@ nonisolated struct Mesh: Sendable {
 
     /// Merges vertices at the same place and drops faces that collapse. A quad that loses one side becomes a triangle.
     /// Returns where each old vertex ended up, and where each old face ended up.
+    ///
+    /// When shapes stay apart, those that only touch each other do not become one.
     @discardableResult
-    mutating func weld() -> (vertices: [Int], faces: [Int?]) {
+    mutating func weld(keepsShapesApart: Bool = false) -> (vertices: [Int], faces: [Int?]) {
         var target = Array(vertices.indices)
-        var seen = PointIndex(capacity: vertices.count)
+        let shapes = keepsShapesApart ? shapeNumbers : []
+        var seen: [Int: PointIndex] = keepsShapesApart ? [:] : [0: PointIndex(capacity: vertices.count)]
         for index in vertices.indices {
-            if let first = seen.find(vertices[index].position) {
+            let shape = keepsShapesApart ? shapes[index] : 0
+            if let first = seen[shape]?.find(vertices[index].position) {
                 target[index] = first
             } else {
-                seen.insert(index, at: vertices[index].position)
+                seen[shape, default: PointIndex()].insert(index, at: vertices[index].position)
             }
         }
         var faceMap = [Int?](repeating: nil, count: faces.count)

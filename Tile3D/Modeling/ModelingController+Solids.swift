@@ -232,6 +232,11 @@ extension ModelingController {
     /// Adds a shape where it was placed, or on another side of the mirror.
     private func add(_ draft: SolidDraft, at origin: SIMD3<Float>, _ reflection: Reflection?, to builder: inout MeshBuilder) {
         let solid = draft.solid, length = draft.tileLength, corner = solid.origin / length
+        if editsCollision {
+            // Games know shapes and not tiles. Each stays one of its own that can be taken and changed, even where it touches others.
+            let mesh = solid.mesh(brush: draft.brush, sheet: draft.sheet, tileLength: length).withoutSeams()
+            return builder.place(reflection.map { mesh.reflected($0) } ?? mesh)
+        }
         func isWhole(_ value: SIMD3<Float>) -> Bool { simd_distance(value, value.rounded(.toNearestOrAwayFromZero)) < 1e-3 }
         guard solid.kind == .box, isWhole(solid.size), isWhole(origin / length) else {
             let mesh = solid.mesh(brush: draft.brush, sheet: draft.sheet, tileLength: length)

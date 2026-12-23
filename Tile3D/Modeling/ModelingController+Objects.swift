@@ -38,7 +38,7 @@ struct OriginStroke {
 
 /// Whole objects and whole layers: selecting them, moving them and the point that they turn around.
 extension ModelingController {
-    var selectsObjects: Bool { tool == .select && elementKind == .object }
+    var selectsObjects: Bool { tool == .select && takesWhole }
 
     // MARK: Reaching other objects
 
@@ -82,6 +82,11 @@ extension ModelingController {
             return prepare(handle, gizmo, touch.camera)
         }
         guard let hit = sceneHit(touch) else { return clearSelection() }
+        if editsCollision {
+            // Inside of a collision, the next thing to take is one of its shapes.
+            selection = ModelSelection()
+            return select(touch)
+        }
         // One tap takes the whole object, and the next one the layer under the finger, like groups work elsewhere.
         // With only one layer there is nothing to go into.
         let isInside = hit.object == editor.project.activeObjectID && (!selection.layers.isEmpty || selection.objects == [hit.object])

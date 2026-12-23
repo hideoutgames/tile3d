@@ -24,6 +24,11 @@ extension ModelingController {
     /// Whether a collision is in hand. Tools only work on collisions then, and never on them otherwise.
     var editsCollision: Bool { editor.activeLayer?.isCollision == true }
 
+    /// In a collision, the whole things to take are its shapes. The layer itself is taken when somebody chooses it in the list.
+    var takesShapes: Bool { elementKind == .object && editsCollision && selection.layers.isEmpty && selection.objects.isEmpty }
+    /// Whether whole objects or layers are in hand, and not parts of one layer.
+    var takesWhole: Bool { elementKind == .object && !takesShapes }
+
     func canReach(_ layer: ModelLayer) -> Bool { layer.isEditable && layer.isCollision == editsCollision }
 
     /// The closest surface of the active object.
@@ -47,14 +52,15 @@ extension ModelingController {
 
     /// Notes what belongs to the current version of the model.
     func remember() {
-        guard elementKind != .object, let revision = editor.activeLayer?.mesh.revision else { return }
+        guard !takesWhole, let revision = editor.activeLayer?.mesh.revision else { return }
         knownSelections.set(selection, for: revision)
         if let draft { knownDrafts.set(draft, for: revision) }
     }
 
     func convertSelection(from old: ElementKind) {
         guard !selection.isEmpty else { return }
-        if elementKind == .object || old == .object { return selection = wholeObject(as: elementKind) }
+        let isWhole = !selection.objects.isEmpty || !selection.layers.isEmpty
+        if isWhole || elementKind == .object && !editsCollision { return selection = wholeObject(as: elementKind) }
         guard let mesh = editor.activeLayer?.mesh else { return }
         let points = selectedVertices(in: mesh)
         var next = ModelSelection()
@@ -62,7 +68,7 @@ extension ModelingController {
         case .point: next.points = points
         case .edge: next.edges = Set(cache.uniqueEdges(of: mesh).filter { points.contains($0.a) && points.contains($0.b) })
         case .face: next.faces = Set(mesh.faces.indices.filter { mesh.faces[$0].indices.allSatisfy(points.contains) })
-        case .object: break
+        case .object: next.faces = mesh.connected(to: Set(mesh.faces(using: points)))
         }
         selection = next
     }
@@ -70,7 +76,7 @@ extension ModelingController {
     func selectedVertices(in mesh: Mesh) -> Set<Int> { selection.vertices(in: mesh) }
 
     var selectionBounds: BoundingBox? {
-        if elementKind == .object { return objectBounds }
+        if takesWhole { return objectBounds }
         guard !selection.isEmpty, let mesh = editor.activeLayer?.mesh else { return nil }
         return mesh.bounds(of: selectedVertices(in: mesh))
     }
@@ -115,7 +121,9 @@ extension ModelingController {
             } else {
                 next.points.formSymmetricDifference([point])
             }
-        case .object: break
+        case .object:
+            guard let hit else { return clearSelection() }
+            next = ModelSelection(faces: hit.mesh.connected(to: hit.face))
         }
         repeatableMove = nil
         isSelectionUsed = false
@@ -180,7 +188,9 @@ extension ModelingController {
         if let gizmo = handles(touch.camera, touch.size), let handle = gizmo.handle(at: touch.location, camera: touch.camera, size: touch.size) {
             return movesOrigin ? beginOrigin(handle, gizmo, touch) : beginTransforming(handle, gizmo, touch)
         }
-        if selectsObjects {
+        if selectsObjects, editsCollision {
+            selection = ModelSelection()
+        } else if selectsObjects {
             objectSpots = objectSpots(touch)
             // A box always takes whole objects.
             stroke = .marquee(from: touch.location, to: touch.location, kept: ModelSelection(objects: selection.objects), map: nil)
@@ -194,7 +204,7 @@ extension ModelingController {
         let to = touch.location
         stroke = .marquee(from: from, to: to, kept: kept, map: map)
         let area = CGRect(x: min(from.x, to.x), y: min(from.y, to.y), width: abs(from.x - to.x), height: abs(from.y - to.y))
-        if elementKind == .object { return selectObjects(in: area, keeping: kept) }
+        if takesWhole { return selectObjects(in: area, keeping: kept) }
         guard let layer = editor.activeLayer, layer.isEditable else { return }
         let mesh = layer.mesh
         func isInside(_ point: SIMD3<Float>) -> Bool {
@@ -208,7 +218,12 @@ extension ModelingController {
         case .point: next.points.formUnion(mesh.vertices.indices.filter { isInside(mesh.position($0)) })
         case .edge:
             next.edges.formUnion(cache.uniqueEdges(of: mesh).filter { isInside((mesh.position($0.a) + mesh.position($0.b)) / 2) })
-        case .object: break
+        case .object:
+            // Shapes count when most of them is in the box, like objects do.
+            for shape in mesh.pieces {
+                let points = mesh.vertices(of: Set(shape))
+                if points.count(where: { touch.camera.project(mesh.position($0), in: touch.size).map(area.contains) ?? false }) * 2 >= points.count { next.faces.formUnion(shape) }
+            }
         }
         guard next != selection else { return }
         repeatableMove = nil
@@ -227,6 +242,13 @@ extension ModelingController {
         selection = ModelSelection(faces: faces)
     }
 
+    /// Takes whole shapes of the collision that is in hand.
+    func select(shapes faces: Set<Int>) {
+        select(faces: faces)
+        elementKind = .object
+        selection = ModelSelection(faces: faces)
+    }
+
     func selectAll() {
         guard let mesh = editor.activeLayer?.mesh else { return }
         tool = .select
@@ -236,7 +258,7 @@ extension ModelingController {
         case .face: selection = ModelSelection(faces: Set(mesh.faces.indices))
         case .edge: selection = ModelSelection(edges: Set(mesh.uniqueEdges))
         case .point: selection = ModelSelection(points: Set(mesh.vertices.indices))
-        case .object: selectAllObjects()
+        case .object: if editsCollision { selection = ModelSelection(faces: Set(mesh.faces.indices)) } else { selectAllObjects() }
         }
     }
 
@@ -246,6 +268,7 @@ extension ModelingController {
         case .face: selection.faces = Set(mesh.faces.indices).subtracting(selection.faces)
         case .edge: selection.edges = Set(mesh.uniqueEdges).subtracting(selection.edges)
         case .point: selection.points = Set(mesh.vertices.indices).subtracting(selection.points)
+        case .object where editsCollision: selection = ModelSelection(faces: selection.layers.isEmpty ? Set(mesh.faces.indices).subtracting(selection.faces) : [])
         case .object:
             let old = selection.objects
             selectAllObjects()

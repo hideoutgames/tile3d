@@ -20,7 +20,7 @@ extension ModelingController {
 
         if tool == .select, let layer = editor.activeLayer, layer.isVisible {
             if elementKind == .point || elementKind == .edge { frame.edgeOpacity = 0.4 }
-            if elementKind != .object { addSelection(of: layer.mesh, to: &frame) }
+            if !takesWhole { addSelection(of: layer.mesh, to: &frame) }
         }
         if selectsObjects { drawObjects(into: &frame) } else { editor.mirror.draw(into: &frame, size: size, isBusy: isDrawing) }
         drawPreview(into: &frame)
