@@ -82,6 +82,8 @@ struct StarterTests {
         for object in build(scene).objects {
             for clip in object.clips where clip.loops {
                 for layer in object.layers {
+                    // Pixel flames jump from one picture to the next on purpose.
+                    guard clip.tracks.first(where: { $0.target == .layer(layer.id) })?.keys.contains(where: { $0.easing == .hold }) != true else { continue }
                     let end = clip.pose(of: .layer(layer.id), at: Double(clip.frameCount) - 0.01), start = clip.pose(of: .layer(layer.id), at: 0)
                     // Whatever is too small to be seen may jump back to where it came from.
                     guard max(end.scale.max(), start.scale.max()) > 0.05 else { continue }
