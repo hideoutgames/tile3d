@@ -79,30 +79,36 @@ struct ReadyMotionTests {
     @Test(arguments: bodies.indices) func feetStayWhereTheyArePut(index: Int) throws {
         let body = Self.bodies[index]
         for motion in Motion.all(for: body.kind) where ![.fall, .fly, .glide].contains(motion) {
-            let scene = try Scene(body, motion), times = (0..<scene.clip.frameCount * 2).map { Double($0) / 2 }, soles = (times + [Double(scene.clip.frameCount)]).map(scene.soles)
-            /// How far the corner that carries the weight moves from one moment to the next. Nil in the air.
-            func slip(_ moment: Int, _ leg: Int) -> SIMD3<Float>? {
-                let now = soles[moment][leg], next = soles[moment + 1][leg], corner = now.indices.min { now[$0].y + next[$0].y < now[$1].y + next[$1].y }!
-                return max(now[corner].y, next[corner].y) < scene.size * 0.006 ? next[corner] - now[corner] : nil
-            }
-            let legs = soles[0].indices, all = times.indices.flatMap { moment in legs.compactMap { slip(moment, $0)?.z } }.sorted()
-            let pace = [.walk, .run].contains(motion) && !all.isEmpty ? all[all.count / 2] : 0
-            var worst: (way: Float, time: Double) = (0, 0)
-            for leg in legs {
-                var drift = SIMD3<Float>.zero
-                for moment in times.indices {
-                    guard let slip = slip(moment, leg) else {
-                        drift = .zero
-                        continue
-                    }
-                    drift += slip * SIMD3(1, 0, 1) - SIMD3(0, 0, pace)
-                    if simd_length(drift) > worst.way { worst = (simd_length(drift), times[moment]) }
-                }
-            }
+            let scene = try Scene(body, motion), slide = slide(scene, motion)
             // Runners without knees swing their legs like pendulums, and nobody sees how the ground goes by below them.
             guard motion != .run || scene.puppet.legs[0].canBend || body.kind != .person else { continue }
-            #expect(worst.way < scene.size * 0.08, "\(body.name) \(motion) at \(worst.time): \(worst.way / scene.size)")
+            #expect(slide.way < 0.08, "\(body.name) \(motion) at \(slide.time): \(slide.way)")
         }
+    }
+
+    /// The farthest that a foot goes over the ground while it stands, as a share of the height, and when that is.
+    private func slide(_ scene: Scene, _ motion: Motion) -> (way: Float, time: Double) {
+        let times = (0..<scene.clip.frameCount * 2).map { Double($0) / 2 }, soles = (times + [Double(scene.clip.frameCount)]).map(scene.soles)
+        /// How far the corner that carries the weight moves from one moment to the next. Nil in the air.
+        func slip(_ moment: Int, _ leg: Int) -> SIMD3<Float>? {
+            let now = soles[moment][leg], next = soles[moment + 1][leg], corner = now.indices.min { now[$0].y + next[$0].y < now[$1].y + next[$1].y }!
+            return max(now[corner].y, next[corner].y) < scene.size * 0.006 ? next[corner] - now[corner] : nil
+        }
+        let legs = soles[0].indices, all = times.indices.flatMap { moment in legs.compactMap { slip(moment, $0)?.z } }.sorted()
+        let pace = [.walk, .run].contains(motion) && !all.isEmpty ? all[all.count / 2] : 0
+        var worst: (way: Float, time: Double) = (0, 0)
+        for leg in legs {
+            var drift = SIMD3<Float>.zero
+            for moment in times.indices {
+                guard let slip = slip(moment, leg) else {
+                    drift = .zero
+                    continue
+                }
+                drift += slip * SIMD3(1, 0, 1) - SIMD3(0, 0, pace)
+                if simd_length(drift) / scene.size > worst.way { worst = (simd_length(drift) / scene.size, times[moment]) }
+            }
+        }
+        return worst
     }
 
     /// Nothing changes its way suddenly where a loop begins again.
@@ -199,6 +205,24 @@ struct ReadyMotionTests {
         let eat = try Scene(body, .eat), sit = try Scene(body, .sit)
         #expect(abs(lowest(eat, .head, 22)) < 0.03 && lowest(eat, .head, 0) > 0.4)
         #expect(lowest(sit, .hips, 48) < 0.05 && lowest(sit, .hips, 0) > 0.3 && lowest(sit, .head, 48) > 0.4)
+    }
+
+    /// Sheep, pigs and bulls have a short head on a large body. Nobody lies down to eat, and nobody slides over the grass for it.
+    @Test(arguments: Specimen.animals.filter { $0.boxes.contains { $0.part == .foreleg } }.map(\.name), [Specimen.Build.tiled, .grown]) func everyAnimalEatsStanding(name: String, build: Specimen.Build) throws {
+        var project = Project.starter()
+        project.layers[0].mesh = try #require(Specimen.animals.first { $0.name == name }).mesh(build).mesh
+        for style in [WeightStyle.rigid, .smooth] {
+            let scene = try Scene((name, .animal, project), .eat, style), slide = slide(scene, .eat)
+            #expect(slide.way < 0.08, "\(style) at \(slide.time): \(slide.way)")
+            #expect(scene.lowest(22) > -0.035 * scene.size, "\(style): \(scene.lowest(22) / scene.size)")
+            guard style == .rigid else { continue }
+            let skeleton = scene.project.skeleton, head = scene.puppet.part(skeleton.bone(.neck) ?? skeleton.bone(.head)), mesh = scene.project.layers[0].mesh
+            func lowest(_ bones: Set<Int>) -> Float {
+                let matrices = scene.matrices(22)
+                return mesh.faces.filter { bones.contains(Int($0.bone)) }.flatMap { face in face.indices.map { matrices[Int(face.bone)]!.transform(point: mesh.position($0)).y } }.min()! / scene.size
+            }
+            #expect(abs(lowest(head)) < 0.04 && lowest(scene.puppet.core) > 0.02, "\(lowest(head)) \(lowest(scene.puppet.core))")
+        }
     }
 
     // MARK: Birds

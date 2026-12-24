@@ -15,7 +15,13 @@ struct MotionPictures {
     }
 
     @Test(arguments: [WeightStyle.rigid, .smooth]) func animals(style: WeightStyle) throws {
-        try strips(.animal, [Body.dog(), Body.horse], style)
+        try strips(.animal, [Body.dog(), Body.horse] + ["sheep", "pig", "bull"].map { name in
+            var project = Project.starter(), mesh = Specimen.animals.first { $0.name == name }!.mesh(.tiled).mesh
+            let sheet = project.sheets[0].id
+            mesh.updateFaces { $1.sheet = sheet }
+            project.layers[0].mesh = mesh
+            return project
+        }, style)
     }
 
     @Test(arguments: [WeightStyle.rigid, .smooth]) func birds(style: WeightStyle) throws {

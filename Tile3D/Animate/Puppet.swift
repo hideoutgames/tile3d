@@ -21,6 +21,8 @@ nonisolated struct Puppet: Sendable {
         var ankle: SIMD3<Float> { joints.last! }
         var length: Float { zip(joints, joints.dropFirst()).reduce(0) { $0 + simd_distance($1.0, $1.1) } }
         var canBend: Bool { bones.count > 1 }
+        /// Nearly as wide as it is long. A block like that tips over when it stands at an angle or bends.
+        var isStubby: Bool { ModelShape.Box(sole).map { max($0.size.x, $0.size.z) > length * 0.75 } ?? false }
         /// A shin without a foot tips onto its edge as soon as the knee bends, which makes the leg longer instead of shorter.
         var isStiff: Bool { canBend && foot == nil }
     }
@@ -235,6 +237,13 @@ nonisolated struct Puppet: Sendable {
             let away = target - hip, short = min(leg.length - simd_length(away), leg.length * 0.4)
             if short > 0 { poses[leg.bones[0].id]?.translation = -base.turn.inverse.act(away.normalizedOrZero) * short }
         }
+    }
+
+    /// Lets a leg stand the way it does at rest while the body comes down around it.
+    mutating func sink(_ leg: Leg) {
+        let back = matrix(leg.bones[0].parent).inverse
+        for bone in leg.bones + [leg.foot].compactMap(\.self) { poses[bone.id] = .rest }
+        poses[leg.bones[0].id] = Pose(translation: back.transform(point: leg.hip) - leg.hip, rotation: back.turn)
     }
 
     /// Brings several feet to their places, after the body has come down far enough for all of them.

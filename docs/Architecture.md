@@ -178,7 +178,7 @@ Ready made motion goes by what the bones are for, no matter where they come from
 
 `Motion` poses a `Puppet` at every frame of a clip, and `KeyFinder` keeps the few keys that describe the same motion. After that it is a clip like any other. `PersonMotion`, `AnimalMotion` and `BirdMotion` say what happens, in shares of the length of a leg or the size of the body.
 
-Bones do not end where a model touches the ground, so the puppet also knows the outermost points of the tiles that follow each bone. A head that eats, a dog that sits and somebody who falls go on until these points meet the floor. In the end, `clearGround` lifts whatever would still go through it, such as a sword or a tail. A leg without a knee cannot get shorter, so it moves up into the body instead.
+Bones do not end where a model touches the ground, so the puppet also knows the outermost points of the tiles that follow each bone. A head that eats, a dog that sits and somebody who falls go on until these points meet the floor. A short head on a large body, such as that of a sheep, would pull the chest down with it, so it glides down along the chest instead. In the end, `clearGround` lifts whatever would still go through it, such as a sword or a tail. A leg without a knee cannot get shorter, so it moves up into the body instead.
 
 `Skeleton.reach` and `bend` pose limbs that are pulled, and pinned feet are pulled back to where they were.
 

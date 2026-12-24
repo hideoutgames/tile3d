@@ -150,32 +150,51 @@ nonisolated extension Puppet {
     private var headPart: Set<Int> { part(skeleton.bone(.neck) ?? skeleton.bone(.head)) }
 
     /// Lowers the head. Whoever cannot reach the ground with it goes down in front as well. `lowest` is as far as it will go, and `steps` how
-    /// far each front leg has made room for that, left and right.
-    private mutating func graze(_ down: Float, lowest: Float, steps: SIMD2<Float> = .one, nod: Float = 0, look: Float = 0) {
-        let hasNeck = skeleton.bone(.neck) != nil, reach = min(down, 1), first: Float = hasNeck ? 0.7 : 0.3
-        let bow = smooth(min(max((reach - first) / (1 - first), 0), 1)), drop = pace * (waddles ? 0.38 : 0.22)
-        carry(hips: -pace * 0.1 * bow, shoulders: -drop * bow - pace * 0.5 * max(down - 1, 0))
+    /// far each front leg has made room for that, left and right. A head that glides goes down along the chest meanwhile.
+    private mutating func graze(_ down: Float, lowest: Float, glide: Float? = nil, steps: SIMD2<Float> = .one, nod: Float = 0, look: Float = 0) {
+        let hasNeck = skeleton.bone(.neck) != nil, reach = min(down, 1), first: Float = hasNeck ? 0.7 : 0.3, drop = pace * (waddles ? 0.38 : 0.22)
+        func bow(_ down: Float) -> Float { smooth(min(max((min(down, 1) - first) / (1 - first), 0), 1)) }
+        func sinking(_ down: Float) -> Float { drop * bow(down) + pace * 0.5 * max(down - 1, 0) }
+        carry(hips: -pace * 0.1 * bow(down), shoulders: -sinking(down))
         turn(.neck, lean: 150 * reach, turn: look * 0.4)
-        turn(.head, lean: (hasNeck ? -76 : 78) * reach + nod, turn: look, tilt: look * 0.4)
+        turn(.head, lean: (hasNeck ? -76 : glide == nil ? 78 : 60) * reach + nod, turn: look, tilt: look * 0.4, up: -(glide ?? 0) * down)
         // Straight legs have to spread further than the chest comes down. The others put one ahead and one behind.
-        let spread = 1.25 * (drop + pace * 0.5 * max(lowest - 1, 0))
+        let sunk = sinking(lowest), stride = pace * min(sunk / drop, 1)
         plant(stand { leg in
             guard isFront(leg) else { return Footstep() }
-            let way = leg.isLeft ? steps.x : steps.y, side: Float = leg.isLeft ? 1 : -1
+            let way = leg.isLeft ? steps.x : steps.y, side: Float = leg.isLeft ? 1 : -1, spread = 1.25 * sunk
             return Footstep(
-                forward: way * (leg.canBend ? pace * (leg.isLeft ? 0.46 : -0.2) : spread * (leg.isLeft ? 0.86 : 0.72)), lift: pace * 0.6 * way * (1 - way),
-                side: way * side * (leg.canBend ? pace * 0.14 : spread * 0.55))
-        })
+                forward: way * (leg.canBend ? stride * (leg.isLeft ? 0.46 : -0.2) : spread * (leg.isLeft ? 0.86 : 0.72)), lift: stride * 0.6 * way * (1 - way),
+                side: way * side * (leg.canBend ? stride * 0.14 : spread * 0.55))
+        }.filter { !$0.leg.isStubby })
+        for leg in allLegs where leg.isStubby { sink(leg) }
+    }
+
+    /// How far the head glides down along the chest. Nil for everyone who gets it to the ground by bowing. Sheep and others with a short head
+    /// on a large body would have to lie down for that.
+    private mutating func glide(bowing deepest: Float) -> Float? {
+        guard deepest > 1, skeleton.bone(.neck) == nil, let joint = skeleton.bone(.head)?.head else { return nil }
+        let head = headPart, core = core
+        let found = limit("glide") { puppet in
+            let belly = puppet.gap(below: core)
+            puppet.graze(deepest, lowest: deepest)
+            if puppet.gap(below: head) < puppet.height * 0.01, puppet.gap(below: core) > belly * 0.4 { return -1 }
+            return puppet.lower(head, from: 0, to: max(joint.y - puppet.ground - belly, 0)) { $0.graze(1, lowest: 1, glide: $1) }
+        }
+        return found < 0 ? nil : found
     }
 
     /// The head goes down, takes three bites here and there, and comes up again to chew.
     mutating func animalEat(_ frame: Float) {
-        let head = headPart, deepest = limit("eat") { $0.lower(head, from: 0, to: 1.8) { $0.graze($1, lowest: $1) } }
+        let head = headPart
+        var deepest = limit("eat") { $0.lower(head, from: 0, to: 1.8) { $0.graze($1, lowest: $1) } }
+        let glide = glide(bowing: deepest)
+        if glide != nil { deepest = 1 }
         let down = Course((0, 0), (4, -0.03), (17, 1), (24, 1), (28, 0.9), (33, 1), (42, 1), (46, 0.88), (52, 1), (60, 1), (65, 0.92), (69, 0.94), (83, -0.02), (89, 0), (96, 0))[frame]
         let look = Course((0, 0), (17, 0), (28, -9), (42, -9), (47, 10), (60, 10), (76, 0), (96, 0))[frame]
         // Jaws have no bones, so the whole head chews.
         let steps = SIMD2(Course((5, 0), (11, 1), (72, 1), (78, 0))[frame], Course((8, 0), (14, 1), (75, 1), (81, 0))[frame])
-        graze(deepest * down, lowest: deepest, steps: steps, nod: Course((76, 0), (79, -6), (82, 2), (85, -6), (88, 2), (91, -4), (96, 0))[frame], look: look)
+        graze(deepest * down, lowest: deepest, glide: glide, steps: steps, nod: Course((76, 0), (79, -6), (82, 2), (85, -6), (88, 2), (91, -4), (96, 0))[frame], look: look)
         for (late, bone) in tail {
             turn(bone, lean: 6 * breath(frame / 96 * 2 - late * 0.1), turn: 9 * wave(frame / 96 * 2 - late * 0.1) + 16 * Course((40, 0), (46, 1), (52, -0.8), (58, 0.3), (64, 0))[frame - late * 2])
         }
