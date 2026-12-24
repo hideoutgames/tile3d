@@ -107,6 +107,36 @@ struct RenderTests {
         return try #require(export.sharedFile).url
     }
 
+    /// Every pixel of a sheet comes back out of its file, with all of its layers, and sheets with the same name do not replace each other.
+    @Test func sheetsArePictures() async throws {
+        var project = Look.cube(), second = Sheet(name: "Tiles/A", image: PixelImage(width: 32, height: 16), tileSize: 16)
+        second.layers.append(PixelLayer(name: "", image: PixelImage(width: 32, height: 16)))
+        for x in 0..<20 { second.layers[0].image[x, 3] = RGBA(r: 200, g: UInt8(x * 9), b: 40, a: 255) }
+        for x in 10..<32 { second.layers[1].image[x, 3] = RGBA(r: 20, g: 90, b: 250, a: 255) }
+        second.layers[1].opacity = 0.5
+        project.sheets += [second, Sheet(name: "Tiles/A", image: PixelImage(width: 8, height: 8), tileSize: 8)]
+        let editor = makeEditor(project), export = editor.export!
+        _ = try await self.export(editor, .sheets)
+        let urls = try #require(export.sharedFile).urls
+        #expect(urls.map(\.lastPathComponent) == ["\(project.sheets[0].name).png", "Tiles-A.png", "Tiles-A 2.png"])
+        for (url, sheet) in zip(urls, project.sheets) {
+            let image = try #require(PixelImage(data: Data(contentsOf: url)))
+            #expect(image.width == sheet.width && image.height == sheet.height && image.pixels == sheet.composite.pixels)
+        }
+        // The canvas goes on showing the model, and what somebody leaves out stays here.
+        #expect(export.tab == .model && !export.isEmpty && export.exportedSheets.count == 3)
+        export.toggle(project.sheets[0])
+        export.toggle(project.sheets[2])
+        let only = try await self.export(editor, .sheets)
+        #expect(only.lastPathComponent == "Tiles-A.png" && export.sharedFile?.urls.count == 1 && export.sharedFile?.title == "Tiles-A")
+        export.toggle(project.sheets[1])
+        #expect(export.isEmpty)
+        // A project without anything in its scene still has its sheets.
+        let empty = makeEditor(.starter())
+        empty.export.kind = .sheets
+        #expect(!empty.export.isEmpty && empty.export.exportedSheets.count == 1)
+    }
+
     private func moving() -> Project {
         var project = Look.cube()
         var clip = Clip(name: "Slide", frameCount: 12)

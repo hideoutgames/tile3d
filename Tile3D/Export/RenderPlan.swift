@@ -52,7 +52,7 @@ struct RenderPlan {
     /// How many shots there are before the first one comes again.
     var count: Int {
         switch kind {
-        case .model, .picture: 1
+        case .model, .sheets, .picture: 1
         case .video: isTurntable ? Int(Double(settings.turnSeconds) * framesPerSecond) : round * rounds
         case .sprites: spriteFrames * settings.directions
         }
@@ -60,7 +60,7 @@ struct RenderPlan {
 
     var framesPerSecond: Double {
         switch kind {
-        case .model, .picture: 1
+        case .model, .sheets, .picture: 1
         case .video:
             // Pixel art moves in fewer steps, the way it is drawn by hand. GIF files count in hundredths of a second.
             switch (settings.videoFormat, settings.isPixelated) {
@@ -109,7 +109,7 @@ struct RenderPlan {
     func shot(_ index: Int) -> Shot {
         let index = index % max(count, 1), share = Float(index) / Float(max(count, 1))
         switch kind {
-        case .model, .picture: return still
+        case .model, .sheets, .picture: return still
         case .video: return shot(at: index, of: count, rounds: rounds, turn: isTurning ? share * 2 * .pi : 0)
         case .sprites:
             let column = index % spriteFrames, row = index / spriteFrames, turn = Float(row) / Float(settings.directions) * 2 * .pi
@@ -123,7 +123,7 @@ struct RenderPlan {
     /// Whether everything turns in front of the camera.
     var isTurning: Bool {
         switch kind {
-        case .model, .picture: false
+        case .model, .sheets, .picture: false
         case .video: !isMoving || turnsClip
         case .sprites: true
         }
@@ -221,7 +221,7 @@ struct RenderPlan {
 
     private var wantedSize: PixelSize {
         switch kind {
-        case .model, .picture: settings.shape.size(longSide: settings.pictureSide)
+        case .model, .sheets, .picture: settings.shape.size(longSide: settings.pictureSide)
         case .video where settings.videoFormat == .mp4: settings.shape.size(shortSide: settings.videoSide)
         case .video: settings.shape.size(longSide: settings.gifSide)
         case .sprites: PixelSize(width: settings.spriteSide, height: settings.spriteSide)

@@ -3,7 +3,7 @@ import Foundation
 
 /// What the Export mode makes.
 enum ExportKind: String, CaseIterable, Identifiable {
-    case model, picture, video, sprites
+    case model, picture, video, sprites, sheets
 
     var id: Self { self }
 
@@ -13,6 +13,7 @@ enum ExportKind: String, CaseIterable, Identifiable {
         case .picture: "Picture"
         case .video: "Video"
         case .sprites: "Sprites"
+        case .sheets: "Sheets"
         }
     }
 }

@@ -207,6 +207,8 @@ Engines read a little beyond the edge of a tile, most of all with smooth filteri
 
 Collisions become a `Collider` for each shape, and `CollisionNaming` says how an engine recognizes them. Unreal Engine only takes convex shapes, so others are divided for it. Engines without any rule get see-through meshes with a note in `extras`.
 
+`ExportKind.sheets` writes `Sheet.composite` of every chosen sheet the way it is, without the borders that sheets get inside of model files.
+
 Pictures come from the same renderer as the canvas. A `RenderPlan` says what is shown at every moment and how it looks. It plays whole rounds of every clip and every moving tile, so that everything is back at the start when a video repeats. The canvas draws it inside the frame, and `RenderWriter` writes a copy of it as a picture, video, GIF or sprite sheet, so both always match.
 
 Pictures and videos can have a `PictureDepth`. Nothing else in the app knows about it.

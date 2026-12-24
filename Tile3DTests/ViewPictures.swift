@@ -98,10 +98,17 @@ struct ViewPictures {
         project.objects.append(friend)
         let editor = self.editor(project)
         editor.mode = .export
-        try await ViewPicture.save("view-export", size: CGSize(width: 340, height: 560), ExportView(editor: editor).padding(14))
+        try await ViewPicture.save("view-export", size: CGSize(width: 360, height: 560), ExportView(editor: editor).padding(14))
         editor.export.subject = .object(friend.id)
         editor.export.kind = .sprites
-        try await ViewPicture.save("view-export-sprites", size: CGSize(width: 340, height: 660), style: .dark, ExportView(editor: editor).padding(14))
+        try await ViewPicture.save("view-export-sprites", size: CGSize(width: 360, height: 660), style: .dark, ExportView(editor: editor).padding(14))
+        editor.export.kind = .sheets
+        try await ViewPicture.save("view-export-sheet", size: CGSize(width: 360, height: 230), ExportView(editor: editor).padding(14))
+        editor.change { $0.sheets += [BuiltInSheet.stone, .sand].compactMap { $0.open() } }
+        editor.export.toggle(editor.project.sheets[1])
+        for (name, style) in [("light", UIUserInterfaceStyle.light), ("dark", .dark)] {
+            try await ViewPicture.save("view-export-sheets-\(name)", size: CGSize(width: 360, height: 360), style: style, ExportView(editor: editor).padding(14))
+        }
         editor.export.kind = .model
     }
 

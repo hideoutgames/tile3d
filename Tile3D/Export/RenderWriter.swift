@@ -12,7 +12,7 @@ struct RenderWriter {
     func write(to folder: URL, name: String) async throws -> URL {
         defer { Renderer.pictures?.forgetBlur() }
         switch plan.kind {
-        case .model, .picture:
+        case .model, .sheets, .picture:
             let url = folder.appending(path: "\(name).png")
             try await Self.write(Renderer.pngData(from: draw(plan.still, scale: plan.scale)), to: url)
             return url

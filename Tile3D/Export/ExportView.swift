@@ -9,7 +9,7 @@ struct ExportView: View {
     init(editor: Editor, name: String = String(localized: "Model")) { (export, self.name) = (editor.export, name) }
 
     var body: some View {
-        FoldingPanel("Export", width: 312) {
+        FoldingPanel("Export", width: 332) {
             Picker("Export", selection: $export.kind.animation(.snappy(duration: 0.25))) {
                 ForEach(ExportKind.allCases) { Text($0.title).tag($0) }
             }
@@ -22,9 +22,10 @@ struct ExportView: View {
             FittingHeight {
                 ScrollView {
                     VStack(spacing: 0) {
-                        if export.hasChoice { subjectRow }
+                        if export.hasChoice, export.kind != .sheets { subjectRow }
                         switch export.kind {
                         case .model: ModelOptions(export: export)
+                        case .sheets: SheetOptions(export: export)
                         case .picture, .video, .sprites: RenderOptions(export: export)
                         }
                     }
@@ -237,6 +238,58 @@ private struct ScaleField: View {
     }
 }
 
+// MARK: Sheets
+
+/// The tile sheets, for going on with them in a drawing app. Each becomes a picture with exactly its pixels.
+private struct SheetOptions: View {
+    let export: ExportController
+
+    var body: some View {
+        let sheets = export.sheets, chosen = Set(export.exportedSheets.map(\.id))
+        VStack(spacing: 2) {
+            ForEach(sheets) { sheet in
+                if sheets.count == 1 {
+                    row(sheet, isChosen: nil)
+                } else {
+                    let isChosen = chosen.contains(sheet.id)
+                    Button { withAnimation(.snappy(duration: 0.2)) { export.toggle(sheet) } } label: { row(sheet, isChosen: isChosen) }
+                        .buttonStyle(.plain)
+                        .hoverEffect(.highlight)
+                        .accessibilityAddTraits(isChosen ? .isSelected : [])
+                }
+            }
+        }
+        .padding(.horizontal, -6)
+        .padding(.bottom, 6)
+    }
+
+    private func row(_ sheet: Sheet, isChosen: Bool?) -> some View {
+        HStack(spacing: 12) {
+            Image(decorative: sheet.composite.cgImage, scale: 1)
+                .interpolation(.none)
+                .resizable()
+                .aspectRatio(contentMode: .fit)
+                .background { Image(uiImage: Checkerboard.image).resizable(resizingMode: .tile) }
+                .clipShape(.rect(cornerRadius: 6))
+                .frame(width: 52, height: 52)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(sheet.name).lineLimit(1)
+                Text(PixelSize(width: sheet.width, height: sheet.height).title).font(.footnote).monospacedDigit().foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            if let isChosen {
+                Image(systemName: isChosen ? "checkmark.circle.fill" : "circle")
+                    .font(.title3)
+                    .foregroundStyle(isChosen ? AnyShapeStyle(.tint) : AnyShapeStyle(.tertiary))
+                    .contentTransition(.symbolEffect(.replace))
+            }
+        }
+        .padding(.horizontal, 10)
+        .frame(height: 64)
+        .contentShape(.rect(cornerRadius: 14))
+    }
+}
+
 // MARK: Pictures
 
 /// How renders look, one thing at a time, and what comes out.
@@ -286,7 +339,7 @@ private struct RenderOptions: View {
         .frame(maxWidth: .infinity, minHeight: 124, alignment: .top)
         Divider()
         switch export.kind {
-        case .model: EmptyView()
+        case .model, .sheets: EmptyView()
         case .picture: pictureRows
         case .video: videoRows
         case .sprites: spriteRows

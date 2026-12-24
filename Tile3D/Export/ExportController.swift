@@ -34,7 +34,7 @@ final class ExportController: CanvasController {
             if tab == .model { leaveFrame() } else if isFitted { fitPicture() }
         }
     }
-    var tab: ExportTab { kind == .model ? .model : .render }
+    var tab: ExportTab { kind == .model || kind == .sheets ? .model : .render }
 
     var destination = ExportController.stored("export.destination", ModelDestination.blender) { didSet { store("export.destination", destination) } }
     private var modelSettings = ExportController.stored("export.models", [ModelDestination: ModelSettings]()) {
@@ -107,7 +107,16 @@ final class ExportController: CanvasController {
     var exportedObjects: [SceneObject] { project.objects.filter(isExported) }
 
     var clips: [Clip] { project.clips }
-    var isEmpty: Bool { objects.isEmpty }
+    var isEmpty: Bool { kind == .sheets ? exportedSheets.isEmpty : objects.isEmpty }
+
+    /// Those that somebody has left out.
+    private var skippedSheets: Set<UUID> = []
+    /// Every sheet of the project, no matter whether a model shows it.
+    var sheets: [Sheet] { editor.project.sheets }
+    /// With a single sheet there is nothing to choose.
+    var exportedSheets: [Sheet] { sheets.count == 1 ? sheets : sheets.filter { !skippedSheets.contains($0.id) } }
+
+    func toggle(_ sheet: Sheet) { skippedSheets.formSymmetricDifference([sheet.id]) }
 
     /// Every exported object with animations. In a scene they all move together.
     var movingObjects: [SceneObject] { exportedObjects.filter { !$0.clips.isEmpty } }
@@ -357,7 +366,7 @@ final class ExportController: CanvasController {
     func start(named name: String) {
         guard job == nil else { return }
         // Everything that a file depends on stays the same while it is written.
-        let id = UUID(), files = files(named: name), name = files[0].name, project = project, model = model, plan = plan
+        let id = UUID(), sheets = exportedSheets, files = files(named: name), name = files[0].name, project = project, model = model, plan = plan
         var options = model.options
         options.collisions = includesCollisions ? destination.collisionNaming : nil
         var scene = SceneFrame(project: project, camera: editor.camera, plane: WorkPlane(), colors: CanvasColors(.current))
@@ -378,7 +387,8 @@ final class ExportController: CanvasController {
             do {
                 let folder = try Self.emptyFolder(id)
                 var urls: [URL] = []
-                if plan.kind == .model {
+                switch plan.kind {
+                case .model:
                     for (index, file) in files.enumerated() {
                         let url = folder.appending(path: "\(file.name).\(model.format.rawValue)")
                         if files.count > 1 { report(Double(index) / Double(files.count)) }
@@ -386,12 +396,23 @@ final class ExportController: CanvasController {
                         try Task.checkCancellation()
                         urls.append(url)
                     }
-                } else {
-                    urls = [try await RenderWriter(plan: plan, scene: scene, report: report).write(to: folder, name: name)]
+                case .sheets:
+                    for (sheet, file) in zip(sheets, files) {
+                        let url = folder.appending(path: "\(file.name).png")
+                        try await Self.write(sheet, to: url)
+                        try Task.checkCancellation()
+                        urls.append(url)
+                    }
+                case .picture, .video, .sprites: urls = [try await RenderWriter(plan: plan, scene: scene, report: report).write(to: folder, name: name)]
                 }
                 try Task.checkCancellation()
-                let thumbnail = plan.kind == .model ? Renderer.thumbnail(of: project, size: 256).map { UIImage(cgImage: $0.cgImage) } : nil
-                sharedFile = SharedFile(urls: urls, title: files.count > 1 ? String(localized: "\(files.count) Models") : name, thumbnail: thumbnail)
+                let several: String, thumbnail: PixelImage?
+                switch plan.kind {
+                case .sheets: (several, thumbnail) = (String(localized: "\(files.count) Sheets"), sheets[0].thumbnail)
+                case .model: (several, thumbnail) = (String(localized: "\(files.count) Models"), Renderer.thumbnail(of: project, size: 256))
+                case .picture, .video, .sprites: (several, thumbnail) = (name, nil)
+                }
+                sharedFile = SharedFile(urls: urls, title: files.count > 1 ? several : name, thumbnail: thumbnail.map { UIImage(cgImage: $0.cgImage) })
             } catch {
                 if !Task.isCancelled { errorMessage = error.localizedDescription }
             }
@@ -400,13 +421,14 @@ final class ExportController: CanvasController {
         }
     }
 
-    /// The files that will be written. An object on its own gives its name to its file.
+    /// The files that will be written. Sheets, and objects on their own, give their names to their files.
     private func files(named name: String) -> [(name: String, object: UUID?)] {
         var names = UniqueNames()
         func file(_ name: String, _ object: UUID? = nil) -> (name: String, object: UUID?) {
             // Neither of these can be in the name of a file.
             (names.next(name.replacing("/", with: "-").replacing(":", with: "-"), fallback: String(localized: "Model")), object)
         }
+        if kind == .sheets { return exportedSheets.map { file($0.name) } }
         switch subject {
         case .scene: return [file(name)]
         case .each: return objects.map { file($0.name, $0.id) }
@@ -437,6 +459,9 @@ final class ExportController: CanvasController {
         try data.write(to: url, options: .atomic)
     }
 
+    /// The picture that all visible layers make together, pixel by pixel.
+    @concurrent private nonisolated static func write(_ sheet: Sheet, to url: URL) async throws { try sheet.composite.pngData.write(to: url, options: .atomic) }
+
     // MARK: Storage
 
     private static func stored<Value: Decodable>(_ key: String, _ standard: Value) -> Value {
@@ -444,4 +469,12 @@ final class ExportController: CanvasController {
     }
 
     private func store(_ key: String, _ value: some Encodable) { UserDefaults.standard.set(try? JSONEncoder().encode(value), forKey: key) }
+}
+
+private extension Sheet {
+    /// Enlarged by whole steps, so that its pixels stay sharp where the system shows it.
+    var thumbnail: PixelImage {
+        let picture = composite, factor = max(256 / max(picture.width, picture.height), 1)
+        return factor == 1 ? picture : picture.scaled(width: picture.width * factor, height: picture.height * factor)
+    }
 }
