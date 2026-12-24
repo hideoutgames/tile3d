@@ -307,12 +307,12 @@ nonisolated extension Project {
         for index in layers.indices where !layers[index].isLocked {
             let mesh = layers[index].mesh
             layers[index].mesh.updateFaces { face, value in
-                if let bone = faces[key(mesh.center(of: face))] { value.bone = bone < 0 ? -1 : twin(bone) }
+                if let bone = faces[key(mesh.center(of: face))] { value.bone = bone < 0 ? bone : twin(bone) }
             }
             layers[index].mesh.updateVertices(mesh.vertices.indices) { _, vertex in
                 guard let other = points[key(vertex.position)] else { return }
                 vertex.weights = other.weights
-                for slot in 0..<4 { vertex.bones[slot] = other.bones[slot] < 0 ? -1 : twin(other.bones[slot]) }
+                for slot in 0..<4 { vertex.bones[slot] = other.bones[slot] < 0 ? other.bones[slot] : twin(other.bones[slot]) }
             }
         }
         self.skeleton.isPainted = true

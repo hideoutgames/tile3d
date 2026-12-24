@@ -17,7 +17,7 @@ nonisolated extension Project {
         let isRigid = weightStyle == .rigid, known = Set(skeleton.bones.map { Int32($0.id) })
         return layers.contains { layer in
             guard layer.ignoresBones != true else { return false }
-            return isRigid ? layer.mesh.faces.contains { !known.contains($0.bone) } : layer.mesh.vertices.contains { !$0.isWeighted }
+            return isRigid ? layer.mesh.faces.contains { !known.contains($0.bone) && $0.bone != Face.still } : layer.mesh.vertices.contains { !$0.isWeighted && $0.bones.x != Face.still }
         }
     }
 
@@ -44,11 +44,29 @@ nonisolated extension Project {
 }
 
 nonisolated extension Mesh {
-    var hasWeights: Bool { faces.contains { $0.bone >= 0 } || vertices.contains(where: \.isWeighted) }
+    var hasWeights: Bool { faces.contains { $0.bone != -1 } || vertices.contains { $0.isWeighted || $0.bones.x == Face.still } }
 
     mutating func removeWeights() {
         guard hasWeights else { return }
         updateVertices(vertices.indices) { ($1.bones, $1.weights) = (SIMD4(repeating: -1), .zero) }
         updateFaces { $1.bone = -1 }
+    }
+}
+
+nonisolated extension Face {
+    /// Stands for tiles that follow no bone and stay where they are, such as the floor below a body.
+    static let still: Int32 = -2
+}
+
+nonisolated extension Mesh {
+    /// Everything that may follow a bone.
+    var withoutStillTiles: Mesh {
+        let still = faces.indices.filter { index in
+            let face = faces[index]
+            return face.bone == Face.still || face.bone < 0 && face.indices.allSatisfy { vertices[$0].bones.x == Face.still }
+        }
+        var result = self
+        result.removeFaces(Set(still))
+        return result
     }
 }

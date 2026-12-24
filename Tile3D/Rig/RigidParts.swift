@@ -14,11 +14,14 @@ nonisolated extension Mesh {
         struct Copy: Hashable { let vertex: Int, bone: Int32 }
         var places: [Copy: Int] = [:]
         var parts: [Vertex] = []
+        func follow(_ bone: Int32, _ vertex: inout Vertex) {
+            (vertex.bones, vertex.weights) = bone == Face.still ? (SIMD4(repeating: -1), .zero) : (SIMD4(bone, -1, -1, -1), SIMD4(1, 0, 0, 0))
+        }
         func place(_ vertex: Int, _ bone: Int32) -> Int {
             let copy = Copy(vertex: vertex, bone: bone)
             if let known = places[copy] { return known }
             var moved = vertices[vertex]
-            if bone >= 0 { (moved.bones, moved.weights) = (SIMD4(bone, -1, -1, -1), SIMD4(1, 0, 0, 0)) }
+            if bone != -1 { follow(bone, &moved) }
             places[copy] = parts.count
             parts.append(moved)
             return parts.count - 1
@@ -31,7 +34,9 @@ nonisolated extension Mesh {
         for (bone, covers) in covers() {
             for cover in covers {
                 result += tiles(for: cover, bone: bone, corner: { place($0, bone) }, middle: { position in
-                    parts.append(Vertex(position: position, bones: SIMD4(bone, -1, -1, -1), weights: SIMD4(1, 0, 0, 0)))
+                    var middle = Vertex(position: position)
+                    follow(bone, &middle)
+                    parts.append(middle)
                     return parts.count - 1
                 })
             }
@@ -75,7 +80,7 @@ nonisolated extension Mesh {
         guard !borders.isEmpty else { return [] }
         var parts: [Int32: Part] = [:]
         for tiles in borders.values {
-            for tile in tiles where faces[tile.face].bone >= 0 {
+            for tile in tiles where faces[tile.face].bone != -1 {
                 let face = faces[tile.face]
                 // A cover looks the other way than the tile, so it runs along the edge in the other direction.
                 parts[face.bone, default: Part()].touch(Rim(from: face[(tile.corner + 1) % face.count], to: face[tile.corner], tile: tile))
@@ -133,7 +138,7 @@ nonisolated extension Mesh {
                 votes[faces[tile.face].bone, default: 0] += simd_distance(position(side.from), position(side.to))
             }
         }
-        return votes.max { ($0.value, $1.key) < ($1.value, $0.key) }.flatMap { $0.key >= 0 ? $0.key : nil }
+        return votes.max { ($0.value, $1.key) < ($1.value, $0.key) }.flatMap { $0.key != -1 ? $0.key : nil }
     }
 
     private func back(of cover: [Rim], for bone: Int32, _ borders: [Edge: [TileEdge]]) -> [Rim]? {

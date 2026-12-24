@@ -61,7 +61,8 @@ nonisolated struct Puppet: Sendable {
 
     /// Takes a model that looks in any direction.
     init(skeleton: Skeleton, meshes: [Mesh]) {
-        var skeleton = skeleton.withRoles, meshes = meshes
+        // Whoever stands on a floor moves on top of it, and does not take it along.
+        var skeleton = skeleton.withRoles, meshes = meshes.map(\.withoutStillTiles)
         let heading = skeleton.facing.turn
         if skeleton.facing != .front {
             skeleton.transform(by: simd_float4x4(heading.inverse))

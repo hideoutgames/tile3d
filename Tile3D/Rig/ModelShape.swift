@@ -1,19 +1,8 @@
 import Foundation
 import simd
 
-/// The surface of a model as evenly spread points, turned so that it faces positive z and stands on y = 0 with its
-/// middle at x = 0. Skeletons are fitted to this.
+/// A model as solid cells, turned so that it faces positive z and stands on y = 0 with its middle at x = 0. Skeletons are fitted to this.
 nonisolated struct ModelShape: Sendable {
-    struct Point: Sendable {
-        var place: SIMD3<Float>
-        var normal: SIMD3<Float>
-        /// The area that this point stands for.
-        var area: Float
-
-        /// Whether the surface closes off its part along an axis, like the lid of a box.
-        func isLid(_ axis: Int) -> Bool { abs(normal[axis]) > 0.9 }
-    }
-
     struct Box: Sendable, Equatable {
         var min: SIMD3<Float>
         var max: SIMD3<Float>
@@ -29,115 +18,65 @@ nonisolated struct ModelShape: Sendable {
         }
     }
 
-    let points: [Point]
-    let box: Box
-    /// The distance between points next to each other.
-    let spacing: Float
-    /// How much of the surface has a counterpart on the other side, from 0 to 1.
-    let symmetry: Float
     let facing: Facing
-    /// The corners of all tiles. Joints work best where tiles end.
-    private let corners: [SIMD3<Float>]
-    /// The places of all corners along each axis, in ascending order.
-    private let edges: [[Float]]
-    /// From bottom to top.
-    private let byHeight: [SIMD3<Float>]
+    let grid: SolidGrid
+    let box: Box
+    /// How much of the model has a counterpart on the other side, from 0 to 1.
+    let symmetry: Float
     /// The place in the model that is the origin here.
     private let origin: SIMD3<Float>
 
-    var height: Float { box.size.y }
-
     /// Returns nil when there is nothing to look at.
     init?(_ meshes: [Mesh], facing: Facing) {
+        self.init(SolidGrid(meshes, turnedBy: facing.turn.inverse, isLinked: false), .zero, facing)
+    }
+
+    /// `place` is where the origin of the grid lies in the model, once that has been turned.
+    private init?(_ grid: SolidGrid, _ place: SIMD3<Float>, _ facing: Facing) {
+        guard let box = grid.box, box.size.max() > 1e-3 else { return nil }
+        let middle = Self.middle(of: grid, box, scene: -place.x), start = SIMD3(middle.x, box.min.y, box.center.z)
         self.facing = facing
-        let back = facing.turn.inverse
-        let places = meshes.map { mesh in mesh.vertices.map { back.act($0.position) } }
-        guard let whole = Box(places.joined()), whole.size.max() > 1e-3 else { return nil }
-        let spacing = whole.size.max() / 44
-        self.spacing = spacing
-
-        var points: [Point] = []
-        for (mesh, places) in zip(meshes, places) {
-            for face in mesh.faces { Self.spread(face.indices.map { places[$0] }, spacing, into: &points) }
-        }
-        guard !points.isEmpty else { return nil }
-        points = Self.thinned(points, cell: spacing * 0.6)
-
-        let middle = Self.middle(of: points, whole)
         symmetry = middle.symmetry
-        let origin = SIMD3(middle.x, whole.min.y, whole.center.z)
-        self.origin = facing.turn.act(origin)
-        self.points = points.map { Point(place: $0.place - origin, normal: $0.normal, area: $0.area) }
-        box = Box([whole.min - origin, whole.max - origin])!
-        // Many tiles share their corners.
-        var seen: Set<SIMD3<Int32>> = []
-        let corners = places.joined().map { $0 - origin }.filter { seen.insert(SIMD3<Int32>(($0 * 1000).rounded(.toNearestOrAwayFromZero))).inserted }
-        self.corners = corners
-        edges = (0..<3).map { axis in Self.distinct(corners.map { $0[axis] }, spacing) }
-        byHeight = self.points.map(\.place).sorted { $0.y < $1.y }
+        self.grid = grid.moved(by: -start)
+        self.box = Box([box.min - start, box.max - start])!
+        origin = facing.turn.act(place + start)
     }
 
-    /// Leaves out values that are too close to the one before to make a difference.
-    private static func distinct(_ values: [Float], _ spacing: Float) -> [Float] {
-        let gap = max(2e-3, spacing * 0.15)
-        return values.sorted().reduce(into: []) { result, value in if result.last.map({ value - $0 > gap }) ?? true { result.append(value) } }
-    }
+    /// The same model seen from the next side.
+    var next: ModelShape? { ModelShape(grid.turned, facing.next.turn.inverse.act(origin), facing.next) }
 
-    private static func spread(_ corners: [SIMD3<Float>], _ spacing: Float, into points: inout [Point]) {
-        let a = corners[0], b = corners[1], c = corners[2], d = corners.count > 3 ? corners[3] : corners[2]
-        let across = corners.count > 3 ? cross(c - a, d - b) : cross(b - a, c - a)
-        let area = length(across) / 2
-        guard area > 1e-9 else { return }
-        let columns = max(1, Int((max(distance(a, b), distance(d, c)) / spacing).rounded(.up)))
-        let rows = max(1, Int((max(distance(a, d), distance(b, c)) / spacing).rounded(.up)))
-        let normal = normalize(across), share = area / Float(columns * rows)
-        for row in 0..<rows {
-            let t = (Float(row) + 0.5) / Float(rows), left = a + (d - a) * t, right = b + (c - b) * t
-            for column in 0..<columns {
-                points.append(Point(place: left + (right - left) * ((Float(column) + 0.5) / Float(columns)), normal: normal, area: share))
-            }
+    /// Finds the plane between left and right. Things that are only on one side, such as a sword, do not move it. `scene` is where the middle of
+    /// the scene is, because many people build around that.
+    private static func middle(of grid: SolidGrid, _ box: Box, scene: Float) -> (x: Float, symmetry: Float) {
+        let lines = grid.lines[0], width = grid.count.x, volume = grid.cells.reduce(0) { $0 + $1.volume }
+        func center(_ low: Float, _ high: Float) -> Float? {
+            let part = grid.cells.lazy.filter { $0.center.y > box.min.y + box.size.y * low && $0.center.y < box.min.y + box.size.y * high }
+            return Box(part.flatMap { cell in [cell.center - grid.size(of: cell) / 2, cell.center + grid.size(of: cell) / 2] }).map(\.center.x)
         }
-    }
-
-    /// Lets one point stand for all others close to it that look the same way, so that tiny tiles do not slow anything down.
-    private static func thinned(_ points: [Point], cell: Float) -> [Point] {
-        guard points.count > 4000 else { return points }
-        struct Key: Hashable { let place: SIMD3<Int32>, side: SIMD3<Int8> }
-        var known: [Key: Int] = [:], result: [Point] = []
-        for point in points {
-            let key = Key(
-                place: SIMD3<Int32>((point.place / cell).rounded(.down)), side: SIMD3<Int8>(point.normal.rounded(.toNearestOrAwayFromZero)))
-            if let index = known[key] {
-                result[index].area += point.area
-            } else {
-                known[key] = result.count
-                result.append(point)
-            }
-        }
-        return result
-    }
-
-    /// Finds the plane between left and right. Things that are only on one side, such as a sword, do not move it.
-    private static func middle(of points: [Point], _ box: Box) -> (x: Float, symmetry: Float) {
-        let cell = max(box.size.max() / 24, 1e-3)
-        func key(_ place: SIMD3<Float>) -> SIMD3<Int32> { SIMD3<Int32>(((place - box.min) / cell).rounded(.down)) }
-        let filled = Set(points.map { key($0.place) })
         func symmetry(_ x: Float) -> Float {
-            var all: Float = 0, same: Float = 0
-            for point in points {
-                all += point.area
-                let other = SIMD3(2 * x - point.place.x, point.place.y, point.place.z)
-                if [0, 0.3, -0.3].contains(where: { filled.contains(key(other + SIMD3($0 * cell, 0, 0))) }) { same += point.area }
-            }
-            return same / all
+            let twins = grid.twins(across: x)
+            return grid.cells.reduce(0) { sum, cell in
+                let place = Int(cell.place), own = place % width
+                return twins[own].map { grid.isSolid(place + $0 - own) } ?? false ? sum + cell.volume : sum
+            } / volume
         }
-        func center(_ isInside: (Float) -> Bool) -> Float? {
-            Box(points.map(\.place).filter { isInside(($0.y - box.min.y) / max(box.size.y, 1e-4)) }).map(\.center.x)
+        // Sides tell the exact place, because each one has a counterpart that is as far away.
+        var sides = [Float](repeating: 0, count: width + 1)
+        for cell in grid.cells {
+            let place = Int(cell.place), own = place % width, size = grid.size(of: cell)
+            if !grid.isSolid(place - 1) { sides[own] += size.y * size.z }
+            if !grid.isSolid(place + 1) { sides[own + 1] += size.y * size.z }
         }
-        var best = (x: box.center.x, symmetry: symmetry(box.center.x))
-        for x in [0, center { $0 < 0.12 }, center { $0 < 0.3 }, center { $0 > 0.8 }].compactMap({ $0 }) where x > box.min.x && x < box.max.x {
-            let value = symmetry(x)
-            if value > best.symmetry + 0.02 { best = (x, value) }
+        let all = sides.reduce(0, +)
+        func exactness(_ x: Float) -> Float {
+            sides.indices.filter { side in sides[side] > 0 && lines.indices.contains { sides[$0] > 0 && abs(lines[$0] + lines[side] - 2 * x) < 2e-3 } }.reduce(0) { $0 + sides[$1] } / all
+        }
+        // The middle of the feet and the middle of the head are most often the middle of all.
+        let places = [box.center.x, scene, center(0, 0.12), center(0, 0.3), center(0.8, 1)].compactMap(\.self).filter { $0 > box.min.x && $0 < box.max.x }
+        var best = (x: box.center.x, symmetry: Float.zero), most: Float = 0
+        for x in places {
+            let value = symmetry(x), score = value + exactness(x) * 0.3 + Float(places.count { abs($0 - x) < box.size.max() * 0.004 }) * 0.03
+            if score > most + 0.01 { (best, most) = ((x, value), score) }
         }
         return best
     }
@@ -150,73 +89,52 @@ nonisolated struct ModelShape: Sendable {
     /// Takes a place found here back to the model.
     func place(_ point: SIMD3<Float>) -> SIMD3<Float> { facing.turn.act(point) + origin }
 
-    /// The space around some of the points. They lie inside of their tiles, so the sides move out to where the tiles end.
-    func box(where isInside: (SIMD3<Float>) -> Bool) -> Box? {
-        guard var box = Box(points.map(\.place).filter(isInside)) else { return nil }
-        for axis in 0..<3 {
-            if let low = edges[axis].last(where: { $0 <= box.min[axis] + 1e-3 }), box.min[axis] - low < spacing * 0.6 { box.min[axis] = low }
-            if let high = edges[axis].first(where: { $0 >= box.max[axis] - 1e-3 }), high - box.max[axis] < spacing * 0.6 { box.max[axis] = high }
+    /// How much wider a model is than long, above zero when it is wider. Both what somebody sees and how far everything reaches count, but
+    /// nothing that is only on one side.
+    var breadth: Float {
+        let count = grid.count
+        var front = [Bool](repeating: false, count: count.x * count.y), side = [Bool](repeating: false, count: count.z * count.y)
+        var seen = SIMD2<Float>.zero, reach = SIMD2<Float>.zero, sum = SIMD2<Float>.zero, volume: Float = 0
+        let twins = grid.twins(across: 0), own = grid.cells.filter { cell in
+            let place = Int(cell.place), x = place % count.x
+            return twins[x].map { grid.isSolid(place + $0 - x) } ?? false
         }
-        return box
-    }
-
-    /// Where tiles end along an axis, in ascending order.
-    func seams(_ axis: Int, where isInside: ((SIMD3<Float>) -> Bool)? = nil) -> [Float] {
-        guard let isInside else { return edges[axis] }
-        return Self.distinct(corners.filter(isInside).map { $0[axis] }, spacing)
-    }
-
-    /// The space around all points between two heights.
-    func band(from low: Float, to high: Float) -> Box? {
-        func first(above y: Float) -> Int {
-            var range = byHeight.startIndex..<byHeight.endIndex
-            while !range.isEmpty {
-                let middle = (range.lowerBound + range.upperBound) / 2
-                range = byHeight[middle].y > y ? range.lowerBound..<middle : middle + 1..<range.upperBound
-            }
-            return range.lowerBound
+        for cell in own {
+            let place = Int(cell.place), x = place % count.x, y = place / count.x % count.y, z = place / (count.x * count.y), size = grid.size(of: cell)
+            if !front[y * count.x + x] { (front[y * count.x + x], seen.x) = (true, seen.x + size.x * size.y) }
+            if !side[y * count.z + z] { (side[y * count.z + z], seen.y) = (true, seen.y + size.z * size.y) }
+            (sum, volume) = (sum + SIMD2(cell.center.x, cell.center.z) * cell.volume, volume + cell.volume)
         }
-        let start = first(above: low), end = first(above: high)
-        return start < end ? Box(byHeight[start..<end]) : nil
+        guard volume > 0 else { return 0 }
+        for cell in own { reach += simd_abs(SIMD2(cell.center.x, cell.center.z) - sum / volume) * cell.volume }
+        return (log(seen.x / seen.y) + log(max(reach.x, 1e-9) / max(reach.y, 1e-9))) / 2
     }
 
-    /// The closest seam, if one is within reach.
-    func seam(_ axis: Int, near value: Float, within reach: Float, where isInside: ((SIMD3<Float>) -> Bool)? = nil) -> Float? {
-        seams(axis, where: isInside).filter { abs($0 - value) <= reach }.min { abs($0 - value) < abs($1 - value) }
-    }
-
-    /// The seam around a part that comes closest to where a joint should be. Nil when nothing can bend there.
-    func joint(_ axis: Int, from start: Float, to end: Float, at share: Float = 0.5, in area: Box) -> Float? {
-        let low = min(start, end), high = max(start, end), room = (high - low) * 0.2, slack = spacing * 0.6
-        let wanted = start + (end - start) * share, others = (0..<3).filter { $0 != axis }
-        let inside = corners.filter { place in (0..<3).allSatisfy { place[$0] > area.min[$0] - slack && place[$0] < area.max[$0] + slack } }
-        let rings = Dictionary(grouping: inside) { Int32(($0[axis] * 500).rounded(.toNearestOrAwayFromZero)) }
-        return Self.distinct(inside.map { $0[axis] }, spacing).filter { value in
-            guard value > low + room, value < high - room else { return false }
-            let key = Int32((value * 500).rounded(.toNearestOrAwayFromZero))
-            guard let ring = Box((key - 1...key + 1).flatMap { rings[$0] ?? [] }) else { return false }
-            // Something that only touches the part on one side does not divide it.
-            return others.allSatisfy { ring.size[$0] >= area.size[$0] * 0.8 - 1e-3 }
-        }.min { abs($0 - wanted) < abs($1 - wanted) - 1e-4 }
-    }
-
-    /// A stretch along one axis with what the surface covers there, not counting lids.
-    struct Slice: Sendable {
-        var start: Float
-        var end: Float
-        var places: [SIMD3<Float>] = []
-
-        var box: Box? { Box(places) }
-    }
-
-    /// Cuts a stretch into slices, at most `count` and never so many that some fall between the points.
-    func slices(_ axis: Int, count: Int, from low: Float, to high: Float, where isInside: (SIMD3<Float>) -> Bool = { _ in true }) -> [Slice] {
-        let count = max(1, min(count, Int((high - low) / (spacing * 1.2)))), step = max((high - low) / Float(count), 1e-6)
-        var result = (0..<count).map { Slice(start: low + Float($0) * step, end: low + Float($0 + 1) * step) }
-        for point in points where !point.isLid(axis) && point.place[axis] >= low && point.place[axis] <= high && isInside(point.place) {
-            result[min(Int((point.place[axis] - low) / step), count - 1)].places.append(point.place)
+    /// How much of the lower part holds together across the middle, from 0 to 1. Legs stand side by side.
+    fileprivate var closeness: Float {
+        let low = box.size.y * 0.3, count = grid.count, lines = grid.lines
+        var isClosed = [Bool](repeating: false, count: count.y)
+        for cell in grid.cells where cell.center.y < low {
+            let place = Int(cell.place), x = place % count.x, y = place / count.x % count.y, end = lines[0][x + 1]
+            if lines[0][x] < -1e-3, end > 1e-3 || abs(end) <= 1e-3 && cell.ties & 1 != 0 { isClosed[y] = true }
         }
-        return result
+        return isClosed.indices.reduce(0) { $0 + (isClosed[$1] ? lines[1][$1 + 1] - lines[1][$1] : 0) } / low
+    }
+}
+
+nonisolated extension ModelShape {
+    /// Looks at a model from the front or from the side, whichever fits a body better. That may still be its back.
+    static func standing(_ meshes: [Mesh], as kind: SkeletonKind) -> ModelShape? {
+        guard let front = ModelShape(meshes, facing: .along(meshes)) else { return nil }
+        guard kind != .chain, kind != .object, let side = front.next else { return front }
+        // Bodies look the same on their left and right, but not at their front and back. People are wide, and animals are long.
+        let symmetry = front.symmetry - side.symmetry, breadth = front.breadth
+        let score = switch kind {
+        case .person: symmetry + breadth + (side.closeness - front.closeness) / 2
+        case .animal: symmetry * 4 - breadth
+        default: symmetry * 10 + breadth
+        }
+        return score < 0 ? side : front
     }
 }
 

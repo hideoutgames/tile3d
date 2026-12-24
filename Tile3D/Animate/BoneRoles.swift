@@ -21,7 +21,7 @@ nonisolated extension Skeleton {
         if roles.contains(.upperArm) { return .person }
         if roles.contains(.wing) { return .bird }
         // Limbs that nobody has found, or that a model does not have. How the body lies still tells what it is.
-        guard let trunk = bone(.hips) ?? bone(.spine), roles.contains(.head) || roles.contains(.thigh) else {
+        guard let trunk = bone(.hips) ?? bone(.spine), roles.contains(.head) || roles.contains(.thigh) || roles.isSuperset(of: [.hips, .spine]) else {
             if roles.contains(.thigh) { return .person }
             return roles.isDisjoint(with: [.link, .tail]) ? .object : .chain
         }
