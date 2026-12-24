@@ -9,7 +9,7 @@ Tiles, blocks and shapes take their texture from a tile sheet and snap to its pi
 ## Modes
 
 * **Model** places tiles, blocks and shapes such as planes, stairs and spheres. It edits points, edges, faces, whole layers and whole objects.
-* **Level** builds floors, walls and whole houses on a grid, on a map from above and in 3D at the same time. Collisions for games follow by themselves. It is new, and has to be turned on under Modes in the settings.
+* **Level** builds floors, walls and whole houses on a grid, on a map from above and in 3D at the same time. Collisions for games follow by themselves. It is new, and has to be turned on under Modes in the settings. Opening a map from another editor turns it on as well.
 * **Pixel** draws tile sheets, with layers and a palette, next to a live view of the model. It also paints right on the model.
 * **Rig** fits a skeleton into people, animals and birds, or adds single bones, with a mirror for the other side. In the list, a bone that is dragged onto another one hangs from it. What each bone moves is worked out by the app and can be painted by hand, and Auto Weights starts over. Models work without a rig.
 * **Animate** poses bones and layers and sets keys on a timeline. Motions such as walking or jumping are ready to use for rigged models. Animals walk and gallop, and birds fly.
@@ -82,13 +82,15 @@ A collision is a layer of an object that games bump into and that no picture eve
 
 The library keeps objects for use in all of your projects. It has a tab in the main menu, and a panel in Model and Level mode.
 
-* Save objects from your projects, or import 3D files from other apps. Several files, whole folders and ZIP files can be imported at once. They can also be dropped onto the library, or opened with Tile3D from Files and other apps.
+* Save objects from your projects, or import 3D files and tile maps from other apps. Several files, whole folders and ZIP files can be imported at once. They can also be dropped onto the library, or opened with Tile3D from Files and other apps.
 * In the panel, tap an object to place it, pull it out to where it belongs, or paint with it.
 * In the main menu, tap an object to look at it from all sides and to change it. Its menu starts a project with a copy of it.
 
 Models can go right into a scene as well, with Import in the menu of the scene list, or by dropping them there. Whole kits go into the library.
 
 Models from other apps become objects like any other: GLB, glTF, FBX, OBJ, USDZ, STL, PLY and VOX files, alone, or as a folder or ZIP file with everything that belongs to them. They stand upright in a sensible size, the parts of a kit fit together when they are imported all at once, and they bring their textures, colors, lights, bones, motions and collisions along. Triangles that were a quad once are one again, textures that repeat are cut into tiles, and groups become folders, so all of it can be edited and painted as if it had been made here. A scene that was exported from here comes back with all of its objects. Only USDZ files leave their bones and motions behind.
+
+Maps from Tiled (TMX and TMJ) and LDtk come in the same way and become levels. Every tileset is a sheet, every layer of tiles is a layer, and groups are folders. Tiles stay flipped and turned the way they were, animated ones move, and trees and everything else that is larger than a cell stands up. What a map says about walls and collisions becomes a collision. Each level of an LDtk world is an object at its place in the world. Isometric and hexagonal maps cannot be opened.
 
 ## Pictures to build from
 

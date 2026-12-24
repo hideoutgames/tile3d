@@ -37,7 +37,7 @@ struct ModelDrop: DropDelegate {
         type == .folder || type.preferredFilenameExtension.map { ModelImport.canImport(URL(filePath: "/model.\($0)")) } ?? false
     } + [.tile3DProject]
     /// What can be chosen for an import, together with everything that may belong to it.
-    static let choices = Array(Set(ModelImport.contentTypes + [.tile3DProject, .image] + ["mtl", "bin"].compactMap { UTType(filenameExtension: $0) }))
+    static let choices = Array(Set(ModelImport.contentTypes + [.tile3DProject, .image] + ImportFiles.companionTypes.compactMap { UTType(filenameExtension: $0) }))
 
     /// Whether somebody holds files over the view.
     var isTargeted: Binding<Bool> = .constant(false)

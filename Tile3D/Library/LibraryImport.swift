@@ -172,7 +172,12 @@ final class LibraryImport {
     }
 
     private static func model(from source: ModelSource, read: Reader) async throws -> ImportedModel {
-        guard source.file.pathExtension == "tile3d" else { return try await read(source) }
+        guard source.file.pathExtension == "tile3d" else {
+            let model = try await read(source)
+            // Whoever brings a map along wants to go on with it, and only Level mode can change one.
+            if MapImport.isMap(source.file) { CanvasSettings.shared.showsLevels = true }
+            return model
+        }
         guard let project = try? await ProjectPackage.load(source.file) else { throw ImportError.unreadable }
         return ImportedModel(name: source.name, project: project)
     }

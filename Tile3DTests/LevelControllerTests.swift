@@ -529,6 +529,8 @@ struct LevelControllerTests {
     @Test func levelsComeAsLevels() throws {
         editor.mode = .model
         editor.place(LevelPictures.village(), name: "Village", along: Ray(origin: SIMD3(0, 20, 0.2), direction: -.up))
+        // Its own tiles are ready to go on with.
+        #expect(editor.activeSheet?.name == LevelPictures.village().sheets[0].name && editor.project.sheets.count == 2)
         editor.endMoment()
         // The cube of the new project would only be in the way.
         #expect(editor.mode == .level && editor.project.objects.count == 1 && editor.project.activeObject.name == "Village")

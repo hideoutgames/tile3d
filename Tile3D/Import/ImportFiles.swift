@@ -46,6 +46,12 @@ nonisolated struct ImportFiles: Sendable {
 
     static func isPicture(_ name: String) -> Bool { pictureTypes.contains((name as NSString).pathExtension.lowercased()) }
 
+    /// What models and maps may need besides pictures.
+    static let companionTypes = ["mtl", "bin"] + MapImport.companions
+
+    /// Whether a file may belong to a model or a map.
+    static func isUseful(_ name: String) -> Bool { isPicture(name) || companionTypes.contains((name as NSString).pathExtension.lowercased()) }
+
     private static let pictureTypes: Set<String> = [
         "png", "jpg", "jpeg", "tga", "bmp", "gif", "webp", "tif", "tiff", "heic", "psd", "dds", "ktx", "ktx2", "exr", "hdr"
     ]

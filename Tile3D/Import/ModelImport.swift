@@ -21,11 +21,11 @@ nonisolated struct ModelSource: Identifiable, Sendable {
 nonisolated struct ImportedModel: Sendable {
     var name: String
     var project: Project
-    /// Textures that the file speaks of, but that were not there. The model has plain colors instead.
+    /// Files that this one speaks of, but that were not there. Models have plain colors instead of their textures, and maps leave out some tiles.
     var missing: [String] = []
 
     /// Tells how to bring them along. Nil when nothing is missing.
-    var note: String? { missing.first.map { String(localized: "The texture “\($0)” is missing. Choose the whole folder to bring it along.") } }
+    var note: String? { missing.first.flatMap { ImportError.missing($0).errorDescription } }
 }
 
 /// Says in plain words why a file did not become a model.
@@ -43,6 +43,15 @@ nonisolated enum ImportError: LocalizedError, Equatable {
     case locked
     /// A ZIP file that was packed in a rare way, or is larger than any kit.
     case unpackFirst
+    /// A map that is not seen straight from above.
+    case tiltedMap
+    /// The cells of a map are wider than high, or the other way around.
+    case stretchedMap
+    /// The tiles of a map are compressed in a way that the system does not know.
+    case packedMap
+    /// There is nothing on a map but notes for a game.
+    case emptyMap
+    case largeMap
 
     var errorDescription: String? {
         switch self {
@@ -50,9 +59,17 @@ nonisolated enum ImportError: LocalizedError, Equatable {
         case .empty: String(localized: "There is no model in the file.")
         case .tooLarge: String(localized: "The model has too many triangles.")
         case .compressed: String(localized: "The model is compressed. Export it again without compression.")
-        case .missing(let name): String(localized: "The model needs the file “\(name)”. Choose both together.")
+        case .missing(let name) where ImportFiles.isPicture(name): String(localized: "The texture “\(name)” is missing. Choose the whole folder to bring it along.")
+        case .missing(let name) where ImportFiles.isUseful(name): String(localized: "The file “\(name)” is missing. Choose the whole folder to bring it along.")
+        // Something that only a drawing app understands.
+        case .missing(let name): String(localized: "The picture “\(name)” can’t be read. Put a PNG with the same name beside it.")
         case .locked: String(localized: "The ZIP file has a password.")
         case .unpackFirst: String(localized: "The ZIP file can’t be opened here. Unpack it in Files first.")
+        case .tiltedMap: String(localized: "Isometric and hexagonal maps can’t be opened, only those with square cells.")
+        case .stretchedMap: String(localized: "The cells of the map are not square.")
+        case .packedMap: String(localized: "The compression of the map is not supported. Save it with the tile layer format CSV.")
+        case .emptyMap: String(localized: "There are no tiles on the map.")
+        case .largeMap: String(localized: "The map is too large.")
         }
     }
 }
@@ -60,7 +77,7 @@ nonisolated enum ImportError: LocalizedError, Equatable {
 /// Turns 3D files into projects.
 nonisolated enum ModelImport {
     /// Every kind of file that can become a model. When a folder has the same model in several of them, the first one wins.
-    private static let formats = ["glb", "gltf", "fbx", "usdz", "usd", "usdc", "usda", "vox", "obj", "ply", "stl"]
+    private static let formats = ["glb", "gltf", "fbx", "usdz", "usd", "usdc", "usda", "vox", "obj", "ply", "stl"] + MapImport.formats
 
     /// Everything that can be chosen in a file picker. Folders and ZIP files bring the textures along.
     static let contentTypes: [UTType] = formats.compactMap { UTType(filenameExtension: $0) } + [.folder, .zip]
@@ -73,7 +90,7 @@ nonisolated enum ModelImport {
     /// Whether something in a ZIP file is a model or may belong to one.
     static func isUseful(_ path: [String]) -> Bool {
         let name = path.last ?? "", type = (name as NSString).pathExtension.lowercased()
-        return formats.contains(type) || ["mtl", "bin"].contains(type) || ImportFiles.isPicture(name) || path.contains { $0.hasSuffix(".tile3d") }
+        return formats.contains(type) || ImportFiles.isUseful(name) || path.contains { $0.hasSuffix(".tile3d") }
     }
 
     /// Finds all models among files and folders that were chosen together.
@@ -82,7 +99,7 @@ nonisolated enum ModelImport {
         var models: [(file: URL, title: String?)] = [], others: [URL] = []
         for url in urls {
             let isFolder = (try? url.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true, files = isFolder ? files(in: url) : [url]
-            let found = files.filter(isModel)
+            let found = files.filter { isModel($0) && !(isFolder && MapImport.isBackup($0)) }
             models += isFolder ? best(of: found, in: url).map { ($0, title(of: $0, in: url)) } : found.map { ($0, nil) }
             others += files.filter { !isModel($0) }
         }
@@ -93,7 +110,9 @@ nonisolated enum ModelImport {
     }
 
     /// Looks at some of the models, spread over all of them, and finds the scale at which their parts fit together.
-    private static func kit(of sources: [ModelSource]) async -> ImportScale? {
+    private static func kit(of all: [ModelSource]) async -> ImportScale? {
+        // Maps say themselves how large they are.
+        let sources = all.filter { !MapImport.isMap($0.file) }
         guard sources.count > 1 else { return nil }
         let some = Set((0..<32).map { $0 * sources.count / 32 }).map { sources[$0] }.filter { source in
             // Large ones take their time, and do not come in kits.
@@ -149,6 +168,7 @@ nonisolated enum ModelImport {
     }
 
     @concurrent static func read(_ source: ModelSource) async throws -> ImportedModel {
+        guard !MapImport.isMap(source.file) else { return try MapImport.read(source) }
         let scene = try scene(of: source)
         return ImportedModel(name: source.name, project: try ImportBuilder.project(from: scene, named: source.name, kit: source.kit), missing: scene.missingPictures)
     }

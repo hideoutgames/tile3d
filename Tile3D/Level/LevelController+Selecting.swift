@@ -400,6 +400,8 @@ extension LevelController {
         held = nil
         clearSelection()
         editor.activateLayer(layer.id)
+        // Whoever goes on with a level needs its tiles.
+        editor.showSheet(editor.project.mostUsedSheet(ofLayers: editor.project.layerIDs(ofObjects: [first.id])))
         frameMap()
         if let bounds = first.bounds { editor.withCameraAnimation { $0.frame(bounds) } }
         return models

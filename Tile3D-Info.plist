@@ -51,6 +51,20 @@
 				<string>public.zip-archive</string>
 			</array>
 		</dict>
+		<dict>
+			<key>CFBundleTypeName</key>
+			<string>Tile Map</string>
+			<key>CFBundleTypeRole</key>
+			<string>Viewer</string>
+			<key>LSHandlerRank</key>
+			<string>Alternate</string>
+			<key>LSItemContentTypes</key>
+			<array>
+				<string>no.hideout.tile3d.tiled-map</string>
+				<string>no.hideout.tile3d.tiled-map-json</string>
+				<string>no.hideout.tile3d.ldtk</string>
+			</array>
+		</dict>
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Take pictures to build from, such as one of a drawing.</string>
@@ -150,6 +164,57 @@
 				<key>public.filename-extension</key>
 				<array>
 					<string>vox</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.xml</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Tiled Map</string>
+			<key>UTTypeIdentifier</key>
+			<string>no.hideout.tile3d.tiled-map</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>tmx</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.json</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Tiled Map</string>
+			<key>UTTypeIdentifier</key>
+			<string>no.hideout.tile3d.tiled-map-json</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>tmj</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.json</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>LDtk World</string>
+			<key>UTTypeIdentifier</key>
+			<string>no.hideout.tile3d.ldtk</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>ldtk</string>
 				</array>
 			</dict>
 		</dict>

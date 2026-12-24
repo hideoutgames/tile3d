@@ -233,6 +233,14 @@ Large pictures are drawn in pieces. With blur, each piece has a margin wider tha
 
 Nothing in a file can be trusted. `ByteReader`, `TextReader` and `JSONValue` never read beyond the end, numbers that are too large or no numbers at all are dropped, and nodes may lead around in circles. What is missing but not needed, such as a texture, is told by `ImportedModel.note`. A new reader has to go the same way, and a sample of its format belongs into the test that damages files. All samples are made by code in `ImportSamples` and `ImportKits`.
 
+Maps from Tiled and LDtk are no models, so `ModelImport` hands them to `MapImport`. From there it goes the same way: `TiledReader` and `LDtkReader` translate their files into a `MapScene` and do nothing else, and `MapBuilder` makes a project with levels from that. Level mode is hidden until somebody turns it on, so `LibraryImport` does that for whoever brings a map. The samples are in `MapSamples`.
+
+* `TiledNode` is an element of a file from Tiled. Its XML and its JSON say the same in slightly other words, so JSON is put into the words of the XML, and one reader is enough.
+* `MapSheets` makes a sheet out of every tileset that is in use, without gaps between the tiles. It looks like the original picture, unless that would be too large. A layer that is tinted or lets others shine through gets a sheet with only its own tiles, because levels know nothing about colors.
+* `MapBuilder` decides what there is to see. A layer that is only there for collisions shows nothing, and numbers without tiles are hidden, unless there is nothing else. Tiles that lie on each other in one layer get layers of their own, but only as far as something of them can be seen.
+* `MapWord` knows what people call walls. `MapCover` puts everything together that says where nobody can walk: names, notes, shapes, and numbers with a finer grid than the tiles. It looks at 64 spots of every cell, and those that are covered by more than a third get a mark. Where nothing is drawn, such as around the edge, the lowest layer has it, but only right beside the map, because nobody gets past the first wall.
+* In LDtk, the layers of a level can have cells of different sizes. Those that differ from most others cannot lie on them, so `lift` leaves a little room in between.
+
 ## Interface rules
 
 * Native controls and Liquid Glass. Shared pieces are in `GlassControls.swift`.
