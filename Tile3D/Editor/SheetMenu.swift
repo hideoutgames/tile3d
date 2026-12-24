@@ -5,6 +5,8 @@ struct SheetMenu: View {
     let editor: Editor
     @State private var isAdding = false
     @State private var isEditing = false
+    @State private var asksForFiles = false
+    @State private var asksForPhoto = false
 
     var body: some View {
         Menu {
@@ -19,6 +21,19 @@ struct SheetMenu: View {
                 if editor.mode == .pixel {
                     Button("Adjust Colors", systemImage: "slider.horizontal.3") { editor.pixels.beginAdjusting() }
                     Toggle("Show Used Tiles", systemImage: "cube", isOn: Bindable(editor.pixels).showsUsedTiles)
+                }
+            }
+            Section {
+                if let sheet = editor.activeSheet, let file = SheetFiles.shared.name(of: sheet.id) {
+                    Button { Task { await editor.reloadSheet() } } label: {
+                        Text("Reload")
+                        Text(file)
+                        Image(systemName: "arrow.clockwise")
+                    }
+                }
+                Menu("Replace Picture", systemImage: "photo.badge.arrow.down") {
+                    Button("Photos", systemImage: "photo.on.rectangle") { asksForPhoto = true }
+                    Button("Files", systemImage: "folder") { asksForFiles = true }
                 }
             }
             Section {
@@ -52,6 +67,7 @@ struct SheetMenu: View {
         .sheet(isPresented: $isEditing) {
             if let sheet = editor.activeSheet { EditSheetView(editor: editor, sheet: sheet) }
         }
+        .modifier(SheetReplacing(editor: editor, asksForFiles: $asksForFiles, asksForPhoto: $asksForPhoto))
     }
 }
 

@@ -145,6 +145,8 @@ Everything that is cut out of a picture is an ordinary mesh in the end, so all t
 
 `PixelImage` remembers where its latest edits were. The merged layers of a sheet, the textures and the undo history all use this, so a stroke only costs as much as the pixels it touches. `ProjectMemory` is what an undo step keeps: the old project, with only the changed parts of its pictures and meshes.
 
+`Sheet.take` brings in a picture of the sheet that another app has changed. A file has no layers, so each pixel that differs goes onto the topmost layer that showed something there, and what would cover it gives way. Files in the colors of a screen come back with slightly other numbers, and `looks(like:)` knows how far those can be off. An enlarged picture shrinks again, a larger one makes room for itself, and the sheet never gets smaller. `SheetFiles` remembers on this device which file a sheet came from. A project says nothing about that, because it may be given away.
+
 While something is drawn, the result lives in `PixelController`, not in the project. `shownProject` is what the canvas and the model show. The project changes once, when the finger lifts. `tool` is what a finger does, and `drawingTool` is what the Pencil draws with. They differ while the move tool is active, because then fingers never change a pixel.
 
 On the flat sheet, `Symmetry` repeats strokes across the lines of the `SheetMirror`. They go through the middle of every tile until somebody moves them. Painting on the model goes by the `ModelMirror` instead.

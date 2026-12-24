@@ -128,7 +128,7 @@ nonisolated extension PixelImage {
     }
 
     /// Whether the picture consists of plain squares with this side length.
-    private func isEnlarged(by scale: Int) -> Bool {
+    func isEnlarged(by scale: Int) -> Bool {
         guard width % scale == 0, height % scale == 0, width / scale >= 8, height / scale >= 8 else { return false }
         for y in 0..<height {
             for x in 0..<width where pixels[y * width + x] != pixels[(y - y % scale) * width + x - x % scale] { return false }

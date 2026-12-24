@@ -428,7 +428,7 @@ final class ExportController: CanvasController {
             // Neither of these can be in the name of a file.
             (names.next(name.replacing("/", with: "-").replacing(":", with: "-"), fallback: String(localized: "Model")), object)
         }
-        if kind == .sheets { return exportedSheets.map { file($0.name) } }
+        if kind == .sheets { return Project.fileNames(of: exportedSheets).map { ($0, nil) } }
         switch subject {
         case .scene: return [file(name)]
         case .each: return objects.map { file($0.name, $0.id) }
