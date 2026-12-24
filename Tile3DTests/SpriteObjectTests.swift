@@ -141,6 +141,26 @@ import Testing
         #expect(editor.project.isSceneEmpty && editor.modeling.tool == .solid(.sprite) && editor.activeSheet?.tileSize == 16)
     }
 
+    /// The level stays in hand. A thing stands in it, and a sheet is ready to draw with.
+    @Test func picturesComeIntoALevelToo() async throws {
+        defer { try? FileManager.default.removeItem(at: folder) }
+        CanvasSettings.shared.showsLevels = true
+        editor.place(LevelPictures.village(), name: "Village", along: Ray(origin: SIMD3(0, 20, 0.2), direction: -.up))
+        let levels: LevelController = editor.levels, level = try #require(levels.layer?.id), sheets = editor.project.sheets.count
+        try #require(editor.mode == .level && editor.project.objects.count == 1)
+        editor.place([try file(SpriteSample.sword.image, "Sword")])
+        try await wait { editor.project.objects.count == 2 }
+        let sword = try #require(editor.project.objects.first { $0.name == "Sword" })
+        #expect(editor.mode == .level && levels.held == sword.id && levels.layer?.id == level)
+        #expect(sword.layers[0].mesh.isClosed && sword.bounds!.min.y >= 0 && editor.project.sheets.count == sheets + 1)
+        editor.undo()
+        #expect(editor.project.objects.count == 1 && editor.project.sheets.count == sheets && levels.layer?.id == level)
+
+        editor.place([try file(Sheet.tileSet.composite.cropped(to: PixelRect(x: 0, y: 0, width: 128, height: 128)), "Ground")])
+        try await wait { editor.activeSheet?.name == "Ground" }
+        #expect(editor.mode == .level && editor.project.objects.count == 1 && levels.layer?.id == level)
+    }
+
     @Test func wholeKitsOnlyBecomeASheet() async throws {
         defer { try? FileManager.default.removeItem(at: folder) }
         let count = PictureImport.limit + 1
