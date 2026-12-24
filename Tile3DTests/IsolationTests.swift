@@ -673,7 +673,9 @@ import UIKit
         let camera = OrbitCamera(target: SIMD3(2.5, 0, 1.5), yaw: 0.4, pitch: 0.9, distance: 6), canvas = CGSize(width: size, height: size)
         /// The moving tiles in sight, and how bright the ground beside the fire is at night.
         func look() throws -> (moving: Set<PixelRect>, light: Int) {
-            let frame = editor.sceneFrame(camera: camera, colors: CanvasColors(.current), size: canvas, isPreview: true, night: 1)
+            var frame = editor.sceneFrame(camera: camera, colors: CanvasColors(.current), size: canvas, isPreview: true, night: 1)
+            // A flame is not equally bright in all of its pictures.
+            frame.showPictures(at: 0)
             let image = try #require(renderer.picture(of: frame, width: size, height: size)), place = try #require(camera.project(SIMD3(2.7, 0, 1.95), in: canvas))
             let pixel = image[Int(place.x), Int(place.y)]
             #expect(pixel.a == 255)
