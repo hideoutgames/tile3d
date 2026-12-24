@@ -4,112 +4,25 @@ import Testing
 import UIKit
 @testable import Tile3D
 
-/// Models of many kinds and proportions, measured in pixels.
+/// The test models of the app, each in a project of its own.
 enum Body {
-    typealias Box = (low: SIMD3<Float>, high: SIMD3<Float>, tile: Int)
-
-    /// Separate boxes, the way people place blocks that they stretch.
-    static func boxes(_ list: [Box], turned facing: Facing = .front, at offset: SIMD3<Float> = .zero) -> Project {
+    static func project(_ model: TestModel, at offset: SIMD3<Float> = .zero) -> Project {
         var project = Project.starter()
-        let sheet = project.sheets[0].id
-        for box in list {
-            let uv = Figure.tile(box.tile % 8, box.tile / 8)
-            project.layers[0].mesh.append(Figure.box(box.low, box.high, sheet: sheet) { _ in uv })
-        }
-        project.layers[0].mesh.updateVertices(project.layers[0].mesh.vertices.indices) {
-            $1.position = facing.turn.act($1.position) + offset * Figure.pixel
+        project.layers = model.layers(on: project.sheets[0])
+        for index in project.layers.indices {
+            project.layers[index].mesh.updateVertices(project.layers[index].mesh.vertices.indices) { $1.position += offset * Figure.pixel }
         }
         return project
     }
 
-    /// Whole blocks that touch become one closed shape, the way the block tool builds.
-    static func blocks(_ list: [(cell: SIMD3<Float>, count: SIMD3<Int>, tile: Int)], size: Float = 4) -> Project {
-        var project = Project.starter()
-        let sheet = project.sheets[0].id
-        for item in list {
-            let uv = Figure.tile(item.tile % 8, item.tile / 8)
-            for x in 0..<item.count.x {
-                for y in 0..<item.count.y {
-                    for z in 0..<item.count.z {
-                        let cell = item.cell + SIMD3(Float(x), Float(y), Float(z))
-                        project.layers[0].mesh.addBlock(at: cell * size * Figure.pixel, size: size * Figure.pixel, uv: { _ in uv }, sheet: sheet)
-                    }
-                }
-            }
-        }
-        return project
-    }
-
-    static let shirt = 16, skin = 3, trousers = 24, shoes = 41, fur = 42, dark = 45, red = 19
-
-    /// Four blocks tall legs and arms that grew together with the body.
-    static var grown: Project {
-        blocks([
-            (SIMD3(-1, 0, 0), SIMD3(1, 3, 1), trousers), (SIMD3(0, 0, 0), SIMD3(1, 3, 1), trousers),
-            (SIMD3(-1, 3, 0), SIMD3(2, 3, 1), shirt), (SIMD3(-2, 3, 0), SIMD3(1, 3, 1), skin), (SIMD3(1, 3, 0), SIMD3(1, 3, 1), skin),
-            (SIMD3(-1, 6, -1), SIMD3(2, 2, 2), skin)
-        ])
-    }
-
-    static var reaching: Project {
-        boxes([
-            (SIMD3(1, 0, -2), SIMD3(5, 12, 2), trousers), (SIMD3(-5, 0, -2), SIMD3(-1, 12, 2), trousers),
-            (SIMD3(-5, 12, -3), SIMD3(5, 24, 3), shirt), (SIMD3(5, 20, -2), SIMD3(18, 24, 2), skin), (SIMD3(-18, 20, -2), SIMD3(-5, 24, 2), skin),
-            (SIMD3(-4, 25, -4), SIMD3(4, 33, 4), skin), (SIMD3(-1, 24, -1), SIMD3(1, 25, 1), skin)
-        ])
-    }
-
-    /// A big head on a small body with stubby legs.
-    static var small: Project {
-        boxes([
-            (SIMD3(0.5, 0, -2), SIMD3(3.5, 4, 3), shoes), (SIMD3(-3.5, 0, -2), SIMD3(-0.5, 4, 3), shoes),
-            (SIMD3(-4, 4, -3), SIMD3(4, 11, 3), red), (SIMD3(4, 5, -1.5), SIMD3(6, 10, 1.5), skin), (SIMD3(-6, 5, -1.5), SIMD3(-4, 10, 1.5), skin),
-            (SIMD3(-7, 11, -6), SIMD3(7, 23, 6), skin)
-        ])
-    }
-
-    static func armed(facing: Facing = .front, at offset: SIMD3<Float> = .zero) -> Project {
-        boxes([
-            (SIMD3(0, 0, -2), SIMD3(4, 12, 2), trousers), (SIMD3(-4, 0, -2), SIMD3(0, 12, 2), trousers),
-            (SIMD3(0, 0, 2), SIMD3(4, 3, 4), shoes), (SIMD3(-4, 0, 2), SIMD3(0, 3, 4), shoes),
-            (SIMD3(-4, 12, -2), SIMD3(4, 24, 2), shirt), (SIMD3(4, 12, -2), SIMD3(8, 24, 2), skin), (SIMD3(-8, 12, -2), SIMD3(-4, 24, 2), skin),
-            (SIMD3(-4, 24, -4), SIMD3(4, 32, 4), skin), (SIMD3(-7, 11, 2), SIMD3(-5, 13, 18), dark)
-        ], turned: facing, at: offset)
-    }
-
-    static func dog(facing: Facing = .front) -> Project {
-        let legs = [SIMD3<Float>(1, 0, 6), SIMD3(-4, 0, 6), SIMD3(1, 0, -8), SIMD3(-4, 0, -8)].map { ($0, $0 + SIMD3(3, 7, 3), fur) }
-        return boxes(legs + [
-            (SIMD3(-4, 7, -9), SIMD3(4, 14, 9), fur), (SIMD3(-3.5, 11, 9), SIMD3(3.5, 18, 15), fur), (SIMD3(-1.5, 11, 15), SIMD3(1.5, 14, 18), dark),
-            (SIMD3(-1, 12, -16), SIMD3(1, 14, -9), dark), (SIMD3(2, 18, 10), SIMD3(3.5, 20, 12), dark), (SIMD3(-3.5, 18, 10), SIMD3(-2, 20, 12), dark)
-        ], turned: facing)
-    }
-
-    static var horse: Project {
-        let legs = [SIMD3<Float>(1, 0, 7), SIMD3(-4, 0, 7), SIMD3(1, 0, -10), SIMD3(-4, 0, -10)].flatMap { low -> [Box] in
-            [(low, low + SIMD3(3, 6, 3), fur), (low + SIMD3(0, 6, 0), low + SIMD3(3, 13, 3), fur)]
-        }
-        return boxes(legs + [
-            (SIMD3(-5, 13, -11), SIMD3(5, 22, 11), fur), (SIMD3(-2, 20, 8), SIMD3(2, 32, 12), fur), (SIMD3(-3, 30, 8), SIMD3(3, 36, 18), fur),
-            (SIMD3(-1, 10, -14), SIMD3(1, 21, -11), dark)
-        ])
-    }
-
-    static var bird: Project {
-        boxes([
-            (SIMD3(1, 0, -1), SIMD3(2, 4, 1), 20), (SIMD3(-2, 0, -1), SIMD3(-1, 4, 1), 20),
-            (SIMD3(-4, 4, -5), SIMD3(4, 11, 5), 21), (SIMD3(-3, 11, 0), SIMD3(3, 17, 6), 21), (SIMD3(-1, 13, 6), SIMD3(1, 15, 9), 20),
-            (SIMD3(4, 8, -4), SIMD3(12, 9, 4), 13), (SIMD3(-12, 8, -4), SIMD3(-4, 9, 4), 13),
-            (SIMD3(12, 8, -3), SIMD3(18, 9, 2), 13), (SIMD3(-18, 8, -3), SIMD3(-12, 9, 2), 13), (SIMD3(-2, 8, -10), SIMD3(2, 9, -5), 13)
-        ])
-    }
-
-    static var snake: Project {
-        boxes((0..<7).map { index in
-            let z = Float(index) * -4, half: Float = index == 0 ? 3 : 2.5 - Float(index) * 0.25
-            return (SIMD3(-half, 0, z - 4), SIMD3(half, half * 1.6, z), index % 2 == 0 ? 14 : 22)
-        })
-    }
+    static var grown: Project { project(.joined) }
+    static var reaching: Project { project(.armsOut) }
+    static var small: Project { project(.bigHead) }
+    static func armed(facing: Facing = .front, at offset: SIMD3<Float> = .zero) -> Project { project(.fighter(facing), at: offset) }
+    static func dog(facing: Facing = .front) -> Project { project(.dog(facing)) }
+    static var horse: Project { project(.horse) }
+    static var bird: Project { project(.bird) }
+    static var snake: Project { project(.snake) }
 
     /// A figure whose sides have many small tiles, for measuring.
     static func dense(tilesAlongSide count: Int) -> Project {
@@ -142,10 +55,10 @@ enum Body {
     }
 
     static let all: [(name: String, kind: SkeletonKind, project: Project)] = [
-        ("figure", .person, Figure.project(rows: 3)), ("grown", .person, grown), ("reaching", .person, reaching), ("small", .person, small),
-        ("armed", .person, armed()), ("armed-side", .person, armed(facing: .left, at: SIMD3(20, 0, 8))), ("humanoid", .person, Humanoid.project(isRigged: false)),
+        ("figure", .person, project(.figure)), ("grown", .person, grown), ("reaching", .person, reaching), ("small", .person, small),
+        ("armed", .person, armed()), ("armed-side", .person, armed(facing: .left, at: SIMD3(20, 0, 8))), ("layered", .person, project(.layered)),
         ("dog", .animal, dog()), ("dog-side", .animal, dog(facing: .right)), ("horse", .animal, horse),
-        ("bird", .bird, bird), ("snake", .chain, snake), ("crate", .object, blocks([(SIMD3(-1, 0, -1), SIMD3(2, 2, 2), 40)]))
+        ("bird", .bird, bird), ("snake", .chain, snake), ("crate", .object, project(.crate))
     ]
 
     static func fitted(_ kind: SkeletonKind, _ project: Project, facing: Facing? = nil) -> Skeleton {
@@ -349,7 +262,7 @@ struct RigidPartTests {
 
     @Test func coversShowTheTilesAroundThem() throws {
         let project = Self.rigged(Body.grown, .person), mesh = project.layers[0].mesh, apart = mesh.takenApart()
-        let spine = try #require(project.skeleton.bones.first { $0.name == "Spine" }), shirt = Figure.tile(Body.shirt % 8, Body.shirt / 8)
+        let spine = try #require(project.skeleton.bones.first { $0.name == "Spine" }), shirt = Figure.tile(TestModel.shirt % 8, TestModel.shirt / 8)
         for face in apart.faces.dropFirst(mesh.faces.count) where face.bone == Int32(spine.id) {
             #expect((0..<face.count).allSatisfy { face.uv(at: $0).x >= shirt[0].x && face.uv(at: $0).x <= shirt[1].x && face.uv(at: $0).y >= shirt[2].y && face.uv(at: $0).y <= shirt[0].y })
         }
@@ -527,7 +440,7 @@ struct MotionTests {
 
     /// The ground goes by at one pace, so a foot that stands on it has to do the same, also while it rolls over its toes.
     @Test(arguments: [(Motion.walk, Float(0.54)), (.run, 0.36)]) func feetKeepUpWithTheGround(motion: Motion, ground: Float) {
-        let contact = act(Body.all.firstIndex { $0.name == "humanoid" }!, motion, stands: ground).contact
+        let contact = act(Body.all.firstIndex { $0.name == "layered" }!, motion, stands: ground).contact
         let steps: [Float] = zip(contact, contact.dropFirst()).map { $1 - $0 }
         let pace = steps.reduce(0, +) / Float(steps.count), uneven = steps.map { abs($0 - pace) }.max()!
         #expect(pace < 0 && uneven < -pace * 0.02)

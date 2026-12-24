@@ -2,6 +2,8 @@ import SwiftUI
 
 /// Preferences that apply to every project.
 struct SettingsView: View {
+    /// Called with the test models, right before the settings close themselves.
+    let start: (NewProject) -> Void
     @Bindable private var settings = CanvasSettings.shared
     @Environment(\.dismiss) private var dismiss
 
@@ -40,6 +42,12 @@ struct SettingsView: View {
                 }
                 Section("Modes") {
                     Toggle("Level Editor", isOn: $settings.showsLevels)
+                }
+                Section {
+                    Button("Add Test Models") {
+                        start(NewProject(project: .testModels(), name: String(localized: "Test Models")))
+                        dismiss()
+                    }
                 }
                 Section("About") {
                     LabeledContent("Version", value: Self.version)

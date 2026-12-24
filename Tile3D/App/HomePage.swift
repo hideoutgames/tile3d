@@ -8,6 +8,8 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
     let open: (ProjectItem) -> Void
     /// Makes a template of a project, or a project out of an object.
     let reuse: (ProjectItem) -> Void
+    /// Opens something new.
+    let start: (NewProject) -> Void
     @Binding var failure: LocalizedStringKey?
     /// Brings cards in while people look on.
     var importer: LibraryImport?
@@ -31,18 +33,20 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
     @State private var isDeleting = false
     @State private var name = ""
     @State private var showsSettings = false
+    /// Opens as soon as the settings are out of the way.
+    @State private var added: NewProject?
     /// Whether this tab is the one that people see. What changes in the other one is just there when they come back.
     @State private var isOnScreen = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     init(
         _ tab: HomeTab, _ store: ProjectStore, namespace: Namespace.ID, failure: Binding<LocalizedStringKey?>, importer: LibraryImport? = nil,
-        open: @escaping (ProjectItem) -> Void, reuse: @escaping (ProjectItem) -> Void,
+        open: @escaping (ProjectItem) -> Void, reuse: @escaping (ProjectItem) -> Void, start: @escaping (NewProject) -> Void,
         @ViewBuilder tools: () -> Tools, @ViewBuilder action: () -> Action, @ViewBuilder note: () -> Note,
         @ViewBuilder starters: @escaping (CGFloat, CGFloat) -> Starters
     ) {
         (self.tab, self.store, self.namespace, self.importer) = (tab, store, namespace, importer)
-        (self.open, self.reuse, self.starters) = (open, reuse, starters)
+        (self.open, self.reuse, self.start, self.starters) = (open, reuse, start, starters)
         (self.tools, self.action, self.note) = (tools(), action(), note())
         _failure = failure
         _order = AppStorage(wrappedValue: .date, tab == .library ? "library.order" : "home.order")
@@ -80,7 +84,7 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
             // Renaming or searching must not push the cards around.
             .ignoresSafeArea(.keyboard)
         }
-        .sheet(isPresented: $showsSettings) { SettingsView() }
+        .sheet(isPresented: $showsSettings, onDismiss: startAdded) { SettingsView { added = $0 } }
         .alert("Rename", isPresented: $isRenaming, presenting: chosen) { item in
             TextField("Name", text: $name)
             Button("Cancel", role: .cancel) {}
@@ -265,6 +269,12 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
     }
 
     // MARK: Changes
+
+    private func startAdded() {
+        guard let new = added else { return }
+        added = nil
+        start(new)
+    }
 
     private func rename(_ item: ProjectItem) {
         let name = name

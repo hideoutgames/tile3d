@@ -72,6 +72,8 @@ Blur makes a scene look like a tiny model on a table. The model is sharp where p
 
 A new project starts with a cube in the middle. It comes with a palette of plain colors, with stone tiles by Kenney, or with your own picture of tiles from Photos or Files. The size of the tiles and the gaps between them are recognized. The app brings no models of its own, and every project can become a template to start from.
 
+For trying out skeletons and motions, Add Test Models in the settings makes a project with plain figures, animals, a bird, a snake and a crate. All of them have a skeleton already, and New Skeleton in Rig fits another one.
+
 The list of the scene shows folders, objects, the layers of each object, and the parts of a layer that stand on their own. Folders keep objects or layers together, and Focus moves the camera to anything in the list, without coming closer. On the canvas, every tap on the same thing goes one level deeper: the object, the layer, the part.
 
 Copied objects can be pasted into other projects.

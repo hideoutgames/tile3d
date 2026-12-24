@@ -44,7 +44,7 @@ struct HomeView: View {
     // MARK: Projects
 
     private var projectsTab: some View {
-        HomePage(.projects, store, namespace: namespace, failure: $failure, open: open, reuse: saveTemplate) {
+        HomePage(.projects, store, namespace: namespace, failure: $failure, open: open, reuse: saveTemplate, start: start) {
             Button("Open", systemImage: "folder") { isOpeningFile = true }.keyboardShortcut("o")
         } action: {
             HomeButton(title: "New Project", symbol: "plus") { choice = Choice() }.keyboardShortcut("n")
@@ -94,7 +94,7 @@ struct HomeView: View {
     // MARK: Library
 
     private var libraryTab: some View {
-        HomePage(.library, library, namespace: namespace, failure: $failure, importer: importer, open: open, reuse: start) {
+        HomePage(.library, library, namespace: namespace, failure: $failure, importer: importer, open: open, reuse: start, start: start) {
         } action: {
             HomeButton(title: "Import", symbol: "square.and.arrow.down") { isImporting = true }.keyboardShortcut("i")
         } note: {
@@ -146,8 +146,9 @@ struct HomeView: View {
 
     // MARK: New projects
 
-    /// Opens a copy of a starter right away.
+    /// Opens a starter or the test models right away, on top of the tab where they are from now on.
     private func start(_ new: NewProject) {
+        tab = .projects
         create(new)
         openCreated()
     }
