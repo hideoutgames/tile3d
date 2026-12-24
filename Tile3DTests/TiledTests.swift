@@ -184,6 +184,17 @@ struct TiledTests {
         #expect(project.objects[0].levelStacks == [[0, 1, 2, 5]])
     }
 
+    /// Layers can be moved by single pixels.
+    @Test func layersCanLieBesideTheCells() async throws {
+        let content = MapSample.layer("Ground", 2, 2, [1, 1, 1, 1]) + MapSample.layer("Roof", 2, 2, [2, 3, 0, 0], "offsetx=\"4\" offsety=\"-19\"")
+        let project = try await Self.read(MapSample.tmx(2, 2, content)).project
+        try Importing.expectUsable(project)
+        let box = project.layers[1].mesh.bounds!
+        #expect(project.layers.map(\.name) == ["Ground", "Roof"] && project.layers[1].level?.cell == 16 && box.min.y > project.layers[0].mesh.bounds!.max.y)
+        #expect(simd_distance(SIMD2(box.min.x, box.min.z), SIMD2(-1 + 4.0 / 16, -1 - 19.0 / 16)) < 1e-5 && simd_distance(SIMD2(box.max.x, box.max.z), SIMD2(1 + 4.0 / 16, -19.0 / 16)) < 1e-5)
+        #expect(MapSample.seen(project, at: SIMD2(0.5, -2)) == MapSample.color(ofTile: 2, x: 4, y: 3))
+    }
+
     /// Shadows are often black tiles that half shine through.
     @Test func colorsOfALayerGoIntoItsSheet() async throws {
         let content = MapSample.layer("Ground", 1, 1, [1]) + MapSample.layer("Shadow", 1, 1, [1], "opacity=\"0.5\"") + MapSample.layer("Red", 1, 1, [2], "tintcolor=\"#80ff0000\"") + MapSample.layer("Gone", 1, 1, [3], "opacity=\"0\"")

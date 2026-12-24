@@ -20,6 +20,8 @@ nonisolated struct MapBuilder {
     private let scene: MapScene
     private let sheets: MapSheets
     private var looks: [Request: Look?] = [:]
+    /// What tiles between the cells show.
+    private var strayPaints: Set<LevelPaint> = []
 
     /// How many tiles may lie on each other in one cell. More than that nobody could tell apart.
     private static let mostPiled = 8
@@ -97,7 +99,7 @@ nonisolated struct MapBuilder {
             objects.append(object)
         }
         guard !objects.isEmpty else { return nil }
-        let paints = Set(objects.flatMap(\.layers).flatMap { $0.level?.paints ?? [] }), used = Set(paints.map(\.sheet))
+        let paints = Set(objects.flatMap(\.layers).flatMap { $0.level?.paints ?? [] }).union(strayPaints), used = Set(paints.map(\.sheet))
         var project = Project(layers: [], sheets: sheets.sheets.filter { used.contains($0.id) }, palette: palette(of: paints))
         project.pixelsPerUnit = scene.cell
         (project.objects, project.activeObjectID) = (objects, objects[0].id)
@@ -145,16 +147,34 @@ nonisolated struct MapBuilder {
     // MARK: Objects
 
     private mutating func object(from map: MapScene.Map, _ layers: [MapScene.Layer], middle: SIMD2<Int>, named name: String) throws -> SceneObject? {
-        var grids: [(layer: Int, map: LevelMap)] = []
+        var grids: [(layer: Int, map: LevelMap)] = [], strays: [(layer: Int, ground: Int, first: Int, tiles: [MapPiles.Stray])] = [], most: [Int: Int] = [:]
         for (index, layer) in layers.enumerated() {
             try Task.checkCancellation()
-            grids += try self.grids(of: layer, in: map, middle: middle).map { (index, $0) }
+            let part = try self.grids(of: layer, in: map, middle: middle)
+            grids += part.grids.map { (index, $0) }
+            guard let last = part.strays.map(\.order).max() else { continue }
+            // Tiles without a grid lie on the last one, where those of the layer below may already be.
+            let ground = grids.count - 1, first = most[ground] ?? 0
+            strays.append((index, ground, first, part.strays))
+            most[ground] = first + last
+            strayPaints.formUnion(part.strays.map(\.paint))
         }
-        guard !grids.isEmpty else { return nil }
+        guard !grids.isEmpty || !strays.isEmpty else { return nil }
         // Numbers that nobody sees are no ground to stand on.
         for index in grids.indices where layers[grids[index].layer].kind == .numbers && !layers[grids[index].layer].isVisible { grids[index].map.isSolid = false }
         let reach = reach(of: map, grids, middle: middle), isBlocked = mark(&grids, cover(of: map, within: reach), withEmptyCells: reach.withEmptyCells, middle: middle)
-        lift(&grids)
+        let heights = lift(&grids, isRaised: most[-1] != nil)
+        var parts: [(layer: Int, map: LevelMap?, mesh: Mesh)] = []
+        for (index, layer) in layers.enumerated() {
+            parts += grids.filter { $0.layer == index }.map { (index, $0.map, Mesh()) }
+            guard let own = strays.first(where: { $0.layer == index }) else { continue }
+            let low = own.ground < 0 ? 0 : heights[own.ground], high = own.ground + 1 < heights.count ? heights[own.ground + 1] : low + 1, count = most[own.ground]!
+            let mesh = mesh(of: own.tiles, cell: layer.cell, end: map.isCut ? map.size : nil, middle: middle) { order in
+                // The lowest of all lies on the floor.
+                (low + (high - low) * (own.ground < 0 ? Float(own.first + order - 1) / Float(count) : Float(own.first + order) / Float(count + 1))) * LevelMesher.lift
+            }
+            if !mesh.isEmpty { parts.append((index, nil, mesh)) }
+        }
 
         var names = UniqueNames(), result: [ModelLayer] = [], open: [(folder: Int, id: UUID)] = []
         if isBlocked {
@@ -171,36 +191,66 @@ nonisolated struct MapBuilder {
                 result.append(folder)
             }
         }
-        for (index, grid) in grids {
+        for (index, grid, mesh) in parts {
             var path: [Int] = [], next = layers[index].folder
             while let folder = next { (path, next) = ([folder] + path, map.folders[folder].parent) }
             let shared = zip(open, path).prefix { $0.folder == $1 }.count
             close(to: shared)
             for folder in path.dropFirst(shared) { open.append((folder, UUID())) }
             var layer = ModelLayer(name: names.next(layers[index].name, fallback: String(localized: "Layer")), isVisible: layers[index].isVisible)
-            (layer.level, layer.parent) = (grid, open.last?.id)
+            (layer.level, layer.mesh, layer.parent) = (grid, mesh, open.last?.id)
             result.append(layer)
         }
         close(to: 0)
         return SceneObject(name: name, layers: result)
     }
 
-    /// Layers with other cells than most cannot lie on those, so they need a little room between them to be seen.
-    private func lift(_ grids: inout [(layer: Int, map: LevelMap)]) {
-        guard grids.contains(where: { $0.map.cell != scene.cell }) else { return }
-        let begins = grids[0].map.cell == scene.cell ? 0 : 1
-        var below = begins
+    /// Whether a grid has the cells of the map, so that it can lie on others like it.
+    private func isUsual(_ map: LevelMap) -> Bool { map.cell == scene.cell && map.placement.matrix == .identity }
+
+    /// Layers with other cells than most, or with cells between those, cannot lie on them, so they need a little room between them to be seen. Tells
+    /// how high every grid is, counted in layers. All of them can be raised to leave room for something below.
+    private func lift(_ grids: inout [(layer: Int, map: LevelMap)], isRaised: Bool) -> [Float] {
+        let isUsual = grids.map { self.isUsual($0.map) }, begins = isRaised || isUsual.first == false ? 1 : 0
+        var heights: [Float] = [], below = begins
         for index in grids.indices {
-            guard grids[index].map.cell != scene.cell else {
-                if begins > 0 { grids[index].map.placement = SceneObject.Movement(simd_float4x4(translation: SIMD3(0, LevelMesher.lift, 0))) }
+            var place = grids[index].map.placement.matrix.translation
+            if isUsual[index] {
+                heights.append(Float(below))
+                // They lie on each other by themselves.
+                place.y = Float(begins)
                 below += 1
-                continue
+            } else {
+                // Between the two that it lies between, or right on the floor.
+                let start = isUsual[..<index].lastIndex(of: true).map { $0 + 1 } ?? 0, end = isUsual[index...].firstIndex(of: true) ?? grids.count, more = start > 0 || isRaised ? 1 : 0
+                heights.append(Float(below - 1) + Float(index - start + more) / Float(end - start + more))
+                place.y = heights[index]
             }
-            // Between the two that it lies between.
-            let start = grids[..<index].lastIndex { $0.map.cell == scene.cell }.map { $0 + 1 } ?? 0, end = grids[index...].firstIndex { $0.map.cell == scene.cell } ?? grids.count
-            let height = Float(below - 1) + Float(index - start + 1) / Float(end - start + 1)
-            grids[index].map.placement = SceneObject.Movement(simd_float4x4(translation: SIMD3(0, max(height, 0) * LevelMesher.lift, 0)))
+            if place != .zero { grids[index].map.placement = SceneObject.Movement(simd_float4x4(translation: SIMD3(place.x, place.y * LevelMesher.lift, place.z))) }
         }
+        return heights
+    }
+
+    /// Tiles without a grid are the same as those that somebody draws. They share their corners, and what lies beyond the end of the map is cut off.
+    private func mesh(of strays: [MapPiles.Stray], cell: Int, end: SIMD2<Int>?, middle: SIMD2<Int>, height: (Int) -> Float) -> Mesh {
+        var vertices: [Vertex] = [], faces: [Face] = [], numbers: [SIMD3<Int>: Int32] = [:]
+        for stray in strays {
+            let low = end == nil ? stray.low : pointwiseMax(stray.low, .zero), high = end == nil ? stray.high : pointwiseMin(stray.high, end!)
+            guard all(low .< high) else { continue }
+            var face = Face(corners: .zero, uv: .zero, sheet: stray.paint.sheet)
+            for (slot, corner) in [SIMD2(low.x, high.y), high, SIMD2(high.x, low.y), low].enumerated() {
+                let key = SIMD3(corner.x, corner.y, stray.order)
+                if numbers[key] == nil {
+                    let place = SIMD2<Float>(corner &- middle &* scene.cell) / Float(scene.cell)
+                    numbers[key] = Int32(vertices.count)
+                    vertices.append(Vertex(position: SIMD3(place.x, height(stray.order), place.y)))
+                }
+                face.corners[slot] = numbers[key]!
+                face.setUV(stray.paint.pixel(at: SIMD2<Float>(corner &- stray.corner) / Float(cell)), at: slot)
+            }
+            faces.append(face)
+        }
+        return Mesh(vertices: vertices, faces: faces)
     }
 
     // MARK: Tiles
@@ -237,8 +287,17 @@ nonisolated struct MapBuilder {
         return look
     }
 
-    /// The tiles of a layer on a grid, and those that lie on others on further ones.
-    private mutating func grids(of layer: MapScene.Layer, in map: MapScene.Map, middle: SIMD2<Int>) throws -> [LevelMap] {
+    /// How far a layer lies beside the cells of the map. A few of its tiles may still have a place of their own.
+    private static func shift(of layer: MapScene.Layer) -> SIMD2<Int16> {
+        guard let first = layer.spots.first?.shift, layer.spots.contains(where: { $0.shift != .zero }) else { return .zero }
+        // Whatever most of them have in common stays when one is taken away for each that differs.
+        var most = (shift: first, count: 0)
+        for spot in layer.spots { most = spot.shift == most.shift ? (most.shift, most.count + 1) : most.count > 0 ? (most.shift, most.count - 1) : (spot.shift, 1) }
+        return layer.spots.count(where: { $0.shift == most.shift }) * 2 > layer.spots.count ? most.shift : .zero
+    }
+
+    /// The tiles of a layer on a grid, those that lie on others on further ones, and those that lie between the cells.
+    private mutating func grids(of layer: MapScene.Layer, in map: MapScene.Map, middle: SIMD2<Int>) throws -> (grids: [LevelMap], strays: [MapPiles.Stray]) {
         struct Entry {
             var floors: [(number: UInt16, hides: Bool)] = []
             var picture: UInt16 = 0
@@ -261,43 +320,46 @@ nonisolated struct MapBuilder {
             guard count <= MapScene.mostTiles else { throw ImportError.largeMap }
             (low, high) = (pointwiseMin(low, place), pointwiseMax(high, entry.picture != 0 ? place : place &+ SIMD2(entry.columns, entry.floors.count / entry.columns) &- 1))
         }
-        guard low.x <= high.x else { return [] }
+        guard low.x <= high.x else { return ([], []) }
         // Levels end where the app does not go.
-        let shift = SIMD2(middle.x * scene.cell / layer.cell, middle.y * scene.cell / layer.cell), reach = SIMD2(repeating: LevelMap.limit)
-        guard all((low &- shift) .> (0 &- reach)), all((high &- shift) .< reach) else { throw ImportError.largeMap }
-        let size = high &- low &+ 1, end = !map.isCut ? nil : map.size.map { SIMD2(($0.x + layer.cell - 1) / layer.cell, ($0.y + layer.cell - 1) / layer.cell) }
+        let way = SIMD2(middle.x * scene.cell / layer.cell, middle.y * scene.cell / layer.cell), reach = SIMD2(repeating: LevelMap.limit)
+        guard all((low &- way) .> (0 &- reach)), all((high &- way) .< reach) else { throw ImportError.largeMap }
+        let shift = Self.shift(of: layer), end = !map.isCut ? nil : map.size.map { SIMD2(($0.x + layer.cell - 1) / layer.cell, ($0.y + layer.cell - 1) / layer.cell) }
+        // Tiles between the cells also touch those next to theirs.
+        if layer.spots.contains(where: { $0.shift != shift }) { (low, high) = (low &- 1, high &+ 1) }
+        let size = high &- low &+ 1
 
         // Where a few tiles are far apart, the room between them already takes up a lot of memory.
         let most = size.x * size.y > 1 << 22 ? 2 : Self.mostPiled
-        var floors: [[UInt16]] = [], pictures: [[UInt16]] = []
-        func pile(_ number: UInt16, on piles: inout [[UInt16]], at index: Int, hides: Bool) {
-            if hides { for level in piles.indices { piles[level][index] = 0 } }
-            var level = 0
-            while level < piles.count, piles[level][index] != 0 { level += 1 }
-            if level == piles.count { if level < most { piles.append([UInt16](repeating: 0, count: size.x * size.y)) } else { level -= 1 } }
-            piles[level][index] = number
-        }
+        var piles = MapPiles(from: low, size: size, cell: layer.cell, shift: SIMD2<Int>(truncatingIfNeeded: shift), most: most)
         for spot in layer.spots {
             guard let entry = entries[spot.tile] else { continue }
-            let place = SIMD2<Int>(truncatingIfNeeded: spot.place) &- low
-            if entry.picture != 0 { pile(entry.picture, on: &pictures, at: place.y * size.x + place.x, hides: false) }
+            let place = SIMD2<Int>(truncatingIfNeeded: spot.place)
+            if entry.picture != 0 { piles.stand(entry.picture, at: place) }
             for (index, floor) in entry.floors.enumerated() where floor.number != 0 {
                 let cell = place &+ SIMD2(index % entry.columns, index / entry.columns)
-                if let end, any(cell &+ low .< 0) || any(cell &+ low .>= end) { continue }
-                pile(floor.number, on: &floors, at: cell.y * size.x + cell.x, hides: floor.hides)
+                guard let paint = grid.paint(floor.number) else { continue }
+                if spot.shift != shift {
+                    piles.lay(paint, beside: cell &* layer.cell &+ SIMD2<Int>(truncatingIfNeeded: spot.shift))
+                } else if end.map({ all(cell .>= 0) && all(cell .< $0) }) ?? true {
+                    piles.lay(floor.number, paint, at: cell, hides: floor.hides)
+                }
             }
         }
-        return (0..<max(floors.count, pictures.count)).compactMap { level in
+        piles.tidy()
+        if shift != .zero { grid.placement = SceneObject.Movement(simd_float4x4(translation: SIMD3(Float(shift.x), 0, Float(shift.y)) / Float(scene.cell))) }
+        let grids = (0..<max(piles.floors.count, piles.pictures.count)).map { level in
             var result = grid
-            let floor = level < floors.count ? floors[level] : [], picture = level < pictures.count ? pictures[level] : []
-            let used = (0..<size.x * size.y).filter { index in !floor.isEmpty && floor[index] != 0 || !picture.isEmpty && picture[index] != 0 }, start = low &- shift
+            let floor = level < piles.floors.count ? piles.floors[level] : [], picture = level < piles.pictures.count ? piles.pictures[level] : []
+            let used = (0..<size.x * size.y).filter { index in !floor.isEmpty && floor[index] != 0 || !picture.isEmpty && picture[index] != 0 }, start = low &- way
             result.update(used.lazy.map { start &+ SIMD2($0 % size.x, $0 / size.x) }) { place, cell in
                 let index = (place.y - start.y) * size.x + place.x - start.x
                 if !floor.isEmpty { cell.floor = floor[index] }
                 if !picture.isEmpty { cell.picture = picture[index] }
             }
-            return result.isEmpty ? nil : result
+            return result
         }
+        return (grids, piles.strays)
     }
 
     // MARK: Collisions
@@ -380,8 +442,10 @@ nonisolated struct MapBuilder {
     private func mark(_ grids: inout [(layer: Int, map: LevelMap)], _ cover: MapCover, withEmptyCells: Bool, middle: SIMD2<Int>) -> Bool {
         let all = cover.blocked
         guard !all.isEmpty else { return false }
+        // Grids that lie beside the cells only get what no other one has.
+        let isUsual = grids.map { $0.map.placement.matrix == .identity }, order = grids.indices.filter { isUsual[$0] } + grids.indices.filter { !isUsual[$0] }
         var done: Set<SIMD2<Int>> = []
-        for index in grids.indices where grids[index].map.isSolid {
+        for index in order where grids[index].map.isSolid {
             let cell = grids[index].map.cell
             var blocked: [SIMD2<Int>] = [], places: Set<SIMD2<Int>> = []
             grids[index].map.forEachCell { place, _ in
@@ -394,17 +458,9 @@ nonisolated struct MapBuilder {
             done.formUnion(places)
             if !blocked.isEmpty { grids[index].map.update(blocked) { $1.mark = .blocked } }
         }
-        guard withEmptyCells, let lowest = grids.firstIndex(where: { $0.map.isSolid && $0.map.cell == scene.cell }) else { return !done.isEmpty }
+        guard withEmptyCells, let lowest = order.first(where: { grids[$0].map.isSolid && grids[$0].map.cell == scene.cell }) else { return !done.isEmpty }
         grids[lowest].map.update(all.lazy.map { $0 &- middle }.filter { !done.contains($0) }) { $1.mark = .blocked }
         return true
-    }
-}
-
-private nonisolated extension SIMD2 where Scalar == Int {
-    /// Rounds down, also below zero.
-    func divided(by length: Int) -> SIMD2<Int> {
-        func part(_ value: Int) -> Int { value >= 0 ? value / length : -((length - 1 - value) / length) }
-        return SIMD2(part(x), part(y))
     }
 }
 

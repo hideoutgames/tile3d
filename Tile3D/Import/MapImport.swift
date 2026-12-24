@@ -97,9 +97,19 @@ nonisolated struct MapScene: Sendable {
     /// Where a tile is: its upper left cell when it lies, and the one at the left of its foot when it stands.
     nonisolated struct Spot: Sendable {
         var place: SIMD2<Int32>
+        /// How many pixels it lies beside that cell, up to half of one.
+        var shift = SIMD2<Int16>.zero
         /// A position in `tiles`.
         var tile: Int32
         var isSolid = false
+
+        init(place: SIMD2<Int32>, shift: SIMD2<Int16> = .zero, tile: Int32, isSolid: Bool = false) { (self.place, self.shift, self.tile, self.isSolid) = (place, shift, tile, isSolid) }
+
+        /// Takes the cell that begins closest to a pixel.
+        init(corner: SIMD2<Int>, cell: Int, tile: Int32) {
+            let nearest = (corner &* 2 &+ cell).divided(by: cell * 2)
+            self.init(place: SIMD2<Int32>(truncatingIfNeeded: nearest), shift: SIMD2<Int16>(truncatingIfNeeded: corner &- nearest &* cell), tile: tile)
+        }
     }
 
     nonisolated struct Layer: Sendable {

@@ -173,10 +173,10 @@ nonisolated struct TiledReader {
         }
     }
 
-    /// Layers can be moved by whole cells.
-    private func way(_ setting: Setting) -> SIMD2<Int32> {
+    /// Where the first cell of a layer is after it has been moved.
+    private func start(_ setting: Setting, tile: Int32 = 0) -> MapScene.Spot {
         let reach = SIMD2(repeating: 1e6)
-        return SIMD2<Int32>(simd_clamp(setting.way / cell, -reach, reach).rounded(.toNearestOrAwayFromZero))
+        return MapScene.Spot(corner: SIMD2<Int>(simd_clamp(setting.way, -reach, reach).rounded(.toNearestOrAwayFromZero)), cell: scene.cell, tile: tile)
     }
 
     /// A picture that somebody has painted as a whole is cut into cells. What only passes by in the distance, such as a sky, is no ground.
@@ -186,23 +186,23 @@ nonisolated struct TiledReader {
         if isFar { layer.isVisible = false }
         let name = (ImportFiles.name(of: picture.path) as NSString).deletingPathExtension
         scene.tilesets.append(MapScene.Tileset(name: name, tileSize: SIMD2(repeating: scene.cell), unit: scene.cell, pieces: [0: MapScene.Piece(picture: picture)], anchor: .zero))
-        layer.spots = [MapScene.Spot(place: way(setting), tile: scene.number(of: MapScene.Tile(set: scene.tilesets.count - 1, number: 0, pose: .lying, tint: Self.color(setting.tint))))]
+        layer.spots = [start(setting, tile: scene.number(of: MapScene.Tile(set: scene.tilesets.count - 1, number: 0, pose: .lying, tint: Self.color(setting.tint))))]
     }
 
     private mutating func addTiles(of node: TiledNode, to layer: inout MapScene.Layer, _ setting: Setting) throws {
         guard let data = node["data"] else { return }
-        let way = way(setting), tint = Self.color(setting.tint)
+        let first = start(setting), tint = Self.color(setting.tint)
         known = [:]
         for piece in data.all("chunk").isEmpty ? [data] : data.all("chunk") {
             let isChunk = piece.name == "chunk", width = (isChunk ? piece : node).int("width") ?? 0, height = (isChunk ? piece : node).int("height") ?? 0
             guard width > 0, height > 0, width < 1 << 24, height < 1 << 24 else { continue }
             budget -= width * height
             guard budget >= 0 else { throw ImportError.largeMap }
-            let start = SIMD2(Int32(piece.int("x") ?? 0), Int32(piece.int("y") ?? 0)) &+ way
+            let start = SIMD2(Int32(piece.int("x") ?? 0), Int32(piece.int("y") ?? 0)) &+ first.place
             let numbers = try piece.tiles(width * height, encoding: data.values["encoding"], compression: data.values["compression"])
             for (index, number) in numbers.prefix(width * height).enumerated() where number != 0 {
                 let tile = tile(for: number, tint: tint)
-                if tile >= 0 { layer.spots.append(MapScene.Spot(place: start &+ SIMD2(Int32(index % width), Int32(index / width)), tile: tile)) }
+                if tile >= 0 { layer.spots.append(MapScene.Spot(place: start &+ SIMD2(Int32(index % width), Int32(index / width)), shift: first.shift, tile: tile)) }
             }
             if layer.spots.count > MapScene.mostTiles { throw ImportError.largeMap }
         }

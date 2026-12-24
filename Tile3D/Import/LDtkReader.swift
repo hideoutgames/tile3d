@@ -142,7 +142,7 @@ nonisolated struct LDtkReader {
                 guard let number = tile["t"].int else { continue }
                 let corner = SIMD2(tile["px"][0].length, tile["px"][1].length) &+ shift, alpha = (tile["a"].number ?? 1) * (opacity < 0.02 ? 1 : opacity)
                 let look = MapScene.Tile(set: set, number: number, turn: [0, 4, 6, 2][tile["f"].length & 3], pose: .lying, tint: RGBA(shown: SIMD4(1, 1, 1, Float(alpha))))
-                result.spots.append(MapScene.Spot(place: Self.place(corner, cell: result.cell), tile: scene.number(of: look)))
+                result.spots.append(MapScene.Spot(corner: corner, cell: result.cell, tile: scene.number(of: look)))
             }
         }
         for entity in layer["entityInstances"].list { add(entity, way, opacity: opacity < 0.02 ? 1 : opacity, to: &result, &map) }
@@ -150,12 +150,6 @@ nonisolated struct LDtkReader {
         if tiles.isEmpty { result.cell = scene.cell }
         try scene.reserve(result.spots.count)
         if !result.spots.isEmpty { map.layers.append(result) }
-    }
-
-    /// The cell that begins closest to a pixel.
-    private static func place(_ corner: SIMD2<Int>, cell: Int) -> SIMD2<Int32> {
-        func nearest(_ value: Int) -> Int32 { Int32((Double(value) / Double(cell)).rounded(.toNearestOrAwayFromZero)) }
-        return SIMD2(nearest(corner.x), nearest(corner.y))
     }
 
     // MARK: Numbers
@@ -187,7 +181,7 @@ nonisolated struct LDtkReader {
             } else {
                 isOnlySolid = false
             }
-            if shows, let tile = tile(for: number, of: layer["layerDefUid"].int ?? 0, named: name, values, grid) { result.spots.append(MapScene.Spot(place: Self.place(corner, cell: grid), tile: tile)) }
+            if shows, let tile = tile(for: number, of: layer["layerDefUid"].int ?? 0, named: name, values, grid) { result.spots.append(MapScene.Spot(corner: corner, cell: grid, tile: tile)) }
         }
         if isOnlySolid { result.word = .collision }
         if !result.spots.isEmpty { map.layers.append(result) }

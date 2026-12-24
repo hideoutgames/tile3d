@@ -142,6 +142,63 @@ struct LDtkTests {
         #expect(MapSample.places(held.layers[0].level!) { $0.floor != 0 } == [SIMD2(-1, 0), SIMD2(1, 0)])
     }
 
+    /// Rules may move a tile by some pixels, such as a shadow beside a wall. It stays exactly there, above what came before it and below what comes later.
+    @Test func tilesBetweenTheCellsStayThere() async throws {
+        // The left half of every second tile lets others through.
+        func isClear(_ number: Int, _ x: Int) -> Bool { number % 2 == 1 && x < 8 }
+        let picture = ImportSample.picture(64, 32) { x, y in isClear(y / 16 * 4 + x / 16, x % 16) ? .clear : MapSample.color(ofTile: y / 16 * 4 + x / 16, x: x % 16, y: y % 16) }
+        let rules = [MapSample.tile(1, 0, 0), MapSample.tile(2, 21, 0), MapSample.tile(3, 32, 0), MapSample.tile(4, 24, 5), MapSample.tile(5, 0, 16), MapSample.tile(6, 48, 16, flip: 1), MapSample.tile(7, 32, 16), MapSample.tile(2, 55, -3, flip: 2)]
+        let layers = [MapSample.ldtkLayer("Walls", "AutoLayer", 4, 2, ["autoLayerTiles": rules]), Self.floor(4, 2)]
+        let project = try await read(MapSample.ldtk([MapSample.level("A", 4, 2, layers: layers)]), with: ["tiles.png": picture.pngData]).project
+        try Importing.expectUsable(project)
+        // One more layer is enough for all of them and for what lies on them. It belongs to no grid.
+        #expect(project.layers.map(\.name) == ["Collision", "Ground", "Walls", "Walls 2"] && project.layers.map { $0.level != nil } == [false, true, true, false])
+        func at(_ x: Int, _ y: Int) -> RGBA? { MapSample.seen(project, at: SIMD2((Float(x) + 0.5) / 16 - 2, (Float(y) + 0.5) / 16 - 1)) }
+        for y in 0..<32 {
+            for x in 0..<64 {
+                // Drawn one after the other, like in LDtk.
+                var expected = MapSample.color(ofTile: 0, x: x % 16, y: y % 16)
+                for rule in rules {
+                    let place = rule["px"] as! [Int], spot = SIMD2(x - place[0], y - place[1])
+                    let number = rule["t"] as! Int, flip = rule["f"] as! Int
+                    if (0..<16).contains(spot.x), (0..<16).contains(spot.y), !isClear(number, flip & 1 == 0 ? spot.x : 15 - spot.x) { expected = color(ofTile: number, spot, flip: flip) }
+                }
+                try #require(at(x, y) == expected, "\(x) \(y)")
+            }
+        }
+        // A level ends at its edge, and whatever comes later in the list lies higher.
+        let boxes = project.layers.dropFirst().map { $0.mesh.bounds! }
+        #expect(boxes[2].min.z == -1 && boxes[2].max.x == 2 && boxes[0].max.y < boxes[1].min.y && boxes[1].max.y < boxes[2].min.y && boxes[2].max.y < 0.03)
+    }
+
+    /// Flowers and grass often have a place that is chosen by chance.
+    @Test func tilesAtRandomPlacesNeedOneLayer() async throws {
+        let rules = (0..<200).map { MapSample.tile($0 % 8, $0 % 20 * 16 + ($0 * 7) % 16 - 8, $0 / 20 * 16 + ($0 * 5) % 16 - 8) }
+        let layers = [MapSample.ldtkLayer("Flowers", "AutoLayer", 20, 10, ["autoLayerTiles": rules])]
+        let project = try await read(MapSample.ldtk([MapSample.level("A", 20, 10, layers: layers)])).project
+        try Importing.expectUsable(project)
+        #expect(project.layers.map(\.name) == ["Flowers", "Flowers 2"] && project.layers.map { $0.level != nil } == [true, false])
+        #expect(project.layers[1].mesh.faces.count >= 180)
+        // Thousands on the same spot are no map.
+        let pile = (0..<20_000).map { MapSample.tile($0 % 8, 3, 3) } + [MapSample.tile(0, 0, 0)]
+        let start = ContinuousClock.now
+        _ = try? await read(MapSample.ldtk([MapSample.level("A", 2, 2, layers: [MapSample.ldtkLayer("Pile", "AutoLayer", 2, 2, ["autoLayerTiles": pile])])]))
+        #expect(ContinuousClock.now - start < .seconds(5))
+    }
+
+    /// A whole layer between the cells is still a level.
+    @Test func layersCanLieBesideTheCells() async throws {
+        var roof = MapSample.ldtkLayer("Roof", "Tiles", 2, 1, ["gridTiles": [MapSample.tile(3, 0, 0), MapSample.tile(2, 16, 0)]])
+        (roof["__pxTotalOffsetX"], roof["__pxTotalOffsetY"]) = (5, -6)
+        let project = try await read(MapSample.ldtk([MapSample.level("A", 4, 2, layers: [roof, Self.floor(4, 2)])])).project
+        try Importing.expectUsable(project)
+        #expect(project.layers.map(\.name) == ["Ground", "Roof"] && project.layers.allSatisfy { $0.level != nil })
+        let box = project.layers[1].mesh.bounds!
+        #expect(simd_distance(box.min, SIMD3(-2 + 5.0 / 16, box.min.y, -1 - 6.0 / 16)) < 1e-5 && simd_distance(box.max, SIMD3(5.0 / 16, box.max.y, -6.0 / 16)) < 1e-5)
+        #expect(box.min.y > project.layers[0].mesh.bounds!.max.y)
+        #expect(MapSample.seen(project, at: SIMD2(-1.5, -0.75)) == color(ofTile: 3, SIMD2(3, 10)))
+    }
+
     @Test func gapsInTilesetsAreGone() async throws {
         let picture = MapSample.sheet(margin: 1, spacing: 2, gap: .black), set: JSON = [
             "uid": 1, "identifier": "Gaps", "relPath": "tiles.png", "pxWid": picture.width, "pxHei": picture.height, "tileGridSize": 16, "spacing": 2, "padding": 1, "__cWid": 4, "__cHei": 2
