@@ -163,6 +163,18 @@ extension Mesh {
         #expect(model.triangles.count == LeafySample.tree.trimmed.layers[0].mesh.triangleCount)
     }
 
+    /// The menu asks for this whenever something else is selected.
+    @Test func thousandsOfTilesAreNoReasonToWait() {
+        var project = Project.tileSet()
+        project.layers[0].mesh.addBlocks(at: .zero, count: SIMD3(58, 58, 58), size: 1, uv: { side, cell in Look.tile((cell.x + cell.y) % 8, side.axis) }, sheet: project.sheets[0].id)
+        let editor = Editor(document: ProjectDocument(project: project)), modeling = editor.modeling!, clock = ContinuousClock()
+        modeling.select(faces: Set(editor.activeLayer!.mesh.faces.indices))
+        #expect(!modeling.canTrim)
+        let asking = clock.measure { for _ in 0..<10 { _ = modeling.canTrim } } / 10, outlining = clock.measure { for _ in 0..<10 { _ = modeling.textureOutlines } } / 10
+        print("TRIM asking \(modeling.selection.faces.count) tiles takes \(asking), and their outlines \(outlining)")
+        #expect(asking < .milliseconds(60) && outlining < .milliseconds(60))
+    }
+
     /// Large scenes have thousands of leaves.
     @Test func largeModelsTakeAMoment() {
         var mesh = Mesh()

@@ -136,6 +136,8 @@ Everything that is cut out of a picture is an ordinary mesh in the end, so all t
 * A sprite in the gallery is a `Solid` like any other shape, but it is placed as a part of its own and only its depth can be changed. `SilhouetteCache` remembers the last shapes, since a drag asks for one with every step.
 * `Mesh.makeSolid` works on tiles that are already in a model. A `TilePatch` is what several of them show together when they go on with each other on the sheet, so there is no seam between them.
 * `Mesh.trim` only takes clear pixels away, so its result looks exactly the same. Tiles beside a trimmed one get a corner wherever it has one on their common edge, and `CutoutPull` lets a trimmed picture grow a body when it is pulled. Exports with `trimsClearAreas` trim everything right before it is written down. Their materials are opaque then, and the empty parts of the texture only hold borders.
+* `CarvedBody` is what pictures from several sides agree on, with a bit for each pixel in space. Its surface is divided layer by layer with the same `Silhouette`, after the corners of all layers are known, so every corner is one for all sides that meet there. Each side shows the view that looks at it. Where there is none, it stretches the pixel at its edge like the side of a sprite does.
+* `CarvedModel` is everything that comes out of the chosen pictures, and `CarvingRoom` shows it: the pictures are on the walls the way the shadows of the body would fall, with the pixels in red that it does not have.
 * `PictureImport` decides what becomes of picture files. One that shows a single thing becomes an object, and anything else a sheet.
 
 ## Pixels

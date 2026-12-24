@@ -1,0 +1,192 @@
+import PhotosUI
+import SwiftUI
+
+/// Makes a body out of what it looks like from the front, the side and above. Two of them are enough.
+struct FromViewsView: View {
+    let editor: Editor
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @State private var draft: ViewsDraft
+    @State private var sheetID: UUID?
+    @State private var photo: PhotosPickerItem?
+    @State private var isImportingFile = false
+    @State private var failed = false
+
+    init(editor: Editor) {
+        self.editor = editor
+        _draft = State(initialValue: ViewsDraft(pixelsPerUnit: editor.project.pixelsPerUnit))
+        _sheetID = State(initialValue: editor.activeSheet?.id)
+    }
+
+    private var sheet: Sheet? { editor.project.sheet(sheetID ?? UUID()) ?? editor.project.sheets.first }
+
+    var body: some View {
+        NavigationStack {
+            GeometryReader { space in
+                VStack(spacing: 14) {
+                    CarvingRoom(model: draft.model, side: draft.side, pixelsPerUnit: editor.project.pixelsPerUnit)
+                        .clipShape(.rect(cornerRadius: 22))
+                    HStack(alignment: .top, spacing: 10) { ForEach(ViewSide.allCases) { ViewSlot(draft: draft, side: $0) } }
+                    sources
+                    if let sheet {
+                        let fit = SheetFit(sheet, width: space.size.width - 32, maxHeight: max(space.size.height * 0.34, 120))
+                        TileSheet(sheet: sheet, fit: fit, area: chosenTiles(of: sheet), pick: { draft.choose(tiles: sheet.tiles(chosenBy: $0), of: sheet) }, endPicking: draft.goOn)
+                            .frame(height: fit.height)
+                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 22))
+                    }
+                }
+                .padding([.horizontal, .bottom], 16)
+            }
+            .background(Color(uiColor: .systemGroupedBackground))
+            .navigationTitle("From Views")
+            .navigationBarTitleDisplayMode(.inline)
+            .navigationBarBackButtonHidden()
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(role: .confirm) {
+                        editor.place(draft.model)
+                        dismiss()
+                    }
+                    .disabled(draft.model.mesh.isEmpty)
+                }
+            }
+            .fileImporter(isPresented: $isImportingFile, allowedContentTypes: [.image]) { result in
+                guard let file = try? result.get() else { return }
+                let access = ScopedAccess(file)
+                defer { withExtendedLifetime(access) {} }
+                let data = ImportFiles.read(file)
+                use { data }
+            }
+            .onChange(of: photo) { _, item in
+                guard let item else { return }
+                photo = nil
+                use { try? await item.loadTransferable(type: Data.self) }
+            }
+            .alert("The image can’t be opened.", isPresented: $failed) {}
+        }
+        .presentationDetents([.large])
+        // A drag on the preview is not meant for the sheet, and nobody wants to lose what is there already.
+        .interactiveDismissDisabled()
+    }
+
+    /// Where a picture for the marked side can come from, besides the tiles below.
+    private var sources: some View {
+        HStack(spacing: 10) {
+            if editor.project.sheets.count > 1 {
+                Menu {
+                    Picker("Sheets", selection: Binding { sheet?.id } set: { sheetID = $0 }) { ForEach(editor.project.sheets) { Text($0.name).tag(Optional($0.id)) } }
+                } label: {
+                    SourceLabel(title: "Tiles", symbol: "square.grid.3x3")
+                }
+            }
+            PhotosPicker(selection: $photo, matching: .images, preferredItemEncoding: .current) { SourceLabel(title: "Photos", symbol: "photo.on.rectangle") }
+            Button { isImportingFile = true } label: { SourceLabel(title: "Files", symbol: "folder") }
+            PasteControl(look: .capsule) { providers in
+                guard let picture = providers.first(where: \.isPicture)?.picture else { return failed = true }
+                use { await picture.value }
+            }
+            .id(colorScheme)
+            .frame(height: 48)
+            .opacity(PasteControl.hasPicture ? 1 : 0.35)
+            .allowsHitTesting(PasteControl.hasPicture)
+        }
+        .buttonStyle(.plain)
+    }
+
+    /// Takes a picture for the side that is marked right now. Until it is there, somebody may have gone on to another one.
+    private func use(_ load: @escaping () async -> Data?) {
+        let side = draft.side
+        Task {
+            guard let image = await ViewsDraft.picture(in: await load()) else { return failed = true }
+            draft.choose(image, for: side)
+        }
+    }
+
+    /// The tiles that the marked side shows. Nothing is outlined without any.
+    private func chosenTiles(of sheet: Sheet) -> PixelRect {
+        guard case .tiles(let source, let area) = draft.sources[draft.side], source.id == sheet.id else { return PixelRect(x: 0, y: 0, width: 0, height: 0) }
+        return sheet.tiles(touching: area)
+    }
+}
+
+/// The place for a picture from one side.
+private struct ViewSlot: View {
+    let draft: ViewsDraft
+    let side: ViewSide
+
+    private static let shape = RoundedRectangle(cornerRadius: 18)
+
+    var body: some View {
+        let isNext = draft.side == side, picture = draft.model.picture(of: side)
+        Button { draft.side = side } label: {
+            VStack(spacing: 6) {
+                ZStack {
+                    Self.shape.fill(Color(uiColor: .secondarySystemGroupedBackground))
+                    if let picture {
+                        Image(decorative: picture.cgImage, scale: 1).interpolation(.none).resizable().scaledToFit().padding(12)
+                    } else {
+                        SideCube(side: side).frame(width: 38, height: 42)
+                    }
+                    if isNext { Self.shape.strokeBorder(.tint, lineWidth: 2.5) }
+                }
+                .frame(height: 96)
+                HStack(spacing: 5) {
+                    if picture != nil { SideCube(side: side).frame(width: 13, height: 14) }
+                    Text(side.title).font(.footnote.weight(.medium))
+                }
+            }
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+        .accessibilityLabel(Text(side.title))
+        .accessibilityAddTraits(isNext ? .isSelected : [])
+        .overlay(alignment: .topTrailing) { if picture != nil { knob("Remove", "xmark") { draft.remove(side) } } }
+        .overlay(alignment: .topLeading) { if picture != nil, side != .front { knob("Turn Around", side == .side ? Symbols.flipHorizontally : "arrow.trianglehead.2.clockwise.rotate.90") { draft.turn(side) } } }
+    }
+
+    private func knob(_ title: LocalizedStringKey, _ symbol: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.caption.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(title)
+    }
+}
+
+/// A cube on which one side is filled.
+private struct SideCube: View {
+    let side: ViewSide
+
+    var body: some View {
+        Canvas { context, size in
+            func point(_ x: CGFloat, _ y: CGFloat) -> CGPoint { CGPoint(x: size.width * x, y: size.height * y) }
+            let middle = point(0.5, 0.5), top = point(0.5, 0.03), right = point(0.97, 0.26), below = point(0.97, 0.74), bottom = point(0.5, 0.97), left = point(0.03, 0.26), under = point(0.03, 0.74)
+            let sides: [ViewSide: [CGPoint]] = [.front: [left, middle, bottom, under], .side: [middle, right, below, bottom], .top: [top, right, middle, left]]
+            for (other, corners) in sides {
+                let path = Path { path in
+                    path.addLines(corners)
+                    path.closeSubpath()
+                }
+                if other == side { context.fill(path, with: .style(.tint)) }
+                context.stroke(path, with: .style(.secondary), style: StrokeStyle(lineWidth: max(size.width / 26, 0.8), lineJoin: .round))
+            }
+        }
+        .accessibilityHidden(true)
+    }
+}
+
+extension ViewSide {
+    var title: LocalizedStringResource {
+        switch self {
+        case .front: "Front"
+        case .side: "Side"
+        case .top: "Top"
+        }
+    }
+}

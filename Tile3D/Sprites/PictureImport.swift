@@ -39,7 +39,7 @@ nonisolated struct PictureImport: Sendable {
             }
             models += zip(part, places).map { thing, place in
                 let depth = depth ?? SolidOptions.spriteDepth(tileSize: max(thing.image.width, thing.image.height))
-                return ImportedModel(name: thing.name, project: Project(sprite: sheet.standing(place, depth: depth, turns: turns, pixelsPerUnit: pixelsPerUnit), on: sheet, pixelsPerUnit: pixelsPerUnit))
+                return ImportedModel(name: thing.name, project: Project(sprite: sheet.standing(place, depth: depth, turns: turns, pixelsPerUnit: pixelsPerUnit), on: [sheet], pixelsPerUnit: pixelsPerUnit))
             }
         }
     }

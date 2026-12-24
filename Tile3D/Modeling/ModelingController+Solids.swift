@@ -234,7 +234,8 @@ extension ModelingController {
         var options = options(for: draft.solid.kind)
         guard draft.solid.kind != .sprite else {
             options.detail = draft.solid.detail
-            return solidOptions[.sprite] = options
+            // Small tiles start thinner, so only what somebody has changed counts for the next sheet.
+            return solidOptions[.sprite] = options == SolidOptions(.sprite, tileSize: draft.sheet.tileSize) ? nil : options
         }
         let size = draft.solid.kind == .wall ? SIMD3(max(draft.solid.size.x, draft.solid.size.z), draft.solid.size.y, 0) : draft.side.standing(draft.solid.size)
         if draft.isDrawn { options.height = max(size.y, options.height > 0 ? 1 : 0) } else { (options.size, options.turns) = (size, draft.solid.turns) }

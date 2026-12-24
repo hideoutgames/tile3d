@@ -124,8 +124,17 @@ import UIKit
         #expect(abs(bounds.max.z - 2) < 1e-4)
         #expect(modeling.options(for: .sprite).detail == 9)
         #expect(mesh.isClosed)
-        // Small tiles start with less.
+    }
+
+    /// Two pixels, or one for small tiles. What somebody has chosen counts everywhere.
+    @Test func smallTilesStartThinner() {
         #expect(SolidOptions(.sprite, tileSize: 8).detail == 1 && SolidOptions(.sprite, tileSize: 32).detail == 2)
+        tap(SIMD3(1.5, 0, 1.5))
+        editor.add(Sheet(name: "", image: SpriteSample.sword.image, tileSize: 8))
+        #expect(modeling.options(for: .sprite).detail == 1)
+        editor.inOneStep { modeling.setDetail(3, of: .sprite) }
+        editor.showSheet(editor.project.sheets[0].id)
+        #expect(modeling.options(for: .sprite).detail == 3)
     }
 
     @Test func turningStaysInTheCell() throws {

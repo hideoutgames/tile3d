@@ -33,11 +33,14 @@ enum SpriteSample: String, CaseIterable, CustomStringConvertible {
         }
     }
 
-    var image: PixelImage {
+    var image: PixelImage { Self.image(rows) }
+
+    /// Every letter is a color, and everything else is clear.
+    static func image(_ rows: [String]) -> PixelImage {
         var image = PixelImage(width: rows[0].count, height: rows.count)
         for (y, row) in rows.enumerated() {
             for (x, letter) in row.enumerated() {
-                guard let color = Self.colors[letter] else { continue }
+                guard let color = colors[letter] else { continue }
                 image[x, y] = RGBA(r: UInt8(color >> 16), g: UInt8(color >> 8 & 255), b: UInt8(color & 255), a: 255)
             }
         }

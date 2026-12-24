@@ -11,11 +11,15 @@ nonisolated extension Sheet {
         let low = shape.points.reduce(first, simd_min), high = shape.points.reduce(first, simd_max), middle = ((low.x + high.x) / 2).rounded(.down)
         let flat = shape.flat(of: id, on: PicturePlane(origin: SIMD3(-middle, high.y, -Float(depth / 2)) * pixel, right: .right * pixel, down: -.up * pixel))
         var body = flat.thickened(Array(flat.faces.indices)) { $0 * Float(depth) * pixel }
-        body.updateVertices(body.vertices.indices) { _, vertex in
-            // Quarter turns by hand keep every coordinate exact.
-            for _ in 0..<turns { vertex.position = SIMD3(vertex.position.z, vertex.position.y, -vertex.position.x) }
-        }
+        body.turn(turns)
         return body
+    }
+}
+
+nonisolated extension Mesh {
+    /// Quarter turns to the left around the middle of the world. Done by hand, they keep every coordinate exact.
+    mutating func turn(_ quarters: Int) {
+        updateVertices(vertices.indices) { _, vertex in for _ in 0..<quarters { vertex.position = SIMD3(vertex.position.z, vertex.position.y, -vertex.position.x) } }
     }
 }
 
@@ -31,8 +35,8 @@ nonisolated extension OrbitCamera {
 
 nonisolated extension Project {
     /// A scene with nothing but a sprite.
-    init(sprite mesh: Mesh, on sheet: Sheet, pixelsPerUnit: Int) {
-        self.init(layers: [ModelLayer(name: String(localized: "Layer 1"), mesh: mesh)], sheets: [sheet], palette: [])
+    init(sprite mesh: Mesh, on sheets: [Sheet], pixelsPerUnit: Int) {
+        self.init(layers: [ModelLayer(name: String(localized: "Layer 1"), mesh: mesh)], sheets: sheets, palette: [])
         self.pixelsPerUnit = pixelsPerUnit
     }
 }
@@ -48,7 +52,7 @@ extension PixelController {
             area.moved(by: way).intersection(sheet.bounds), only: selection?.moved(x: way.x, y: way.y), depth: editor.modeling.options(for: .sprite).detail,
             turns: editor.camera.side.turnsFromFront, pixelsPerUnit: scale)
         guard !mesh.isEmpty else { return editor.notice = selection == nil ? .emptyTile : Editor.Notice(text: "The Selection Is Empty", symbol: "square.dashed") }
-        editor.place(Project(sprite: mesh, on: sheet, pixelsPerUnit: scale), name: String(localized: "Sprite"))
+        editor.place(Project(sprite: mesh, on: [sheet], pixelsPerUnit: scale), name: String(localized: "Sprite"))
     }
 }
 

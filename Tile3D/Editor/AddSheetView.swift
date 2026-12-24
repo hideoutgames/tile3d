@@ -171,7 +171,7 @@ private struct ReadySheet: View {
     }
 }
 
-private struct SourceLabel: View {
+struct SourceLabel: View {
     let title: LocalizedStringKey
     let symbol: String
 

@@ -116,6 +116,7 @@ private struct OutlineHeader: View {
     let editor: Editor
     let list: OutlineState
     @State private var isImporting = false
+    @State private var isCarving = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -134,6 +135,7 @@ private struct OutlineHeader: View {
                     }
                 }
                 Button("Import", systemImage: "square.and.arrow.down") { isImporting = true }
+                Button("From Views", systemImage: "square.split.bottomrightquarter") { isCarving = true }
                 Section {
                     // A folder is of no use before it has a name, so that comes first.
                     Button("Layer Folder", systemImage: "folder") { list.renaming = editor.addLayerFolder() }
@@ -162,6 +164,7 @@ private struct OutlineHeader: View {
         .fileImporter(isPresented: $isImporting, allowedContentTypes: ModelDrop.choices, allowsMultipleSelection: true) { result in
             do { editor.place(try result.get()) } catch { LibraryImport.shared.add(.failure(error)) }
         }
+        .sheet(isPresented: $isCarving) { FromViewsView(editor: editor) }
     }
 
     private func rename(_ folder: UUID) { (list.folder, list.renaming) = (folder, folder) }

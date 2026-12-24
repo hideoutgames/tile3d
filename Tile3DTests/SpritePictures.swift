@@ -51,6 +51,28 @@ struct SpritePictures {
         try Body.save("sprites-stones", (0..<4).flatMap { index in Self.views(project(stone, stone.body(of: TileBrush(area: PixelRect(x: index * 2, y: index, width: 1, height: 1)), depth: 2 / 18))) }, columns: 6)
     }
 
+    /// Things that were only drawn from two or three sides.
+    @Test func carved() throws {
+        for sample in ViewSample.allCases {
+            let model = sample.model
+            var project = Project(sprite: model.mesh, on: model.sheets, pixelsPerUnit: 16)
+            project.layers[0].name = "Body"
+            try Body.save("views-\(sample)", Self.views(project, side: 360, edges: 0.25), columns: 3)
+        }
+    }
+
+    @Test func fromViews() async throws {
+        let editor = Self.editor(.tileSet())
+        for (name, size, style) in [("large", CGSize(width: 580, height: 720), UIUserInterfaceStyle.light), ("narrow", CGSize(width: 375, height: 640), .dark)] {
+            try await ViewPicture.save("views-sheet-\(name)", size: size, style: style, FromViewsView(editor: editor))
+        }
+        for sample in ViewSample.allCases {
+            for (name, size) in [("wide", CGSize(width: 596, height: 248)), ("narrow", CGSize(width: 343, height: 150))] {
+                try await ViewPicture.save("views-room-\(sample)-\(name)", size: size, CarvingRoom(model: sample.model, side: .top, pixelsPerUnit: 16))
+            }
+        }
+    }
+
     /// Everything twice: with its clear pixels, and without them.
     @Test func trimmed() throws {
         for sample in LeafySample.allCases {
