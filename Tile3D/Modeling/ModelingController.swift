@@ -26,6 +26,8 @@ final class ModelingController: CanvasController {
     var latestTools: [ModelTool] = []
     var showsShapes = false
     var brush = TileBrush()
+    /// Whether a drag on the sheet moves single corners of the selected tiles.
+    var movesCorners = false
 
     // Selecting and shaping
     var elementKind = ElementKind.point {

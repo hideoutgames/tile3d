@@ -35,11 +35,13 @@ struct TilePanel: View {
             sheet: sheet, fit: fit, area: modeling.brush.area,
             texture: isEditing ? modeling.textureArea : nil,
             outlines: isEditing ? modeling.textureOutlines : [],
+            movesCorners: modeling.movesCorners,
             movesTiles: CanvasSettings.shared.movesTiles,
             pick: { modeling.brush.area = sheet.tiles(chosenBy: $0) },
             endPicking: { if modeling.editsTexture { modeling.paintSelection() } },
             beginDrag: { modeling.beginTextureDrag() },
             drag: { modeling.dragTexture(from: $0, to: $1) },
+            dragCorner: { modeling.dragTextureCorner(from: $0, to: $1) },
             endDrag: { modeling.endTextureDrag() })
     }
 
@@ -58,8 +60,18 @@ struct TilePanel: View {
             }
             TileMotionButton(editor: editor, area: modeling.textureTiles)
             Spacer(minLength: 0)
-            BarButton(title: "Fit Whole Tiles", symbol: "arrow.up.left.and.arrow.down.right") { modeling.fitTexture() }
-            BarButton(title: "Match Pixel Size", symbol: "squareshape.split.3x3") { modeling.matchTexture() }
+            BarButton(title: "Corners", symbol: "skew", isOn: modeling.movesCorners) { modeling.movesCorners.toggle() }
+            Menu {
+                Button("Unfold", systemImage: "rectangle.split.3x1") { modeling.unfoldTexture() }
+                    .disabled(modeling.selection.faces.count < 2)
+                Button("Fit Whole Tiles", systemImage: "arrow.up.left.and.arrow.down.right") { modeling.fitTexture() }
+                Button("Match Pixel Size", systemImage: "squareshape.split.3x3") { modeling.matchTexture() }
+            } label: {
+                BarSymbol(symbol: "ellipsis")
+            }
+            .menuOrder(.fixed)
+            .buttonStyle(.plain)
+            .accessibilityLabel("Texture Options")
         }
         .padding(.horizontal, 10)
         .padding(.bottom, 6)

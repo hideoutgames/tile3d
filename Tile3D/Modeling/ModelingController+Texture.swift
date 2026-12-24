@@ -80,6 +80,19 @@ extension ModelingController {
         }
     }
 
+    /// Lays the selected tiles side by side on their sheet, so that one picture runs around the edges between them.
+    func unfoldTexture() {
+        guard let mesh = editor.activeLayer?.mesh else { return }
+        let project = editor.project, groups = Dictionary(grouping: leading.faces) { mesh.faces[$0].sheet }
+        let nets = groups.compactMap { id, faces in
+            project.sheet(id).map { sheet in
+                TextureNet(Set(faces), of: mesh, pixelsPerUnit: Float(project.pixelsPerUnit), tileSize: sheet.tileSize, room: PixelSize(width: sheet.width, height: sheet.height))
+            }
+        }
+        guard !nets.contains(where: { $0 == nil }) else { return editor.notice = .sheetIsTooSmall }
+        changeTexture { mesh, _ in for net in nets { net?.apply(to: &mesh) } }
+    }
+
     /// Shows the chosen tile on everything that is selected.
     func paintSelection() {
         noteTile()
@@ -99,6 +112,18 @@ extension ModelingController {
         if let mirror { mesh.reflectTextures(of: faces, across: mirror) }
         editor.changeMesh { $0 = mesh }
         dragLabel = new.size == old.size ? nil : "\(Int(new.size.x.rounded())) × \(Int(new.size.y.rounded())) px"
+    }
+
+    /// Moves the corners of the selected tiles that were at one place of the sheet when the drag began.
+    func dragTextureCorner(from old: SIMD2<Float>, to new: SIMD2<Float>) {
+        guard let index = editor.project.layerIndex(editor.activeLayer?.id), let sheet = editor.activeSheet?.id else { return }
+        var mesh = editor.projectBeforeChange.layers[index].mesh
+        let faces = leading.faces.filter { mesh.faces[$0].sheet == sheet }, everywhere = everywhere.faces
+        mesh.moveTextureCorners(of: faces, at: old, to: new)
+        if let mirror { mesh.reflectTextures(of: faces, across: mirror) }
+        mesh.chooseDiagonals(of: everywhere)
+        editor.changeMesh { $0 = mesh }
+        dragLabel = "\(Int(new.x)), \(Int(new.y)) px"
     }
 
     func endTextureDrag() {

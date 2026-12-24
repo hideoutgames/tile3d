@@ -108,4 +108,5 @@ nonisolated extension MovingTile {
 
 extension Editor.Notice {
     static var sheetIsFull: Editor.Notice { Editor.Notice(text: "The Sheet Is Full", symbol: "square.grid.3x3.fill") }
+    static var sheetIsTooSmall: Editor.Notice { Editor.Notice(text: "The Sheet Is Too Small", symbol: "square.grid.3x3.fill") }
 }

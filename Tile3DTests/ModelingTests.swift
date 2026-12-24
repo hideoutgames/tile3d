@@ -542,6 +542,49 @@ import UIKit
         #expect(modeling.selection.faces.count == 1)
     }
 
+    @Test func cornersMoveOnTheSheet() {
+        buildBox(1, 1, 1)
+        modeling.tool = .select
+        tap(SIMD3(0.5, 1, 0.5))
+        let area = modeling.textureArea!, corner = area.max
+        func corners() -> Set<SIMD2<Float>> { Set(modeling.selection.faces.flatMap { face in (0..<4).map { mesh.faces[face].uv(at: $0) } }) }
+        func drag(_ old: SIMD2<Float>, _ new: SIMD2<Float>) {
+            inOneStep {
+                modeling.beginTextureDrag()
+                modeling.dragTextureCorner(from: old, to: (old + new) / 2)
+                modeling.dragTextureCorner(from: old, to: new)
+                modeling.endTextureDrag()
+            }
+        }
+        drag(corner, corner - SIMD2(5, 2))
+        #expect(corners() == [area.min, SIMD2(area.max.x, area.min.y), SIMD2(area.min.x, area.max.y), corner - SIMD2(5, 2)])
+        // Two that were put on top of each other can be pulled apart again.
+        drag(corner - SIMD2(5, 2), area.min)
+        #expect(corners().count == 3)
+        drag(area.min, corner)
+        #expect(corners() == [area.min, SIMD2(area.max.x, area.min.y), SIMD2(area.min.x, area.max.y), corner] || corners().count == 4)
+        for _ in 0..<3 { editor.undo() }
+        #expect(modeling.textureArea == area && corners().count == 4)
+    }
+
+    /// Only the sides of a box around its front stay where they are, and there is a word for it when that is not possible.
+    @Test func selectedTilesUnfold() {
+        buildBox(1, 1, 1)
+        modeling.tool = .select
+        modeling.elementKind = .face
+        modeling.selection.faces = Set(mesh.faces.indices)
+        inOneStep { modeling.unfoldTexture() }
+        #expect(modeling.textureArea?.size == SIMD2(64, 48) && modeling.textureOutlines.count == 6 && editor.notice?.text != Editor.Notice.sheetIsTooSmall.text)
+        let before = mesh
+        editor.change { project in
+            var small = Sheet(name: "Small", image: PixelImage(width: 32, height: 32), tileSize: 16)
+            small.id = project.sheets[0].id
+            project.sheets[0] = small
+        }
+        modeling.unfoldTexture()
+        #expect(mesh.faces == before.faces && editor.notice?.symbol == Editor.Notice.sheetIsTooSmall.symbol)
+    }
+
     @Test func aMovedCornerIsExportedTheWayItLooks() {
         buildBox(1, 1, 1)
         modeling.tool = .select

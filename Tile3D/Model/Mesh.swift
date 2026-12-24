@@ -116,6 +116,9 @@ nonisolated struct Face: Sendable, Equatable {
         return (low, high)
     }
 
+    /// How many pixels it shows.
+    var shownArea: Float { abs((0..<count).reduce(0) { $0 + cross(uv(at: $1), uv(at: ($1 + 1) % count)).z }) / 2 }
+
     /// Turns the face over. The first corner stays, so that uneven quads keep the line between their two triangles.
     mutating func reverse() {
         let old = self, count = count

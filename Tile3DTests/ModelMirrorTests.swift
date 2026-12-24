@@ -399,7 +399,7 @@ import UIKit
     // MARK: Shaping
 
     private enum Action: String, CaseIterable {
-        case delete, deletePoints, deleteEdges, turnOver, flipAcross, flipUp, flipDeep, turnTexture, mirrorTexture, fit, match, paintSelected
+        case delete, deletePoints, deleteEdges, turnOver, flipAcross, flipUp, flipDeep, turnTexture, mirrorTexture, fit, match, unfold, dragCorner, paintSelected
         case merge, snap, flatten, bevel, fill, bridge, extrude, cutAround, cutTile
     }
 
@@ -433,6 +433,12 @@ import UIKit
             case .mirrorTexture: modeling.mirrorTexture(vertically: false)
             case .fit: modeling.fitTexture()
             case .match: modeling.matchTexture()
+            case .unfold: modeling.unfoldTexture()
+            case .dragCorner:
+                let area = modeling.textureArea!
+                modeling.beginTextureDrag()
+                modeling.dragTextureCorner(from: area.max, to: area.max - SIMD2(6, 3))
+                modeling.endTextureDrag()
             case .paintSelected:
                 modeling.brush.area = PixelRect(x: 5, y: 5, width: 1, height: 1)
                 modeling.paintSelection()
@@ -450,7 +456,7 @@ import UIKit
                 modeling.tap(touch(SIMD3(1.3, high, 1.05)))
             }
         }
-        let isIdle = [.fit, .match, .flatten].contains(action)
+        let isIdle = [.fit, .match, .unfold, .flatten].contains(action)
         #expect(isIdle || mesh.faces != before.faces || mesh.vertices != before.vertices)
         // The little corners that a bevel leaves show a dot of the tile beside them, which may be another one.
         expectSymmetry(ignoringSmallTiles: action == .bevel)

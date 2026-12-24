@@ -39,6 +39,19 @@ nonisolated extension Mesh {
         }
     }
 
+    /// Moves every corner that shows one place of the sheet to another one. Where a tile has two of them there, only one leaves, so that both can be
+    /// pulled apart again.
+    mutating func moveTextureCorners(of selected: some Sequence<Int>, at old: SIMD2<Float>, to new: SIMD2<Float>) {
+        updateTextures(of: selected) { _, face in
+            let choices = (0..<face.count).filter { simd_distance(face.uv(at: $0), old) < 0.02 }.map { corner in
+                var moved = face
+                moved.setUV(new, at: corner)
+                return moved
+            }
+            if let widest = choices.max(by: { $0.shownArea < $1.shownArea }) { face = widest }
+        }
+    }
+
     /// Mirrors the texture the way it looks on the face: left and right, or top and bottom.
     mutating func mirrorTexture(of selected: some Sequence<Int>, vertically: Bool) {
         let mesh = self

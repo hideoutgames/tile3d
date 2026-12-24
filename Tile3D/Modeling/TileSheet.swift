@@ -11,11 +11,14 @@ struct TileSheet: UIViewRepresentable {
     /// What the selected tiles of the model show. Nil while drawing.
     var texture: TextureArea?
     var outlines: [[SIMD2<Float>]] = []
+    /// Whether single corners of the outlines can be dragged, instead of those of the area that they take up together.
+    var movesCorners = false
     var movesTiles = false
     let pick: (PixelRect) -> Void
     var endPicking: () -> Void = {}
     var beginDrag: () -> Void = {}
     var drag: (TextureArea, TextureArea) -> Void = { _, _ in }
+    var dragCorner: (SIMD2<Float>, SIMD2<Float>) -> Void = { _, _ in }
     var endDrag: () -> Void = {}
 
     func makeUIView(context: Context) -> TileSheetView { TileSheetView() }
@@ -60,6 +63,7 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
         var area: PixelRect
         var texture: TextureArea?
         var outlines: [[SIMD2<Float>]]
+        var movesCorners: Bool
         var moving: [PixelRect]
     }
 
@@ -67,6 +71,8 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
         case area(TextureArea)
         /// A corner of the area: -1 or 1 in each direction.
         case corner(TextureArea, SIMD2<Float>)
+        /// A corner of the tiles, by its place on the sheet.
+        case point(SIMD2<Float>)
     }
 
     init() {
@@ -225,7 +231,7 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
         // This is asked for after every change of the model, and most of those change nothing here.
         let next = Lines(
             tileSize: source.sheet.tileSize, fit: fit, zoom: zoomScale, area: source.area, texture: source.texture, outlines: source.outlines,
-            moving: source.sheet.moving.map(\.area))
+            movesCorners: source.movesCorners, moving: source.sheet.moving.map(\.area))
         guard next != shownLines else { return }
         shownLines = next
         let sheet = source.sheet, point = 1 / max(zoomScale, 0.001), tile = CGFloat(sheet.tileSize)
@@ -256,11 +262,10 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
                 lines.close()
             }
             let frame = frame(texture)
-            for x in [frame.minX, frame.maxX] {
-                for y in [frame.minY, frame.maxY] {
-                    knobs.append(UIBezierPath(arcCenter: CGPoint(x: x, y: y), radius: 5 * point, startAngle: 0, endAngle: 2 * .pi, clockwise: true))
-                }
-            }
+            let places = source.movesCorners
+                ? corners.map { CGPoint(x: CGFloat($0.x), y: CGFloat($0.y)) }
+                : [frame.minX, frame.maxX].flatMap { x in [frame.minY, frame.maxY].map { CGPoint(x: x, y: $0) } }
+            for place in places { knobs.append(UIBezierPath(arcCenter: place, radius: 5 * point, startAngle: 0, endAngle: 2 * .pi, clockwise: true)) }
         } else {
             let area = source.area
             lines.append(UIBezierPath(roundedRect: CGRect(
@@ -356,14 +361,23 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
                 }
             }
             source.drag(area, TextureArea(min: low, max: high))
+        case .point(let corner): source.dragCorner(corner, simd_clamp((corner + way).rounded(.toNearestOrAwayFromZero), .zero, limit))
         case nil: pick(from: start, to: place)
         }
     }
 
+    /// Every place on the sheet where a selected tile has a corner.
+    private var corners: Set<SIMD2<Float>> { Set((source?.outlines ?? []).joined()) }
+
     /// The part of the outline under a finger. Corners reach outward, so that small outlines can still be moved.
     private func grip(at place: CGPoint) -> Grip? {
-        guard let texture = source?.texture else { return nil }
+        guard let source, let texture = source.texture else { return nil }
         let frame = frame(texture), point = 1 / zoomScale
+        if source.movesCorners {
+            func distance(_ corner: SIMD2<Float>) -> CGFloat { hypot(CGFloat(corner.x) - place.x, CGFloat(corner.y) - place.y) }
+            if let nearest = corners.min(by: { distance($0) < distance($1) }), distance(nearest) < 24 * point { return .point(nearest) }
+            return frame.contains(place) ? .area(texture) : nil
+        }
         let inside = frame.insetBy(dx: min(12 * point, frame.width * 0.25), dy: min(12 * point, frame.height * 0.25))
         if inside.contains(place) { return .area(texture) }
         for x in [Float(-1), 1] {
@@ -378,6 +392,8 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
     // MARK: Gestures
 
     override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+        // Whoever rests on the outline for a moment still wants to drag it.
+        if recognizer === holdGesture { return grip(at: holdGesture.location(in: content)) == nil }
         guard recognizer === dragGesture else { return super.gestureRecognizerShouldBegin(recognizer) }
         let place = dragGesture.location(in: content), moved = CGPoint(x: place.x - landing.x, y: place.y - landing.y)
         if grip(at: landing) != nil { return true }
