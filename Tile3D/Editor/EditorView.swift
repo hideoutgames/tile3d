@@ -121,9 +121,8 @@ struct EditorView: View {
         .environment(\.explain, Explanation(editor: editor))
         .tells(Bindable(editor).problem)
         .asksToReplace(editor.repeatedExport)
+        .asksToReplace(editor.export)
         .pencilPalette(editor: editor)
-        .focusedSceneValue(\.editor, editor)
-        .focusedSceneValue(\.projectName, name)
         .onPencilDoubleTap { _ in
             guard pencilTap != .ignore, pencilTap != .runSystemShortcut else { return }
             editor.switchEraser()

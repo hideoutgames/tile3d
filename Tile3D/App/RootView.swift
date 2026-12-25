@@ -2,71 +2,58 @@ import SwiftUI
 
 /// The main menu, with the open project on top of it.
 struct RootView: View {
-    @State private var session: ProjectSession?
-    @State private var isOpening = false
-    @State private var failed = false
+    @State private var front = ProjectWindow()
+    /// What the system calls this window.
+    @State private var window: String?
     /// A project that was closed and could not be saved. It stays alive until somebody has decided what happens to it.
     @State private var unsaved: ProjectSession?
-    /// The project to return to when the system closed the app in the background.
-    @SceneStorage("project") private var last: String?
     @Namespace private var namespace
     @Environment(\.scenePhase) private var phase
 
     var body: some View {
-        HomeView(namespace: namespace, open: open, openFile: { open(Shelf.item(at: $0)) })
-            .environment(\.isCovered, session != nil)
-            .modifier(unsavedAlert(isActive: session == nil))
-            .fullScreenCover(item: $session) { session in
-                EditorScreen(session: session, close: close)
+        HomeView(namespace: namespace, open: front.open, openFile: { front.open(Shelf.item(at: $0)) })
+            .environment(\.isCovered, front.session != nil)
+            .gesture(TouchWatch { if $0 { front.stayInMenu() } })
+            .modifier(unsavedAlert(isActive: front.session == nil))
+            .fullScreenCover(item: $front.session) { session in
+                EditorScreen(session: session) { front.session = nil }
                     .navigationTransition(.zoom(sourceID: session.source, in: namespace))
                     // Drags belong to the canvas.
                     .interactiveDismissDisabled()
                     .background { DismissGuard() }
                     .modifier(unsavedAlert(isActive: true))
             }
+            // The menus and shortcuts for a keyboard only hear what the window itself says, and nothing from a view that covers it.
+            .focusedSceneValue(\.editor, front.session?.editor)
+            .focusedSceneValue(\.projectName, front.session?.item.name)
             // The system can take the editor away as well, so closing happens here and nowhere else.
-            .onChange(of: session) { old, _ in if let old { leave(old) } }
+            .onChange(of: front.session) { old, _ in if let old { leave(old) } }
             .onOpenURL { url in
-                close()
+                front.session = nil
                 // The main menu turns pictures into new projects, and takes 3D files into the library.
-                if !url.isPicture, !ModelImport.canImport(url) { open(Shelf.item(at: url)) }
+                if !url.isPicture, !ModelImport.canImport(url) { front.open(Shelf.item(at: url)) }
             }
-            .alert("The project can’t be opened.", isPresented: $failed) {}
-            .task {
+            .alert("The project can’t be opened.", isPresented: $front.failed) {}
+            .background { WindowFinder { window = $0 } }
+            .task(id: window) {
+                guard let window else { return }
+                front.connect(to: window, among: Set(UIApplication.shared.openSessions.map(\.persistentIdentifier)))
                 await ProjectStore.shared.reload()
-                if session == nil, let last, let item = (ProjectStore.shared.items + Shelf.objects.items).first(where: { $0.id == last }) { open(item) }
+                front.returnToLast(of: ProjectStore.shared.items + Shelf.objects.items)
             }
+            .task(id: front.session?.item.id) { await front.follow() }
             .onChange(of: phase) {
+                if phase != .active { front.note() }
                 Task {
                     if phase == .active {
                         await ProjectStore.shared.reload()
                         await Shelf.objects.reload()
                     } else {
-                        await session?.save()
+                        await front.session?.save()
                     }
                 }
             }
             .preferredColorScheme(CanvasSettings.shared.appearance.scheme)
-    }
-
-    private func open(_ item: ProjectItem) {
-        guard !isOpening else { return }
-        isOpening = true
-        Task {
-            let file = ProjectFile(item.url)
-            if await file.openProject() {
-                session = ProjectSession(file: file, item: item, store: Shelf.store(of: item))
-                last = item.id
-            } else {
-                failed = true
-            }
-            isOpening = false
-        }
-    }
-
-    private func close() {
-        session = nil
-        last = nil
     }
 
     /// Saves a project that is no longer on screen, and lets go of it as soon as everything is safe.
@@ -87,7 +74,7 @@ struct RootView: View {
         } others: { session in
             Button("Discard Changes", role: .destructive) { session.discard() }
             // Without a button like this, the system adds one that does nothing, and the changes would be gone.
-            Button("Back to Project", role: .cancel) { (self.session, last) = (session, session.item.id) }
+            Button("Back to Project", role: .cancel) { front.session = session }
         }
     }
 }

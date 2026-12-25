@@ -178,6 +178,7 @@ extension ModelingController {
     // MARK: Placing
 
     func beginSolid(_ kind: SolidKind, _ touch: CanvasTouch) {
+        guard canChange() else { return }
         if let draft, let handle = solidHandle(at: touch) {
             editor.beginChange(tool.stepName)
             stroke = .resize(

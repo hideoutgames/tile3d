@@ -46,7 +46,7 @@ struct SceneExtras: View {
                 .foregroundStyle(Color(cgColor: light.color.cgColor))
                 .shadow(color: .black.opacity(0.35), radius: 1)
         } name: {
-            OutlineName(list: list, id: light.id, name: light.name, isStrong: isSelected, isVisible: light.isVisible) { name in lights.update(light.id) { $0.name = name } }
+            OutlineName(editor: editor, list: list, id: light.id, name: light.name, isStrong: isSelected, isVisible: light.isVisible) { name in lights.update(light.id) { $0.name = name } }
         } menu: {
             LightMenu(lights: lights, light: light) { list.renaming = light.id }
         }

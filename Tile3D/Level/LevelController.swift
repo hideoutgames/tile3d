@@ -73,8 +73,12 @@ final class LevelController: CanvasController {
     @ObservationIgnored var lastTap: (cell: SIMD2<Int>, time: Date)?
     /// Selected cells that were moved, with what was there before.
     @ObservationIgnored var lift: LevelLift?
-    /// A model that stands in the level, instead of cells.
-    var held: UUID?
+    /// A model that stands in the level, instead of cells. The list of the scene always marks the same one.
+    var held: UUID? {
+        get { chosenModel == editor.project.activeObjectID ? chosenModel : nil }
+        set { chosenModel = newValue }
+    }
+    private var chosenModel: UUID?
     /// How far that has been dragged. It only really moves when the finger lifts.
     var carried: simd_float4x4?
 
@@ -135,14 +139,14 @@ final class LevelController: CanvasController {
         return true
     }
 
-    /// Something else was taken in hand, in the list or by one of the tools.
-    func activeLayerChanged() {
+    /// Something else was taken in hand, in the list or by one of the tools. `isChosen` is false when there was nothing else left.
+    func activeLayerChanged(isChosen: Bool) {
         guard editor.mode == .level else { return }
         if editor.activeLayer?.level != nil {
             let isOther = lastLayer != editor.activeLayer?.id
             lastLayer = editor.activeLayer?.id
             if isOther, !isDrawing { clearSelection() }
-        } else if !editor.project.activeObject.isLevel, !editor.project.activeObject.isEmpty, lastLayer != nil, !isDrawing {
+        } else if isChosen, !editor.project.activeObject.isLevel, !editor.project.activeObject.isEmpty, lastLayer != nil, !isDrawing {
             // A model that was chosen in the list can be moved right away.
             clearSelection()
             if tool != .objects { tool = .select }

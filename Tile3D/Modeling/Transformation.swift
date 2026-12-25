@@ -29,6 +29,11 @@ struct Transformation {
         }
     }
 
+    /// Nothing goes farther from the middle of the world than this, and nothing gets larger, in units. Nobody would find it out there.
+    static let reach: Float = 4096
+    /// Ten times around.
+    private static let mostDegrees = 3600.0
+
     let subject: Subject
     let handle: TransformGizmo.Handle
     let gizmo: TransformGizmo
@@ -90,23 +95,32 @@ struct Transformation {
         }
     }
 
+    /// Takes a number that somebody has typed. One that is far too long stops where there is nothing more to see.
     mutating func set(_ value: Double, at index: Int) {
+        guard !value.isNaN else { return }
         let distance = Float(value) / pixelsPerUnit
         switch handle {
-        case .move(let axis): change.translation[axis] = distance
-        case .slide: change.translation[plane[index]] = distance
-        case .pull(let index): change.translation = gizmo.pulls[index] * distance
+        case .move(let axis): change.translation[axis] = held(distance, along: TransformGizmo.axes[axis])
+        case .slide: change.translation[plane[index]] = held(distance, along: TransformGizmo.axes[plane[index]])
+        case .pull(let index): change.translation = gizmo.pulls[index] * held(distance, along: gizmo.pulls[index])
         case .turn(let axis):
             change.axis = .zero
             change.axis[axis] = 1
-            change.angle = Float(value * .pi / 180)
+            change.angle = Float(min(max(value, -Self.mostDegrees), Self.mostDegrees) * .pi / 180)
         case .stretch(let axis):
-            change.scale[axis] = max(distance, 1 / pixelsPerUnit) / gizmo.extent[axis]
+            change.scale[axis] = min(max(distance, 1 / pixelsPerUnit), Self.reach) / gizmo.extent[axis]
             if !gizmo.isWhole { center[axis] = gizmo.center[axis] - gizmo.knobSide * gizmo.extent[axis] / 2 }
-        case .scale: change.scale = SIMD3(repeating: Float(max(value, 1) / 100))
+        case .scale: change.scale = SIMD3(repeating: min(max(Float(value), 1) / 100, max(Self.reach / max(gizmo.extent.max(), 1e-3), 1)))
         }
         // Nothing at all is the same change, whatever it goes around.
         if change.angle == 0 { change.axis = .up }
+    }
+
+    /// As much of a way as there is before something would be out of reach.
+    private func held(_ distance: Float, along way: SIMD3<Float>) -> Float {
+        let way = distance < 0 ? -way : way
+        let room = (0..<3).filter { way[$0] != 0 }.map { (copysign(Self.reach, way[$0]) - gizmo.center[$0]) / way[$0] }.min() ?? 0
+        return copysign(min(abs(distance), max(room, 0)), distance)
     }
 
     /// What is shown during a drag. Sliding leaves out directions that did not change.

@@ -148,12 +148,14 @@ extension ModelingController {
         lastTransformation?.step = editor.changeCount
     }
 
-    /// Goes exactly as far as someone typed. It replaces the change before, so that all of this stays one step.
-    func setAmount(_ value: Double, at index: Int) {
-        guard var next = adjustableTransformation else { return }
+    /// Goes exactly as far as someone typed, and tells how far that was in the end. It replaces the change before, so that all of this stays
+    /// one step.
+    @discardableResult
+    func setAmount(_ value: Double, at index: Int) -> Double {
+        guard var next = adjustableTransformation else { return value }
         let old = next
         next.set(value, at: index)
-        guard next.change != old.change else { return }
+        guard next.change != old.change else { return next.amounts[index].value }
         if old.isApplied { editor.takeBackLastChange() }
         if next.isApplied {
             if !selectsObjects { editor.beginChange(next.stepName) }
@@ -163,6 +165,7 @@ extension ModelingController {
         }
         next.step = editor.changeCount
         lastTransformation = next
+        return next.amounts[index].value
     }
 
     // MARK: Pulling

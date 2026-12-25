@@ -129,7 +129,7 @@ private nonisolated struct Pull {
         direction = offset / distance
     }
 
-    private var rows: Int { min(max(Int((distance / tile - 1e-3).rounded(.up)), 1), 512) }
+    private var rows: Int { Int(min(max((distance / tile - 1e-3).rounded(.up), 1), 512)) }
 
     /// The copy of a corner at the end of a row. Row 0 is the corner itself.
     private mutating func copy(_ vertex: Int, row: Int) -> Int {

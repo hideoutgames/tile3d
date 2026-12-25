@@ -12,6 +12,8 @@ struct OverlapMerge {
     var parts: [Part]
     /// Points that are closer than this become one, in pixels.
     var distance = 0.5
+    /// Whatever is farther apart than this has nothing to do with each other.
+    static let farthest = 999.0
     /// Whether there was anything to join.
     var isApplied = false
     /// The step of the editor that made this change.
@@ -98,11 +100,15 @@ extension ModelingController {
     }
 
     /// Does the same once more with another distance, which replaces the step before.
-    func setMergeDistance(_ value: Double) {
-        guard var next = adjustableMerge, case let value = max(value, 0), value != next.distance else { return }
+    @discardableResult
+    func setMergeDistance(_ value: Double) -> Double {
+        guard var next = adjustableMerge, !value.isNaN else { return value }
+        let value = min(max(value, 0), OverlapMerge.farthest)
+        guard value != next.distance else { return value }
         if next.isApplied { editor.takeBackLastChange() }
         next.distance = value
         apply(next)
+        return value
     }
 }
 

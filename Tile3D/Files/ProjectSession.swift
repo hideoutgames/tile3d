@@ -35,7 +35,10 @@ final class ProjectSession: Identifiable, Equatable {
     private func connect() {
         file.currentTools = { [weak editor] in editor?.toolMemory }
         file.currentHistory = { [weak editor, document = file.document] in editor?.currentHistory ?? document.history }
-        editor.changed = { [weak file] in file?.updateChangeCount(.done) }
+        editor.changed = { [weak self, weak file] in
+            file?.updateChangeCount(.done)
+            self?.saveSoon()
+        }
         file.changedOutside = { [weak editor] in editor?.projectWasReplaced() }
         file.saveEnded = { [weak self] in self?.noteEndOfSaving($0) }
         file.foundConflict = { [weak self] in self?.conflict = $0 }
@@ -67,9 +70,30 @@ final class ProjectSession: Identifiable, Equatable {
 
     // MARK: Saving
 
+    @ObservationIgnored private var saving: Task<Void, Never>?
+
+    /// The system only saves about every ten seconds, and everything since then would be gone if the app was.
+    private func saveSoon() {
+        guard saving == nil else { return }
+        saving = Task { [weak self] in
+            while await self?.saveInPause() == true {}
+            self?.saving = nil
+        }
+    }
+
+    /// Returns whether more has changed in the meantime. When something went wrong, the next change tries again.
+    private func saveInPause() async -> Bool {
+        // A large project is written less often, at about a megabyte per second.
+        try? await Task.sleep(for: max(.seconds(2), .seconds(Double(file.writtenSize) / 1_000_000)))
+        while editor.isBusy, !Task.isCancelled { try? await Task.sleep(for: .milliseconds(200)) }
+        guard !Task.isCancelled, file.hasUnsavedChanges else { return false }
+        return await file.saveMeanwhile() && file.hasUnsavedChanges
+    }
+
     private func noteEndOfSaving(_ problem: SaveProblem?) {
         let isNew = self.problem == nil
-        self.problem = problem
+        // Most of the time there was none and is none, and then nothing has to be drawn again.
+        if self.problem != problem { self.problem = problem }
         guard problem != nil, isNew || lastReminder.duration(to: .now) > Self.reminderPause else { return }
         remind()
     }
@@ -112,6 +136,8 @@ final class ProjectSession: Identifiable, Equatable {
     func close() async -> Bool {
         let time = UIApplication.shared.beginBackgroundTask()
         defer { UIApplication.shared.endBackgroundTask(time) }
+        saving?.cancel()
+        editor.export.leave()
         guard await file.closeProject() else { return false }
         await store.reload()
         return true

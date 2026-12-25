@@ -175,6 +175,8 @@ struct OutlineCell: View {
     let row: Project.OutlineRow
     /// A layer hovers over this one and would go inside.
     let isTarget: Bool
+    /// What a tap on the row does.
+    let tap: () -> Void
 
     static let height: CGFloat = 44
     static let indent: CGFloat = 16
@@ -199,7 +201,7 @@ struct OutlineCell: View {
         return content(isVisible: isVisible, isActive: isActive || editor.isFolderMarked(folder.id)) {
             FolderPicture(isActive: isActive)
         } name: {
-            OutlineName(list: list, id: folder.id, name: folder.name, isStrong: true, isVisible: isVisible) { name in editor.updateFolder(folder.id, .rename) { $0.name = name } }
+            OutlineName(editor: editor, list: list, id: folder.id, name: folder.name, isStrong: true, isVisible: isVisible) { name in editor.updateFolder(folder.id, .rename) { $0.name = name } }
         } options: {
             if isActive, list.renaming != folder.id { options("Folder Options") { OutlineFolderMenu(editor: editor, list: list, id: folder.id) } }
         } toggle: {
@@ -228,14 +230,14 @@ struct OutlineCell: View {
         return content(isVisible: object.isVisible, isActive: editor.isMarked(object.id)) {
             OutlinePicture(layers: object.layers.filter(\.isShown), sheets: editor.project.sheets, isActive: isActive)
         } name: {
-            OutlineName(list: list, id: object.id, name: object.name, isStrong: true, isVisible: object.isVisible) { name in
+            OutlineName(editor: editor, list: list, id: object.id, name: object.name, isStrong: true, isVisible: object.isVisible) { name in
                 editor.updateObject(object.id, .rename) { $0.name = name }
             }
         } options: {
             if row.copies > 1, let group = object.link?.group { linkButton(group) }
             if isActive, list.renaming != object.id { options("Object Options") { OutlineObjectMenu(editor: editor, list: list, id: object.id) } }
         } toggle: {
-            editor.updateObject(object.id, .show) { $0.isVisible.toggle() }
+            editor.toggleObject(object.id)
         }
         .accessibilityLabel(object.name)
         .accessibilityAddTraits(isActive ? .isSelected : [])
@@ -256,7 +258,7 @@ struct OutlineCell: View {
                 OutlinePicture(layers: [layer], sheets: editor.project.sheets)
             }
         } name: {
-            OutlineName(list: list, id: layer.id, name: layer.name, isStrong: isActive, isVisible: layer.isVisible) { name in
+            OutlineName(editor: editor, list: list, id: layer.id, name: layer.name, isStrong: isActive, isVisible: layer.isVisible) { name in
                 editor.updateLayer(layer.id, .rename) { $0.name = name }
             }
         } options: {
@@ -279,9 +281,11 @@ struct OutlineCell: View {
         HStack(spacing: 0) {
             picture()
                 .opacity(isVisible ? 1 : 0.4)
+                .overlay { rowArea(width: 32) }
                 .overlay(alignment: .leading) { if row.hasChildren || row.parts > 1 { foldButton.offset(x: -20) } }
                 .padding(.trailing, 9)
-            name()
+            // This is where the row in hand has its menu.
+            name().overlay(alignment: .trailing) { if !isActive, toggle != nil { rowArea(width: 30) } }
             options()
             if let toggle {
                 button(isVisible ? "Hide" : "Show", isVisible ? "eye" : "eye.slash", size: .callout, width: 36) {
@@ -305,6 +309,11 @@ struct OutlineCell: View {
         .padding(.horizontal, 6)
         .contentShape(.rect)
         .accessibilityElement(children: .contain)
+    }
+
+    /// A part of the row beside a button. The system also gives a button the fingers that come down close to it, and those are meant for the row.
+    private func rowArea(width: CGFloat) -> some View {
+        Color.clear.frame(width: width, height: Self.height).contentShape(.rect).onTapGesture(perform: tap).accessibilityHidden(true)
     }
 
     /// How many linked copies there are. A tap gives each of them a row, or puts them together again.
@@ -370,6 +379,7 @@ struct OutlineCell: View {
 
 /// The name, which turns into a text field in place.
 struct OutlineName: View {
+    let editor: Editor
     let list: OutlineState
     let id: UUID
     let name: String
@@ -392,8 +402,10 @@ struct OutlineName: View {
                         isFocused = true
                     }
                     .onChange(of: isFocused) {
+                        guard isFocused else { return finish() }
                         // The first letter replaces the old name.
-                        if isFocused { selection = TextSelection(range: text.startIndex..<text.endIndex) } else { finish() }
+                        selection = TextSelection(range: text.startIndex..<text.endIndex)
+                        editor.finishTyping = finish
                     }
             } else {
                 Text(name)
@@ -408,7 +420,7 @@ struct OutlineName: View {
 
     private func finish() {
         guard list.renaming == id else { return }
-        list.renaming = nil
+        (list.renaming, editor.finishTyping) = (nil, nil)
         let next = text.trimmingCharacters(in: .whitespacesAndNewlines)
         if !next.isEmpty, next != name { rename(next) }
     }

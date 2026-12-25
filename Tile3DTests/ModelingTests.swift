@@ -477,6 +477,156 @@ import UIKit
         #expect(mesh.faces.count == 6)
     }
 
+    // MARK: Locked and hidden
+
+    private var note: String? { editor.notice.map { String(localized: $0.text) } }
+
+    /// Every tool that puts something into the layer in hand says why it cannot.
+    @Test(arguments: [ModelTool.tile, .draw(.line), .draw(.rectangle), .block, .solid(.box), .solid(.sprite)]) func nothingIsDrawnWhereNobodySeesIt(_ tool: ModelTool) {
+        buildBox(1, 1, 1)
+        let layer = editor.activeLayer!.id, object = editor.project.activeObjectID, count = mesh.faces.count
+        func draw() -> String? {
+            editor.notice = nil
+            modeling.tool = tool
+            tap(SIMD3(3.5, 0, 2.5))
+            drag(SIMD3(3.5, 0, 2.5), SIMD3(3.5, 0, 0.5))
+            return note
+        }
+        inOneStep { editor.updateLayer(layer) { $0.isLocked = true } }
+        #expect(draw() == "This layer is locked" && mesh.faces.count == count)
+        inOneStep { editor.updateLayer(layer) { ($0.isLocked, $0.isVisible) = (false, false) } }
+        #expect(draw() == "This layer is hidden" && mesh.faces.count == count)
+        inOneStep { editor.updateLayer(layer) { $0.isVisible = true } }
+        inOneStep { editor.updateObject(object) { $0.isVisible = false } }
+        #expect(draw() == "This object is hidden" && mesh.faces.count == count)
+        // None of that is a step, and neither is something that cannot be pasted.
+        modeling.tool = .select
+        inOneStep { editor.updateObject(object) { $0.isVisible = true } }
+        modeling.elementKind = .face
+        modeling.select(faces: [0])
+        modeling.copySelection()
+        inOneStep { editor.updateLayer(layer) { $0.isLocked = true } }
+        editor.notice = nil
+        inOneStep { modeling.paste() }
+        #expect(note == "This layer is locked" && mesh.faces.count == count && editor.document.history.past.count == 7)
+        inOneStep { editor.updateLayer(layer) { $0.isLocked = false } }
+        UIPasteboard.general.items = []
+        #expect(draw() == nil && mesh.faces.count > count)
+    }
+
+    /// Tools for surfaces work on whatever is under the finger, so only that can be locked.
+    @Test(arguments: [ModelTool.paint, .fill(.connected), .erase, .cut(.loop), .shade(.shadow), .shade(.glow)]) func lockedTilesSayWhyTheyStay(_ tool: ModelTool) {
+        buildBox(2, 2, 2)
+        let layer = editor.activeLayer!.id, before = mesh
+        modeling.brush.area = PixelRect(x: 3, y: 1, width: 1, height: 1)
+        inOneStep { editor.updateLayer(layer) { $0.isLocked = true } }
+        modeling.tool = tool
+        tap(SIMD3(1.4, 1.3, 2))
+        #expect(note == "This layer is locked" && mesh.revision == before.revision)
+        editor.notice = nil
+        // There is nothing beside it that could be locked.
+        tap(SIMD3(4.5, 0, 0.5))
+        #expect(note == nil)
+        // Something in front of it that can be changed takes the tool.
+        var front = ModelLayer(name: "Front")
+        front.mesh.addBlocks(at: SIMD3(0, 0, 3), count: SIMD3(2, 2, 1), size: 1, uv: { _, _ in [SIMD2(0, 16), SIMD2(16, 16), SIMD2(16, 0), .zero] }, sheet: editor.activeSheet!.id)
+        inOneStep { editor.change { $0.layers.append(front) } }
+        tap(SIMD3(1.4, 1.3, 4))
+        #expect(note == nil && editor.project.layers[0].mesh.revision == before.revision)
+        // The other way around, nobody would see what happens behind it.
+        inOneStep { editor.updateLayer(layer) { $0.isLocked = false } }
+        inOneStep { editor.updateLayer(front.id) { $0.isLocked = true } }
+        let meshes = editor.project.layers.map(\.mesh.revision), steps = editor.document.history.past.count
+        modeling.hover(touch(screen(SIMD3(1.4, 1.3, 4))))
+        #expect(modeling.preview == nil)
+        tap(SIMD3(1.4, 1.3, 4))
+        #expect(note == "This layer is locked" && editor.project.layers.map(\.mesh.revision) == meshes && editor.document.history.past.count == steps)
+    }
+
+    /// A folder has no place for tiles, and neither has a level. What is added for them goes away together with them.
+    @Test(arguments: [ModelTool.tile, .block, .solid(.box)]) func aLayerThatHasToBeAddedIsNoStepOfItsOwn(_ tool: ModelTool) {
+        let folder = editor.addLayerFolder()
+        editor.endMoment()
+        let steps = editor.document.history.past.count, layers = editor.project.layers.count
+        modeling.tool = tool
+        tap(SIMD3(1.5, 0, 1.5))
+        #expect(editor.project.layers.count == layers + 1 && editor.activeLayer?.parent == folder && !mesh.isEmpty)
+        #expect(editor.document.history.past.count == steps + 1 && editor.document.history.states.last?.name == tool.stepName)
+        editor.undo()
+        #expect(editor.project.layers.count == layers && editor.document.history.position == steps)
+        // A touch that puts nothing down leaves nothing behind.
+        editor.activateLayer(folder)
+        inOneStep { editor.updateObject(editor.project.activeObjectID) { $0.isVisible = false } }
+        tap(SIMD3(1.5, 0, 1.5))
+        #expect(note == "This object is hidden" && editor.project.layers.count == layers && editor.document.history.past.count == steps + 1)
+    }
+
+    /// Parts of a locked layer cannot be taken, so nothing can happen to them. As a whole it can still be chosen in the list.
+    @Test func lockedTilesStayOutOfHand() {
+        buildBox(1, 1, 1)
+        let layer = editor.activeLayer!.id
+        modeling.select(faces: [0])
+        inOneStep { editor.updateObject(editor.project.activeObjectID, .rename) { $0.name = "Crate" } }
+        inOneStep { editor.toggleLock(ofLayer: layer) }
+        #expect(modeling.selection.isEmpty)
+        for kind in [ElementKind.face, .edge, .point] {
+            modeling.elementKind = kind
+            for (name, action) in [
+                ("all", { modeling.selectAll() }), ("invert", { modeling.invertSelection() }), ("tap", { tap(SIMD3(0.4, 0.4, 1)) }),
+                ("box", { drag(SIMD3(-1, 0, 2), SIMD3(2, 2, 0)) })
+            ] as [(String, () -> Void)] {
+                editor.notice = nil
+                action()
+                #expect(note == "This layer is locked" && modeling.selection.isEmpty, "\(kind) \(name)")
+            }
+        }
+        // Neither the list nor undo brings one back.
+        editor.selectPart(0, of: layer)
+        #expect(modeling.selection.isEmpty)
+        inOneStep { editor.updateObject(editor.project.activeObjectID, .rename) { $0.name = "Box" } }
+        editor.undo()
+        #expect(modeling.selection.isEmpty && editor.activeLayer?.isLocked == true)
+
+        modeling.select(layers: [layer])
+        editor.notice = nil
+        inOneStep { modeling.deleteSelection() }
+        #expect(note == "This layer is locked" && mesh.faces.count == 6 && modeling.selection.layers == [layer])
+        inOneStep { editor.toggleLock(ofLayer: layer) }
+        modeling.elementKind = .face
+        modeling.select(faces: [0])
+        inOneStep { modeling.deleteSelection() }
+        #expect(mesh.faces.count == 5)
+    }
+
+    /// Nobody can see what would happen to it.
+    @Test func hiddenObjectsAreLeftAlone() {
+        buildBox(1, 1, 1)
+        let object = editor.project.activeObjectID, before = mesh.revision
+        modeling.select(faces: [0])
+        inOneStep { editor.toggleObject(object) }
+        #expect(modeling.selection.isEmpty)
+        for tool in [ModelTool.select, .paint, .erase, .cut(.loop), .shade(.shadow)] {
+            modeling.tool = tool
+            tap(SIMD3(0.4, 0.4, 1))
+            #expect(modeling.selection.isEmpty && mesh.revision == before, "\(tool)")
+        }
+        modeling.tool = .select
+        editor.notice = nil
+        modeling.selectAll()
+        #expect(note == "This object is hidden" && modeling.selection.isEmpty)
+        #expect(modeling.shownPoints == 0)
+        inOneStep { editor.toggleObject(object) }
+        tap(SIMD3(0.4, 0.4, 1))
+        #expect(modeling.selection.faces.count == 1)
+        // The eye of another object leaves the selection alone.
+        inOneStep { editor.change { $0.add(SceneObject.empty(named: "Other")) } }
+        let other = editor.project.activeObjectID
+        editor.activate(object)
+        modeling.select(faces: [0])
+        inOneStep { editor.toggleObject(other) }
+        #expect(modeling.selection.faces == [0])
+    }
+
     @Test func paintReachesAsFarAsItShould() {
         buildBox(3, 2, 3)
         modeling.brush.area = PixelRect(x: 3, y: 0, width: 1, height: 1)
@@ -614,5 +764,15 @@ import UIKit
         let walls = mesh.faces(using: [corner]).filter { abs(mesh.normal(of: $0).y) < 0.1 }
         #expect(walls.count == 2)
         #expect(walls.allSatisfy { mesh.faces[$0][0] != corner && mesh.faces[$0][2] != corner })
+    }
+}
+
+private extension ModelingController {
+    /// How many points of the layer in hand the canvas shows.
+    var shownPoints: Int {
+        let old = elementKind
+        defer { elementKind = old }
+        elementKind = .point
+        return editor.sceneFrame(camera: editor.camera, colors: CanvasColors(.current), size: CGSize(width: 800, height: 600), isPreview: false).overlay.points.count
     }
 }

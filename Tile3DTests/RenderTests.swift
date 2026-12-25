@@ -390,6 +390,46 @@ struct RenderTests {
         #expect(export.sharedFile == nil && export.errorMessage == nil && export.work == .none)
     }
 
+    /// Somebody goes on working while a video is made. It is the one that was asked for, and it waits in Export.
+    @Test func aVideoGoesOnInOtherModes() async throws {
+        let editor = makeEditor(Look.cube()), export = editor.export!
+        export.kind = .video
+        (export.render.turnSeconds, export.render.videoSide) = (2, 480)
+        export.place(area, in: size)
+        try await Task.sleep(for: .milliseconds(450))
+        export.start(named: "Test")
+        try await Task.sleep(for: .milliseconds(60))
+        editor.mode = .model
+        #expect(export.isWorking && export.pictureArea == .zero)
+        editor.changeMesh { $0 = Mesh() }
+        while export.isWorking { try await Task.sleep(for: .milliseconds(5)) }
+        #expect(editor.notice.map { String(localized: $0.text) } == "Ready to share in Export" && editor.problem == nil)
+        let asset = AVURLAsset(url: try #require(export.sharedFile).url)
+        #expect(try await asset.load(.duration).seconds == 2)
+        let image = PixelImage(try await AVAssetImageGenerator(asset: asset).image(at: .zero).image)
+        #expect(Set(image.pixels.map { [$0.r / 32, $0.g / 32, $0.b / 32] }).count > 4)
+
+        // Where the panel shows it, there is no need for a note.
+        (export.sharedFile, editor.notice, editor.mode) = (nil, nil, .export)
+        editor.undo()
+        editor.notice = nil
+        _ = try await self.export(editor, .picture)
+        #expect(editor.notice == nil)
+    }
+
+    /// When the project closes, nobody is left to share a video.
+    @Test func closingEndsAnExport() async throws {
+        let editor = makeEditor(Look.cube()), export = editor.export!
+        export.kind = .video
+        export.render.turnSeconds = 12
+        export.place(area, in: size)
+        export.start(named: "Test")
+        try await Task.sleep(for: .milliseconds(60))
+        #expect(export.isWorking)
+        export.leave()
+        #expect(!export.isWorking && export.sharedFile == nil)
+    }
+
     @Test func modelsGoOutInTheFormatOfTheirApp() async throws {
         let editor = makeEditor(Look.cube())
         for destination in ModelDestination.allCases {

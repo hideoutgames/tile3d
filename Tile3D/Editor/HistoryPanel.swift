@@ -92,9 +92,10 @@ private struct HistoryList: View {
                 }
             }
             .onAppear { scroller.scrollTo(position, anchor: .center) }
-            // Only as far as it takes to see the present step. Other panels can also leave less room for it.
+            // Only as far as it takes to see the present step. Other panels can also leave less room for it, and a new step may only get its row
+            // after the number of the present one has changed.
             .onChange(of: position) { withAnimation(.snappy(duration: 0.25)) { scroller.scrollTo(position) } }
-            .onScrollGeometryChange(for: CGFloat.self) { $0.containerSize.height } action: { _, _ in scroller.scrollTo(position) }
+            .onScrollGeometryChange(for: [CGFloat].self) { [$0.containerSize.height, $0.contentSize.height] } action: { _, _ in scroller.scrollTo(position) }
         }
     }
 }

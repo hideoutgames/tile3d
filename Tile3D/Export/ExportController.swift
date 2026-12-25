@@ -231,10 +231,8 @@ final class ExportController: CanvasController {
     @ObservationIgnored private var lastClipID: UUID?
     @ObservationIgnored private var lastClipFrame = 0.0
 
-    func finish() {
-        cancel()
-        if tab == .render { leaveFrame() }
-    }
+    /// Whatever is being written goes on in the other modes.
+    func finish() { if tab == .render { leaveFrame() } }
 
     // MARK: Framing
 
@@ -380,6 +378,10 @@ final class ExportController: CanvasController {
     private var job: UUID?
     @ObservationIgnored private var task: Task<Void, Never>?
     var isWorking: Bool { job != nil }
+    /// Whether the panel is there to show what has become of it.
+    private var isInFront: Bool { editor.mode == .export && !editor.hidesTools }
+    /// Whether the file goes to a folder, and nobody has to take it.
+    @ObservationIgnored private var goesToPlace = false
     var sharedFile: SharedFile?
     var errorMessage: String?
     /// Files in the folder that this project would replace without having written them.
@@ -398,7 +400,7 @@ final class ExportController: CanvasController {
         var scene = SceneFrame(project: project, camera: editor.camera, plane: WorkPlane(), colors: CanvasColors(.current))
         scene.window = SceneWindow(area: pictureArea, in: canvasSize)
         scene.night = plan.isNight ? 1 : 0
-        job = id
+        (job, goesToPlace) = (id, place != nil)
         playsClip = false
         // Whoever goes over to the app that waits for the file, or closes the project, still gets it.
         let time = place.map { _ in BackgroundTime() }
@@ -448,8 +450,9 @@ final class ExportController: CanvasController {
                 case .picture, .video, .sprites: (several, thumbnail) = (name, nil)
                 }
                 sharedFile = SharedFile(urls: urls, title: files.count > 1 ? several : name, thumbnail: thumbnail.map { UIImage(cgImage: $0.cgImage) })
+                if !isInFront { editor.notice = Editor.Notice(text: "Ready to share in Export", symbol: "square.and.arrow.up", seconds: 2.5) }
             } catch {
-                if Task.isCancelled {} else if isRepeating { editor.problem = Editor.Problem(title: "Could Not Export", error) } else { errorMessage = error.localizedDescription }
+                if Task.isCancelled {} else if isRepeating || !isInFront { editor.problem = Editor.Problem(title: "Could Not Export", error) } else { errorMessage = error.localizedDescription }
             }
             waiting.cancel()
             if job == id { (job, work) = (nil, .none) }
@@ -495,6 +498,9 @@ final class ExportController: CanvasController {
         guard let project = strangersOf else { return }
         start(named: project, replacesStrangers: true)
     }
+
+    /// The project closes. A folder still gets its files, but nobody is left to share one.
+    func leave() { if !goesToPlace { cancel() } }
 
     /// Whatever is still on its way is dropped when it arrives.
     func cancel() {

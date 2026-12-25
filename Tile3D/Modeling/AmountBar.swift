@@ -41,7 +41,8 @@ private struct AmountField: View {
     /// A handle that was only tapped is waiting for a number. Digits of a real keyboard go there at once. The keyboard on
     /// the screen would hide the model, so that one only comes when someone taps the number.
     let waitsForKeys: Bool
-    let set: (Double) -> Void
+    /// Hears of every number, and tells what has become of it, because not everything has room.
+    let set: (Double) -> Double
     @State private var text = ""
     @State private var selection: TextSelection?
     /// Whether real keys began this number. The next ones go on with it instead of replacing it.
@@ -52,7 +53,8 @@ private struct AmountField: View {
 
     private var isFocused: Bool { focus == .text }
 
-    private var written: String { amount.value.formatted(.number.precision(.fractionLength(0...2)).grouping(.never)) }
+    private var written: String { written(amount.value) }
+    private func written(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(0...2)).grouping(.never)) }
     private var typed: Double? { Double(text.replacing(",", with: ".").replacing("\u{2212}", with: "-")) }
 
     private var unit: String {
@@ -65,7 +67,7 @@ private struct AmountField: View {
 
     var body: some View {
         HStack(spacing: 0) {
-            BarButton(title: "Less", symbol: "minus") { set(amount.value - step) }
+            BarButton(title: "Less", symbol: "minus") { _ = set(amount.value - step) }
             HStack(alignment: .firstTextBaseline, spacing: amount.unit == .degrees ? 0 : 3) {
                 if let axis = amount.axis {
                     Text(["X", "Y", "Z"][axis])
@@ -86,13 +88,13 @@ private struct AmountField: View {
             .padding(.horizontal, 4)
             .contentShape(.rect)
             .onTapGesture { focus = .text }
-            BarButton(title: "More", symbol: "plus") { set(amount.value + step) }
+            BarButton(title: "More", symbol: "plus") { _ = set(amount.value + step) }
         }
         // A stack offers the same room to everything in it, and longer numbers would lose their unit.
         .fixedSize()
         .buttonRepeatBehavior(.enabled)
         .onChange(of: amount, initial: true) { if !isFocused || typed != amount.value { text = written } }
-        .onChange(of: text) { if isFocused, let typed { set(typed) } }
+        .onChange(of: text) { if isFocused, let typed, case let result = set(typed), result != typed { text = written(result) } }
         .onChange(of: focus) {
             if isFocused {
                 // What was there is replaced by the first digit.
@@ -109,7 +111,7 @@ private struct AmountField: View {
             guard !isFocused else { return .ignored }
             text = isTypedAhead ? text + press.characters : press.characters
             isTypedAhead = true
-            if let typed { set(typed) }
+            if let typed { _ = set(typed) }
             focus = .text
             return .handled
         }

@@ -307,6 +307,41 @@ import Testing
         #expect(editor.activeLayer?.mesh.bounds?.max.y == 1)
     }
 
+    /// Somebody can type forever. Things stop where they can still be found, and nothing gets larger than the way there.
+    @Test(arguments: [1e45, -1e45, 1e12, 70_000, .infinity, .nan]) func numbersThatAreFarTooLongStopSomewhere(_ number: Double) async throws {
+        let (_, second) = try await twoBoxes()
+        for handle in [TransformGizmo.Handle.move(0), .slide, .turn(1), .stretch(1), .scale] {
+            modeling.select(objects: [second])
+            modeling.prepare(handle, try #require(modeling.objectGizmo(editor.camera, Self.size)), editor.camera)
+            let typed = modeling.setAmount(number, at: 0)
+            try await rest()
+            let reach = Transformation.reach, bounds = bounds(second), size = bounds.max - bounds.min
+            #expect(typed.isFinite && typed == modeling.adjustableTransformation?.amounts[0].value, "\(handle)")
+            #expect(simd_abs(project.activeObject.origin).max() <= reach && size.max() <= reach * 1.01 && size.min() > 0, "\(handle) \(bounds)")
+            // It goes on from there, and back again.
+            modeling.setAmount(16, at: 0)
+            try await rest()
+            #expect(simd_abs(project.activeObject.origin).max() < 8, "\(handle)")
+            editor.undo()
+        }
+    }
+
+    @Test(arguments: [1e45, -1e45, 1e12, .infinity, .nan]) func wallsAreNotPulledForever(_ number: Double) async throws {
+        editor.changeMesh { $0 = box(.one, at: .zero) }
+        try await rest()
+        modeling.select(faces: [try #require(editor.activeLayer?.mesh.faces.indices.first { editor.activeLayer!.mesh.normal(of: $0).y > 0.9 })])
+        modeling.extrude()
+        try await rest()
+        #expect(editor.activeLayer?.mesh.bounds?.max.y == 2)
+        modeling.setAmount(number, at: 0)
+        try await rest()
+        let bounds = try #require(editor.activeLayer?.mesh.bounds)
+        #expect(bounds.max.y <= Transformation.reach && bounds.min.y >= -Transformation.reach)
+        modeling.setAmount(16, at: 0)
+        try await rest()
+        #expect(editor.activeLayer?.mesh.bounds?.max.y == 2)
+    }
+
     // MARK: Origin
 
     @Test func anOriginHoldsOnToTheMiddleOfAnotherObject() async throws {

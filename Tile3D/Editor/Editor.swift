@@ -51,7 +51,9 @@ final class Editor {
     /// Leaves nothing but the canvas on screen.
     var hidesTools = false
 
-    var activeLayerID: UUID? { didSet { if activeLayerID != oldValue { levels?.activeLayerChanged() } } }
+    var activeLayerID: UUID? { didSet { if activeLayerID != oldValue { levels?.activeLayerChanged(isChosen: !isValidating) } } }
+    /// Whether something else takes the place of what is gone, without anybody having chosen it.
+    @ObservationIgnored private var isValidating = false
     var activeSheetID: UUID?
     /// A library object that is being dragged over the canvas.
     var placing: PlacingPreview?
@@ -196,6 +198,7 @@ final class Editor {
     /// Goes to another state of the project. Returns whether there was one.
     @discardableResult
     private func travel(_ step: (inout ProjectHistory, Project) -> Project?) -> Bool {
+        finishTyping?()
         endMoment()
         let project = step(&document.history, document.project)
         refreshUndoState()
@@ -221,6 +224,8 @@ final class Editor {
     var notice: Notice?
     /// While somebody types, shortcuts like the one for Copy belong to the text field.
     var isTyping = false
+    /// Takes over a name that somebody is typing in a list. It is a step of its own, so it has to be there before any step is taken back.
+    @ObservationIgnored var finishTyping: (() -> Void)?
 
     /// Something that did not work out. It stays until people have read it, because they count on it.
     struct Problem: Identifiable {
@@ -239,7 +244,7 @@ final class Editor {
     /// Whether somebody is in the middle of something.
     var isBusy: Bool { canvasFingers > 0 || openChange != nil || pixels.live != nil || pixels.adjustment != nil }
     /// The folder that this project is exported into, see `ExportPlaces`.
-    var exportPlace: UUID?
+    var exportPlace: UUID? { didSet { if exportPlace != oldValue { changed?() } } }
     /// The one that repeats an export from before.
     var repeatedExport: ExportController?
     /// Which version of its file each sheet knows, see `SheetFiles`.
@@ -290,6 +295,8 @@ final class Editor {
 
     /// Drops references to things that no longer exist.
     func validate() {
+        isValidating = true
+        defer { isValidating = false }
         isolation.validate()
         if project.layerIndex(activeLayerID) == nil { activeLayerID = project.topLayer?.id }
         if project.sheetIndex(activeSheetID) == nil { activeSheetID = project.sheets.first?.id }
@@ -558,5 +565,10 @@ extension Editor.Notice {
     /// Why nothing can be done with a layer.
     static func cannotChange(_ layer: ModelLayer?) -> Editor.Notice {
         layer?.isVisible == false ? Editor.Notice(text: "This layer is hidden", symbol: "eye.slash") : Editor.Notice(text: "This layer is locked", symbol: "lock")
+    }
+
+    /// Where the tiles of a level can be changed.
+    static var belongsToLevel: Editor.Notice {
+        Editor.Notice(text: CanvasSettings.shared.showsLevels ? "Switch to Level to edit this" : "Turn on Level Editor in Settings", symbol: "map")
     }
 }

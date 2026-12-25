@@ -525,6 +525,46 @@ struct LevelControllerTests {
         #expect(cell(10, 10).exists && editor.project.objects.count == 2 && levels.held == nil)
     }
 
+    /// Going back to a time without the level leaves the model in the list as the only one. Nobody has taken that in hand.
+    @Test func nothingIsDeletedThatNobodyHasChosen() throws {
+        editor.mode = .model
+        editor.changeMesh { $0.removeFaces([0]) }
+        editor.endMoment()
+        let model = editor.project.activeObjectID
+        editor.mode = .level
+        floor()
+        let level = try #require(levels.layer?.id)
+        editor.go(toState: 0)
+        editor.go(toState: 2)
+        #expect(editor.activeLayer?.id == level && levels.held == nil && levels.tool == .tile(.rectangle))
+        editor.deleteSelection()
+        #expect(editor.project.objects.count == 2)
+
+        // The same after the model was in hand, and somebody went on with the level in the list or in another mode.
+        for isInList in [true, false] {
+            editor.activate(model)
+            #expect(levels.held == model)
+            if isInList {
+                editor.activateLayer(level)
+            } else {
+                editor.mode = .model
+                editor.activateLayer(level)
+                editor.mode = .level
+            }
+            #expect(levels.held == nil && editor.activeLayer?.id == level)
+            editor.deleteSelection()
+            #expect(editor.project.objects.count == 2)
+        }
+        // What is chosen can still be deleted, and comes back in hand.
+        editor.activate(model)
+        levels.turnModel()
+        editor.endMoment()
+        editor.undo()
+        #expect(levels.held == model)
+        editor.deleteSelection()
+        #expect(editor.project.objects.count == 1 && levels.held == nil)
+    }
+
     /// A level from the library or from a file goes on as a level, wherever it is brought in.
     @Test func levelsComeAsLevels() throws {
         editor.mode = .model

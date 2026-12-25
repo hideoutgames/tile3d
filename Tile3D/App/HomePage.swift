@@ -332,7 +332,7 @@ private struct HomeCard: View {
                     Text(item.name).font(.headline).lineLimit(1)
                     HStack(spacing: 5) {
                         if item.isElsewhere { Image(systemName: item.isInCloud ? "icloud" : "folder").imageScale(.small) }
-                        Text(item.modified, format: .relative(presentation: .named))
+                        ChangeDate(date: item.modified)
                     }
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
@@ -374,6 +374,21 @@ private struct HomeCard: View {
         }
         // Without a shape for its corners, because the system would cut them off all the time and not only on the way.
         .matchedTransitionSource(id: item.id, in: namespace)
+    }
+}
+
+/// How long ago something was changed. That stays true for as long as somebody looks at it.
+private struct ChangeDate: View {
+    let date: Date
+    /// Going back to the main menu is a reason to look again.
+    @Environment(\.isCovered) private var isCovered
+
+    var body: some View {
+        _ = isCovered
+        return TimelineView(.everyMinute) { _ in
+            // Within the first minute the seconds would not be true for long.
+            Text((Date.now.timeIntervalSince(date) < 60 ? .now : date).formatted(.relative(presentation: .named)))
+        }
     }
 }
 

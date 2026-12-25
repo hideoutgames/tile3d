@@ -4,11 +4,11 @@ import simd
 extension ModelingController {
     // MARK: Actions
 
-    /// Runs several changes as one step that can be undone.
+    /// Runs several changes as one step that can be undone. If they change nothing, there is no step.
     func inOneStep(_ name: StepName? = nil, _ body: () -> Void) {
         editor.beginChange(name)
         body()
-        editor.endChange()
+        endChange()
         remember()
         isSelectionUsed = true
     }
@@ -16,7 +16,7 @@ extension ModelingController {
     func deleteSelection() {
         if draft != nil { return removeDraft() }
         if selectsObjects { return deleteWhole() }
-        guard !selection.isEmpty, let layer = editor.activeLayer else { return }
+        guard !selection.isEmpty, canChange(), let layer = editor.activeLayer else { return }
         // Tiles that nobody can see stay, although they may share a point.
         let tiles = touchedTiles.subtracting(hiddenTiles(of: layer.mesh, layer: layer.id))
         editor.changeMesh(.delete) { $0.removeFaces(tiles) }
@@ -36,7 +36,7 @@ extension ModelingController {
     /// Leaves a copy in the same place, ready to be dragged away. The next copies can go on the way that one was moved.
     func duplicateSelection() {
         if selectsObjects { return duplicateWhole() }
-        guard let mesh = editor.activeLayer?.mesh, !selection.faces.isEmpty else { return }
+        guard let mesh = editor.activeLayer?.mesh, !selection.faces.isEmpty, canChange() else { return }
         var copy = mesh.extracting(selection.faces)
         let first = mesh.faces.count, move = settings.repeatsMovement ? repeatableMove ?? .identity : .identity
         copy.updateVertices(copy.vertices.indices) { _, vertex in vertex.position = move.transform(point: vertex.position) }

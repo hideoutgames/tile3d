@@ -164,6 +164,53 @@ struct SavingTests {
         if case .other(let reason) = SaveProblem(CocoaError(.coderInvalidValue)) { #expect(!reason.isEmpty) } else { Issue.record("Another reason") }
     }
 
+    // MARK: Meanwhile
+
+    /// The app can be gone at any time. The system would only save every ten seconds or so.
+    @Test func workIsSavedInEveryPause() async throws {
+        let session = try await openElsewhere("Crash"), url = session.item.url
+        func waitUntilSaved(as wanted: String) async throws {
+            let start = ContinuousClock.now
+            while try name(url) != wanted, start.duration(to: .now) < .seconds(6) { try await Task.sleep(for: .milliseconds(50)) }
+            #expect(try name(url) == wanted)
+        }
+        session.editor.inOneStep { session.editor.change { $0.objects[0].name = "First" } }
+        try await waitUntilSaved(as: "First")
+        // Work goes on without a pause, and in the middle of a drag nothing is saved.
+        for index in 0..<30 {
+            session.editor.inOneStep { session.editor.change { $0.objects[0].name = "\(index)" } }
+            try await Task.sleep(for: .milliseconds(100))
+        }
+        #expect(try name(url) != "First")
+        session.editor.beginChange()
+        session.editor.change { $0.objects[0].name = "Half" }
+        try await Task.sleep(for: .seconds(3))
+        #expect(try name(url) != "Half")
+        session.editor.endChange()
+        try await waitUntilSaved(as: "Half")
+        // A step that was taken back is a change as well.
+        session.editor.undo()
+        try await waitUntilSaved(as: "29")
+        #expect(session.problem == nil)
+        #expect(await session.close())
+    }
+
+    /// Only the project knows its folder, so choosing one is worth saving although no model has changed.
+    @Test func theFolderForExportsIsSaved() async throws {
+        let session = try await openElsewhere("Place"), place = UUID()
+        #expect(!session.file.hasUnsavedChanges)
+        session.editor.exportPlace = place
+        #expect(session.file.hasUnsavedChanges)
+        let start = ContinuousClock.now
+        while session.file.hasUnsavedChanges, start.duration(to: .now) < .seconds(6) { try await Task.sleep(for: .milliseconds(50)) }
+        // The app is gone here, and somebody opens the project again.
+        let file = ProjectFile(session.item.url)
+        #expect(await file.openProject())
+        #expect(file.document.tools?.exportPlace == place)
+        #expect(await file.closeProject())
+        #expect(await session.close())
+    }
+
     // MARK: Two devices
 
     private final class Version: FileVersion {

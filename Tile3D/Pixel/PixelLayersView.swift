@@ -17,10 +17,9 @@ struct PixelLayersView: View {
             List {
                 ForEach(layers.reversed()) { layer in
                     PixelLayerRow(
-                        layer: layer, isActive: layer.id == pixels.layer?.id, count: layers.count, isLowest: layer.id == layers.first?.id,
-                        renaming: $renaming) { act($0, on: layer) }
+                        editor: editor, layer: layer, isActive: layer.id == pixels.layer?.id, count: layers.count, isLowest: layer.id == layers.first?.id,
+                        renaming: $renaming, tap: { tap(layer.id) }) { act($0, on: layer) }
                         .equatable()
-                        .onTapGesture { tap(layer.id) }
                         .listRowInsets(EdgeInsets())
                         .listRowSeparator(.hidden)
                         .listRowBackground(Color.clear)
@@ -134,11 +133,13 @@ private struct PixelLayerRow: View, Equatable {
         case show, lock, protect, rename(String), duplicate, merge, delete
     }
 
+    let editor: Editor
     let layer: PixelLayer
     let isActive: Bool
     let count: Int
     let isLowest: Bool
     @Binding var renaming: UUID?
+    let tap: () -> Void
     let act: (Action) -> Void
     @State private var name = ""
     @FocusState private var isFocused: Bool
@@ -164,7 +165,10 @@ private struct PixelLayerRow: View, Equatable {
                 .overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(.primary.opacity(0.12)) }
                 .opacity(layer.isVisible ? 1 : 0.4)
                 .padding(.trailing, 9)
-            title
+            // The system gives the eye the fingers that come down close to it as well. Where the row in hand has its menu, the row is meant.
+            title.overlay(alignment: .trailing) {
+                if !isActive { Color.clear.frame(width: 30, height: Self.height).contentShape(.rect).onTapGesture(perform: tap).accessibilityHidden(true) }
+            }
             if layer.isLocked {
                 button("Unlock", "lock.fill", size: .caption, width: 26) { act(.lock) }
             } else if layer.locksAlpha {
@@ -189,6 +193,7 @@ private struct PixelLayerRow: View, Equatable {
         }
         .padding(.horizontal, 6)
         .contentShape(.rect)
+        .onTapGesture(perform: tap)
         .accessibilityElement(children: .contain)
         .accessibilityLabel(layer.name)
         .accessibilityAddTraits(isActive ? .isSelected : [])
@@ -206,7 +211,7 @@ private struct PixelLayerRow: View, Equatable {
                         name = layer.name
                         isFocused = true
                     }
-                    .onChange(of: isFocused) { if !isFocused { finishRenaming() } }
+                    .onChange(of: isFocused) { if isFocused { editor.finishTyping = finishRenaming } else { finishRenaming() } }
             } else {
                 Text(layer.name)
                     .fontWeight(isActive ? .semibold : .regular)
@@ -220,7 +225,7 @@ private struct PixelLayerRow: View, Equatable {
 
     private func finishRenaming() {
         guard renaming == layer.id else { return }
-        renaming = nil
+        (renaming, editor.finishTyping) = (nil, nil)
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         if !name.isEmpty, name != layer.name { act(.rename(name)) }
     }

@@ -76,7 +76,7 @@ struct OutlineList: UIViewRepresentable {
         private func configure(_ cell: UICollectionViewCell, _ item: Project.OutlineRow.Item) {
             guard let index = rows.firstIndex(where: { $0.item == item }) else { return }
             cell.contentConfiguration = UIHostingConfiguration {
-                OutlineCell(editor: editor, list: list, row: rows[index], isTarget: drop == .onto(index))
+                OutlineCell(editor: editor, list: list, row: rows[index], isTarget: drop == .onto(index)) { [weak self] in self?.tap(item) }
             }
             .margins(.all, 0)
             .minSize(width: 0, height: 0)
@@ -131,7 +131,11 @@ struct OutlineList: UIViewRepresentable {
 
         func collectionView(_ view: UICollectionView, didSelectItemAt path: IndexPath) {
             view.deselectItem(at: path, animated: false)
-            let item = rows[path.item].item
+            tap(rows[path.item].item)
+        }
+
+        /// Takes something in hand. A second tap names it.
+        private func tap(_ item: Project.OutlineRow.Item) {
             if let lastTap, lastTap.item == item, lastTap.time.timeIntervalSinceNow > -0.4 {
                 self.lastTap = nil
                 if case .part = item { return }

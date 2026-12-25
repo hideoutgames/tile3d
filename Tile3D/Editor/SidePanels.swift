@@ -158,7 +158,7 @@ final class PanelAnchor {
 }
 
 /// Notices fingers on a view without taking part in what they do there.
-private struct TouchWatch: UIGestureRecognizerRepresentable {
+struct TouchWatch: UIGestureRecognizerRepresentable {
     let change: (Bool) -> Void
 
     final class Coordinator: NSObject, UIGestureRecognizerDelegate {
@@ -179,7 +179,7 @@ private struct TouchWatch: UIGestureRecognizerRepresentable {
 }
 
 /// Never recognizes anything, so that every other gesture goes on as if it was not there.
-private final class TouchWatcher: UIGestureRecognizer {
+final class TouchWatcher: UIGestureRecognizer {
     var change: (Bool) -> Void = { _ in }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) { change(true) }

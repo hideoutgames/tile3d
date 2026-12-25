@@ -53,7 +53,10 @@ extension Editor {
     /// Goes on with a part that was chosen in the list. Only Model can take it as a whole.
     func selectPart(_ number: Int, of id: UUID) {
         guard let layer = project.object(ofLayer: id)?.layers.first(where: { $0.id == id }), case let parts = parts(of: layer), parts.indices.contains(number) else { return }
-        if mode == .model { modeling.select(parts: Set(parts[number]), of: id) } else { activateLayer(id) }
+        // Where nothing can be changed, only the layer is taken in hand.
+        guard mode != .model || !layer.isMovable else { return modeling.select(parts: Set(parts[number]), of: id) }
+        activateLayer(id)
+        if mode == .model { _ = modeling.canChange() }
     }
 
     /// Moves a part into another layer, or into a new layer of a folder or an object.

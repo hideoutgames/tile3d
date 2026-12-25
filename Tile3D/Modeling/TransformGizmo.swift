@@ -38,7 +38,7 @@ nonisolated struct TransformGizmo: Sendable {
     var onlyMoves = false
     var mode = Mode.all
 
-    private static let axes: [SIMD3<Float>] = [.right, .up, .forward]
+    static let axes: [SIMD3<Float>] = [.right, .up, .forward]
     private static let arm: Float = 76
     private static let knobs: Float = 46
     /// Arcs run outside of the knobs, which lie right between two arrows from most points of view.

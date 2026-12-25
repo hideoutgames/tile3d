@@ -33,6 +33,11 @@ extension Editor {
 
     func updateObject(_ id: UUID, _ name: StepName? = nil, _ body: (inout SceneObject) -> Void) { change(name) { $0.updateObject(id, body) } }
 
+    func toggleObject(_ id: UUID) {
+        updateObject(id, .show) { $0.isVisible.toggle() }
+        if id == project.activeObjectID { modeling.layersChanged() }
+    }
+
     /// Moves, turns or scales whole objects in one undoable step.
     func transformObjects(_ ids: Set<UUID>, by matrix: simd_float4x4, _ name: StepName = .move) {
         guard matrix != .identity else { return }

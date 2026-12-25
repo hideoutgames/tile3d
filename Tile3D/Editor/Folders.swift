@@ -81,6 +81,7 @@ extension Editor {
     func toggleFolder(_ id: UUID) {
         let inside = Set(project.objects(inFolder: id)), isVisible = !isFolderVisible(id)
         change(.show) { project in for index in project.objects.indices where inside.contains(project.objects[index].id) { project.objects[index].isVisible = isVisible } }
+        if inside.contains(project.activeObjectID) { modeling.layersChanged() }
     }
 
     func dissolveFolder(_ id: UUID) { change(.ungroup) { $0.dissolveFolder(id) } }

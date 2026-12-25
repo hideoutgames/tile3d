@@ -321,6 +321,16 @@ struct OverlapTests {
         #expect(!modeling.showsAmounts)
     }
 
+    /// Points that are that far apart have nothing to do with each other.
+    @Test(arguments: [1e45, 1e12, .infinity, .nan]) func theDistanceEndsSomewhere(_ number: Double) throws {
+        merge(ModelSelection(faces: Set(0..<12)), .object)
+        editor.inOneStep { modeling.setMergeDistance(number) }
+        let distance = try #require(modeling.adjustableMerge?.distance)
+        #expect(distance.isFinite && distance <= OverlapMerge.farthest)
+        editor.inOneStep { modeling.setMergeDistance(0.5) }
+        #expect(modeling.adjustableMerge?.distance == 0.5)
+    }
+
     /// Shapes of a collision stay apart, unless somebody asks for it.
     @Test func shapesOfACollisionAreJoined() {
         let layer = editor.project.layers[0].id

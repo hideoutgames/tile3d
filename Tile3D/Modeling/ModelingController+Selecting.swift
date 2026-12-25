@@ -28,7 +28,22 @@ extension ModelingController {
 
     /// Things can stand on the tiles of a level, and it can be taken as a whole. Nothing else can be done with it here.
     func canReach(_ layer: ModelLayer) -> Bool {
-        (layer.isEditable || layer.isReachable && (selectsObjects || tool.places || tool == .stamp)) && layer.isCollision == editsCollision && !editor.isolation.hides(layer.id, of: editor.project.activeObjectID)
+        (layer.isEditable || layer.isReachable && (selectsObjects || tool.places || tool == .stamp)) && layer.isCollision == editsCollision
+            && editor.project.activeObject.isVisible && !editor.isolation.hides(layer.id, of: editor.project.activeObjectID)
+    }
+
+    /// Why nobody can change the tiles of the layer in hand. Nil when that is possible, and for folders, which have none.
+    var obstacle: Editor.Notice? {
+        guard let layer = editor.activeLayer, !layer.isFolder else { return nil }
+        if !editor.project.activeObject.isVisible { return Editor.Notice(text: "This object is hidden", symbol: "eye.slash") }
+        return !layer.isMovable ? .cannotChange(layer) : layer.isMade ? .belongsToLevel : nil
+    }
+
+    /// Whether the tiles of the layer in hand can be changed. When they cannot, a note says why, because nothing else happens then.
+    func canChange() -> Bool {
+        guard let obstacle else { return true }
+        editor.notice = obstacle
+        return false
     }
 
     /// What can be seen of the layer in hand.
@@ -63,8 +78,27 @@ extension ModelingController {
         let isLevel = editor.visibleProject.objects.contains { object in
             object.isVisible && object.layers.contains { $0.level != nil && $0.isVisible && ($0.mesh.hit(ray)?.distance ?? .infinity) < own }
         }
-        if isLevel { editor.notice = Editor.Notice(text: CanvasSettings.shared.showsLevels ? "Switch to Level to edit this" : "Turn on Level Editor in Settings", symbol: "map") }
+        if isLevel { editor.notice = .belongsToLevel }
         return isLevel
+    }
+
+    /// A locked layer that a touch comes to before anything that the tool could change. It covers what is behind it. For selecting, locked
+    /// things are out of the way, unless they are in hand.
+    func lockedLayer(_ touch: CanvasTouch) -> ModelLayer? {
+        guard !selectsObjects, !tool.places, tool != .stamp else { return nil }
+        let active = editor.activeLayer?.id, locked = editor.visibleProject.objects.filter(\.isVisible).flatMap(\.layers).filter { layer in
+            layer.isLocked && layer.isVisible && layer.isCollision == editsCollision && (tool != .select || layer.id == active)
+        }
+        guard !locked.isEmpty else { return nil }
+        let ray = touch.ray, own = sceneHit(touch)?.distance ?? .infinity
+        return locked.first { ($0.mesh.hit(ray)?.distance ?? .infinity) < own }
+    }
+
+    /// Says so when a finger has come to locked tiles. Returns whether it has.
+    func meetsLocked(_ touch: CanvasTouch) -> Bool {
+        guard let layer = lockedLayer(touch) else { return false }
+        editor.notice = .cannotChange(layer)
+        return true
     }
 
     // MARK: State
@@ -180,7 +214,7 @@ extension ModelingController {
     }
 
     private func nearestPoint(_ touch: CanvasTouch, blockedAt blocked: Float?) -> Int? {
-        guard let mesh = editor.activeLayer?.mesh, let seen = seenLayer else { return nil }
+        guard obstacle == nil, let mesh = editor.activeLayer?.mesh, let seen = seenLayer else { return nil }
         var best: (index: Int, score: CGFloat)?
         for (index, vertex) in mesh.vertices.enumerated() where seen.contains(point: index) {
             guard let place = touch.camera.project(vertex.position, in: touch.size) else { continue }
@@ -193,7 +227,7 @@ extension ModelingController {
     }
 
     private func nearestEdge(_ touch: CanvasTouch, blockedAt blocked: Float?) -> Edge? {
-        guard let mesh = editor.activeLayer?.mesh, let seen = seenLayer else { return nil }
+        guard obstacle == nil, let mesh = editor.activeLayer?.mesh, let seen = seenLayer else { return nil }
         let places = mesh.vertices.map { touch.camera.project($0.position, in: touch.size) }
         var best: (edge: Edge, score: CGFloat)?
         for edge in cache.edges(of: seen) {
@@ -227,6 +261,8 @@ extension ModelingController {
             stroke = .marquee(from: touch.location, to: touch.location, kept: ModelSelection(objects: selection.objects), map: nil)
             return
         }
+        // Parts only come from the layer in hand.
+        guard canChange() else { return }
         let map = selectsThrough ? nil : ScreenMap(visibleLayers, active: editor.activeLayer?.id, camera: touch.camera, size: touch.size)
         stroke = .marquee(from: touch.location, to: touch.location, kept: isSelectionUsed ? ModelSelection() : selection, map: map)
     }
@@ -269,7 +305,7 @@ extension ModelingController {
     }
 
     func selectAll() {
-        guard let seen = seenLayer else { return }
+        guard let seen = seenLayer, elementKind == .object && !editsCollision || canChange() else { return }
         tool = .select
         repeatableMove = nil
         isSelectionUsed = false
@@ -282,7 +318,7 @@ extension ModelingController {
     }
 
     func invertSelection() {
-        guard let seen = seenLayer else { return }
+        guard let seen = seenLayer, elementKind == .object && !editsCollision || canChange() else { return }
         switch elementKind {
         case .face: selection.faces = seen.faces.subtracting(selection.faces)
         case .edge: selection.edges = Set(seen.edges).subtracting(selection.edges)

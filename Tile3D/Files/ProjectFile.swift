@@ -81,7 +81,14 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
         _ = await letGo()
     }
 
-    /// Saves everything while people leave the project or the app. During work the system saves by itself. Returns whether everything is safe.
+    /// How much the last save had to write, in bytes.
+    var writtenSize: Int { inventory.withLock { $0.now.written } }
+
+    /// Saves what has changed so far, while people go on. That is less than everything, because nobody should have to wait for a new picture.
+    @MainActor @discardableResult
+    func saveMeanwhile() async -> Bool { await withCheckedContinuation { answer in autosave { answer.resume(returning: $0) } } }
+
+    /// Saves everything while people leave the project or the app. Returns whether everything is safe.
     @MainActor @discardableResult
     func saveNow() async -> Bool {
         guard hasUnsavedChanges || needsPicture || hasNewSurroundings else { return true }

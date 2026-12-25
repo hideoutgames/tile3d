@@ -157,7 +157,7 @@ extension ModelingController {
         if editor.activeLayer.map({ !$0.isEditable || $0.mesh.isEmpty }) ?? true, let layer = editor.visibleProject.layers.first(where: { $0.isEditable && !$0.mesh.isEmpty }) {
             editor.activeLayerID = layer.id
         }
-        guard let seen = seenLayer else { return ModelSelection() }
+        guard let seen = seenLayer, kind == .object || obstacle == nil else { return ModelSelection() }
         return switch kind {
         case .point: ModelSelection(points: seen.points)
         case .edge: ModelSelection(edges: Set(seen.edges))
@@ -167,7 +167,11 @@ extension ModelingController {
     }
 
     /// Called when layers were changed in the list. Points and tiles may be different ones now, but whole things stay selected.
-    func layersChanged() { if selectsObjects { validateObjects() } else { clearSelection() } }
+    func layersChanged() {
+        if selectsObjects { validateObjects() } else { clearSelection() }
+        // A shape that nobody can change any more is done.
+        if obstacle != nil { draft = nil }
+    }
 
     /// Keeps what still exists. When another object took over, that one is selected.
     func validateObjects() {
@@ -384,6 +388,7 @@ extension ModelingController {
 
     func deleteWhole() {
         guard !selection.isEmpty else { return }
+        if !selection.layers.isEmpty, movedLayers.isEmpty { return editor.notice = .cannotChange(chosenLayers.first) }
         if selection.layers.isEmpty { editor.deleteObjects(selection.objects) } else { editor.deleteLayers(selection.layers) }
         // Nothing is selected afterward, so that deleting once more does no harm.
         selection = ModelSelection()

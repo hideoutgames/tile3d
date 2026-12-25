@@ -193,7 +193,7 @@ final class ModelingController: CanvasController {
         draft = tool.solid == nil ? nil : knownDrafts[revision]
         if takesWhole { return validateObjects() }
         knownObject = editor.project.activeObjectID
-        let known = seen(knownSelections[revision] ?? ModelSelection())
+        let known = obstacle == nil ? seen(knownSelections[revision] ?? ModelSelection()) : ModelSelection()
         if known != selection { selection = known }
     }
 
@@ -202,7 +202,7 @@ final class ModelingController: CanvasController {
     func tap(_ touch: CanvasTouch) {
         preview = nil
         if mirror != nil, editor.mirror.grabbed(touch, isTap: true) != nil { return editor.mirror.showsPanel = true }
-        if meetsLevel(touch) { return }
+        if meetsLevel(touch) || meetsLocked(touch) { return }
         if tool == .select { return selectsObjects ? tapObject(touch) : select(touch) }
         beginStroke(touch)
         endStroke()
@@ -222,10 +222,12 @@ final class ModelingController: CanvasController {
         }
         if editsCollision, tool.needsPicture { return editor.notice = Editor.Notice(text: "Collisions can’t be painted", symbol: "cube.transparent") }
         if tool.places {
+            // A layer that has to be added for this is a part of the same step.
+            editor.beginChange(tool.stepName)
             editor.goIntoFolder()
             editor.isolation.makeRoom()
         }
-        if tool != .select, meetsLevel(touch) { return }
+        if tool != .select, meetsLevel(touch) || meetsLocked(touch) { return }
         // Whatever changes a surface goes on with the object that it belongs to.
         if !tool.places, tool != .select, tool != .stamp, let hit = sceneHit(touch) {
             enter(hit)
@@ -248,9 +250,14 @@ final class ModelingController: CanvasController {
         case .shade: beginShading(touch)
         case .stamp: beginStamping(touch)
         }
+        if tool.places, !isDrawing { editor.cancelChange() }
     }
 
     func moveStroke(_ touch: CanvasTouch) {
+        switch stroke {
+        case .faces, .cut, .shade, .light: if lockedLayer(touch) != nil { return }
+        default: break
+        }
         switch stroke {
         case .none: break
         case .tiles(let tiles): moveTiles(tiles, touch)
@@ -295,7 +302,7 @@ final class ModelingController: CanvasController {
     }
 
     /// Ends the change of a stroke. One that left everything as it was is no step, or undo would seem to do nothing.
-    private func endChange() {
+    func endChange() {
         let before = editor.projectBeforeChange.layers, after = editor.project.layers
         let isSame = before.count == after.count && zip(before, after).allSatisfy { old, new in
             old.mesh.revision == new.mesh.revision || old.mesh.faces == new.mesh.faces && old.mesh.vertices == new.mesh.vertices
@@ -326,14 +333,15 @@ final class ModelingController: CanvasController {
     }
 
     func hover(_ touch: CanvasTouch?) {
-        guard let touch, case .none = stroke else { return preview = nil }
+        // Nothing is promised where nothing can go.
+        guard let touch, case .none = stroke, !tool.places || obstacle == nil || editor.activeLayer?.isMade == true else { return preview = nil }
         switch tool {
         case .select, .shade: preview = nil
         case .draw: preview = tilePreview(touch).map { .tiles($0) }
         case .block, .solid: preview = solidHandle(at: touch) == nil ? shapePreview(touch).map { .tiles($0) } : nil
-        case .fill, .clear: preview = sceneHit(touch).map { .face($0.layer, $0.face) }
+        case .fill, .clear: preview = lockedLayer(touch) == nil ? sceneHit(touch).map { .face($0.layer, $0.face) } : nil
         case .stamp: preview = stampPreview(touch).map { .stamp($0.mesh, $0.sheets) }
-        case .cut: planCut(touch)
+        case .cut: if lockedLayer(touch) == nil { planCut(touch) } else { preview = nil }
         }
     }
 

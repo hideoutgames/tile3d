@@ -87,6 +87,8 @@ nonisolated enum ProjectPackage {
     /// Large files that are on disk already. The next time a project is saved, those that are still the same are not written again.
     struct Inventory: Sendable {
         fileprivate var stamps: [String: Stamp] = [:]
+        /// How many bytes had to be written the last time.
+        fileprivate(set) var written = 0
     }
 
     fileprivate enum Version: Hashable, Sendable { case revision(Revision), id(UUID) }
@@ -123,10 +125,12 @@ nonisolated enum ProjectPackage {
     /// Writes everything into a new folder. Whatever has not changed since the last time is taken from the old one, which costs nothing.
     static func write(_ saved: SavedProject, to url: URL, reusing inventory: Inventory = Inventory(), from old: URL? = nil) throws -> Inventory {
         let files = FileManager.default, project = try encoder.encode(saved.project)
+        var result = Inventory()
         func write(_ data: Data?, _ path: String) throws {
             let place = url.appending(path: path)
             try files.createDirectory(at: place.deletingLastPathComponent(), withIntermediateDirectories: true)
             try data?.write(to: place)
+            result.written += data?.count ?? 0
         }
         try write(project, projectFile)
         try write(saved.preview?.pngData, previewFile)
@@ -134,7 +138,6 @@ nonisolated enum ProjectPackage {
         if !saved.references.isEmpty { try write(encoder.encode(saved.references), "\(referencesFolder)/\(referencesFile)") }
         if !saved.history.isEmpty { try write(encoder.encode(HistoryIndex(saved.history, of: project)), "\(historyFolder)/\(historyFile)") }
 
-        var result = Inventory()
         for part in parts(of: saved) {
             let place = url.appending(path: part.path)
             if let source = old?.appending(path: part.path), let stamp = inventory.stamps[part.path], stamp == Stamp(part.version, at: source) {

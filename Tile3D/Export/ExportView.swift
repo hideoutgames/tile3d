@@ -47,12 +47,10 @@ struct ExportView: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { export.panelArea = $0 }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
         .onAppear { export.prepare() }
-        .onDisappear { export.cancel() }
         .alert("Could Not Export", isPresented: Binding { export.errorMessage != nil } set: { if !$0 { export.errorMessage = nil } }) {
         } message: {
             Text(export.errorMessage ?? "")
         }
-        .asksToReplace(export)
     }
 
     /// Which objects of the scene are exported.
