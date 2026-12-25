@@ -113,6 +113,12 @@ final class ExportController: CanvasController {
 
     var clips: [Clip] { project.clips }
     var isEmpty: Bool { kind == .sheets ? exportedSheets.isEmpty : objects.isEmpty }
+    /// Why there is nothing to export. Nil when there is something.
+    var needs: LocalizedStringResource? {
+        guard isEmpty else { return nil }
+        if kind == .sheets { return "No sheet selected" }
+        return editor.project.objects.allSatisfy(\.isEmpty) ? "The scene is empty" : "Everything is hidden"
+    }
 
     /// Those that somebody has left out.
     private var skippedSheets: Set<UUID> = []

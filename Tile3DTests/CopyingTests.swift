@@ -180,7 +180,7 @@ import UIKit
     @Test func cellsAreAddedBesideTheirOriginal() {
         makeLevel(editor)
         levels.copySelected()
-        #expect(ClipboardWatch.shared.content == .cells && levels.canPaste && !modeling.canPaste)
+        #expect(ClipboardWatch.shared.content == .cells && levels.canPaste && modeling.pasteNeeds.map { String(localized: $0) } == "Can’t paste level tiles here")
         for x in [2, 3] {
             inOneStep { levels.paste() }
             #expect(cell(editor, x, 1).height == 2 && cell(editor, x, 2).height == 2 && cell(editor, x + 1, 1).height == 0)

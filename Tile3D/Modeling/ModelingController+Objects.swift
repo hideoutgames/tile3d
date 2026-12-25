@@ -339,8 +339,8 @@ extension ModelingController {
         switch ClipboardWatch.shared.content {
         case .objects, .layers: nil
         case .tiles: editsCollision ? "Can’t paste tiles into a collision" : nil
-        case .cells: "Switch to Level to paste this"
-        case nil: "Nothing copied yet"
+        case .cells: "Can’t paste level tiles here"
+        case nil: "Copy something first"
         }
     }
 

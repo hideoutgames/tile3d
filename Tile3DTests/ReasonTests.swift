@@ -11,10 +11,10 @@ import Testing
 
     @Test func pastingTellsWhatIsMissing() throws {
         UIPasteboard.general.items = []
-        #expect(text(editor.modeling.pasteNeeds) == "Nothing copied yet" && text(editor.levels.pasteNeeds) == "Nothing copied yet")
+        #expect(text(editor.modeling.pasteNeeds) == "Copy something first" && text(editor.levels.pasteNeeds) == "Copy something first")
         editor.modeling.select(faces: [0])
         editor.modeling.copySelection()
-        #expect(editor.modeling.pasteNeeds == nil && text(editor.levels.pasteNeeds) == "Switch to Model to paste this")
+        #expect(editor.modeling.pasteNeeds == nil && text(editor.levels.pasteNeeds) == "Can’t paste model tiles here")
         editor.addCollision(nil, to: editor.project.activeObjectID)
         editor.activeLayerID = editor.project.layers.first(where: \.isCollision)?.id
         #expect(editor.modeling.editsCollision && text(editor.modeling.pasteNeeds) == "Can’t paste tiles into a collision")
@@ -27,13 +27,32 @@ import Testing
     @Test func isolatingNeedsSomethingToHide() {
         editor.modeling.elementKind = .face
         editor.modeling.selectAll()
-        #expect(text(editor.isolation.needs) == "Everything is already selected")
+        #expect(text(editor.isolation.needs) == "Everything selected")
         editor.modeling.select(faces: [0])
         #expect(editor.isolation.needs == nil)
         editor.isolation.toggle()
         // Whoever has begun can always come back.
         editor.modeling.selectAll()
         #expect(editor.isolation.isOn && editor.isolation.needs == nil)
+    }
+
+    /// What is hidden is still there, so nobody should read that the scene is empty.
+    @Test func exportsTellWhatIsMissing() throws {
+        var project = Project.starter().withFirstCube()
+        project.sheets.append(Sheet(name: "Second", image: PixelImage(width: 16, height: 16), tileSize: 16))
+        let editor = Editor(document: ProjectDocument(project: project)), export = try #require(editor.export), object = project.activeObjectID
+        #expect(export.needs == nil)
+        editor.updateObject(object) { $0.isVisible = false }
+        #expect(text(export.needs) == "Everything is hidden")
+        editor.updateObject(object) { ($0.isVisible, $0.layers[0].isVisible) = (true, false) }
+        #expect(text(export.needs) == "Everything is hidden")
+        editor.updateObject(object) { ($0.layers[0].isVisible, $0.layers[0].mesh) = (true, Mesh()) }
+        #expect(text(export.needs) == "The scene is empty")
+        // Sheets have nothing to do with the scene.
+        export.kind = .sheets
+        #expect(export.needs == nil)
+        project.sheets.forEach(export.toggle)
+        #expect(text(export.needs) == "No sheet selected")
     }
 
     /// Each of these can be changed in another way, so the reason must be the right one.
@@ -60,8 +79,8 @@ import Testing
     }
 
     @Test func reasonsBecomeNotes() {
-        Explanation(editor: editor)("Nothing copied yet")
-        #expect(text(editor.notice?.text) == "Nothing copied yet" && editor.notice?.symbol == "info.circle" && UIImage(systemName: "info.circle") != nil)
+        Explanation(editor: editor)("Copy something first")
+        #expect(text(editor.notice?.text) == "Copy something first" && editor.notice?.symbol == "info.circle" && UIImage(systemName: "info.circle") != nil)
         #expect(Explanation(editor: editor) == Explanation(editor: editor) && Explanation() != Explanation(editor: editor))
         Explanation()("Nobody is there")
     }
@@ -71,6 +90,6 @@ import Testing
         func size(_ reason: LocalizedStringResource?) -> CGSize {
             UIHostingController(rootView: BarButton(title: "Paste", symbol: "doc.on.clipboard") {}.needs(reason)).sizeThatFits(in: CGSize(width: 500, height: 500))
         }
-        #expect(size(nil) == size("Nothing copied yet") && size(nil).width > 30)
+        #expect(size(nil) == size("Copy something first") && size(nil).width > 30)
     }
 }

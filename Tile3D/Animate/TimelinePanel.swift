@@ -177,7 +177,7 @@ private struct ClipButtons: View {
                 }
                 .buttonStyle(.plain)
                 .hoverEffect(.highlight)
-                .needs(animation.hasModel ? nil : "Nothing to animate yet")
+                .needs(animation.hasModel ? nil : .objectIsEmpty)
                 .opacity(animation.hasModel ? 1 : 0.4)
                 .popover(isPresented: $showsGallery, arrowEdge: .bottom) { gallery }
             }
@@ -305,7 +305,7 @@ private struct KeyButtons: View {
                 AddKeyButton(animation: animation)
                 PoseMenu(animation: animation)
             }
-            .needs(animation.hasModel ? nil : "Nothing to animate yet")
+            .needs(animation.hasModel ? nil : .objectIsEmpty)
             BarButton(title: animation.isExpanded ? "Hide Tracks" : "Show Tracks", symbol: animation.isExpanded ? "chevron.down" : "chevron.up") {
                 withAnimation(.snappy(duration: 0.3)) { animation.isExpanded.toggle() }
             }
@@ -352,7 +352,7 @@ private struct PoseMenu: View {
         Menu {
             Section {
                 Button("Key Whole Pose", systemImage: "plus.diamond") { animation.keyWholePose() }
-                MenuItem(title: "Hold Pose Until Here", symbol: "arrow.right.to.line", needs: animation.canHoldPose ? nil : "No earlier keyframe") { animation.holdPose() }
+                MenuItem(title: "Hold Pose Until Here", symbol: "arrow.right.to.line", needs: animation.canHoldPose ? nil : "Add a keyframe first") { animation.holdPose() }
             }
             Section {
                 // One reason is enough for both.

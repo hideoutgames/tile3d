@@ -89,7 +89,7 @@ struct ExportView: View {
                 }
                     .buttonStyle(.glassProminent)
                     .controlSize(.large)
-                    .needs(!export.isEmpty ? nil : export.kind == .sheets ? "No sheet selected" : "Nothing to export yet")
+                    .needs(export.needs)
                     .disabled(export.isWorking)
             }
         }
@@ -437,7 +437,7 @@ private struct RenderOptions: View {
             .animation(.snappy(duration: 0.2), value: [showsColor, export.render.fogColor == nil])
         }
         .foregroundStyle(plan.takesFog ? .primary : .tertiary)
-        .needs(plan.takesFog ? nil : export.render.isPixelated ? "Turn off Pixel Art to use this" : "Choose a background first")
+        .needs(plan.takesFog ? nil : export.render.isPixelated ? "Turn off Pixel Art to use this" : "Fog needs a background")
     }
 
     @ViewBuilder private var pixels: some View {
