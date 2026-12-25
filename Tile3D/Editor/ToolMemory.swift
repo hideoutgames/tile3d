@@ -76,6 +76,8 @@ struct ToolMemory: Codable, Equatable {
     var hidesReferences: Bool?
     /// Which version of its file each sheet knows. Whoever takes an update back does not want to get it once more, so undo has to leave this alone.
     var sheetVersions: [UUID: String]?
+    /// What somebody does not want to hear about before an export.
+    var ignoredFindings: Set<String>?
 }
 
 extension Editor {
@@ -84,7 +86,8 @@ extension Editor {
             ToolMemory(
                 modeling: modeling.memory, pixels: pixels.memory, rigging: rigging.memory, poseTool: animation.tool, mirror: mirror.memory,
                 sheet: activeSheet?.id, layer: activeLayer?.id, focus: export.focus, levels: levels.isUsed ? levels.memory : nil,
-                hidesReferences: references.isHidden ? true : nil, sheetVersions: sheetVersions.isEmpty ? nil : sheetVersions)
+                hidesReferences: references.isHidden ? true : nil, sheetVersions: sheetVersions.isEmpty ? nil : sheetVersions,
+                ignoredFindings: export.ignoredFindings.isEmpty ? nil : export.ignoredFindings)
         }
         set {
             // Whatever is gone by now is left out.
@@ -100,6 +103,7 @@ extension Editor {
             export.focus = newValue.focus
             references.isHidden = newValue.hidesReferences ?? false
             sheetVersions = newValue.sheetVersions ?? [:]
+            export.ignoredFindings = newValue.ignoredFindings ?? []
             if let known = newValue.levels {
                 levels.memory = known
                 if known.isOpen == true, CanvasSettings.shared.showsLevels, levels.takeLevel() { mode = .level }

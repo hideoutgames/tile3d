@@ -201,6 +201,8 @@ Dragging in the timeline always starts from the clip as it was when the finger c
 
 `ExportScene` turns a project into neutral parts, joints, materials and curves. `GLBExporter` and `FBXExporter` only write it down. An object on its own stands in the middle. In a scene, every object is a part that holds its layers and its skeleton.
 
+`Project.findings` looks for mistakes that only show up in other apps: tiles below others in the same place, gaps as large as one tile, and empty objects. It must not cry wolf, so a covered tile only counts when nothing can be seen through the one above it. A gap only counts when the surface goes on around it, and when somebody can look into it from outside, which `TriangleTree.isOpen` tells. Parts are often open where they touch another one. A finding holds the numbers of tiles, so `ExportController` only fixes it while the model is still the one that was checked.
+
 A material whose tiles shine gets a second image, black wherever there is no light. GLB files also say that this light is twice as bright as white, because engines draw a halo only around what is brighter than that. Files without light have none of this, and neither do unlit ones, which show their full colors anyway.
 
 A moving tile has a material of its own in both. GLB files move its texture from picture to picture, and its light with it, with `KHR_texture_transform` and `KHR_animation_pointer`. FBX has no way to say that and shows the first picture.

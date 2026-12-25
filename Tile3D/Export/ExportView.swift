@@ -34,6 +34,7 @@ struct ExportView: View {
                 .scrollBounceBehavior(.basedOnSize)
             }
 
+            FindingRows(export: export).padding(.horizontal, 12)
             exportButton
                 .padding(.horizontal, 12)
                 .padding(.top, 10)

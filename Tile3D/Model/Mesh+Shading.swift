@@ -54,10 +54,19 @@ nonisolated struct TriangleTree: Sendable {
     }
 
     /// The distance to the closest triangle, or nil when there is none within reach.
-    func hit(_ ray: Ray, within reach: Float) -> Float? {
+    func hit(_ ray: Ray, within reach: Float) -> Float? { closest(to: ray, within: reach)?.distance }
+
+    /// Whether a ray gets out into the open. Something close is in its way, and so is the inside of a body, however far away that is.
+    func isOpen(_ ray: Ray, beyond reach: Float) -> Bool {
+        guard let (distance, index) = closest(to: ray, within: .greatestFiniteMagnitude) else { return true }
+        let triangle = triangles[index]
+        return distance > reach && dot(cross(triangle.b - triangle.a, triangle.c - triangle.a), ray.direction) < 0
+    }
+
+    private func closest(to ray: Ray, within reach: Float) -> (distance: Float, triangle: Int)? {
         guard !nodes.isEmpty else { return nil }
         let inverse = 1 / ray.direction
-        var nearest = reach
+        var nearest = reach, found = -1
         nodes.withUnsafeBufferPointer { nodes in
             triangles.withUnsafeBufferPointer { triangles in
                 withUnsafeTemporaryAllocation(of: Int32.self, capacity: 128) { stack in
@@ -78,14 +87,14 @@ nonisolated struct TriangleTree: Sendable {
                         } else {
                             for index in Int(node.start)..<Int(node.start + node.count) {
                                 let triangle = triangles[index]
-                                if let distance = ray.distance(toTriangle: triangle.a, triangle.b, triangle.c), distance < nearest { nearest = distance }
+                                if let distance = ray.distance(toTriangle: triangle.a, triangle.b, triangle.c), distance < nearest { (nearest, found) = (distance, index) }
                             }
                         }
                     }
                 }
             }
         }
-        return nearest < reach ? nearest : nil
+        return found >= 0 ? (nearest, found) : nil
     }
 }
 
@@ -140,7 +149,7 @@ nonisolated extension Mesh {
     }
 
     /// Evenly spread directions all around.
-    private static func directions(_ count: Int) -> [SIMD3<Float>] {
+    static func directions(_ count: Int) -> [SIMD3<Float>] {
         (0..<count).map { index in
             let y = 1 - 2 * (Float(index) + 0.5) / Float(count)
             let turn = Float(index) * 2.399963

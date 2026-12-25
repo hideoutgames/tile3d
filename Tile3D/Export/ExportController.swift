@@ -25,7 +25,12 @@ struct SharedFile: Identifiable, Equatable {
 /// Settings for exporting, and the canvas while they are being chosen.
 @Observable
 final class ExportController: CanvasController {
-    private unowned let editor: Editor
+    unowned let editor: Editor
+
+    /// What may be wrong with the model, and the state of it in which that was found.
+    var findings: (key: [AnyHashable], list: [Finding]) = ([], [])
+    /// The names of findings that somebody does not want to hear about.
+    var ignoredFindings: Set<String> = []
 
     var kind = ExportKind.model {
         didSet {
