@@ -78,6 +78,8 @@ struct ToolMemory: Codable, Equatable {
     var sheetVersions: [UUID: String]?
     /// What somebody does not want to hear about before an export.
     var ignoredFindings: Set<String>?
+    /// The folder for exports. Only this device knows where that is.
+    var exportPlace: UUID?
 }
 
 extension Editor {
@@ -87,7 +89,7 @@ extension Editor {
                 modeling: modeling.memory, pixels: pixels.memory, rigging: rigging.memory, poseTool: animation.tool, mirror: mirror.memory,
                 sheet: activeSheet?.id, layer: activeLayer?.id, focus: export.focus, levels: levels.isUsed ? levels.memory : nil,
                 hidesReferences: references.isHidden ? true : nil, sheetVersions: sheetVersions.isEmpty ? nil : sheetVersions,
-                ignoredFindings: export.ignoredFindings.isEmpty ? nil : export.ignoredFindings)
+                ignoredFindings: export.ignoredFindings.isEmpty ? nil : export.ignoredFindings, exportPlace: exportPlace)
         }
         set {
             // Whatever is gone by now is left out.
@@ -104,6 +106,7 @@ extension Editor {
             references.isHidden = newValue.hidesReferences ?? false
             sheetVersions = newValue.sheetVersions ?? [:]
             export.ignoredFindings = newValue.ignoredFindings ?? []
+            exportPlace = newValue.exportPlace
             if let known = newValue.levels {
                 levels.memory = known
                 if known.isOpen == true, CanvasSettings.shared.showsLevels, levels.takeLevel() { mode = .level }

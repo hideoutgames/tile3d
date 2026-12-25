@@ -119,4 +119,15 @@ struct ToolRoomTests {
         // There is room beside the bar in all others.
         #expect(ModelingView.toolLift(tools: 424, in: CGSize(width: 1000, height: 500), barHeight: 50) == 0)
     }
+
+    /// The system hides what does not fit at the top. That must not happen on any iPad, whatever a project has.
+    @Test func everythingFitsAtTheTop() {
+        for width in [744, 820, 834, 1024, 1032, 1133, 1180, 1210, 1366, 1376] as [CGFloat] {
+            #expect(TopBarRoom(width: width).fits(switches: 6, buttons: 1), "\(width)")
+        }
+        // The controls of a window need some of the room.
+        let window = TopBarRoom(width: 679, controls: 66)
+        #expect(window.fits(switches: 5) && !window.fits(switches: 6) && !window.fits(switches: 5, buttons: 1))
+        #expect(!TopBarRoom(width: 631, controls: 66).fits(switches: 5) && TopBarRoom(width: 749, controls: 66).fits(switches: 5, buttons: 1))
+    }
 }

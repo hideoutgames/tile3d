@@ -196,7 +196,7 @@ nonisolated extension URL {
         return FileMark(date: date, size: values.fileSize ?? 0)
     }
 
-    fileprivate var scopedBookmark: Data? {
+    var scopedBookmark: Data? {
         let access = ScopedAccess(self)
         defer { withExtendedLifetime(access) {} }
         return try? bookmarkData()

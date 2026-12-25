@@ -5,7 +5,7 @@ import simd
 enum ExportTab { case model, render }
 
 /// What is exported from a scene with several objects.
-enum ExportSubject: Hashable {
+nonisolated enum ExportSubject: Hashable, Codable, Sendable {
     case scene
     /// Every object in a file of its own.
     case each
@@ -148,6 +148,16 @@ final class ExportController: CanvasController {
     }
 
     init(editor: Editor) { self.editor = editor }
+
+    /// Repeats an export from before, while the panel may show something else.
+    init(editor: Editor, order: ExportOrder) {
+        (self.editor, isRepeating) = (editor, true)
+        (kind, destination, modelSettings) = (order.kind, order.destination, [order.destination: order.settings])
+        (chosenSubject, skippedSheets) = (order.subject, order.skippedSheets)
+    }
+
+    /// Nothing that belongs to the panel changes then.
+    @ObservationIgnored private var isRepeating = false
 
     // MARK: Focus
 
@@ -366,11 +376,16 @@ final class ExportController: CanvasController {
     var isWorking: Bool { job != nil }
     var sharedFile: SharedFile?
     var errorMessage: String?
+    /// Files in the folder that this project would replace without having written them.
+    private(set) var strangers: [String] = []
+    @ObservationIgnored private var strangersOf: String?
+    var asksAboutStrangers = false
 
-    /// Writes a file in the background, and shows the share sheet when it is ready.
-    func start(named name: String) {
+    /// Writes a file in the background. Then it goes into the folder that somebody has chosen, or the share sheet asks.
+    func start(named name: String, replacesStrangers: Bool = false) {
         guard job == nil else { return }
         // Everything that a file depends on stays the same while it is written.
+        let order = ExportOrder(kind: kind, name: name, destination: destination, settings: model, subject: subject, skippedSheets: skippedSheets), place = kind.hasPlace ? editor.exportPlace : nil
         let id = UUID(), sheets = exportedSheets, files = files(named: name), name = files[0].name, project = project, model = model, plan = plan
         var options = model.options
         options.collisions = includesCollisions ? destination.collisionNaming : nil
@@ -379,7 +394,10 @@ final class ExportController: CanvasController {
         scene.night = plan.isNight ? 1 : 0
         job = id
         playsClip = false
-        task = Task {
+        // Whoever goes over to the app that waits for the file, or closes the project, still gets it.
+        let time = place.map { _ in BackgroundTime() }
+        task = Task { [editor] in
+            defer { withExtendedLifetime(editor) { time?.end() } }
             // Most files are ready before anyone could read a progress bar.
             let start = ContinuousClock.now, patience = Duration.milliseconds(250)
             @MainActor func report(_ share: Double?) {
@@ -390,7 +408,7 @@ final class ExportController: CanvasController {
                 if work == .none { report(nil) }
             }
             do {
-                let folder = try Self.emptyFolder(id)
+                let folder = try Self.emptyFolder(id, in: isRepeating ? "Export Again" : "Export")
                 var urls: [URL] = []
                 switch plan.kind {
                 case .model:
@@ -411,6 +429,12 @@ final class ExportController: CanvasController {
                 case .picture, .video, .sprites: urls = [try await RenderWriter(plan: plan, scene: scene, report: report).write(to: folder, name: name)]
                 }
                 try Task.checkCancellation()
+                if let place {
+                    try await put(urls, of: sheets, into: place, order, replacesStrangers)
+                    waiting.cancel()
+                    if job == id { (job, work) = (nil, .none) }
+                    return
+                }
                 let several: String, thumbnail: PixelImage?
                 switch plan.kind {
                 case .sheets: (several, thumbnail) = (String(localized: "\(files.count) Sheets"), sheets[0].thumbnail)
@@ -419,11 +443,30 @@ final class ExportController: CanvasController {
                 }
                 sharedFile = SharedFile(urls: urls, title: files.count > 1 ? several : name, thumbnail: thumbnail.map { UIImage(cgImage: $0.cgImage) })
             } catch {
-                if !Task.isCancelled { errorMessage = error.localizedDescription }
+                if Task.isCancelled {} else if isRepeating { editor.problem = Editor.Problem(title: "Could Not Export", error) } else { errorMessage = error.localizedDescription }
             }
             waiting.cancel()
             if job == id { (job, work) = (nil, .none) }
         }
+    }
+
+    private func put(_ files: [URL], of sheets: [Sheet], into place: UUID, _ order: ExportOrder, _ replacesStrangers: Bool) async throws {
+        let places = ExportPlaces.shared
+        strangers = replacesStrangers ? [] : try await places.strangers(among: files, in: place, for: order.name)
+        (strangersOf, asksAboutStrangers) = (order.name, !strangers.isEmpty)
+        guard strangers.isEmpty else { return }
+        let (written, isNew) = try await places.write(files, to: place, as: order)
+        if order.kind == .sheets {
+            // Whoever goes on with them in a drawing app gets them back from there. A sheet that has a file already stays with that one.
+            await places.open(place) {
+                for (sheet, file) in zip(sheets, written) where SheetFiles.shared.name(of: sheet.id) == nil {
+                    SheetFiles.shared.note(file, for: sheet.id)
+                    editor.sheetVersions[sheet.id] = await SheetFiles.shared.version(of: sheet.id)
+                }
+            }
+        }
+        let name = places.place(place)?.name ?? ""
+        editor.notice = isNew ? Editor.Notice(text: "Saved in “\(name)”", symbol: "checkmark", seconds: 1.6) : .upToDate
     }
 
     /// The files that will be written. Sheets, and objects on their own, give their names to their files.
@@ -441,6 +484,12 @@ final class ExportController: CanvasController {
         }
     }
 
+    /// Exports once more, after somebody has said yes to it.
+    func replaceStrangers() {
+        guard let project = strangersOf else { return }
+        start(named: project, replacesStrangers: true)
+    }
+
     /// Whatever is still on its way is dropped when it arrives.
     func cancel() {
         task?.cancel()
@@ -448,8 +497,8 @@ final class ExportController: CanvasController {
     }
 
     /// Files stay for as long as another app may read them, which is until the next one.
-    private static func emptyFolder(_ id: UUID) throws -> URL {
-        let exports = URL.temporaryDirectory.appending(path: "Export"), folder = exports.appending(path: id.uuidString)
+    private static func emptyFolder(_ id: UUID, in name: String) throws -> URL {
+        let exports = URL.temporaryDirectory.appending(path: name), folder = exports.appending(path: id.uuidString)
         try? FileManager.default.removeItem(at: exports)
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         return folder
@@ -473,7 +522,7 @@ final class ExportController: CanvasController {
         UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode(Value.self, from: $0) } ?? standard
     }
 
-    private func store(_ key: String, _ value: some Encodable) { UserDefaults.standard.set(try? JSONEncoder().encode(value), forKey: key) }
+    private func store(_ key: String, _ value: some Encodable) { if !isRepeating { UserDefaults.standard.set(try? JSONEncoder().encode(value), forKey: key) } }
 }
 
 private extension Sheet {

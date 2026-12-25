@@ -34,6 +34,7 @@ struct ExportView: View {
                 .scrollBounceBehavior(.basedOnSize)
             }
 
+            if export.kind.hasPlace { ExportPlaceRow(editor: export.editor).padding(.horizontal, 22) }
             FindingRows(export: export).padding(.horizontal, 12)
             exportButton
                 .padding(.horizontal, 12)
@@ -51,6 +52,7 @@ struct ExportView: View {
         } message: {
             Text(export.errorMessage ?? "")
         }
+        .asksToReplace(export)
     }
 
     /// Which objects of the scene are exported.
@@ -81,7 +83,10 @@ struct ExportView: View {
                 }
                 .padding(.leading, 8)
             } else {
-                Button { export.start(named: name) } label: { Label("Export", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity) }
+                let place = export.kind.hasPlace ? ExportPlaces.shared.place(export.editor.exportPlace)?.name : nil
+                Button { export.start(named: name) } label: {
+                    Label { if let place { Text("Export to \(place)").lineLimit(1) } else { Text("Export") } } icon: { Image(systemName: place == nil ? "square.and.arrow.up" : ExportAgainButton.symbol) }.frame(maxWidth: .infinity)
+                }
                     .buttonStyle(.glassProminent)
                     .controlSize(.large)
                     .needs(!export.isEmpty ? nil : export.kind == .sheets ? "Choose a Sheet First" : "There Is Nothing to Export Yet")

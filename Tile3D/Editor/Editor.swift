@@ -214,6 +214,8 @@ final class Editor {
         var symbol: String
         /// How long people need to read it.
         var seconds = 1.1
+
+        static var upToDate: Notice { Notice(text: "Already up to date", symbol: "checkmark", seconds: 1.6) }
     }
 
     var notice: Notice?
@@ -234,6 +236,10 @@ final class Editor {
     @ObservationIgnored var canvasFingers = 0
     /// Whether somebody is in the middle of something.
     var isBusy: Bool { canvasFingers > 0 || openChange != nil || pixels.live != nil || pixels.adjustment != nil }
+    /// The folder that this project is exported into, see `ExportPlaces`.
+    var exportPlace: UUID?
+    /// The one that repeats an export from before.
+    var repeatedExport: ExportController?
     /// Which version of its file each sheet knows, see `SheetFiles`.
     @ObservationIgnored var sheetVersions: [UUID: String] = [:]
     /// Where the canvas was touched last.

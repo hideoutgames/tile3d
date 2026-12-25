@@ -2,10 +2,13 @@ import CoreGraphics
 import Foundation
 
 /// What the Export mode makes.
-enum ExportKind: String, CaseIterable, Identifiable {
+nonisolated enum ExportKind: String, CaseIterable, Identifiable, Codable, Sendable {
     case model, picture, video, sprites, sheets
 
     var id: Self { self }
+
+    /// Whether it can go into the same folder again and again.
+    var hasPlace: Bool { self == .model || self == .sheets }
 
     var title: LocalizedStringResource {
         switch self {

@@ -3,11 +3,13 @@ import SwiftUI
 extension FocusedValues {
     /// The editor of the window in front.
     @Entry var editor: Editor?
+    @Entry var projectName: String?
 }
 
 /// The menu bar and the shortcuts for a connected keyboard.
 struct EditorCommands: Commands {
     @FocusedValue(\.editor) private var editor
+    @FocusedValue(\.projectName) private var name
     @Bindable private var settings = CanvasSettings.shared
 
     var body: some Commands {
@@ -18,6 +20,11 @@ struct EditorCommands: Commands {
             Button("Redo", systemImage: "arrow.uturn.forward") { editor?.redo() }
                 .keyboardShortcut("z", modifiers: [.command, .shift])
                 .disabled(editor?.canRedo != true)
+        }
+        CommandGroup(after: .importExport) {
+            Button("Export Again", systemImage: ExportAgainButton.symbol) { if let name { editor?.exportAgain(name) } }
+                .keyboardShortcut("e", modifiers: [.command, .shift])
+                .disabled(name.flatMap { editor?.lastExport(of: $0) } == nil)
         }
         CommandGroup(after: .pasteboard) {
             Section {

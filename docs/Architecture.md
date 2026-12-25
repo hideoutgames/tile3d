@@ -222,6 +222,8 @@ Collisions become a `Collider` for each shape, and `CollisionNaming` says how an
 
 `ExportKind.sheets` writes `Sheet.composite` of every chosen sheet the way it is, without the borders that sheets get inside of model files.
 
+`ExportPlaces` remembers folders for exports on this device. A project only has the number of its folder, in `ToolMemory`. For every project it knows by name what was written there and the last `ExportOrder`, which holds everything that an export depends on. `Editor.exportAgain` gives that to an `ExportController` of its own, so the Export panel can show something else. A file is only written when its contents are new, because apps that watch it would take it in again for nothing. One that the project has not written itself is never replaced without asking. Exported sheets follow their files from then on, see `SheetFiles`.
+
 Pictures come from the same renderer as the canvas. A `RenderPlan` says what is shown at every moment and how it looks. It plays whole rounds of every clip and every moving tile, so that everything is back at the start when a video repeats. The canvas draws it inside the frame, and `RenderWriter` writes a copy of it as a picture, video, GIF or sprite sheet, so both always match.
 
 Pictures and videos can have a `PictureDepth`. Nothing else in the app knows about it.

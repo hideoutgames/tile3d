@@ -183,7 +183,7 @@ import UIKit
         picture[19, 4] = Self.red
         #expect(other.project.sheets[0].composite.pixels == picture.pixels)
         await other.reloadSheet(links: links)
-        #expect(other.project.sheets[0].composite.pixels == picture.pixels && other.notice?.symbol == "equal")
+        #expect(other.project.sheets[0].composite.pixels == picture.pixels && other.notice?.text == Editor.Notice.upToDate.text)
     }
 
     @Test func edgesOnlyMoveWithTheFile() async throws {

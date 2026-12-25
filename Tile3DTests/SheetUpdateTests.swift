@@ -224,7 +224,7 @@ struct SheetUpdateTests {
         await editor.reloadSheet(links: links)
         #expect(editor.project.sheets[1].composite[2, 2] == Self.green)
         await editor.reloadSheet(links: links)
-        #expect(editor.notice?.symbol == "equal" && editor.problem == nil)
+        #expect(editor.notice?.text == Editor.Notice.upToDate.text && editor.problem == nil)
         try FileManager.default.removeItem(at: files[1])
         await editor.reloadSheet(links: links)
         #expect(editor.problem?.message == SheetUpdateError.fileIsGone.localizedDescription)

@@ -8,7 +8,7 @@ struct EditorView: View {
     /// Tells why the project is not saved. Nil when it is.
     let warn: (() -> Void)?
     let close: () -> Void
-    @State private var width: CGFloat = 1200
+    @State private var barRoom = TopBarRoom()
     @State private var modePanel: CGRect?
     @Bindable private var settings = CanvasSettings.shared
     @State private var isSavingTemplate = false
@@ -23,8 +23,11 @@ struct EditorView: View {
 
     /// Without room for everything in one row, the modes get a row of their own.
     private var isNarrow: Bool { width < 1000 }
-    /// The system leaves the switches out of its bar when they do not fit. They stand beside the modes then, which fold into a menu.
-    private var isSmall: Bool { width < 600 }
+    /// The system hides the switches in a menu when they do not fit. They stand beside the modes then, which fold into a menu instead.
+    private var isSmall: Bool { !barRoom.fits(switches: switchCount) }
+    /// In the mode that has the most of them, so that nothing changes its place with the mode.
+    private var switchCount: Int { editor.project.hasCollisions ? 6 : 5 }
+    private var width: CGFloat { barRoom.width }
 
     var body: some View {
         ZStack {
@@ -81,7 +84,7 @@ struct EditorView: View {
                 modePicker.padding(.top, 8)
             }
         }
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+        .onGeometryChange(for: TopBarRoom.self) { TopBarRoom(width: $0.size.width, controls: $0.containerCornerInsets.topLeading.width) } action: { barRoom = $0 }
         .background { KeyboardGuard { editor.keyboardEdge = $0 } }
         .background { TitleField.Finder(field: titleField) }
         .background { NightLook(isDark: editor.isInTheDark) }
@@ -99,6 +102,13 @@ struct EditorView: View {
             // The button of the system has no icon in this menu.
             Button("Rename", systemImage: "pencil", action: titleField.open)
             ShareLink(item: share)
+            if let place = repeatablePlace {
+                Button { editor.exportAgain(name) } label: {
+                    Text("Export Again")
+                    Text(place)
+                    Image(systemName: ExportAgainButton.symbol)
+                }
+            }
             Button("Save as Template", systemImage: "doc.badge.plus") { isSavingTemplate = true }
         }
         .alert("Save as Template", isPresented: $isSavingTemplate) {
@@ -110,13 +120,19 @@ struct EditorView: View {
         .modifier(FileFollowing(editor: editor))
         .environment(\.explain, Explanation(editor: editor))
         .tells(Bindable(editor).problem)
+        .asksToReplace(editor.repeatedExport)
         .pencilPalette(editor: editor)
         .focusedSceneValue(\.editor, editor)
+        .focusedSceneValue(\.projectName, name)
         .onPencilDoubleTap { _ in
             guard pencilTap != .ignore, pencilTap != .runSystemShortcut else { return }
             editor.switchEraser()
         }
     }
+
+    private var name: String { share.deletingPathExtension().lastPathComponent }
+    /// The folder that one tap exports into again.
+    private var repeatablePlace: String? { editor.lastExport(of: name) == nil ? nil : ExportPlaces.shared.place(editor.exportPlace)?.name }
 
     private func setToolsHidden(_ isHidden: Bool) { withAnimation(.snappy(duration: 0.3)) { editor.hidesTools = isHidden } }
 
@@ -151,7 +167,7 @@ struct EditorView: View {
         case .pixel: PixelView(editor: editor)
         case .rig: RigView(editor: editor)
         case .animate: AnimateView(editor: editor)
-        case .export: ExportView(editor: editor, name: share.deletingPathExtension().lastPathComponent)
+        case .export: ExportView(editor: editor, name: name)
         }
     }
 
@@ -233,6 +249,11 @@ struct EditorView: View {
             ToolbarItem(placement: .secondaryAction) { modePicker }
                 .sharedBackgroundVisibility(.hidden)
         }
+        // The Export mode has a larger one. In a narrow window it is only in the menu beside the name.
+        if repeatablePlace != nil, barRoom.fits(switches: switchCount, buttons: 1), editor.mode != .export {
+            ToolbarItem(placement: .topBarTrailing) { ExportAgainButton(editor: editor, name: name) }
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+        }
         ToolbarItemGroup(placement: .topBarTrailing) {
             UndoButtons(editor: editor)
         }
@@ -242,6 +263,16 @@ struct EditorView: View {
                 .sharedBackgroundVisibility(.hidden)
         }
     }
+}
+
+/// What fits into the bar of the system at the top.
+nonisolated struct TopBarRoom: Equatable {
+    var width: CGFloat = 1200
+    /// The part that belongs to the controls of a window. There are none in full screen.
+    var controls: CGFloat = 0
+
+    /// Whether all of that fits beside the way back, Undo, Redo and a name that can still be read.
+    func fits(switches: Int, buttons: Int = 0) -> Bool { width >= controls + 362 + 48 * CGFloat(switches) + 60 * CGFloat(buttons) }
 }
 
 private struct UndoButtons: View {
