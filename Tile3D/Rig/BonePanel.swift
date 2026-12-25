@@ -128,8 +128,9 @@ struct BoneActions: View {
             .pickerStyle(.inline)
             .labelsHidden()
         }
-        Button("Mirror", systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right") { rigging.mirror(bone.id) }
-            .disabled(!rigging.canMirror(bone.id))
+        MenuItem(title: "Mirror", symbol: "arrow.left.and.right.righttriangle.left.righttriangle.right", needs: rigging.canMirror(bone.id) ? nil : "The Bone Is in the Middle") {
+            rigging.mirror(bone.id)
+        }
         Divider()
         Button("Delete", systemImage: "trash", role: .destructive) { rigging.delete(bone.id) }
     }

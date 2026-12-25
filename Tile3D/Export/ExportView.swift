@@ -83,7 +83,8 @@ struct ExportView: View {
                 Button { export.start(named: name) } label: { Label("Export", systemImage: "square.and.arrow.up").frame(maxWidth: .infinity) }
                     .buttonStyle(.glassProminent)
                     .controlSize(.large)
-                    .disabled(export.isEmpty || export.isWorking)
+                    .needs(!export.isEmpty ? nil : export.kind == .sheets ? "Choose a Sheet First" : "There Is Nothing to Export Yet")
+                    .disabled(export.isWorking)
             }
         }
         .frame(height: 50)
@@ -388,8 +389,8 @@ private struct RenderOptions: View {
             SunDial(yaw: $export.render.sunYaw, pitch: $export.render.sunPitch, isOn: export.render.isLit, isNight: plan.isNight)
             VStack(spacing: 9) {
                 Toggle("Light", isOn: $export.render.isLit)
-                Toggle("Shadow", isOn: $export.render.hasShadow).disabled(!export.render.isLit)
-                Toggle("Night", isOn: $export.render.isNight.animation(.easeInOut(duration: 0.35))).disabled(!export.render.isLit)
+                Toggle("Shadow", isOn: $export.render.hasShadow).needs(export.render.isLit ? nil : "Turn On the Light First")
+                Toggle("Night", isOn: $export.render.isNight.animation(.easeInOut(duration: 0.35))).needs(export.render.isLit ? nil : "Turn On the Light First")
             }
         }
         .frame(height: 124)
@@ -405,7 +406,7 @@ private struct RenderOptions: View {
             .frame(width: width)
         }
         .foregroundStyle(plan.takesBlur ? .primary : .tertiary)
-        .disabled(!plan.takesBlur)
+        .needs(plan.takesBlur ? nil : "Pixel Art Stays Sharp")
         OptionRow("Fog", isLast: true) {
             // Without a background, far parts fade into nothing. Otherwise the color has its place from the start, or the slider would move below
             // the finger that drags it.
@@ -430,7 +431,7 @@ private struct RenderOptions: View {
             .animation(.snappy(duration: 0.2), value: [showsColor, export.render.fogColor == nil])
         }
         .foregroundStyle(plan.takesFog ? .primary : .tertiary)
-        .disabled(!plan.takesFog)
+        .needs(plan.takesFog ? nil : export.render.isPixelated ? "Pixel Art Has No Fog" : "Fog Needs a Background")
     }
 
     @ViewBuilder private var pixels: some View {

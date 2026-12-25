@@ -113,7 +113,7 @@ private struct PixelSelectionBar: View {
             .glassBar()
         }
         EditButtons(
-            hasSelection: pixels.selection != nil, canDuplicate: pixels.canDuplicate, canPaste: ClipboardWatch.shared.hasPicture, copy: pixels.copySelection,
+            hasSelection: pixels.selection != nil, canDuplicate: pixels.canDuplicate, pasteNeeds: ClipboardWatch.shared.hasPicture ? nil : "Copy a Picture First", copy: pixels.copySelection,
             paste: pixels.paste, duplicate: pixels.duplicateSelection, delete: pixels.deleteSelection)
         ViewThatFits(in: .horizontal) {
             actions(isShort: false)

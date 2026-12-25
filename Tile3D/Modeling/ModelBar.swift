@@ -203,7 +203,7 @@ private struct ShadeBar: View {
         HStack(spacing: 0) {
             BarTextButton("Bake") { modeling.bakeShading() }
             BarTextButton("Clear") { modeling.clearShading() }
-                .disabled(!modeling.isShaded)
+                .needs(modeling.isShaded ? nil : "Nothing Is Shaded Yet")
         }
         .glassBar()
     }
@@ -292,8 +292,8 @@ private struct SelectionBar: View {
         }
 
         EditButtons(
-            hasSelection: !modeling.selection.isEmpty, canCopy: modeling.canCopy, canDuplicate: modeling.canDuplicate, canPaste: modeling.canPaste, copy: modeling.copySelection,
-            paste: modeling.paste, duplicate: modeling.duplicateSelection, delete: modeling.deleteSelection)
+            hasSelection: !modeling.selection.isEmpty, canCopy: modeling.canCopy, canDuplicate: modeling.canDuplicate, pasteNeeds: modeling.pasteNeeds,
+            copy: modeling.copySelection, paste: modeling.paste, duplicate: modeling.duplicateSelection, delete: modeling.deleteSelection)
         if !modeling.selection.isEmpty {
             HStack(spacing: 2) {
                 if room.showsSelecting, canExtrude { BarButton(title: "Extrude", symbol: "arrow.up.square") { modeling.extrude() } }
@@ -355,8 +355,8 @@ private struct SelectionBar: View {
                 if canExtrude { Button("Extrude", systemImage: "arrow.up.square") { modeling.extrude() } }
             }
             if !room.showsIsolate {
-                Toggle("Isolate", systemImage: "eye.square", isOn: Binding { editor.isolation.isOn } set: { _ in editor.isolation.toggle() })
-                    .disabled(!editor.isolation.isOn && !editor.isolation.canBegin)
+                Toggle(isOn: Binding { editor.isolation.isOn } set: { _ in editor.isolation.toggle() }) { MenuItemLabel(title: "Isolate", symbol: "eye.square", needs: editor.isolation.needs) }
+                    .disabled(editor.isolation.needs != nil)
             }
         }
     }

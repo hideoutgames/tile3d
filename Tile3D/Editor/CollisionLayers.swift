@@ -170,13 +170,16 @@ struct CollisionShapeMenu: View {
     let layer: ModelLayer
 
     var body: some View {
-        Menu("Add Shape", systemImage: "plus") {
+        let isEmpty = editor.project.object(ofLayer: layer.id)?.isEmpty != false
+        Menu {
             ForEach(CollisionShape.allCases, id: \.self) { shape in
                 Button { editor.addShape(shape, toCollision: layer.id) } label: { Label { Text(shape.title) } icon: { Image(systemName: shape.symbol) } }
             }
+        } label: {
+            MenuItemLabel(title: "Add Shape", symbol: "plus", needs: isEmpty ? "The Object Is Empty" : nil)
         }
         .menuOrder(.fixed)
-        .disabled(editor.project.object(ofLayer: layer.id)?.isEmpty != false)
+        .disabled(isEmpty)
     }
 }
 

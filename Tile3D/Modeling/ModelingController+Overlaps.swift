@@ -121,7 +121,8 @@ extension Editor {
 
 /// Joins everything that lies on top of each other. The same in every menu.
 struct MergeOverlappingButton: View {
+    var needs: LocalizedStringResource?
     let action: () -> Void
 
-    var body: some View { Button("Merge Overlapping", systemImage: ModelingController.symbolForOverlaps, action: action) }
+    var body: some View { MenuItem(title: "Merge Overlapping", symbol: ModelingController.symbolForOverlaps, needs: needs, action: action) }
 }

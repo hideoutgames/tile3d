@@ -108,6 +108,7 @@ struct EditorView: View {
         }
         .showsLibraryReports { editor.canvasFingers > 0 }
         .modifier(FileFollowing(editor: editor))
+        .environment(\.explain, Explanation(editor: editor))
         .tells(Bindable(editor).problem)
         .pencilPalette(editor: editor)
         .focusedSceneValue(\.editor, editor)

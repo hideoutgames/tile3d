@@ -1,8 +1,16 @@
+import Foundation
 import simd
 
 /// Copying cells, also into other layers, levels and projects.
 extension LevelController {
-    var canPaste: Bool { ClipboardWatch.shared.content == .cells || ClipboardWatch.shared.content == .objects }
+    var canPaste: Bool { pasteNeeds == nil }
+    var pasteNeeds: LocalizedStringResource? {
+        switch ClipboardWatch.shared.content {
+        case .cells, .objects: nil
+        case .layers, .tiles: "Only Fits into a Model"
+        case nil: "Copy Something First"
+        }
+    }
     var canCopy: Bool { held != nil || !selection.isEmpty }
 
     func copySelected() {

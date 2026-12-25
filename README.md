@@ -123,6 +123,8 @@ For tracing, a picture stands in the scene behind the model, seen exactly from t
 
 The map of a level never turns. One finger draws there, and two fingers move and zoom it.
 
+A button that is greyed out says what is missing when you tap it.
+
 With Draw with Finger turned on, one finger draws, and two fingers turn and zoom. A joystick can move the view as well. Both are in the settings.
 
 ## History

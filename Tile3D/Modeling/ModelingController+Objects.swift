@@ -334,11 +334,13 @@ extension ModelingController {
     /// Edges and points are no things of their own, and a collision has no tiles.
     var canCopy: Bool { !selection.objects.isEmpty || !selection.layers.isEmpty || !selection.faces.isEmpty && !editsCollision }
     var canDuplicate: Bool { canCopy || !selection.faces.isEmpty }
-    var canPaste: Bool {
+    var canPaste: Bool { pasteNeeds == nil }
+    var pasteNeeds: LocalizedStringResource? {
         switch ClipboardWatch.shared.content {
-        case .objects, .layers: true
-        case .tiles: !editsCollision
-        case .cells, nil: false
+        case .objects, .layers: nil
+        case .tiles: editsCollision ? "Collisions Have No Tiles" : nil
+        case .cells: "Only Fits into a Level"
+        case nil: "Copy Something First"
         }
     }
 

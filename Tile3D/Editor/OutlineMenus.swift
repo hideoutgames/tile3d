@@ -19,11 +19,12 @@ struct OutlineObjectMenu: View {
             let folder = editor.addFolder(with: chosen)
             (list.folder, list.renaming) = (folder, folder)
         }
-        MergeOverlappingButton { editor.mergeOverlapping(in: .object(id)) }
-            .disabled(editor.project.objects.first { $0.id == id }?.layers.contains { $0.isEditable && !$0.mesh.isEmpty } != true)
+        let object = editor.project.objects.first { $0.id == id }, isEmpty = object?.isEmpty != false
+        MergeOverlappingButton(needs: isEmpty ? "The Object Is Empty" : object?.layers.contains { $0.isEditable && !$0.mesh.isEmpty } == true ? nil : "The Object Is Locked") {
+            editor.mergeOverlapping(in: .object(id))
+        }
         Section {
-            Button("Add Collision", systemImage: "cube.transparent") { editor.addCollision(to: id) }
-                .disabled(editor.project.objects.first { $0.id == id }?.isEmpty != false)
+            MenuItem(title: "Add Collision", symbol: "cube.transparent", needs: isEmpty ? "The Object Is Empty" : nil) { editor.addCollision(to: id) }
             Button("Add Empty Collision", systemImage: "square.dashed") { editor.addCollision(nil, to: id) }
         }
         Section {
@@ -84,8 +85,8 @@ struct OutlineLayerMenu: View {
         Button("Duplicate", systemImage: "plus.square.on.square") { editor.duplicateLayer(id) }
         Section {
             Button("Ungroup", systemImage: "folder.badge.minus") { editor.dissolveLayerFolder(id) }
-            Button("Merge into One Layer", systemImage: "arrow.triangle.merge") { editor.mergeLayerFolder(id) }
-                .disabled(project.layers.count { inside.contains($0.id) && !$0.isFolder && !$0.isCollision } < 2)
+            let count = project.layers.count { inside.contains($0.id) && !$0.isFolder && !$0.isCollision }
+            MenuItem(title: "Merge into One Layer", symbol: "arrow.triangle.merge", needs: count < 2 ? "Needs Two Layers" : nil) { editor.mergeLayerFolder(id) }
         }
         Section { lockButton(layer) }
         Section { Button("Delete", systemImage: "trash", role: .destructive) { editor.deleteLayerFolder(id) } }
@@ -156,10 +157,10 @@ struct OutlineFolderMenu: View {
         SheetChoice(editor: editor, layers: editor.project.layerIDs(ofObjects: Set(inside)))
         Section {
             Button("Ungroup", systemImage: "folder.badge.minus") { editor.dissolveFolder(id) }
-            Button("Join into One Object", systemImage: "arrow.triangle.merge") { editor.joinFolder(id) }.disabled(inside.count < 2)
+            MenuItem(title: "Join into One Object", symbol: "arrow.triangle.merge", needs: inside.count < 2 ? "Needs Two Objects" : nil) { editor.joinFolder(id) }
         }
         Section {
-            Button("Copy", systemImage: "document.on.document") { editor.copyObjects(Set(inside)) }.disabled(inside.isEmpty)
+            MenuItem(title: "Copy", symbol: "document.on.document", needs: inside.isEmpty ? "The Folder Is Empty" : nil) { editor.copyObjects(Set(inside)) }
             if list.canPaste { Button("Paste", systemImage: "document.on.clipboard") { editor.pasteObjects() } }
         }
         Section { Button("Delete", systemImage: "trash", role: .destructive) { editor.deleteFolder(id) } }

@@ -25,7 +25,7 @@ struct ViewOptions: View {
             VStack(spacing: 0) {
                 row { Toggle("Vertical Grid", isOn: $settings.showsVerticalGrid) }
                 row { Toggle("Shadows", isOn: $settings.showsShadows) }
-                row { Toggle("Night", isOn: editor.needsNight ? .constant(true) : $settings.showsNight).disabled(editor.needsNight) }
+                row { Toggle("Night", isOn: editor.needsNight ? .constant(true) : $settings.showsNight).needs(editor.needsNight ? "Lights Only Show at Night" : nil) }
                 if editor.project.sheets.contains(where: { !$0.moving.isEmpty }) { row { Toggle("Moving Tiles", isOn: $settings.movesTiles) } }
                 if editor.project.hasCollisions { row { Toggle("Collisions", isOn: $settings.showsCollisions) } }
                 if offersHistory { row { Toggle("History", isOn: $settings.showsHistory) } }

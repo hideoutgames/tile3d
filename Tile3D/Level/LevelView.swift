@@ -162,7 +162,7 @@ struct LevelBar: View {
                     WordSwitch(title: "Collision", symbol: "cube.transparent", isOn: levels.hasCollision) { levels.hasCollision.toggle() }
                     LevelMenu(editor: editor, levels: levels)
                 }
-                .disabled(levels.layer == nil)
+                .needs(levels.layer == nil ? "Draw a Level First" : nil)
                 .opacity(levels.layer == nil ? 0.45 : 1)
                 .glassBar()
                 options
@@ -178,7 +178,7 @@ struct LevelBar: View {
         case .objects: StampBar(editor: editor, modeling: editor.modeling)
         case .select:
             EditButtons(
-                hasSelection: levels.canCopy, canPaste: levels.canPaste, copy: levels.copySelected, paste: levels.paste,
+                hasSelection: levels.canCopy, pasteNeeds: levels.pasteNeeds, copy: levels.copySelected, paste: levels.paste,
                 duplicate: levels.duplicateSelected, delete: levels.deleteSelection)
             if levels.held != nil {
                 HStack(spacing: 2) { BarButton(title: "Turn", symbol: "rotate.right") { levels.turnModel() } }.glassBar()

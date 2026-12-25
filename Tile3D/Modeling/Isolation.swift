@@ -39,6 +39,8 @@ final class Isolation {
 
     // MARK: Switching
 
+    var needs: LocalizedStringResource? { isOn || canBegin ? nil : "There Is Nothing Else to Hide" }
+
     /// Whether anything can be seen beside the selection.
     var canBegin: Bool {
         let modeling = editor.modeling!, selection = modeling.selection, project = editor.project
@@ -276,7 +278,7 @@ struct IsolateButton: View {
 
     var body: some View {
         BarButton(title: "Isolate", symbol: "eye.square", isOn: isolation.isOn) { isolation.toggle() }
-            .disabled(!isolation.isOn && !isolation.canBegin)
+            .needs(isolation.needs)
     }
 }
 

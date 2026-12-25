@@ -88,16 +88,16 @@ private struct Transport: View {
     var body: some View {
         HStack(spacing: animation.stacksControls ? -2 : 6) {
             BarButton(title: "Previous Key", symbol: "backward.end.fill") { animation.goToPreviousKey() }
-                .disabled(!animation.shownClip.hasKeys)
+                .needs(animation.shownClip.hasKeys ? nil : "No Keys Yet")
             BarButton(title: animation.isPlaying ? "Pause" : "Play", symbol: animation.isPlaying ? "pause.fill" : "play.fill") {
                 animation.togglePlayback()
             }
-            .disabled(!animation.canPlay)
+            .needs(animation.canPlay ? nil : "Nothing Moves Yet")
             BarButton(title: "Next Key", symbol: "forward.end.fill") { animation.goToNextKey() }
-                .disabled(!animation.shownClip.hasKeys)
+                .needs(animation.shownClip.hasKeys ? nil : "No Keys Yet")
             Toggle("Loop", systemImage: "repeat", isOn: Binding { animation.shownClip.loops } set: { animation.setLoops($0) })
                 .toggleStyle(BarToggleStyle(height: 40))
-                .disabled(animation.clip == nil)
+                .needs(animation.clip == nil ? "Add a Motion First" : nil)
                 .opacity(animation.clip == nil ? 0.35 : 1)
         }
     }
@@ -177,7 +177,7 @@ private struct ClipButtons: View {
                 }
                 .buttonStyle(.plain)
                 .hoverEffect(.highlight)
-                .disabled(!animation.hasModel)
+                .needs(animation.hasModel ? nil : "Build Something First")
                 .opacity(animation.hasModel ? 1 : 0.4)
                 .popover(isPresented: $showsGallery, arrowEdge: .bottom) { gallery }
             }
@@ -299,13 +299,13 @@ private struct KeyButtons: View {
                 .accessibilityLabel("Motion")
             } else {
                 BarButton(title: "Ghosts", symbol: "square.on.square.dashed", isOn: animation.showsGhosts) { animation.showsGhosts.toggle() }
-                    .disabled(animation.clip == nil)
+                    .needs(animation.clip == nil ? "Add a Motion First" : nil)
             }
             Group {
                 AddKeyButton(animation: animation)
                 PoseMenu(animation: animation)
             }
-            .disabled(!animation.hasModel)
+            .needs(animation.hasModel ? nil : "Build Something First")
             BarButton(title: animation.isExpanded ? "Hide Tracks" : "Show Tracks", symbol: animation.isExpanded ? "chevron.down" : "chevron.up") {
                 withAnimation(.snappy(duration: 0.3)) { animation.isExpanded.toggle() }
             }
@@ -352,18 +352,16 @@ private struct PoseMenu: View {
         Menu {
             Section {
                 Button("Key Whole Pose", systemImage: "plus.diamond") { animation.keyWholePose() }
-                Button("Hold Pose Until Here", systemImage: "arrow.right.to.line") { animation.holdPose() }
-                    .disabled(!animation.canHoldPose)
+                MenuItem(title: "Hold Pose Until Here", symbol: "arrow.right.to.line", needs: animation.canHoldPose ? nil : "No Key Before") { animation.holdPose() }
             }
             Section {
-                Button("Half the Time", systemImage: "hare") { animation.retime(by: 0.5) }
-                Button("Twice the Time", systemImage: "tortoise") { animation.retime(by: 2) }
+                // One reason is enough for both.
+                MenuItem(title: "Half the Time", symbol: "hare", needs: animation.canRetime ? nil : animation.shownClip.hasKeys ? "Needs Several Keys" : "No Keys Yet") { animation.retime(by: 0.5) }
+                Button("Twice the Time", systemImage: "tortoise") { animation.retime(by: 2) }.disabled(!animation.canRetime)
             }
-            .disabled(!animation.canRetime)
             Section {
                 Button("Copy Pose", systemImage: "document.on.document") { animation.copyPose() }
-                Button("Paste Pose", systemImage: "document.on.clipboard") { animation.pastePose() }
-                    .disabled(!animation.canPastePose)
+                MenuItem(title: "Paste Pose", symbol: "document.on.clipboard", needs: animation.canPastePose ? nil : "Copy a Pose First") { animation.pastePose() }
                 Button("Paste Mirrored", systemImage: "arrow.left.and.right.righttriangle.left.righttriangle.right") { animation.pastePose(isMirrored: true) }
                     .disabled(!animation.canPastePose)
             }

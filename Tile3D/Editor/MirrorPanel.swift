@@ -108,7 +108,7 @@ private struct CopySideButton: View {
             .buttonStyle(.bordered)
             .buttonBorderShape(.capsule)
             .controlSize(.large)
-            .disabled(sides.isEmpty || modeling.isSymmetric)
+            .needs(modeling.isSymmetric ? "Both Sides Are the Same" : sides.isEmpty ? "There Is Nothing to Copy" : nil)
         }
     }
 

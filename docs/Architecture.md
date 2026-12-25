@@ -271,4 +271,5 @@ Maps from Tiled and LDtk are no models, so `ModelImport` hands them to `MapImpor
 * The switches in the bar at the top open popovers instead of menus. A menu there would take the place of all of them. In windows under 600 points the system would leave them out, so they stand below its bar there, beside a menu with the modes.
 * Whatever stays at the top of the canvas for a while goes into `TopBars`, and notes appear below it. In small windows there is no room for that beside the panels, so these begin farther down (`Editor.panelInset`).
 * Symbols with accessibility labels instead of text where the meaning is clear. As little text as possible.
+* Whatever is greyed out says why, unless that is plain to see. `needs` takes the reason for buttons and shows it as a note when somebody taps, and a `MenuItem` has it below its name.
 * Text uses plain punctuation. No em dashes, emoji or dots as separators.
