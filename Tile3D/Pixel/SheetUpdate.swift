@@ -43,6 +43,26 @@ nonisolated extension Sheet {
         return true
     }
 
+    /// Takes over what is different between two versions of a picture. Everything else stays the way it is, also where somebody has painted here
+    /// meanwhile. Returns whether anything is different now.
+    mutating func take(_ news: SheetNews) -> Bool {
+        guard let old = news.old.map(unscaled) else { return take(news.picture, isExact: news.isExact) }
+        // The edges only move when they did in the file as well.
+        let new = unscaled(news.picture), wide = new.width > old.width ? new.width : min(new.width, width), high = new.height > old.height ? new.height : min(new.height, height)
+        var picture = new.cropped(to: PixelRect(x: 0, y: 0, width: wide, height: high))
+        let shown = composite
+        picture.edit { out in
+            for y in 0..<high {
+                for x in 0..<wide {
+                    let color = out[y * wide + x], before = x < old.width && y < old.height ? old[x, y] : .clear
+                    guard color == before || !news.isExact && color.looks(like: before) else { continue }
+                    out[y * wide + x] = x < width && y < height ? shown[x, y] : .clear
+                }
+            }
+        }
+        return take(picture, isExact: news.isExact)
+    }
+
     /// Some apps save a picture larger than it is, with a square for every pixel. The same size could also mean that there is more room now, but
     /// then what was on the sheet is still at its old place.
     private func unscaled(_ picture: PixelImage) -> PixelImage {
@@ -101,7 +121,7 @@ nonisolated extension PixelImage {
     /// Reads a picture for a sheet, without holding up the interface.
     @concurrent static func forSheet(_ data: Data?) async throws -> (image: PixelImage, isExact: Bool) {
         let exact = data.flatMap(PNG.decode)
-        guard let image = exact ?? data.flatMap(PixelImage.init(data:)) else { throw SheetUpdateError.unreadable }
+        guard let image = exact ?? data.flatMap({ $0.isWholePicture ? PixelImage(data: $0) : nil }) else { throw SheetUpdateError.unreadable }
         guard max(image.width, image.height) <= Project.largestSheet else { throw SheetUpdateError.tooLarge }
         return (image, exact != nil)
     }

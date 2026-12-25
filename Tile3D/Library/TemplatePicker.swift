@@ -49,7 +49,7 @@ struct TemplatePicker: View {
                 ToolbarItem(placement: .cancellationAction) { Button(role: .cancel) { dismiss() } }
             }
             .navigationDestination(for: SheetPicture.self) { picture in
-                SheetSetup(picture: picture) { finish(NewProject(project: $0.project(), name: $0.name)) }
+                SheetSetup(picture: picture) { finish($0.start()) }
             }
         }
         .presentationSizing(ChooserSizing(isSmall: path.isEmpty && shelf.items.isEmpty))

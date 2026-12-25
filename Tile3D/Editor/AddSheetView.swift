@@ -11,6 +11,8 @@ struct AddSheetView: View {
     @State private var columns = 8
     @State private var rows = 8
     @State private var image: PixelImage?
+    /// Where the picture is, for as long as it is a file of its own.
+    @State private var file: URL?
     @State private var photo: PhotosPickerItem?
     /// What was in a ZIP file, and what is taken from it.
     @State private var packed: PackedPictures?
@@ -88,7 +90,7 @@ struct AddSheetView: View {
                 if ZipArchive.isArchive(url) { return unpack(url) }
                 let access = ScopedAccess(url)
                 defer { withExtendedLifetime(access) {} }
-                use(try? Data(contentsOf: url), name: url.deletingPathExtension().lastPathComponent)
+                use(try? Data(contentsOf: url), name: url.deletingPathExtension().lastPathComponent, in: url)
             }
             .onChange(of: photo) { _, item in
                 guard let item else { return }
@@ -120,9 +122,9 @@ struct AddSheetView: View {
         use(try? Data(contentsOf: picture.file), name: packed?.title(of: picture), from: picture)
     }
 
-    private func use(_ data: Data?, name: String?, from picture: PackedPictures.Picture? = nil) {
+    private func use(_ data: Data?, name: String?, from picture: PackedPictures.Picture? = nil, in file: URL? = nil) {
         guard let image = data.flatMap(PixelImage.init(data:)), max(image.width, image.height) <= Project.largestSheet else { return fail() }
-        (self.image, chosen) = (image, picture)
+        (self.image, self.file, chosen) = (image, file, picture)
         grid = SheetGrid.guess(for: image)
         if let name { self.name = name }
     }
@@ -132,8 +134,9 @@ struct AddSheetView: View {
     private func add() {
         let name = name.isEmpty ? String(localized: "Tiles") : name
         if let image {
-            let packed = grid.pack(image)
-            editor.add(Sheet(name: name, image: packed, tileSize: min(grid.tileSize, packed.width, packed.height)))
+            let packed = grid.pack(image), sheet = Sheet(name: name, image: packed, tileSize: min(grid.tileSize, packed.width, packed.height)), hasGaps = grid.spacing > 0 || grid.margin > 0
+            if let file { SheetFiles.shared.note(file, for: sheet.id, cut: hasGaps ? SheetCut(grid: TileGrid(tileSize: grid.tileSize, spacing: grid.spacing, margin: grid.margin)) : nil) }
+            editor.add(sheet)
         } else {
             editor.add(Sheet(name: name, width: columns * grid.tileSize, height: rows * grid.tileSize, tileSize: grid.tileSize))
         }

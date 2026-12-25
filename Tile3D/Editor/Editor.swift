@@ -232,6 +232,10 @@ final class Editor {
     var problem: Problem?
     /// How many fingers are on the canvas right now.
     @ObservationIgnored var canvasFingers = 0
+    /// Whether somebody is in the middle of something.
+    var isBusy: Bool { canvasFingers > 0 || openChange != nil || pixels.live != nil || pixels.adjustment != nil }
+    /// Which version of its file each sheet knows, see `SheetFiles`.
+    @ObservationIgnored var sheetVersions: [UUID: String] = [:]
     /// Where the canvas was touched last.
     @ObservationIgnored var lastTouch = CGPoint(x: 400, y: 400)
 

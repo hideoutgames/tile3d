@@ -30,6 +30,7 @@ struct SheetMenu: View {
                         Text(file)
                         Image(systemName: "arrow.clockwise")
                     }
+                    Toggle("Update Automatically", systemImage: "arrow.trianglehead.2.clockwise", isOn: Binding { SheetFiles.shared.follows(sheet.id) } set: { SheetFiles.shared.setFollows(sheet.id, $0) })
                 }
                 Menu("Replace Picture", systemImage: "photo.badge.arrow.down") {
                     Button("Photos", systemImage: "photo.on.rectangle") { asksForPhoto = true }

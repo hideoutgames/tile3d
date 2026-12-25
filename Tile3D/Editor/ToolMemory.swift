@@ -74,6 +74,8 @@ struct ToolMemory: Codable, Equatable {
     var levels: Levels?
     /// Pictures to build from are out of sight. Nil in most projects, and in all that were saved before there were any.
     var hidesReferences: Bool?
+    /// Which version of its file each sheet knows. Whoever takes an update back does not want to get it once more, so undo has to leave this alone.
+    var sheetVersions: [UUID: String]?
 }
 
 extension Editor {
@@ -82,7 +84,7 @@ extension Editor {
             ToolMemory(
                 modeling: modeling.memory, pixels: pixels.memory, rigging: rigging.memory, poseTool: animation.tool, mirror: mirror.memory,
                 sheet: activeSheet?.id, layer: activeLayer?.id, focus: export.focus, levels: levels.isUsed ? levels.memory : nil,
-                hidesReferences: references.isHidden ? true : nil)
+                hidesReferences: references.isHidden ? true : nil, sheetVersions: sheetVersions.isEmpty ? nil : sheetVersions)
         }
         set {
             // Whatever is gone by now is left out.
@@ -97,6 +99,7 @@ extension Editor {
             mirror.memory = newValue.mirror
             export.focus = newValue.focus
             references.isHidden = newValue.hidesReferences ?? false
+            sheetVersions = newValue.sheetVersions ?? [:]
             if let known = newValue.levels {
                 levels.memory = known
                 if known.isOpen == true, CanvasSettings.shared.showsLevels, levels.takeLevel() { mode = .level }

@@ -35,7 +35,9 @@ Trim to Shape leaves out the clear pixels of selected tiles. They look the same 
 
 A project can have any number of tile sheets, with tiles of any size. The menu at the name of the sheet adds an empty one, or one from Photos, Files or the clipboard. It finds the tile size and the gaps between the tiles by itself. In a ZIP file, all pictures can be chosen from. The menu of an object or a layer in the scene list exchanges the sheets that it shows for others.
 
-Sheets that were changed in another app come back with Replace Picture in the same menu, from Files or Photos, and everything that uses them shows it at once. Several files find their sheets by their names. Only the pixels that differ change, so layers, light and moving tiles stay. Reload reads the last file again.
+Sheets that were changed in another app come back with Replace Picture in the same menu, from Files or Photos, and everything that uses them shows it at once. Several files find their sheets by their names. Only the pixels that differ change, so layers, light and moving tiles stay.
+
+A sheet that came from Files follows its file. Whatever somebody saves there in a drawing app is on the model a moment later, side by side or when you come back, and one step takes it back. What was painted here meanwhile stays, because only what is new in the file changes. Update Automatically in the menu of the sheet turns that off, and Reload shows the file exactly the way it is.
 
 Tiles can move. Water flows, fire flickers and grass sways: the Motion button shows the chosen tile in every ready made motion, and one tap lets all of these tiles in the model do the same. Tiles that lie side by side on a sheet can play in turn, and Pixel mode has a strip for drawing the pictures by hand. Videos, GIFs, sprites and GLB files keep the motion.
 

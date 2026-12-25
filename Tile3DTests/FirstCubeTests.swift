@@ -17,7 +17,7 @@ import simd
     }
 
     @Test(arguments: [0, 1, 2]) func itStandsInTheMiddle(kind: Int) throws {
-        let project = try #require(kind == 2 ? Self.photo.project() : [Starter.empty, .stone][kind].project), mesh = project.layers[0].mesh
+        let project = try #require(kind == 2 ? Self.photo.start().project : [Starter.empty, .stone][kind].project), mesh = project.layers[0].mesh
         #expect(project.objects.count == 1 && project.layers.count == 1 && project.sheets.count == 1)
         #expect(project.objects[0].name == "Object 1" && project.layers[0].name == "Layer 1" && project.objects[0].origin == .zero)
         #expect(mesh.bounds?.min == SIMD3(-1, 0, -1) && mesh.bounds?.max == SIMD3(1, 2, 1))

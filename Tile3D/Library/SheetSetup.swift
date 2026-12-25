@@ -6,6 +6,9 @@ nonisolated struct SheetPicture: Hashable, Sendable {
     var name: String
     var image: PixelImage
     var grid: TileGrid
+    /// How many times larger it was in its file.
+    var scale = 1
+    var file: URL?
 
     static func == (a: SheetPicture, b: SheetPicture) -> Bool { a.id == b.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
@@ -13,17 +16,23 @@ nonisolated struct SheetPicture: Hashable, Sendable {
     @concurrent static func read(_ url: URL) async -> SheetPicture? {
         let isScoped = url.startAccessingSecurityScopedResource()
         defer { if isScoped { url.stopAccessingSecurityScopedResource() } }
-        return await read(try? Data(contentsOf: url), name: url.deletingPathExtension().lastPathComponent)
+        var picture = await read(try? Data(contentsOf: url), name: url.deletingPathExtension().lastPathComponent)
+        picture?.file = url
+        return picture
     }
 
     @concurrent static func read(_ data: Data?, name: String) async -> SheetPicture? {
-        guard let image = data.flatMap(PixelImage.init(data:))?.withoutEnlargement,
+        guard let found = data.flatMap(PixelImage.init(data:)), case let image = found.withoutEnlargement,
               image.width >= TileGrid.sizes.lowerBound, image.height >= TileGrid.sizes.lowerBound else { return nil }
-        return SheetPicture(name: name, image: image, grid: TileGrid(recognizing: image))
+        return SheetPicture(name: name, image: image, grid: TileGrid(recognizing: image), scale: found.width / image.width)
     }
 
-    /// A new project that uses the picture as its sheet.
-    func project() -> Project { .starter(Sheet(name: name.isEmpty ? String(localized: "Tiles") : name, image: grid.pack(image), tileSize: grid.tileSize)).withFirstCube() }
+    /// A new project that uses the picture as its sheet, and follows its file.
+    @MainActor func start(links: SheetFiles? = nil) -> NewProject {
+        let sheet = Sheet(name: name.isEmpty ? String(localized: "Tiles") : name, image: grid.pack(image), tileSize: grid.tileSize)
+        if let file { (links ?? .shared).note(file, for: sheet.id, cut: SheetCut(scale: scale, grid: grid)) }
+        return NewProject(project: .starter(sheet).withFirstCube(), name: name)
+    }
 }
 
 /// Shows how a picture will be cut into tiles, before a model is made with it.

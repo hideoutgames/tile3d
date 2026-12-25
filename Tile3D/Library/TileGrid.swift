@@ -1,7 +1,7 @@
 import Foundation
 
 /// How a picture is divided into tiles.
-nonisolated struct TileGrid: Equatable, Sendable {
+nonisolated struct TileGrid: Codable, Equatable, Sendable {
     var tileSize: Int
     /// Empty pixels between two tiles.
     var spacing = 0
@@ -119,6 +119,11 @@ nonisolated extension PixelImage {
     /// Brings enlarged pixel art back to its real size, where one pixel is one pixel again.
     var withoutEnlargement: PixelImage {
         guard let scale = (2...16).reversed().first(where: isEnlarged) else { return self }
+        return reduced(by: scale)
+    }
+
+    /// The first pixel of every square.
+    func reduced(by scale: Int) -> PixelImage {
         let width = width / scale, height = height / scale
         var out = [RGBA](repeating: .clear, count: width * height)
         for y in 0..<height {

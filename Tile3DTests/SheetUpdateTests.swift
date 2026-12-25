@@ -175,7 +175,10 @@ struct SheetUpdateTests {
         return folder
     }
 
-    private func links() -> SheetFiles { SheetFiles(defaults: UserDefaults(suiteName: "SheetUpdateTests-\(UUID().uuidString)")!) }
+    private func links() -> SheetFiles {
+        SheetFiles(
+            defaults: UserDefaults(suiteName: "SheetUpdateTests-\(UUID().uuidString)")!, versions: FileVersions(folder: .temporaryDirectory.appending(path: "Versions-\(UUID().uuidString)")))
+    }
 
     @Test func filesFindTheirSheets() {
         let sheets = ["Stone", "Stone", "Wood/Floor", "Wood", ""].map { Sheet(name: $0, width: 16, height: 16, tileSize: 16) }

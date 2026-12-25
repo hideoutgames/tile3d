@@ -107,6 +107,7 @@ struct EditorView: View {
             Button("Save") { saveTemplate() }
         }
         .showsLibraryReports { editor.canvasFingers > 0 }
+        .modifier(FileFollowing(editor: editor))
         .tells(Bindable(editor).problem)
         .pencilPalette(editor: editor)
         .focusedSceneValue(\.editor, editor)
