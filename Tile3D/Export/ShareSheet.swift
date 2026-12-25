@@ -11,8 +11,10 @@ private struct ShareAnchor: UIViewControllerRepresentable {
     @Binding var file: SharedFile?
 
     final class Coordinator {
-        /// The file that the sheet is for, or was for last.
+        /// The file that the sheet is for.
         var shown: SharedFile.ID?
+        /// Goes on until the sheet is there.
+        var showing: Task<Void, any Error>?
         let start = ContinuousClock.now
     }
 
@@ -26,19 +28,27 @@ private struct ShareAnchor: UIViewControllerRepresentable {
     }
 
     func updateUIViewController(_ controller: UIViewController, context: Context) {
-        guard let file, context.coordinator.shown != file.id else { return }
-        context.coordinator.shown = file.id
+        let coordinator = context.coordinator
+        guard coordinator.shown != file?.id else { return }
+        coordinator.shown = file?.id
+        coordinator.showing?.cancel()
+        guard let file else { return }
         let sheet = UIActivityViewController(activityItems: file.urls.map { SharedItem($0, of: file) }, applicationActivities: nil)
         // Without a rectangle the sheet points at the view itself. Its size is not known yet when the panel has only just come.
         sheet.popoverPresentationController?.sourceView = controller.view
         sheet.completionWithItemsHandler = { _, _, _, _ in self.file = nil }
-        // A file that has waited for the panel comes together with it, and the sheet has to point at where the panel ends up.
-        let wait = .milliseconds(450) - context.coordinator.start.duration(to: .now)
-        Task {
-            if wait > .zero { try? await Task.sleep(for: wait) }
-            controller.present(sheet, animated: true)
+        coordinator.showing = Task {
+            // A file that has waited for the panel comes together with it, and the sheet has to point at where the panel ends up.
+            try await Task.sleep(until: coordinator.start + .milliseconds(450))
+            // The system only shows one thing at a time, so a menu or a message that is open has to be closed first.
+            while sheet.presentingViewController == nil {
+                if controller.presentedViewController == nil { controller.present(sheet, animated: true) }
+                try await Task.sleep(for: .milliseconds(100))
+            }
         }
     }
+
+    static func dismantleUIViewController(_ controller: UIViewController, coordinator: Coordinator) { coordinator.showing?.cancel() }
 }
 
 private final class SharedItem: NSObject, UIActivityItemSource {

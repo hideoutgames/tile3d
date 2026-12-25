@@ -385,7 +385,7 @@ import UIKit
         // On the floor beside the block, and in the place of a hidden tile.
         tap(SIMD3(-1.5, 0, 2.5))
         #expect(mesh.faces.count == 65 && shown == ["Block": 17])
-        modeling.drawingPlane.choose(.front, editor.camera, size: Self.size, tile: 1)
+        modeling.drawingPlane.choose(.front, editor.camera, tile: 1)
         modeling.drawingPlane.move(by: 4 - modeling.plane.height)
         modeling.brush = TileBrush(area: PixelRect(x: 5, y: 1, width: 1, height: 1))
         tap(SIMD3(1.5, 0.5, 4))
@@ -404,7 +404,7 @@ import UIKit
         isolate(ModelSelection(faces: part), .face)
         modeling.tool = .tile
         modeling.brush = TileBrush(area: PixelRect(x: 5, y: 1, width: 1, height: 1))
-        modeling.drawingPlane.choose(.floor, editor.camera, size: Self.size, tile: 1)
+        modeling.drawingPlane.choose(.floor, editor.camera, tile: 1)
         modeling.drawingPlane.move(by: 2)
         let steps = editor.changeCount
         // Drawn twice, the second time with the picture that it has by then.

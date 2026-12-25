@@ -32,12 +32,15 @@ struct ViewOptions: View {
                 row { Toggle("Draw with Finger", isOn: $settings.drawsWithFinger) }
                 row(isLast: true) { Toggle("Joystick", isOn: $settings.showsJoystick) }
             }
-            HStack(spacing: 10) {
-                action("Zoom to Fit", symbol: "arrow.up.left.and.down.right.magnifyingglass") { editor.focus() }
-                action("Hide Tools", symbol: "eye.slash") {
-                    dismiss()
-                    hideTools()
+            VStack(spacing: 10) {
+                HStack(spacing: 10) {
+                    action("Zoom to Fit", symbol: "arrow.up.left.and.down.right.magnifyingglass") { editor.focus() }
+                    action("Hide Tools", symbol: "eye.slash") {
+                        dismiss()
+                        hideTools()
+                    }
                 }
+                action("Reset Camera Focus", symbol: "scope") { editor.resetFocus() }
             }
         }
         .padding(20)

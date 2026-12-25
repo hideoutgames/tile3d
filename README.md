@@ -123,6 +123,8 @@ For tracing, a picture stands in the scene behind the model, seen exactly from t
 
 The map of a level never turns. One finger draws there, and two fingers move and zoom it.
 
+The grid for new tiles follows the view, or stays on the floor, the front or the side when you choose one. Plus and minus move it, and it stays where you put it. View in the bar at the top has Zoom to Fit for the whole model, and Reset Camera Focus, which lets the view turn around the middle of the world again.
+
 A button that is greyed out says what is missing when you tap it.
 
 In portrait, panels without room fold up to their titles. A tap on a title opens one instead of another.

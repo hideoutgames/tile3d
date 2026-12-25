@@ -255,6 +255,8 @@ struct BoneRow: View {
             Spacer(minLength: 0)
             if row.isIdle, !rigging.isWeighting {
                 Image(systemName: "circle.dashed").font(.footnote).foregroundStyle(.tertiary).accessibilityLabel("Moves nothing")
+                    // Like the sign for linked copies, it would stay invisible if it had to fade in.
+                    .transition(.identity)
             }
         }
         .font(.callout)

@@ -239,6 +239,9 @@ final class ExportController: CanvasController {
     /// Whatever is being written goes on in the other modes.
     func finish() { if tab == .render { leaveFrame() } }
 
+    /// The panel goes away. A file that has not been shared yet waits until it is back.
+    func leavePanel() { if sharedFile != nil { editor.notice = .readyToShare } }
+
     // MARK: Framing
 
     /// The part of the canvas that ends up in the picture.
@@ -405,7 +408,8 @@ final class ExportController: CanvasController {
         var scene = SceneFrame(project: project, camera: editor.camera, plane: WorkPlane(), colors: CanvasColors(.current))
         scene.window = SceneWindow(area: pictureArea, in: canvasSize)
         scene.night = plan.isNight ? 1 : 0
-        (job, goesToPlace) = (id, place != nil)
+        // The files of the last time make room for the new ones.
+        (job, goesToPlace, sharedFile) = (id, place != nil, nil)
         playsClip = false
         // Whoever goes over to the app that waits for the file, or closes the project, still gets it.
         let time = place.map { _ in BackgroundTime() }
@@ -455,7 +459,7 @@ final class ExportController: CanvasController {
                 case .picture, .video, .sprites: (several, thumbnail) = (name, nil)
                 }
                 sharedFile = SharedFile(urls: urls, title: files.count > 1 ? several : name, thumbnail: thumbnail.map { UIImage(cgImage: $0.cgImage) })
-                if !isInFront { editor.notice = Editor.Notice(text: "Ready to share in Export", symbol: "square.and.arrow.up", seconds: 2.5) }
+                if !isInFront { editor.notice = .readyToShare }
             } catch {
                 if Task.isCancelled {} else if isRepeating || !isInFront { editor.problem = Editor.Problem(title: "Could Not Export", error) } else { errorMessage = error.localizedDescription }
             }
@@ -540,6 +544,10 @@ final class ExportController: CanvasController {
     }
 
     private func store(_ key: String, _ value: some Encodable) { if !isRepeating { UserDefaults.standard.set(try? JSONEncoder().encode(value), forKey: key) } }
+}
+
+private extension Editor.Notice {
+    static var readyToShare: Editor.Notice { Editor.Notice(text: "Ready to share in Export", symbol: "square.and.arrow.up", seconds: 2.5) }
 }
 
 private extension Sheet {

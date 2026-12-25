@@ -42,11 +42,13 @@ struct ExportView: View {
                 .padding(.bottom, 12)
         } swatch: {
             Image(systemName: "square.and.arrow.up").font(.system(size: 18, weight: .medium)).padding(.bottom, 2)
+                .shareSheet($export.sharedFile)
         }
         .dynamicTypeSize(...DynamicTypeSize.xxLarge)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { export.panelArea = $0 }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
         .onAppear { export.prepare() }
+        .onDisappear { export.leavePanel() }
         .alert("Could Not Export", isPresented: Binding { export.errorMessage != nil } set: { if !$0 { export.errorMessage = nil } }) {
         } message: {
             Text(export.errorMessage ?? "")

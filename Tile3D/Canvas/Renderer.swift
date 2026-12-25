@@ -750,12 +750,14 @@ final class Renderer {
         }
         for (plane, opacity) in [(frame.fadingPlane, frame.fadingPlaneOpacity), (frame.plane, frame.planeOpacity)] {
             guard let plane, !plane.isFloor, opacity > 0.01 else { continue }
-            let axes = plane.axes(facing: camera), normal = plane.normal
+            // It is there wherever people look, however far that is from the middle of the world. Farther away, more of it fits into the view.
+            let axes = plane.axes(facing: camera), normal = plane.normal, middle = plane.middle(of: camera)
+            let depth = camera.isOrthographic ? 1 : max(simd_distance(middle, camera.position) / camera.distance, 1)
             // Lines of planes that follow the axes meet those of the floor.
             let origin = plane.orientation == .surface ? plane.origin : normal * plane.height
             var pane = grid(
-                frame, origin: origin, right: axes.right, up: axes.up, color: colors.accent.opacity(0.55 * opacity), around: plane.origin,
-                reach: camera.visibleLength * 0.65)
+                frame, origin: origin, right: axes.right, up: axes.up, color: colors.accent.opacity(0.55 * opacity), around: middle,
+                reach: camera.visibleLength * 0.65 * depth)
             pane.paneColor = colors.accent.opacity(0.05 * opacity)
             pane.belowFloor = 0.4
             if frame.snapStep > 0 { pane.stepsPerUnit = 1 / frame.snapStep }

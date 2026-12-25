@@ -22,6 +22,8 @@ struct ToolMemory: Codable, Equatable {
         var stamp: ObjectStamp?
         /// Nil in files from before there was a choice.
         var handles: TransformGizmo.Mode?
+        /// Where somebody has put the grids for drawing. Nil in files from before they stayed there.
+        var grids: [WorkPlane.Orientation: SIMD3<Float>]?
     }
 
     struct Pixels: Codable, Equatable {
@@ -121,13 +123,14 @@ extension ModelingController {
             ToolMemory.Modeling(
                 latest: latestTools, shape: shape, solids: solidOptions, direction: drawingPlane.direction == .surface ? .automatic : drawingPlane.direction,
                 brush: brush, recentTiles: recentTiles, elementKind: elementKind, selectsThrough: selectsThrough, shadeStrength: shadeStrength, shadeColor: shadeColor, stamp: freeStamp,
-                handles: handleMode)
+                handles: handleMode, grids: drawingPlane.places)
         }
         set {
             // The last shape is the one that the palette offers.
             tool = newValue.shape
             tool = .select
             (latestTools, solidOptions) = (newValue.latest, newValue.solids)
+            drawingPlane.places = newValue.grids ?? [:]
             if newValue.direction != .automatic { choose(newValue.direction) }
             if let sheet = editor.activeSheet, newValue.brush.area.maxX <= sheet.columns, newValue.brush.area.maxY <= sheet.rows { brush = newValue.brush }
             recentTiles = newValue.recentTiles.filter { editor.project.sheet($0.sheet) != nil }

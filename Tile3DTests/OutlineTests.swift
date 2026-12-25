@@ -92,6 +92,84 @@ struct OutlineTests {
         #expect(editor.project.activeObject.name == "Tower")
     }
 
+    // MARK: Rows
+
+    /// What is on screen right now, without anything being drawn again for it.
+    private func picture() throws -> PixelImage {
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let image = UIGraphicsImageRenderer(size: window.bounds.size, format: format).image { _ in window.drawHierarchy(in: window.bounds, afterScreenUpdates: false) }
+        return PixelImage(try #require(image.cgImage))
+    }
+
+    nonisolated enum RowChange: CaseIterable {
+        /// The first linked copy, as the Object Brush makes it. The object in hand stays the same.
+        case copy
+        /// A folder that was empty gets an object.
+        case folder
+        /// The tiles of a layer are no longer in one piece.
+        case parts
+    }
+
+    /// Signs and buttons that come into a row can be seen right away, the same as in a list that is new.
+    @Test(arguments: RowChange.allCases) func rowsShowWhatComesIntoThem(_ change: RowChange) async throws {
+        defer { window.isHidden = true }
+        let id = editor.project.activeObjectID, folder = change == .folder ? editor.addFolder() : UUID()
+        try await show(LayersView(editor: editor))
+        let before = try picture()
+        editor.change { project in
+            guard let index = project.objectIndex(id) else { return }
+            switch change {
+            case .copy:
+                project.prepareLink(of: id)
+                var copy = project.objects[index].copied(named: "Copy")
+                copy.origin.x += 4
+                project.add(copy, after: id)
+                project.activeObjectID = id
+            case .folder: project.objects[index].folder = folder
+            case .parts:
+                var tiles = project.objects[index].layers[0].mesh
+                tiles.updateVertices(tiles.vertices.indices) { _, vertex in vertex.position.x += 5 }
+                project.objects[index].layers[0].mesh.append(tiles)
+            }
+        }
+        try await Task.sleep(for: .milliseconds(900))
+        let followed = try picture()
+        try await show(LayersView(editor: editor))
+        let fresh = try picture()
+        #expect(difference(before, fresh) > 40, "Nothing has changed in the first place")
+        #expect(difference(followed, fresh) < 8, "\(difference(followed, fresh)) pixels")
+    }
+
+    /// How many pixels look different.
+    private func difference(_ one: PixelImage, _ two: PixelImage) -> Int {
+        zip(one.pixels, two.pixels).count { max(abs(Int($0.r) - Int($1.r)), abs(Int($0.g) - Int($1.g)), abs(Int($0.b) - Int($1.b))) > 30 }
+    }
+
+    @Observable final class Bones { var rows: [BoneTree.Row] = [] }
+
+    private struct BoneList: View {
+        let rigging: RigController
+        let bones: Bones
+        var body: some View { BoneTree(rigging: rigging, rows: bones.rows, selected: nil, isAtEnd: .constant(true)) }
+    }
+
+    /// The same goes for the bones, which get a sign when nothing follows them any more.
+    @Test func bonesShowThatTheyMoveNothing() async throws {
+        defer { window.isHidden = true }
+        let bones = Bones()
+        bones.rows = ["Hips", "Chest", "Head"].enumerated().map { BoneTree.Row(id: $0.offset, name: $0.element, depth: $0.offset, number: $0.offset, isIdle: false) }
+        try await show(BoneList(rigging: editor.rigging, bones: bones))
+        let before = try picture()
+        bones.rows[1].isIdle = true
+        try await Task.sleep(for: .milliseconds(900))
+        let followed = try picture()
+        try await show(BoneList(rigging: editor.rigging, bones: bones))
+        let fresh = try picture()
+        #expect(difference(before, fresh) > 40, "Nothing has changed in the first place")
+        #expect(difference(followed, fresh) < 8, "\(difference(followed, fresh)) pixels")
+    }
+
     // MARK: Steps
 
     /// How far the list still has to go to its end.

@@ -77,6 +77,7 @@ struct SidePanels: View {
             ValueWatch(value: places + [modePanel].compactMap(\.self)) { all in
                 editor.pixels.sidePanel = places.min { $0.minX < $1.minX }
                 editor.export.sidePanels = places
+                editor.historyPanel = kinds.firstIndex(of: .history).map { places[$0] }
                 editor.panels = all
             }
         }
@@ -309,10 +310,11 @@ nonisolated struct PanelLayout {
     /// With less room beside them, panels are not avoided any more.
     private static let leastRoom: CGFloat = 240
 
-    /// How far a note at the top of the canvas moves to the side, so that it stays above the model and touches no panel.
-    static func noteShift(for panels: [CGRect], in size: CGSize) -> CGFloat {
+    /// How far a note at the top of the canvas moves to the side, so that it touches no panel and stays above the model, which has moved by
+    /// `aside`.
+    static func noteShift(for panels: [CGRect], aside: Float, in size: CGSize) -> CGFloat {
         let edge = panels.filter { $0.minY < reach }.map(\.minX).min() ?? .infinity
-        return min(CGFloat(aside(for: panels, in: size)) / 2 * size.width, edge - 120 - size.width / 2, 0)
+        return min(CGFloat(aside) / 2 * size.width, edge - 120 - size.width / 2, 0)
     }
 
     /// Whether a note fits beside the panels. `moved` is how far they have made room for others already.

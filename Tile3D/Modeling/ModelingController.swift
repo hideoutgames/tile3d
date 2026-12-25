@@ -320,7 +320,7 @@ final class ModelingController: CanvasController {
         case .marquee(_, _, let kept, _): selection = kept
         case .cut: preview = nil
         case .tiles:
-            drawingPlane.settle(on: plane)
+            drawingPlane.settle()
             editor.cancelChange()
         case .origin: movedOrigin = nil
         case .mirror: editor.mirror.cancel()

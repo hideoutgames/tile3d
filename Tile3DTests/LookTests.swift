@@ -195,6 +195,34 @@ struct LookTests {
         }
     }
 
+    /// The grid for drawing is there wherever people look: close up, and far away from the middle of the world.
+    @Test func gridsForDrawingAreNeverOutOfSight() throws {
+        let project = Look.cube()
+        for (target, distance) in [(SIMD3<Float>(0, 1, 0), Float(12)), (SIMD3(0.5, 2, 0.5), 1.5), (SIMD3(40, 6, -25), 12), (SIMD3(-9, 1, 300), 60)] {
+            for orientation in [WorkPlane.Orientation.floor, .front, .side] {
+                for isFlat in [false, true] {
+                    var camera = OrbitCamera(target: target, yaw: 0.7, pitch: 0.5, distance: distance), plane = WorkPlane(orientation)
+                    camera.isOrthographic = isFlat
+                    // Somebody has moved it a little toward the viewer.
+                    plane.move(to: target + plane.normal * distance * 0.2)
+                    var frame = Look.frame(project, camera)
+                    frame.overlay.showsGrid = true
+                    let before = try Look.canvas(frame, width: 300, height: 200, scale: 1)
+                    frame.plane = plane
+                    let after = try Look.canvas(frame, width: 300, height: 200, scale: 1)
+                    var seen = 0
+                    for y in 70..<130 {
+                        for x in 100..<200 {
+                            let old = before[x, y], new = after[x, y]
+                            if abs(Int(old.r) - Int(new.r)) > 2 || abs(Int(old.b) - Int(new.b)) > 2 { seen += 1 }
+                        }
+                    }
+                    #expect(seen > 4500, "\(orientation) at \(target) from \(distance): \(seen) of 6000")
+                }
+            }
+        }
+    }
+
     @Test func shadowsFallAwayFromTheSun() throws {
         let project = Look.cube()
         var frame = Look.frame(project, Look.camera(project, pitch: 1.2))

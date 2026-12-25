@@ -79,14 +79,17 @@ struct PanelTests {
     /// A note such as "Saved" must not cover the title of a panel, whether the model moves aside or not.
     @Test func notesStayAwayFromPanels() {
         let size = CGSize(width: 1180, height: 820), half: CGFloat = 90
+        func shift(_ panels: [CGRect]) -> CGFloat { PanelLayout.noteShift(for: panels, aside: PanelLayout.aside(for: panels, in: size), in: size) }
         let tiles = CGRect(x: 890, y: 94, width: 272, height: 360), short = CGRect(x: 606, y: 94, width: 272, height: 230), tall = CGRect(x: 606, y: 94, width: 272, height: 460)
-        #expect(PanelLayout.noteShift(for: [tiles], in: size) == 0 && PanelLayout.noteShift(for: [], in: size) == 0)
+        #expect(shift([tiles]) == 0 && shift([]) == 0)
         for panel in [short, tall] {
-            let middle = size.width / 2 + PanelLayout.noteShift(for: [tiles, panel], in: size)
+            let middle = size.width / 2 + shift([tiles, panel])
             #expect(middle + half < panel.minX && middle - half > 160)
+            // The same goes for one that the model does not move for.
+            #expect(size.width / 2 + PanelLayout.noteShift(for: [tiles, panel], aside: 0, in: size) + half < panel.minX)
         }
         // Far below the note, a panel does not matter.
-        #expect(PanelLayout.noteShift(for: [CGRect(x: 606, y: 600, width: 272, height: 200)], in: size) == 0)
+        #expect(shift([CGRect(x: 606, y: 600, width: 272, height: 200)]) == 0)
     }
 
     /// In a small window the panels move down instead, and stay there for as long as something is above them.
@@ -103,7 +106,7 @@ struct PanelTests {
         #expect(PanelLayout.hasRoom(beside: [], moved: 0) && PanelLayout.hasRoom(beside: [CGRect(x: 0, y: 500, width: 375, height: 200)], moved: 110))
         // Beside a folded panel there is room, but not above the one that follows.
         let folded = CGRect(x: 528, y: 152, width: 52, height: 52), below = CGRect(x: 312, y: 216, width: 272, height: 300)
-        #expect(PanelLayout.noteShift(for: [folded, below], in: CGSize(width: 600, height: 812)) == -108)
+        #expect(PanelLayout.noteShift(for: [folded, below], aside: 0, in: CGSize(width: 600, height: 812)) == -108)
     }
 
     /// Several lines need more room. The note gets narrower before it touches anything, also beside two columns of panels in portrait.
@@ -182,6 +185,46 @@ struct CoveredModelTests {
         #expect(editor.settledCamera.offset.x == 0 && editor.settledCamera.coveredWidth == 0)
         try await Task.sleep(for: .milliseconds(500))
         #expect(editor.camera.offset.x == 0 && editor.camera.coveredHeight == 0.2)
+    }
+
+    /// People glance at the history while they work, so nothing moves when it needs a column of its own. Any other panel there still counts.
+    @Test func theModelStaysWhereItIsForTheHistory() {
+        let tiles = CGRect(x: 890, y: 94, width: 272, height: 360), history = CGRect(x: 606, y: 94, width: 272, height: 300), library = CGRect(x: 606, y: 406, width: 272, height: 300)
+        CanvasSettings.shared.showsLevels = true
+        for mode in [EditorMode.model, .animate, .rig, .level, .export] {
+            let editor = Editor(document: ProjectDocument(project: Project.starter().withFirstCube()))
+            (editor.export.kind, editor.mode) = (.model, mode)
+            editor.canvasFrame = CGRect(x: 0, y: 0, width: 1180, height: 820)
+            editor.rigging.canvasSize = mode == .rig ? editor.canvasFrame.size : .zero
+            func aside() -> Float { mode == .level ? editor.levels.mapCamera.offset.x : editor.settledCamera.offset.x }
+            if mode == .level { editor.levels.show(map: true) }
+            (editor.historyPanel, editor.panels) = (history, [history, tiles])
+            #expect(aside() == 0, "\(mode)")
+            // A note keeps clear of it all the same.
+            #expect(590 + editor.noteShift + 90 < history.minX, "\(mode)")
+            (editor.historyPanel, editor.panels) = (history, [history, library, tiles])
+            if mode != .level { #expect(aside() < -0.1, "\(mode)") }
+            (editor.historyPanel, editor.panels) = (nil, [library, tiles])
+            if mode != .level { #expect(aside() < -0.1, "\(mode)") }
+        }
+    }
+
+    /// The camera circles the middle of the world again, from where it looks now and no closer.
+    @Test func theFocusGoesBackToTheMiddle() async throws {
+        CanvasSettings.shared.showsLevels = true
+        let editor = Editor(document: ProjectDocument(project: Project.starter().withFirstCube()))
+        for mode in [EditorMode.model, .level] {
+            editor.mode = mode
+            editor.camera.target = SIMD3(7, 3, -4)
+            (editor.camera.yaw, editor.camera.pitch, editor.camera.distance) = (1.1, 0.3, 5)
+            editor.levels.mapCamera.target = SIMD3(5, 0, 5)
+            var goal = editor.settledCamera
+            goal.target = .zero
+            editor.resetFocus()
+            #expect(editor.settledCamera == goal)
+            try await Task.sleep(for: .milliseconds(450))
+            #expect(editor.camera == goal && (editor.levels.mapCamera.target == .zero) == (mode == .level))
+        }
     }
 
     /// The panel of Export is wide, and nothing stands across from it.

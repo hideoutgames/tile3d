@@ -335,6 +335,8 @@ struct OutlineCell: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
+        // The list refreshes a row in the middle of an animation of its own. A sign that fades in then stays invisible.
+        .transition(.identity)
         .accessibilityLabel("Linked Copies")
         .accessibilityValue(Text(row.copies, format: .number))
     }

@@ -53,7 +53,7 @@ extension ModelingController {
     }
 
     func choose(_ direction: DrawingPlane.Direction) {
-        drawingPlane.choose(direction, editor.camera, size: canvasSize, tile: tileLength)
+        drawingPlane.choose(direction, editor.camera, tile: tileLength)
     }
 
     /// Where a touch meets the plane in use. There always is a place: a touch that goes past the floor into the sky meets
@@ -69,7 +69,7 @@ extension ModelingController {
                 return stand(plane, at: floor, step: tileLength)
             }
         } else if point == nil, plane.orientation == .floor, drawingPlane.direction == .automatic {
-            let upright = drawingPlane.upright(for: touch.camera, size: touch.size, tile: tileLength)
+            let upright = drawingPlane.upright(for: touch.camera, tile: tileLength)
             return hit(upright).map { (upright, $0) }
         }
         return point.map { (plane, $0) }

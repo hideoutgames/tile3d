@@ -63,10 +63,14 @@ final class Editor {
     @ObservationIgnored var panels: [CGRect] = [] {
         didSet {
             guard panels != oldValue else { return }
-            rigging.panels = panels
+            rigging.panels = solidPanels
             moveAside()
         }
     }
+    /// The history among them, which is told first. People only glance at it while they work, so models stay where they are.
+    @ObservationIgnored var historyPanel: CGRect?
+    /// Those that models make room for.
+    private var solidPanels: [CGRect] { panels.filter { $0 != historyPanel } }
     /// How far notes at the top move away from the middle, because panels are in their way.
     private(set) var noteShift: CGFloat = 0
     /// Whether there is no room beside the panels, so that they have to make room themselves.
@@ -415,15 +419,22 @@ final class Editor {
         withCameraAnimation { $0.target = (points.reduce(first, simd_min) + points.reduce(first, simd_max)) / 2 }
     }
 
+    /// Lets the camera circle the middle of the world again. How close it is and where it looks from stays the same.
+    func resetFocus() {
+        if mode == .level { levels.centerMap(on: .zero) }
+        withCameraAnimation { $0.target = .zero }
+    }
+
     /// Moves the model into the free part of the canvas when panels reach its middle, or the map of a level. Rig does that on its own, because
     /// its gallery covers the canvas from below as well, and Export has a frame for its pictures.
     func moveAside() {
         guard canvasFrame.width > 0 else { return }
+        let size = canvasFrame.size, beside = PanelLayout.aside(for: solidPanels, in: size)
         isTight = !PanelLayout.hasRoom(beside: panels, moved: panelInset)
-        noteShift = isTight ? 0 : PanelLayout.noteShift(for: panels, in: canvasFrame.size)
-        longNote = PanelLayout.longNote(for: panels, in: canvasFrame.size)
+        noteShift = isTight ? 0 : PanelLayout.noteShift(for: panels, aside: beside, in: size)
+        longNote = PanelLayout.longNote(for: panels, in: size)
         // Export is the only mode without a palette.
-        let room = mode == .export ? PanelLayout.aside(for: panels, in: canvasFrame.size, tools: 0) : PanelLayout.aside(for: panels, in: canvasFrame.size)
+        let room = mode == .export ? PanelLayout.aside(for: solidPanels, in: size, tools: 0) : beside
         let isMap = mode == .level && levels.isMapInFront, aside = mode == .pixel || isMap ? 0 : room
         // Nothing should move yet when a project has just been opened, unless something moves already.
         let isNew = opened.duration(to: .now) < .seconds(1)

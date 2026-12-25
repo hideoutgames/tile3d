@@ -2,7 +2,7 @@ import simd
 
 /// The grid that new tiles are drawn on. It only moves when someone moves it.
 nonisolated struct WorkPlane: Sendable, Equatable {
-    enum Orientation: String, CaseIterable, Sendable {
+    enum Orientation: String, CaseIterable, Codable, Sendable {
         case floor, front, side
         /// Follows the surface of a chosen tile.
         case surface
@@ -62,6 +62,22 @@ nonisolated struct WorkPlane: Sendable, Equatable {
     }
 
     func hit(_ ray: Ray) -> SIMD3<Float>? { ray.distance(toPlaneAt: origin, normal: normal).map(ray.point) }
+
+    /// How far before the point that the camera circles the plane is met in the middle of the view. Less than zero is behind that point. Nil
+    /// for a plane that is seen from its edge.
+    private func lead(_ camera: OrbitCamera) -> Float? {
+        let slope = dot(camera.back, normal)
+        return abs(slope) > 1e-3 ? dot(origin - camera.target, normal) / slope : nil
+    }
+
+    /// Whether the plane is somewhere around the point that the camera circles, and not behind the viewer or far beyond.
+    func isInSight(of camera: OrbitCamera) -> Bool { lead(camera).map { $0 < camera.distance * 0.95 && $0 > camera.distance * -2 } ?? true }
+
+    /// The place on the plane in the middle of the view, or the closest one to it that can be seen well.
+    func middle(of camera: OrbitCamera) -> SIMD3<Float> {
+        let way = min(max(lead(camera) ?? 0, camera.distance * -2), camera.distance * 0.6), place = camera.target + camera.back * way
+        return place + normal * dot(origin - place, normal)
+    }
 
     /// Position on the plane, measured from the origin along right and up.
     func local(_ point: SIMD3<Float>, facing camera: OrbitCamera) -> SIMD2<Float> {
