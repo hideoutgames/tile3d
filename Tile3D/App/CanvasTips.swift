@@ -25,6 +25,16 @@ struct CanvasTips: View {
         .animation(.snappy(duration: 0.3), value: tips.currentTip?.id)
         .background { if isLearning { Watcher(editor: editor) } }
     }
+
+    /// Somebody has dragged over the model with a tool that draws. If that only turned the view, it may not be what they wanted.
+    static func noteDrag(on editor: Editor, draws: Bool) {
+        guard editor.mode == .model, editor.modeling.tool != .select else { return }
+        if draws { return StrokeTip().invalidate(reason: .actionPerformed) }
+        guard !editor.pixels.hasPencil else { return }
+        StrokeTip.signs += 2
+        // Somebody who wants to draw has no use for the tip that would come before.
+        if StrokeTip.isDue { ZoomTip().invalidate(reason: .displayCountExceeded) }
+    }
 }
 
 /// On the map of a level, one finger draws, so nobody finds out by chance how to move it.
@@ -69,8 +79,7 @@ private struct Watcher: View {
             .onChange(of: tileCount) { before, after in
                 // A stroke adds tile after tile without a pause, so it is over before the tip would help.
                 guard after > before else { return }
-                StrokeTip.tiles += 1
-                if StrokeTip.tiles > 14 { StrokeTip().invalidate(reason: .actionPerformed) }
+                StrokeTip.signs += 1
             }
     }
 }
@@ -87,14 +96,15 @@ private struct ZoomTip: Tip {
     var options: [any TipOption] { MaxDisplayCount(1) }
 }
 
-/// Appears once a few tiles were placed one by one.
+/// Appears once a few tiles were placed one by one, or when somebody drags a finger again and again without drawing anything.
 private struct StrokeTip: Tip {
-    @Parameter static var tiles: Int = 0
+    @Parameter static var signs: Int = 0
+    static var isDue: Bool { signs >= 4 }
 
     var title: Text { CanvasSettings.shared.drawsWithFinger ? Text("Drag to draw") : Text("Press, then drag to draw") }
     var image: Image? { Image(systemName: "hand.draw") }
     var options: [any TipOption] { MaxDisplayCount(1) }
-    var rules: [Rule] { #Rule(Self.$tiles) { $0 >= 4 } }
+    var rules: [Rule] { #Rule(Self.$signs) { $0 >= 4 } }
 }
 
 /// A tip as small as the bars around it.

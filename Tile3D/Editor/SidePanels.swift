@@ -12,6 +12,8 @@ struct SidePanels: View {
     @State private var anchor = PanelAnchor()
     /// How many rows the list of the scene has. Only the list knows what is folded.
     @State private var sceneRows = 0
+    /// What was opened last comes first. In a narrow window without room for all of them, the others fold up to their titles.
+    @State private var latest: [Kind] = [.layers, .library, .history]
 
     private enum Kind { case layers, library, history }
 
@@ -27,10 +29,21 @@ struct SidePanels: View {
             + (settings.showsHistory ? [.history] : [])
     }
 
+    /// The panel that has the corner, seen from here.
+    private var corner: CGRect? { (modePanel ?? anchor.held)?.offsetBy(dx: -frame.minX, dy: -frame.minY) }
+
+    private func open(_ kind: Kind) { latest = [kind] + latest.filter { $0 != kind } }
+
+    /// Opens a panel that has folded up. When even one of them has no room, the panel of the mode folds as well.
+    private func unfold(_ kind: Kind) {
+        open(kind)
+        let height = height(of: kind).least + CGFloat(shown.count - 1) * (PanelLayout.title + PanelLayout.gap)
+        if let corner, corner.maxY + PanelLayout.gap + height > frame.height { settings.foldsPanels = true }
+    }
+
     var body: some View {
         let all = shown, frames = PanelLayout.frames(
-            for: all.map(height), width: Metrics.panelWidth, in: CGRect(origin: .zero, size: frame.size),
-            below: (modePanel ?? anchor.held)?.offsetBy(dx: -frame.minX, dy: -frame.minY))
+            for: all.map(height), width: Metrics.panelWidth, in: CGRect(origin: .zero, size: frame.size), below: corner, ranks: all.map { latest.firstIndex(of: $0)! })
         // A window can be too small for all of them. The others come back as soon as the panel of the mode is folded.
         let visible = zip(all, frames).filter { $1.minX >= 0 }, kinds = visible.map(\.0)
         let places = visible.map { $1.offsetBy(dx: frame.minX, dy: frame.minY) }
@@ -38,8 +51,9 @@ struct SidePanels: View {
         Color.clear.overlay(alignment: .topLeading) {
             ZStack(alignment: .topLeading) {
                 ForEach(visible, id: \.0) { kind, place in
+                    let isFolded = place.height <= PanelLayout.title
                     let place = typing == kind ? PanelLayout.lifted(place, above: editor.keyboardEdge.map { $0 - PanelLayout.gap - frame.minY }) : place
-                    panel(kind)
+                    panel(kind, isFolded: isFolded)
                         .background { TypingDetector { isTyping in if isTyping { typing = kind } else if typing == kind { typing = nil } } }
                         .gesture(TouchWatch(change: anchor.noteTouch))
                         .environment(\.panelHeight, place.height)
@@ -55,6 +69,9 @@ struct SidePanels: View {
         .onChange(of: modePanel, initial: true) { anchor.modePanelMoves(to: modePanel) }
         // Whoever changes the mode, or opens or closes a panel, expects them to line up right away.
         .onChange(of: editor.mode) { anchor.settle() }
+        .onChange(of: settings.showsLayers) { open(.layers) }
+        .onChange(of: settings.showsLibrary) { open(.library) }
+        .onChange(of: settings.showsHistory) { open(.history) }
         .onChange(of: kinds) { anchor.settle() }
         .background {
             ValueWatch(value: places + [modePanel].compactMap(\.self)) { all in
@@ -65,6 +82,7 @@ struct SidePanels: View {
         }
         .onDisappear { editor.export.sidePanels = [] }
         .animation(.snappy(duration: 0.28), value: kinds)
+        .animation(.snappy(duration: 0.28), value: latest)
         .animation(.snappy(duration: 0.28), value: modePanel)
         .animation(.snappy(duration: 0.28), value: anchor.held)
         .animation(.snappy(duration: 0.28), value: settings.foldsPanels)
@@ -72,16 +90,17 @@ struct SidePanels: View {
         .animation(.snappy(duration: 0.28), value: typing)
     }
 
-    @ViewBuilder private func panel(_ kind: Kind) -> some View {
+    @ViewBuilder private func panel(_ kind: Kind, isFolded: Bool) -> some View {
+        let unfold = isFolded ? { unfold(kind) } : nil
         switch kind {
         case .layers:
-            ToolPanel(close: { settings.showsLayers = false }) {
+            ToolPanel(title: editor.mode == .pixel ? "Layers" : "Scene", unfold: unfold, close: { settings.showsLayers = false }) {
                 if editor.mode == .pixel { PixelLayersView(editor: editor) } else { LayersView(editor: editor, count: $sceneRows) }
             }
         case .library:
-            ToolPanel(close: { settings.showsLibrary = false }) { LibraryView(editor: editor) }
+            ToolPanel(title: "Library", unfold: unfold, close: { settings.showsLibrary = false }) { LibraryView(editor: editor) }
         case .history:
-            ToolPanel(close: { settings.showsHistory = false }) { HistoryPanel(editor: editor) }
+            ToolPanel(title: "History", unfold: unfold, close: { settings.showsHistory = false }) { HistoryPanel(editor: editor) }
         }
     }
 
@@ -101,12 +120,22 @@ struct SidePanels: View {
 
 /// A floating panel with a button that closes it. The last 44 points of the first 46 belong to that button.
 private struct ToolPanel<Content: View>: View {
+    let title: LocalizedStringResource
+    /// Opens the panel again after it has folded up. Nil while it is open.
+    let unfold: (() -> Void)?
     let close: () -> Void
     @ViewBuilder let content: Content
 
     var body: some View {
         content
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            // A folded panel is lower than its content would like to be.
+            .frame(minHeight: 0, maxHeight: .infinity, alignment: .top)
+            .frame(maxWidth: .infinity)
+            // It stays alive, so that everything in it is the way it was.
+            .opacity(unfold == nil ? 1 : 0)
+            .allowsHitTesting(unfold == nil)
+            .accessibilityHidden(unfold != nil)
+            .overlay(alignment: .top) { if let unfold { foldedTitle(unfold) } }
             .clipShape(.rect(cornerRadius: Metrics.panelRadius))
             .overlay(alignment: .topTrailing) {
                 Button("Close", systemImage: "xmark", action: close)
@@ -120,6 +149,22 @@ private struct ToolPanel<Content: View>: View {
                     .padding(.trailing, 4)
             }
             .glassPanel()
+    }
+
+    private func foldedTitle(_ unfold: @escaping () -> Void) -> some View {
+        Button(action: unfold) {
+            HStack(spacing: 7) {
+                Text(title).font(.headline)
+                Image(systemName: "chevron.down").font(.footnote.weight(.semibold)).foregroundStyle(.secondary)
+                Spacer()
+            }
+            .padding(.leading, 18)
+            .frame(height: PanelLayout.title)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
+        .accessibilityHint("Shows the panel")
     }
 }
 
@@ -195,7 +240,8 @@ final class TouchWatcher: UIGestureRecognizer {
     }
 }
 
-/// Finds room for panels at the trailing edge: below the panel of the mode, or in columns beside it.
+/// Finds room for panels at the trailing edge: below the panel of the mode, or in columns beside it. In a narrow window, such as in portrait,
+/// a second column would cover what people work on, so panels fold up to their titles instead.
 nonisolated struct PanelLayout {
     struct Height: Equatable {
         /// With less than this, the panel moves to a column of its own.
@@ -204,10 +250,26 @@ nonisolated struct PanelLayout {
     }
 
     static let gap: CGFloat = 12
+    /// How high the title of a panel is, which is all that is left of one that has folded up.
+    static let title: CGFloat = 46
+    /// What two columns have to leave of the canvas.
+    private static let leastCanvas: CGFloat = 400
 
-    static func frames(for heights: [Height], width: CGFloat, in area: CGRect, below panel: CGRect?) -> [CGRect] {
+    /// Those that have to fold up so that all of them fit below each other. The ones with the highest ranks go first. `room` is for all together.
+    private static func folded(_ heights: [Height], _ ranks: [Int], room: CGFloat) -> [Height] {
+        var result = heights
+        for index in heights.indices.sorted(by: { ranks[$0] > ranks[$1] }) where result.reduce(-gap, { $0 + $1.least + gap }) > room {
+            result[index] = Height(least: title, ideal: title)
+        }
+        return result
+    }
+
+    /// `ranks` tell for each panel how many others were opened after it. Panels that have no room at all are beyond the leading edge.
+    static func frames(for heights: [Height], width: CGFloat, in area: CGRect, below panel: CGRect?, ranks: [Int]? = nil) -> [CGRect] {
         // Every panel goes to the first column with enough room, counted from the trailing edge.
         var columns: [(x: CGFloat, y: CGFloat, panels: [Int])] = [(area.maxX - width, panel.map { max($0.maxY + gap, area.minY) } ?? area.minY, [])]
+        let isNarrow = area.width - (width + gap) * 2 < leastCanvas
+        let heights = isNarrow ? folded(heights, ranks ?? Array(heights.indices), room: area.maxY - columns[0].y) : heights
         for (index, height) in heights.enumerated() {
             func room(_ column: (x: CGFloat, y: CGFloat, panels: [Int])) -> CGFloat {
                 area.maxY - column.y - column.panels.reduce(0) { $0 + heights[$1].least + gap }
@@ -234,9 +296,9 @@ nonisolated struct PanelLayout {
         return result
     }
 
-    /// How far a model moves aside, as a share of half the width, when panels reach the middle of the canvas and would cover it.
-    static func aside(for panels: [CGRect], in size: CGSize) -> Float {
-        let tools: CGFloat = 90
+    /// How far a model moves aside, as a share of half the width, when panels reach the middle of the canvas and would cover it. `tools` is what
+    /// the palette at the other edge takes up.
+    static func aside(for panels: [CGRect], in size: CGSize, tools: CGFloat = 90) -> Float {
         let edge = panels.filter { $0.minY < size.height * 0.7 && $0.maxY > size.height * 0.3 }.map(\.minX).min() ?? size.width
         guard size.width > 0, edge < size.width / 2 + 200, edge > tools + 240 else { return 0 }
         return Float((tools + edge) / size.width) - 1

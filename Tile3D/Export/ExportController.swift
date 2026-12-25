@@ -36,7 +36,12 @@ final class ExportController: CanvasController {
         didSet {
             guard kind != oldValue else { return }
             startTime = .now
-            if tab == .model { leaveFrame() } else if isFitted { fitPicture() }
+            if tab == .model {
+                leaveFrame()
+                editor.moveAside()
+            } else if isFitted {
+                fitPicture()
+            }
         }
     }
     var tab: ExportTab { kind == .model || kind == .sheets ? .model : .render }

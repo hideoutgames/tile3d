@@ -196,7 +196,7 @@ extension LevelController {
 
     func beginStroke(_ touch: CanvasTouch) {
         hovered = nil
-        flight.stop()
+        stopFlight()
         if tool == .select { return beginSelecting(touch) }
         if tool == .objects {
             stroke = .objects

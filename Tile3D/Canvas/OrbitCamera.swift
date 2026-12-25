@@ -71,6 +71,9 @@ nonisolated struct OrbitCamera: Sendable, Equatable {
         distance = min(max(radius / sin(Self.fieldOfView / 2) * space, closest), Self.distanceRange.upperBound)
     }
 
+    /// Moves everything into the part of the view that no panel covers, as a share of half its width.
+    mutating func stand(aside: Float) { (offset, coveredWidth) = (SIMD2(aside, 0), abs(aside)) }
+
     // MARK: Projection
 
     var viewMatrix: simd_float4x4 { .look(from: position, right: right, up: up, back: back) }

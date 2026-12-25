@@ -395,8 +395,10 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
                 showMenu(at: touches.start)
             } else {
                 controller?.endStroke()
+                if touches.hasMoved { CanvasTips.noteDrag(on: editor, draws: true) }
             }
         case (.orbit, 1):
+            if first.type == .direct, !isPreview { CanvasTips.noteDrag(on: editor, draws: false) }
             if first.timestamp - touches.lastTime < 0.05 { startGlide(touches.velocity) }
         case (_, 2) where wasTap && !isPreview: editor.undo()
         case (_, 3) where wasTap && !isPreview: editor.redo()

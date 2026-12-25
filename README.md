@@ -125,6 +125,8 @@ The map of a level never turns. One finger draws there, and two fingers move and
 
 A button that is greyed out says what is missing when you tap it.
 
+In portrait, panels without room fold up to their titles. A tap on a title opens one instead of another.
+
 With Draw with Finger turned on, one finger draws, and two fingers turn and zoom. A joystick can move the view as well. Both are in the settings.
 
 ## History

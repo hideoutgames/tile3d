@@ -415,18 +415,21 @@ final class Editor {
         withCameraAnimation { $0.target = (points.reduce(first, simd_min) + points.reduce(first, simd_max)) / 2 }
     }
 
-    /// Moves the model into the free part of the canvas when panels reach its middle. Rig does that on its own, because its
-    /// gallery covers the canvas from below as well, and Export has a frame for its pictures.
+    /// Moves the model into the free part of the canvas when panels reach its middle, or the map of a level. Rig does that on its own, because
+    /// its gallery covers the canvas from below as well, and Export has a frame for its pictures.
     func moveAside() {
         guard canvasFrame.width > 0 else { return }
         isTight = !PanelLayout.hasRoom(beside: panels, moved: panelInset)
         noteShift = isTight ? 0 : PanelLayout.noteShift(for: panels, in: canvasFrame.size)
         longNote = PanelLayout.longNote(for: panels, in: canvasFrame.size)
-        let aside = mode == .pixel || mode == .level && levels.isMapInFront ? 0 : PanelLayout.aside(for: panels, in: canvasFrame.size)
-        guard mode != .export, mode != .rig, settledCamera.offset != SIMD2(aside, 0) else { return }
-        func move(_ camera: inout OrbitCamera) { (camera.offset, camera.coveredWidth) = (SIMD2(aside, 0), abs(aside)) }
+        // Export is the only mode without a palette.
+        let room = mode == .export ? PanelLayout.aside(for: panels, in: canvasFrame.size, tools: 0) : PanelLayout.aside(for: panels, in: canvasFrame.size)
+        let isMap = mode == .level && levels.isMapInFront, aside = mode == .pixel || isMap ? 0 : room
         // Nothing should move yet when a project has just been opened, unless something moves already.
-        if cameraGoal == nil, opened.duration(to: .now) < .seconds(1) { move(&camera) } else { withCameraAnimation(move) }
+        let isNew = opened.duration(to: .now) < .seconds(1)
+        if mode == .level { levels.moveMap(aside: isMap ? room : 0, isAnimated: !isNew) }
+        guard mode != .rig, mode != .export || export.tab == .model, settledCamera.offset != SIMD2(aside, 0) else { return }
+        if cameraGoal == nil, isNew { camera.stand(aside: aside) } else { withCameraAnimation { $0.stand(aside: aside) } }
     }
 
     /// Shows the point that the camera circles, for as long as it is being moved.

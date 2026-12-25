@@ -162,7 +162,9 @@ final class LevelController: CanvasController {
             hasFramedMap = true
             // There is nothing to select before something was drawn.
             if hasLevel { tool = .select } else { cornerCamera = editor.settledCamera }
+            let aside = mapCamera.offset.x
             mapCamera = Self.camera(around: layer?.mesh.bounds, cell: ground.stack.cellLength)
+            mapCamera.stand(aside: aside)
         }
         showChoice()
     }
@@ -393,15 +395,35 @@ final class LevelController: CanvasController {
 
     /// Shows all of the level.
     func frameMap() {
-        let end = Self.camera(around: selectionBounds ?? layer?.mesh.bounds, cell: ground.stack.cellLength)
-        flight.fly(from: mapCamera, to: end) { [weak self] in self?.mapCamera = $0 }
+        var end = Self.camera(around: selectionBounds ?? layer?.mesh.bounds, cell: ground.stack.cellLength)
+        end.stand(aside: settledMap.offset.x)
+        fly(to: end)
+    }
+
+    /// The map after everything that is still moving it.
+    private var settledMap: OrbitCamera { flight.goal ?? mapCamera }
+
+    private func fly(to end: OrbitCamera) { flight.fly(from: mapCamera, to: end) { [weak self] in self?.mapCamera = $0 } }
+
+    /// Keeps the map out of the way of panels, as a share of half the width.
+    func moveMap(aside: Float, isAnimated: Bool) {
+        var end = settledMap
+        guard end.offset.x != aside else { return }
+        end.stand(aside: aside)
+        if isAnimated || flight.goal != nil { fly(to: end) } else { mapCamera.stand(aside: aside) }
+    }
+
+    /// A finger takes over. The map does not go on to where it was on its way, but it stays clear of the panels.
+    func stopFlight() {
+        if let goal = flight.goal { mapCamera.stand(aside: goal.offset.x) }
+        flight.stop()
     }
 
     /// Moves the map to a place in the scene, and keeps its size.
     func centerMap(on place: SIMD3<Float>) {
-        var end = mapCamera
+        var end = settledMap
         end.target = place
-        flight.fly(from: mapCamera, to: end) { [weak self] in self?.mapCamera = $0 }
+        fly(to: end)
     }
 
     /// Where the selected cells are.
@@ -488,24 +510,32 @@ extension ToolMemory {
 /// Eases a camera to a new place.
 final class CameraFlight {
     private var task: Task<Void, Never>?
+    /// Where the camera is going. Nil while it rests.
+    private(set) var goal: OrbitCamera?
 
     func fly(from start: OrbitCamera, to end: OrbitCamera, _ show: @escaping (OrbitCamera) -> Void) {
-        task?.cancel()
+        stop()
         guard !UIAccessibility.isReduceMotionEnabled else { return show(end) }
+        goal = end
         task = Task {
             let began = ContinuousClock.now
             while !Task.isCancelled {
                 let t = min(Float((ContinuousClock.now - began) / .milliseconds(320)), 1), eased = 1 - pow(1 - t, 3)
                 var next = end
                 next.target = simd_mix(start.target, end.target, SIMD3(repeating: eased))
+                next.offset = simd_mix(start.offset, end.offset, SIMD2(repeating: eased))
+                next.coveredWidth = start.coveredWidth + (end.coveredWidth - start.coveredWidth) * eased
                 // Halfway between two sizes looks right when it is halfway between how often one fits into the other.
                 next.distance = start.distance * pow(end.distance / start.distance, eased)
                 show(next)
-                if t >= 1 { return }
+                if t >= 1 { return goal = nil }
                 try? await Task.sleep(for: .milliseconds(8))
             }
         }
     }
 
-    func stop() { task?.cancel() }
+    func stop() {
+        task?.cancel()
+        goal = nil
+    }
 }

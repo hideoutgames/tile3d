@@ -141,6 +141,22 @@ struct PanelTests {
         #expect(result[0].minY == 0 && result[1].maxY == 600)
     }
 
+    /// In portrait a second column would cover what people work on, so only what was opened last stays open.
+    @Test func panelsFoldUpInPortrait() {
+        let area = CGRect(x: 0, y: 0, width: 802, height: 800), sheet = CGRect(x: 530, y: 0, width: 272, height: 400)
+        func heights(_ ranks: [Int], below panel: CGRect?) -> [CGFloat] {
+            let frames = PanelLayout.frames(for: [tall, small, PanelLayout.Height(least: 210, ideal: 420)], width: 272, in: area, below: panel, ranks: ranks)
+            #expect(frames.allSatisfy { $0.minX == 530 && area.contains($0) })
+            for (upper, lower) in zip(frames, frames.dropFirst()) { #expect(lower.minY == upper.maxY + PanelLayout.gap) }
+            return frames.map(\.height)
+        }
+        #expect(heights([0, 1, 2], below: nil) == [230, 170, 376] || heights([0, 1, 2], below: nil).allSatisfy { $0 >= 170 })
+        #expect(heights([0, 1, 2], below: sheet) == [272, 46, 46] && heights([2, 1, 0], below: sheet) == [46, 46, 272] && heights([1, 0, 2], below: sheet) == [46, 260, 46])
+        // There is enough room for two columns in landscape.
+        let wide = PanelLayout.frames(for: [tall, small], width: 272, in: CGRect(x: 0, y: 0, width: 1164, height: 600), below: CGRect(x: 892, y: 0, width: 272, height: 400), ranks: [1, 0])
+        #expect(wide.map(\.height) == [460, 188] && Set(wide.map(\.minX)).count == 2)
+    }
+
     @Test(arguments: [320.0, 420, 520, 700, 900]) func panelsNeverOverlapOrLeaveTheArea(height: Double) {
         let area = CGRect(x: 0, y: 0, width: 1000, height: height)
         let mode = CGRect(x: 728, y: 0, width: 272, height: 240)
@@ -166,6 +182,54 @@ struct CoveredModelTests {
         #expect(editor.settledCamera.offset.x == 0 && editor.settledCamera.coveredWidth == 0)
         try await Task.sleep(for: .milliseconds(500))
         #expect(editor.camera.offset.x == 0 && editor.camera.coveredHeight == 0.2)
+    }
+
+    /// The panel of Export is wide, and nothing stands across from it.
+    @Test func theModelStaysBesideTheExportPanel() async throws {
+        let editor = Editor(document: ProjectDocument(project: Project.starter().withFirstCube())), panel = CGRect(x: 486, y: 152, width: 332, height: 500)
+        editor.canvasFrame = CGRect(x: 0, y: 0, width: 834, height: 1210)
+        (editor.export.kind, editor.mode) = (.model, .export)
+        editor.panels = [panel]
+        #expect(abs((1 + CGFloat(editor.settledCamera.offset.x)) / 2 * 834 - panel.minX / 2) < 0.5)
+        // A picture has a frame for that, and afterward everything is back in its place.
+        let before = editor.settledCamera
+        editor.export.kind = .picture
+        editor.export.place(CGRect(x: 28, y: 700, width: 400, height: 400), in: editor.canvasFrame.size)
+        #expect(editor.settledCamera.offset != before.offset)
+        editor.export.kind = .model
+        #expect(editor.settledCamera == before)
+        editor.panels = []
+        editor.mode = .model
+        #expect(editor.settledCamera.offset.x == 0)
+    }
+
+    /// The map of a level keeps clear of panels like a model does, also while it moves somewhere else.
+    @Test func mapsStayBesideThePanels() async throws {
+        CanvasSettings.shared.showsLevels = true
+        let editor = Editor(document: ProjectDocument(project: .starter())), levels: LevelController = editor.levels, panel = CGRect(x: 546, y: 152, width: 272, height: 400)
+        editor.canvasFrame = CGRect(x: 0, y: 0, width: 834, height: 1210)
+        editor.mode = .level
+        editor.panels = [panel]
+        try await Task.sleep(for: .milliseconds(500))
+        func middle() -> CGFloat { (1 + CGFloat(levels.mapCamera.offset.x)) / 2 * 834 }
+        #expect(abs(middle() - (90 + panel.minX) / 2) < 0.5 && editor.settledCamera.offset.x == 0)
+        // Whatever is in the middle of the map is seen there, and a finger finds it.
+        let place = try #require(levels.mapCamera.project(levels.mapCamera.target, in: editor.canvasFrame.size))
+        #expect(abs(place.x - middle()) < 0.5)
+        let ray = levels.mapCamera.ray(through: place, in: editor.canvasFrame.size), distance = try #require(ray.distance(toPlaneAt: levels.mapCamera.target, normal: .up))
+        #expect(simd_distance(ray.point(at: distance), levels.mapCamera.target) < 0.01)
+        levels.centerMap(on: SIMD3(5, 0, 5))
+        editor.panels = []
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(levels.mapCamera.target == SIMD3(5, 0, 5) && levels.mapCamera.offset.x == 0)
+        levels.frameMap()
+        editor.panels = [panel]
+        levels.stopFlight()
+        #expect(abs(middle() - (90 + panel.minX) / 2) < 0.5)
+        // In the corner nothing covers it, and the model in front moves aside instead.
+        levels.show(map: false)
+        try await Task.sleep(for: .milliseconds(500))
+        #expect(levels.mapCamera.offset.x == 0 && editor.camera.offset.x < -0.2)
     }
 }
 
@@ -256,18 +320,30 @@ struct SidePanelTests {
             // Only a selected tile brings its sheet along.
             editor.modeling.elementKind = .face
             editor.modeling.select(faces: [0])
-            try await Task.sleep(for: .milliseconds(500))
-            let sheet = try #require(editor.panels.last)
+            // The first look at a whole editor takes a while when other tests keep the machine busy.
+            var sheet = CGRect.zero, still = 0
+            while still < 8 {
+                try await Task.sleep(for: .milliseconds(50))
+                if let last = editor.panels.last, last == sheet, editor.panels.count == 3 { still += 1 } else { (sheet, still) = (editor.panels.last ?? .zero, 0) }
+            }
             for _ in 0..<3 {
-                #expect(Set(editor.panels.map(\.minX)) == [sheet.minX])
+                #expect(Set(editor.panels.map(\.minX)) == [sheet.minX] && editor.panels.allSatisfy { $0.height > PanelLayout.title })
                 withAnimation(.snappy(duration: 0.22)) { editor.mode = .level }
                 try await Task.sleep(for: .milliseconds(500))
-                // The model in the corner takes the room of the history, which gets a column of its own.
-                #expect(editor.panels.last == sheet && Set(editor.panels.map(\.minX)).count == 2, "\(editor.panels)")
-                #expect(editor.panels.first?.minY == sheet.maxY + PanelLayout.gap)
+                // The model in the corner takes a lot of room, so the history folds up. The scene comes first until somebody opens something else.
+                #expect(editor.panels.last == sheet && Set(editor.panels.map(\.minX)) == [sheet.minX], "\(editor.panels)")
+                #expect(editor.panels.first?.minY == sheet.maxY + PanelLayout.gap && editor.panels[0].height > PanelLayout.title && editor.panels[1].height == PanelLayout.title, "\(editor.panels)")
                 withAnimation(.snappy(duration: 0.22)) { editor.mode = .model }
                 try await Task.sleep(for: .milliseconds(500))
             }
+            // Whoever switches a panel on wants to see it.
+            editor.mode = .level
+            for isOn in [false, true] {
+                CanvasSettings.shared.showsHistory = isOn
+                try await Task.sleep(for: .milliseconds(500))
+                #expect((editor.panels[0].height > PanelLayout.title) != isOn, "\(isOn) \(editor.panels)")
+            }
+            #expect(editor.panels.count == 3 && editor.panels[1].height > PanelLayout.title)
         }
     }
 
