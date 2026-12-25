@@ -211,6 +211,16 @@ struct SurfaceTests {
         #expect((project.makeUnique(FaceID(layer: project.layers[0].id, face: 0))?.y ?? 0) >= 128)
     }
 
+    /// The picture may end in the middle of a row. What is there stays, and the copy goes below it.
+    @Test func sheetsWithHalfARowGrowToo() throws {
+        var project = Project.starter()
+        project.sheets = [Sheet(name: "Odd", image: PixelImage(width: 40, height: 40, fill: .black), tileSize: 16)]
+        project.layers[0].mesh.addBlock(at: .zero, size: 1, uv: { _ in [SIMD2(0, 16), SIMD2(16, 16), SIMD2(16, 0), .zero] }, sheet: project.sheets[0].id)
+        let moved = project.makeUnique(FaceID(layer: project.layers[0].id, face: 0)), way = try #require(moved)
+        #expect(way == PixelPoint(x: 0, y: 48) && project.sheets[0].height == 64)
+        #expect(project.sheets[0].composite[8, 39].a == 255 && project.sheets[0].composite[8, 44].a == 0 && project.sheets[0].composite[8, 50].a == 255)
+    }
+
     @Test func paintingUniqueFacesOneByOneGivesTheSameResult() {
         let project = wall(columns: 4)
         let surface = surface(project)

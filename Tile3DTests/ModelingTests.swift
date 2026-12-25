@@ -581,8 +581,23 @@ import UIKit
             small.id = project.sheets[0].id
             project.sheets[0] = small
         }
-        modeling.unfoldTexture()
-        #expect(mesh.faces == before.faces && editor.notice?.symbol == Editor.Notice.sheetIsTooSmall.symbol)
+        editor.endMoment()
+        // Without room for the net, the sheet grows. One step takes both back.
+        inOneStep { modeling.unfoldTexture() }
+        let sheet = editor.project.sheets[0]
+        #expect(sheet.width == 64 && sheet.height == 32 + 48 && modeling.textureArea == TextureArea(min: SIMD2(0, 32), max: SIMD2(64, 80)))
+        #expect(editor.notice.map { String(localized: $0.text) } == "The Sheet Has Grown")
+        editor.undo()
+        #expect(mesh.faces == before.faces && editor.project.sheets[0].height == 32)
+        editor.change { project in
+            var full = Sheet(name: "Full", image: PixelImage(width: 32, height: Project.largestSheet, fill: .black), tileSize: 16)
+            full.id = project.sheets[0].id
+            project.sheets[0] = full
+        }
+        editor.endMoment()
+        let steps = editor.document.history.stateCount
+        inOneStep { modeling.unfoldTexture() }
+        #expect(mesh.faces == before.faces && editor.document.history.stateCount == steps && editor.notice.map { String(localized: $0.text) } == "The Sheet Is Too Small")
     }
 
     @Test func aMovedCornerIsExportedTheWayItLooks() {

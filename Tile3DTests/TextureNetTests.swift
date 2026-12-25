@@ -19,9 +19,10 @@ struct TextureNetTests {
     private static func unfold(_ mesh: Mesh, _ faces: Set<Int>? = nil, room: PixelSize = room) -> Mesh? {
         var mesh = mesh
         _ = mesh.weld()
-        return TextureNet(faces ?? Set(mesh.faces.indices), of: mesh, pixelsPerUnit: 16, tileSize: 16, room: room).map { net in
+        let net = TextureNet(faces ?? Set(mesh.faces.indices), of: mesh, pixelsPerUnit: 16, tileSize: 16, columns: room.width / 16)
+        return net.place(on: room).map { place in
             var result = mesh
-            net.apply(to: &result)
+            net.apply(to: &result, at: place)
             return result
         }
     }
@@ -148,6 +149,114 @@ struct TextureNetTests {
         let start = ContinuousClock.now
         let mesh = try #require(Self.unfold(floor, room: PixelSize(width: 2048, height: 2048)))
         #expect(ContinuousClock.now - start < .seconds(1) && mesh.textureArea(of: mesh.faces.indices)!.size == SIMD2(1600, 960))
+    }
+
+    // MARK: Making room
+
+    /// A sheet with a color of its own for every pixel, and two layers.
+    private static func colorful(_ width: Int, _ height: Int) -> Sheet {
+        var sheet = Sheet(name: "Colorful", image: PixelImage(width: width, height: height, pixels: (0..<width * height).map { (index: Int) -> RGBA in
+            RGBA(r: UInt8(index % width * 3 % 256), g: UInt8(index / width * 3 % 256), b: 90, a: 255)
+        }), tileSize: 16)
+        sheet.id = Self.sheet
+        var upper = PixelImage(width: width, height: height)
+        for y in stride(from: 0, to: height, by: 3) { for x in stride(from: 0, to: width, by: 5) { upper[x, y] = RGBA(r: 250, g: UInt8(x), b: UInt8(y), a: 255) } }
+        sheet.layers.append(PixelLayer(name: "Dots", image: upper))
+        sheet.updateGlow { glow in for y in 0..<height { glow[y % width, y] = RGBA(r: 255, g: 255, b: 255, a: 200) } }
+        return sheet
+    }
+
+    /// How many of all places on some tiles look different from before.
+    private static func changes(_ old: (mesh: Mesh, sheet: Sheet), _ new: (mesh: Mesh, sheet: Sheet)) -> (count: Int, all: Int) {
+        let before = old.sheet.composite, after = new.sheet.composite
+        var count = 0, all = 0
+        for (face, other) in zip(old.mesh.faces, new.mesh.faces) {
+            for corners in face.triangles {
+                let numbers = [corners.0, corners.1, corners.2], outline = numbers.map { other.uv(at: $0) }, source = numbers.map { face.uv(at: $0) }
+                let low = outline.reduce(outline[0], simd_min), high = outline.reduce(outline[0], simd_max), sides = (outline[1] - outline[0], outline[2] - outline[0])
+                for y in Int(low.y)..<Int(high.y.rounded(.up)) {
+                    // A little beside the middle of each pixel, because the edge between two halves runs through that.
+                    for x in Int(low.x)..<Int(high.x.rounded(.up)) where Mesh.contains(SIMD2(Float(x) + 0.52, Float(y) + 0.51), in: outline) {
+                        let way = SIMD2(Float(x) + 0.52, Float(y) + 0.51) - outline[0], whole = cross(sides.0, sides.1).z
+                        let share = SIMD2(cross(way, sides.1).z, cross(sides.0, way).z) / whole
+                        let uv = source[0] + (source[1] - source[0]) * share.x + (source[2] - source[0]) * share.y
+                        let from = PixelPoint(x: Int(uv.x.rounded(.down)), y: Int(uv.y.rounded(.down))), to = PixelPoint(x: x, y: y)
+                        all += 1
+                        if before[from.x, from.y] != after[to.x, to.y] || old.sheet.glow(at: from) != new.sheet.glow(at: to) { count += 1 }
+                    }
+                }
+            }
+        }
+        return (count, all)
+    }
+
+    /// Unfolds everything in a project with one sheet, the way the button does.
+    private static func makeRoom(_ mesh: Mesh, _ sheet: Sheet) -> (mesh: Mesh, sheet: Sheet, place: PixelPoint)? {
+        var layer = ModelLayer(name: "Layer"), result = mesh
+        layer.mesh = mesh
+        var project = Project(layers: [layer], sheets: [sheet], palette: [])
+        let net = TextureNet(Set(mesh.faces.indices), of: mesh, pixelsPerUnit: 16, tileSize: 16, columns: sheet.columns)
+        #expect(net.place(on: PixelSize(width: sheet.width, height: sheet.height)) == nil)
+        guard let place = project.makeRoom(for: net, of: mesh, onSheet: 0) else { return nil }
+        net.apply(to: &result, at: place)
+        return (result, project.sheets[0], place)
+    }
+
+    /// Blocks with another tile on every side, turned and mirrored in every way.
+    private static func painted(_ places: [SIMD3<Float>], columns: Int, rows: Int) -> Mesh {
+        var mesh = blocks(places, tile: .zero)
+        _ = mesh.weld()
+        for index in mesh.faces.indices {
+            let tile = SIMD2(Float(index % columns), Float(index / columns % rows)) * 16
+            mesh.updateFaces { if $0 == index { for corner in 0..<4 { $1.setUV($1.uv(at: corner) + tile, at: corner) } } }
+            for _ in 0..<index % 4 { mesh.turnTexture(of: [index]) }
+            if index % 3 == 1 { mesh.mirrorTexture(of: [index], vertically: index % 2 == 0) }
+        }
+        return mesh
+    }
+
+    /// The model looks the same, although every tile has a place of its own now. What was on the sheet stays there.
+    @Test(arguments: [(32, 32), (64, 32), (48, 80), (40, 40)]) func smallSheetsGrow(size: (width: Int, height: Int)) throws {
+        let sheet = Self.colorful(size.width, size.height), mesh = Self.painted([.zero, SIMD3(1, 0, 0), SIMD3(0, 0, 5)], columns: size.width / 16, rows: size.height / 16)
+        let result = try #require(Self.makeRoom(mesh, sheet)), area = result.mesh.textureArea(of: mesh.faces.indices)!
+        #expect(Self.changes((mesh, sheet), (result.mesh, result.sheet)) == (0, mesh.faces.count * 256))
+        #expect(Self.coverage(result.mesh, mesh.faces.indices) == (mesh.faces.count * 256, 0))
+        #expect(result.sheet.width >= size.width && result.sheet.height % 16 == 0 && Int(area.max.y) == result.sheet.height && result.sheet.layers.count == 2)
+        #expect(area.min.y >= Float(size.height) && area.max.x <= Float(result.sheet.width))
+        for y in 0..<size.height { for x in 0..<size.width where result.sheet.composite[x, y] != sheet.composite[x, y] { Issue.record("\(x), \(y)") } }
+    }
+
+    /// Slanted edges run through pixels, so a few of them belong to a neighbor.
+    @Test func slantedTilesKeepTheirPicture() throws {
+        var sheet = Sheet(name: "Tiles", image: PixelImage(width: 32, height: 32, pixels: (0..<1024).map { (index: Int) -> RGBA in
+            RGBA(r: UInt8(index % 32 / 4 * 30), g: UInt8(index / 32 / 4 * 30), b: 90, a: 255)
+        }), tileSize: 16)
+        sheet.id = Self.sheet
+        for kind in [SolidKind.cone, .sphere, .cylinder] {
+            let solid = Solid(kind: kind, origin: .zero, size: SIMD3(2, 2, 2), detail: 8)
+            var mesh = solid.mesh(brush: TileBrush(), sheet: sheet, tileLength: 1)
+            _ = mesh.weld()
+            let result = try #require(Self.makeRoom(mesh, sheet)), changes = Self.changes((mesh, sheet), (result.mesh, result.sheet))
+            #expect(changes.count * 8 < changes.all, "\(kind): \(changes)")
+            // Nowhere is anything missing.
+            let shown = result.sheet.composite
+            for face in result.mesh.faces {
+                let outline = (0..<face.count).map { face.uv(at: $0) }, area = face.pixelArea
+                for y in area.y..<area.maxY { for x in area.x..<area.maxX where Mesh.contains(SIMD2(Float(x) + 0.5, Float(y) + 0.5), in: outline) && shown[x, y].a == 0 { Issue.record("\(kind) \(x), \(y)") } }
+            }
+        }
+    }
+
+    /// An empty part of the sheet is used before it grows, and it never grows beyond its limit.
+    @Test func roomIsNotWasted() throws {
+        var sheet = Self.colorful(32, 32)
+        sheet.resize(width: 32, height: 48)
+        let mesh = Self.painted([.zero], columns: 2, rows: 2), result = try #require(Self.makeRoom(mesh, sheet))
+        // Three rows for the net, and the first of them was there already.
+        #expect(result.sheet.width == 64 && result.sheet.height == 80 && result.place == PixelPoint(x: 0, y: 2))
+        var full = Sheet(name: "Full", image: PixelImage(width: 32, height: Project.largestSheet, fill: .black), tileSize: 16)
+        full.id = Self.sheet
+        #expect(Self.makeRoom(mesh, full) == nil)
     }
 
     @MainActor @Test func theirSymbolsExist() {

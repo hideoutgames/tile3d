@@ -34,7 +34,7 @@ nonisolated extension StepName {
     static let extrude = StepName("Extrude", "arrow.up.square")
     static let texture = StepName("Texture", "square.dashed")
 
-    static let mirror = StepName("Mirror", "arrow.trianglehead.left.and.right.righttriangle.left.righttriangle.right")
+    static let mirror = StepName("Mirror", "arrow.left.and.right.righttriangle.left.righttriangle.right")
     static let join = StepName("Join", "arrow.triangle.merge")
     static let newObject = StepName("Move to New Object", "cube")
     static let addLayer = StepName("Add Layer", "square.3.layers.3d")

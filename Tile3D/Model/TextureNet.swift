@@ -8,11 +8,17 @@ import simd
 nonisolated struct TextureNet {
     private typealias Outline = [SIMD2<Double>]
 
-    /// Where the corners of each tile go, in pixels.
+    /// Where the corners of each tile go, in pixels from the upper left corner of the net.
     private var places: [Int: Outline] = [:]
+    /// In whole tiles.
+    private(set) var size = PixelSize(width: 0, height: 0)
+    /// The place on the sheet where everything begins, also in tiles.
+    private var home = SIMD2(0, 0)
+    private let tileSize: Int
 
-    /// Tiles without a common edge become pieces of their own, one beside the other. Nil when the sheet has no room for all of them.
-    init?(_ faces: Set<Int>, of mesh: Mesh, pixelsPerUnit: Float, tileSize: Int, room: PixelSize) {
+    /// Tiles without a common edge become pieces of their own, one beside the other, in rows that are as wide as the sheet.
+    init(_ faces: Set<Int>, of mesh: Mesh, pixelsPerUnit: Float, tileSize: Int, columns: Int) {
+        self.tileSize = tileSize
         var rest = faces.filter(mesh.faces.indices.contains), pieces: [[Int: Outline]] = []
         guard !rest.isEmpty else { return }
         let table = EdgeTable(mesh), shapes = Dictionary(uniqueKeysWithValues: rest.map { ($0, Self.shape(of: $0, in: mesh, pixelsPerUnit)) })
@@ -23,7 +29,7 @@ nonisolated struct TextureNet {
         }
 
         // Counted in whole tiles, so that everything that was on the grid of the sheet stays there.
-        let tile = Double(tileSize), limit = SIMD2(room.width / tileSize, room.height / tileSize)
+        let tile = Double(tileSize)
         let boxes = pieces.map { piece in
             let corners = piece.values.joined(), low = corners.reduce(corners.first!, simd_min) / tile, high = corners.reduce(corners.first!, simd_max) / tile
             let start = SIMD2<Int>((low + 1e-3).rounded(.down))
@@ -31,25 +37,70 @@ nonisolated struct TextureNet {
         }
         var starts: [SIMD2<Int>] = [], next = SIMD2(0, 0), row = 0, whole = SIMD2(0, 0)
         for box in boxes {
-            if next.x > 0, next.x + box.size.x > limit.x { (next, row) = (SIMD2(0, next.y + row), 0) }
+            if next.x > 0, next.x + box.size.x > columns { (next, row) = (SIMD2(0, next.y + row), 0) }
             starts.append(next)
             whole = pointwiseMax(whole, next &+ box.size)
             next.x += box.size.x
             row = max(row, box.size.y)
         }
-        guard all(whole .<= limit) else { return nil }
-        // The first tile stays where it is, if everything else has room around it.
-        let origin = pointwiseMax(pointwiseMin(boxes[0].low, limit &- whole), SIMD2(0, 0))
+        (size, home) = (PixelSize(width: whole.x, height: whole.y), boxes[0].low)
         for index in pieces.indices {
-            let way = SIMD2<Double>(origin &+ starts[index] &- boxes[index].low) * tile
+            let way = SIMD2<Double>(starts[index] &- boxes[index].low) * tile
             for (face, outline) in pieces[index] { places[face] = outline.map { Self.settled($0 + way) } }
         }
     }
 
+    /// The tile where the net begins on a sheet. The first one stays where it is, if everything else has room around it. Nil when the sheet is
+    /// too small.
+    func place(on sheet: PixelSize) -> PixelPoint? {
+        let room = SIMD2(sheet.width / tileSize - size.width, sheet.height / tileSize - size.height)
+        guard all(room .>= 0) else { return nil }
+        let place = pointwiseMax(pointwiseMin(home, room), SIMD2(0, 0))
+        return PixelPoint(x: place.x, y: place.y)
+    }
+
+    private func corner(at place: PixelPoint) -> SIMD2<Double> { SIMD2(Double(place.x * tileSize), Double(place.y * tileSize)) }
+
     /// Shows on every tile what is at its place now.
-    func apply(to mesh: inout Mesh) {
+    func apply(to mesh: inout Mesh, at place: PixelPoint) {
+        let start = corner(at: place)
         mesh.edit { _, faces in
-            for (index, outline) in places { for corner in outline.indices { faces[index].setUV(SIMD2<Float>(outline[corner]), at: corner) } }
+            for (index, outline) in places { for corner in outline.indices { faces[index].setUV(SIMD2<Float>(outline[corner] + start), at: corner) } }
+        }
+    }
+
+    /// Draws what the tiles of a mesh show at the places that they are going to have.
+    func paint(_ mesh: Mesh, on image: inout PixelImage, at place: PixelPoint) {
+        let old = image, width = image.width, columns = size.width * tileSize
+        let area = PixelRect(x: place.x * tileSize, y: place.y * tileSize, width: columns, height: size.height * tileSize)
+        var isDrawn = [Bool](repeating: false, count: columns * area.height)
+        image.edit(in: area) { out in
+            // Pixels at a slanted edge belong to the tile that has their middle. Where there is none, any tile that touches them will do.
+            for reach in [1e-6, 0.75] {
+                for index in places.keys.sorted() {
+                    let face = mesh.faces[index], outline = places[index]!, shown = face.uvBounds
+                    let first = SIMD2<Int>((shown.min + 0.001).rounded(.down)), last = pointwiseMax(SIMD2<Int>((shown.max - 0.001).rounded(.up)) &- 1, first)
+                    for corners in face.triangles {
+                        let numbers = [corners.0, corners.1, corners.2], triangle = numbers.map { outline[$0] }, source = numbers.map { SIMD2<Double>(face.uv(at: $0)) }
+                        let sides = (triangle[1] - triangle[0], triangle[2] - triangle[0]), whole = cross(sides.0, sides.1).z
+                        guard abs(whole) > 1e-9 else { continue }
+                        let low = simd_max(triangle.reduce(triangle[0], simd_min) - reach, .zero), high = simd_min(triangle.reduce(triangle[0], simd_max) + reach, SIMD2(Double(columns), Double(area.height)))
+                        for y in Int(low.y)..<max(Int(high.y.rounded(.up)), Int(low.y)) {
+                            for x in Int(low.x)..<max(Int(high.x.rounded(.up)), Int(low.x)) where !isDrawn[y * columns + x] {
+                                let point = SIMD2(Double(x) + 0.5, Double(y) + 0.5), way = point - triangle[0]
+                                var share = SIMD3(0, cross(way, sides.1).z / whole, cross(sides.0, way).z / whole)
+                                share.x = 1 - share.y - share.z
+                                share = simd_max(share, .zero) / simd_max(share, .zero).sum()
+                                guard simd_distance(triangle[0] * share.x + triangle[1] * share.y + triangle[2] * share.z, point) < reach else { continue }
+                                let from = SIMD2<Int>((source[0] * share.x + source[1] * share.y + source[2] * share.z).rounded(.down)).clamped(lowerBound: first, upperBound: last)
+                                isDrawn[y * columns + x] = true
+                                guard old.contains(from.x, from.y) else { continue }
+                                out[(area.y + y) * width + area.x + x] = old[from.x, from.y]
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 

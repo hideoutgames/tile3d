@@ -19,7 +19,7 @@ In Model and Pixel, a mirror repeats everything on the other side: left and righ
 
 When points move, their tiles either stretch the texture or show more or less of it, like a window that is made larger. The button Texture switches between Stretch and Clip.
 
-Selected tiles show their place on the sheet, which can be dragged and stretched there. Corners moves every corner on its own. Unfold lays the tiles side by side like a box of paper that is folded open, so that one picture runs around the edges between them.
+Selected tiles show their place on the sheet, which can be dragged and stretched there. Corners moves every corner on its own. Unfold lays the tiles side by side like a box of paper that is folded open, so that one picture runs around the edges between them. A sheet that is too small for that grows, and every tile takes its picture along, so the model looks the same and each of them can be painted on its own.
 
 Handles move, rotate and scale the selection. All of them can be there at once, or only those for one of the three. On a keyboard, Q, W, E and R switch between them.
 

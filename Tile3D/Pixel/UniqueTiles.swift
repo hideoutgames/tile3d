@@ -73,6 +73,21 @@ nonisolated extension Project {
         return offset
     }
 
+    /// Finds a place of their own for tiles that are laid side by side, and makes the sheet as much larger as they need. They take along what they
+    /// show, so the model looks the same as before. Returns nil when a sheet cannot be that large.
+    mutating func makeRoom(for net: TextureNet, of mesh: Mesh, onSheet index: Int) -> PixelPoint? {
+        let sheet = sheets[index], width = max(net.size.width * sheet.tileSize, sheet.width)
+        guard width <= Self.largestSheet else { return nil }
+        if width > sheet.width { sheets[index].resize(width: width, height: sheet.height) }
+        guard let place = freePlace(for: net.size, sheet: index, growsBy: net.size.height) else { return nil }
+        // Some of the rows at the end may have been empty before.
+        let height = max((place.y + net.size.height) * sheet.tileSize, sheet.height)
+        if sheets[index].height > height { sheets[index].resize(width: width, height: height) }
+        sheets[index].ownHeight = sheet.ownHeight
+        sheets[index].updateBitmaps { net.paint(mesh, on: &$0.image, at: place) }
+        return place
+    }
+
     /// The first tiles that are empty on every layer and not used by any object or by something that moves.
     ///
     /// A full sheet grows by a good piece, so that it does not happen again with the very next tile, or by as many rows as asked for.
@@ -91,7 +106,8 @@ nonisolated extension Project {
             return nil
         }
         if let place = find(from: 0) { return place }
-        let sheet = sheets[index], rows = sheet.rows + (added ?? max(size.height, (sheet.rows + 3) / 4))
+        // Half a tile may be left at the lower edge, and something can be on it.
+        let sheet = sheets[index], rows = (sheet.height + sheet.tileSize - 1) / sheet.tileSize + (added ?? max(size.height, (sheet.rows + 3) / 4))
         guard rows * sheet.tileSize <= Self.largestSheet else { return nil }
         sheets[index].resize(width: sheet.width, height: rows * sheet.tileSize)
         sheets[index].ownHeight = sheet.ownHeight

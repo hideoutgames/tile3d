@@ -63,7 +63,7 @@ extension ModelingController {
     /// Stretches the texture so that every selected tile shows whole tiles of the sheet.
     func fitTexture() {
         let project = editor.project
-        changeTexture(StepName("Fit Whole Tiles", "square.dashed")) { mesh, faces in
+        changeTexture(StepName("Fit Whole Tiles", "arrow.up.left.and.arrow.down.right")) { mesh, faces in
             for (sheet, group) in Dictionary(grouping: faces, by: { mesh.faces[$0].sheet }) {
                 if let size = project.sheet(sheet)?.tileSize { mesh.fitTexture(of: group, tileSize: size) }
             }
@@ -73,24 +73,35 @@ extension ModelingController {
     /// Gives the texture the same number of pixels per unit as everywhere else.
     func matchTexture() {
         let project = editor.project
-        changeTexture(StepName("Match Pixel Size", "square.dashed")) { mesh, faces in
+        changeTexture(StepName("Match Pixel Size", "squareshape.split.3x3")) { mesh, faces in
             mesh.matchPixels(of: faces, pixelsPerUnit: Float(project.pixelsPerUnit)) { id in
                 project.sheet(id).map { SIMD2(Float($0.width), Float($0.height)) }
             }
         }
     }
 
-    /// Lays the selected tiles side by side on their sheet, so that one picture runs around the edges between them.
+    /// Lays the selected tiles side by side on their sheet, so that one picture runs around the edges between them. A sheet that is too small
+    /// for that gets larger.
     func unfoldTexture() {
-        guard let mesh = editor.activeLayer?.mesh else { return }
-        let project = editor.project, groups = Dictionary(grouping: leading.faces) { mesh.faces[$0].sheet }
-        let nets = groups.compactMap { id, faces in
-            project.sheet(id).map { sheet in
-                TextureNet(Set(faces), of: mesh, pixelsPerUnit: Float(project.pixelsPerUnit), tileSize: sheet.tileSize, room: PixelSize(width: sheet.width, height: sheet.height))
+        let faces = leading.faces
+        guard let layer = editor.activeLayer, layer.isEditable, !faces.isEmpty else { return }
+        var next = editor.project, mesh = layer.mesh
+        for (id, faces) in Dictionary(grouping: faces, by: { layer.mesh.faces[$0].sheet }) {
+            guard let index = next.sheetIndex(id) else { continue }
+            let sheet = next.sheets[index], net = TextureNet(Set(faces), of: layer.mesh, pixelsPerUnit: Float(next.pixelsPerUnit), tileSize: sheet.tileSize, columns: sheet.columns)
+            guard let place = net.place(on: PixelSize(width: sheet.width, height: sheet.height)) ?? next.makeRoom(for: net, of: layer.mesh, onSheet: index) else {
+                return editor.notice = .sheetIsTooSmall
             }
+            net.apply(to: &mesh, at: place)
         }
-        guard !nets.contains(where: { $0 == nil }) else { return editor.notice = .sheetIsTooSmall }
-        changeTexture(StepName("Unfold", "shippingbox.and.arrow.backward")) { mesh, _ in for net in nets { net?.apply(to: &mesh) } }
+        if let mirror { mesh.reflectTextures(of: faces, across: mirror) }
+        let isLarger = zip(next.sheets, editor.project.sheets).contains { $0.height != $1.height || $0.width != $1.width }
+        editor.change(StepName("Unfold", "rectangle.split.3x1")) { project in
+            project = next
+            if let index = project.layerIndex(layer.id) { project.layers[index].mesh = mesh }
+        }
+        remember()
+        if isLarger { editor.notice = .sheetHasGrown }
     }
 
     /// Shows the chosen tile on everything that is selected.
