@@ -33,6 +33,7 @@ struct LevelView: View {
                 Button("Tool") { levels.tool = tool }.keyboardShortcut(KeyEquivalent(key), modifiers: [])
             }
         }
+        .disabled(editor.isTyping)
         .opacity(0)
         .accessibilityHidden(true)
     }
@@ -162,7 +163,7 @@ struct LevelBar: View {
                     WordSwitch(title: "Collision", symbol: "cube.transparent", isOn: levels.hasCollision) { levels.hasCollision.toggle() }
                     LevelMenu(editor: editor, levels: levels)
                 }
-                .needs(levels.layer == nil ? "Draw a Level First" : nil)
+                .needs(levels.layer == nil ? "No level yet" : nil)
                 .opacity(levels.layer == nil ? 0.45 : 1)
                 .glassBar()
                 options

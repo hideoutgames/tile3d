@@ -220,7 +220,7 @@ final class ModelingController: CanvasController {
             stroke = .mirror
             return editor.mirror.begin(axis, touch)
         }
-        if editsCollision, tool.needsPicture { return editor.notice = Editor.Notice(text: "Collisions Have No Picture", symbol: "cube.transparent") }
+        if editsCollision, tool.needsPicture { return editor.notice = Editor.Notice(text: "Collisions can’t be painted", symbol: "cube.transparent") }
         if tool.places {
             editor.goIntoFolder()
             editor.isolation.makeRoom()

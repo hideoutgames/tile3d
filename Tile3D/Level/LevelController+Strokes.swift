@@ -207,7 +207,7 @@ extension LevelController {
         guard let hit = tool.isClearing ? thing(at: touch) : hit(touch) else { return }
         // Every other tool changes what is there.
         if !tool.adds, hit.layer == nil, !tool.isClearing {
-            guard tool.worksOnNothing, layer != nil else { return editor.notice = Editor.Notice(text: "Draw Some Tiles First", symbol: LevelTool.tile(.free).symbol) }
+            guard tool.worksOnNothing, layer != nil else { return editor.notice = Editor.Notice(text: "Draw some tiles first", symbol: LevelTool.tile(.free).symbol) }
         }
         guard layer != nil || tool.adds else { return }
         editor.beginChange(tool.stepName)
@@ -557,7 +557,7 @@ extension LevelController {
     private func beginOpening(_ hit: LevelHit, _ map: LevelMap) {
         let cell = map[hit.cell]
         guard cell.solid != 0 else {
-            return editor.notice = Editor.Notice(text: "Tap a Wall", symbol: tool.symbol)
+            return editor.notice = Editor.Notice(text: "Tap a wall", symbol: tool.symbol)
         }
         // Tapping an opening once more closes it.
         if cell.solid != LevelCell.steps(cell.height), hit.part == .ground || hit.part == .under || isMapInFront {

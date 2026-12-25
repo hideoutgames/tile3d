@@ -19,6 +19,28 @@ extension View {
     func needs(_ reason: LocalizedStringResource?) -> some View { modifier(Needs(reason: reason)) }
 }
 
+extension LocalizedStringResource {
+    static var objectIsEmpty: Self { "This object is empty" }
+}
+
+extension ModelLayer {
+    /// Why tools cannot change its tiles. Nil when they can.
+    var editNeeds: LocalizedStringResource? {
+        isEditable ? nil : isMade ? "Not available for levels" : isVisible ? "This layer is locked" : "This layer is hidden"
+    }
+}
+
+extension SceneObject {
+    /// Why tools cannot change any of its tiles. Nil when they can.
+    var editNeeds: LocalizedStringResource? {
+        let layers = layers.filter { !$0.mesh.isEmpty }
+        if isEmpty { return .objectIsEmpty }
+        if layers.contains(where: \.isEditable) { return nil }
+        if layers.allSatisfy(\.isMade) { return "Not available for levels" }
+        return layers.contains { $0.isVisible } ? "This object is locked" : "This object is hidden"
+    }
+}
+
 private struct Needs: ViewModifier {
     let reason: LocalizedStringResource?
     @Environment(\.explain) private var explain

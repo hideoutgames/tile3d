@@ -86,6 +86,7 @@ struct EditorView: View {
         }
         .onGeometryChange(for: TopBarRoom.self) { TopBarRoom(width: $0.size.width, controls: $0.containerCornerInsets.topLeading.width) } action: { barRoom = $0 }
         .background { KeyboardGuard { editor.keyboardEdge = $0 } }
+        .background { TypingDetector(inWindow: true) { editor.isTyping = $0 } }
         .background { TitleField.Finder(field: titleField) }
         .background { NightLook(isDark: editor.isInTheDark) }
         .overlay(alignment: .top) { CanvasLabel(editor: editor).padding(.top, (isNarrow ? 70 : 12) + editor.topInset) }

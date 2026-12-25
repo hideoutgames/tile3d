@@ -69,9 +69,9 @@ extension Finding {
     var title: LocalizedStringResource {
         let count = spots.count
         return switch kind {
-        case .doubled: count == 1 ? "1 Doubled Tile" : "\(count) Doubled Tiles"
-        case .missing: count == 1 ? "1 Missing Tile" : "\(count) Missing Tiles"
-        case .empty: count == 1 ? "1 Empty Object" : "\(count) Empty Objects"
+        case .doubled: count == 1 ? "1 overlapping tile" : "\(count) overlapping tiles"
+        case .missing: count == 1 ? "1 missing tile" : "\(count) missing tiles"
+        case .empty: count == 1 ? "1 empty object" : "\(count) empty objects"
         }
     }
 }
@@ -81,7 +81,7 @@ extension Finding.Kind {
 
     fileprivate var step: StepName {
         switch self {
-        case .doubled: StepName("Remove Doubled Tiles", "square.on.square.dashed")
+        case .doubled: StepName("Remove Overlapping", "square.on.square.dashed")
         case .missing: StepName("Fill", "square.fill")
         case .empty: .delete
         }

@@ -338,9 +338,9 @@ extension ModelingController {
     var pasteNeeds: LocalizedStringResource? {
         switch ClipboardWatch.shared.content {
         case .objects, .layers: nil
-        case .tiles: editsCollision ? "Collisions Have No Tiles" : nil
-        case .cells: "Only Fits into a Level"
-        case nil: "Copy Something First"
+        case .tiles: editsCollision ? "Can’t paste tiles into a collision" : nil
+        case .cells: "Switch to Level to paste this"
+        case nil: "Nothing copied yet"
         }
     }
 

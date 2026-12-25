@@ -586,7 +586,7 @@ import UIKit
         inOneStep { modeling.unfoldTexture() }
         let sheet = editor.project.sheets[0]
         #expect(sheet.width == 64 && sheet.height == 32 + 48 && modeling.textureArea == TextureArea(min: SIMD2(0, 32), max: SIMD2(64, 80)))
-        #expect(editor.notice.map { String(localized: $0.text) } == "The Sheet Has Grown")
+        #expect(editor.notice.map { String(localized: $0.text) } == "Made the sheet bigger to fit")
         editor.undo()
         #expect(mesh.faces == before.faces && editor.project.sheets[0].height == 32)
         editor.change { project in
@@ -597,7 +597,7 @@ import UIKit
         editor.endMoment()
         let steps = editor.document.history.stateCount
         inOneStep { modeling.unfoldTexture() }
-        #expect(mesh.faces == before.faces && editor.document.history.stateCount == steps && editor.notice.map { String(localized: $0.text) } == "The Sheet Is Too Small")
+        #expect(mesh.faces == before.faces && editor.document.history.stateCount == steps && editor.notice.map { String(localized: $0.text) } == "Not enough room on the sheet")
     }
 
     @Test func aMovedCornerIsExportedTheWayItLooks() {

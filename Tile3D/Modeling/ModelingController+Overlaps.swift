@@ -78,11 +78,11 @@ extension ModelingController {
 
     private static func notice(_ points: Int, _ tiles: Int) -> Editor.Notice {
         let text: LocalizedStringResource = switch (points, tiles) {
-        case (0, 0): "Nothing Overlaps"
-        case (0, 1): "1 Tile Removed"
-        case (0, _): "\(tiles) Tiles Removed"
-        case (1, _): "1 Point Joined"
-        default: "\(points) Points Joined"
+        case (0, 0): "Nothing overlaps"
+        case (0, 1): "1 tile removed"
+        case (0, _): "\(tiles) tiles removed"
+        case (1, _): "1 point joined"
+        default: "\(points) points joined"
         }
         return Editor.Notice(text: text, symbol: symbolForOverlaps)
     }

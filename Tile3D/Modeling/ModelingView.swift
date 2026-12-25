@@ -54,6 +54,7 @@ struct ModelingView: View {
                 Button("Handles") { modeling.handleMode = mode }.keyboardShortcut(KeyEquivalent(key), modifiers: []).disabled(!modeling.canChooseHandles)
             }
         }
+        .disabled(editor.isTyping)
         .opacity(0)
         .accessibilityHidden(true)
     }

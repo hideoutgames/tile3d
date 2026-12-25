@@ -56,10 +56,10 @@ extension PixelController {
         if let place = region.place(point.x, point.y) {
             if lastTile != sheet.tile(at: place) { lastTile = sheet.tile(at: place) }
             if layer?.locksAlpha == true, image[place.x, place.y].a == 0 {
-                editor.notice = Editor.Notice(text: "Empty Pixels Are Protected", symbol: "checkerboard.shield")
+                editor.notice = Editor.Notice(text: "Empty pixels are protected", symbol: "checkerboard.shield")
             }
         } else if selection != nil {
-            editor.notice = Editor.Notice(text: "Outside the Selection", symbol: "rectangle.dashed")
+            editor.notice = Editor.Notice(text: "Outside the selection", symbol: "rectangle.dashed")
         }
         live = editor.project
         if tool.isFreehand {

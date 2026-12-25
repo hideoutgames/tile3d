@@ -99,7 +99,7 @@ extension RigController {
     func paintAutomatically() {
         if editor.project.keepsWeights { setWeightStyle(editor.project.weightStyle) } else { updateWeights() }
         // The result may look just like before, so this says that something has happened.
-        editor.notice = Editor.Notice(text: "Auto Weights", symbol: AutoWeightsButton.symbol)
+        editor.notice = Editor.Notice(text: "Weights updated", symbol: AutoWeightsButton.symbol)
     }
 
     /// Bones that do not move anything.

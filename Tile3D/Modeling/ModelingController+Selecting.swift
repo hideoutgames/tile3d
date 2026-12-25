@@ -63,7 +63,7 @@ extension ModelingController {
         let isLevel = editor.visibleProject.objects.contains { object in
             object.isVisible && object.layers.contains { $0.level != nil && $0.isVisible && ($0.mesh.hit(ray)?.distance ?? .infinity) < own }
         }
-        if isLevel { editor.notice = Editor.Notice(text: CanvasSettings.shared.showsLevels ? "Change This in Level" : "Turn On Level Editor in Settings", symbol: "map") }
+        if isLevel { editor.notice = Editor.Notice(text: CanvasSettings.shared.showsLevels ? "Switch to Level to edit this" : "Turn on Level Editor in Settings", symbol: "map") }
         return isLevel
     }
 

@@ -176,7 +176,7 @@ struct CollisionShapeMenu: View {
                 Button { editor.addShape(shape, toCollision: layer.id) } label: { Label { Text(shape.title) } icon: { Image(systemName: shape.symbol) } }
             }
         } label: {
-            MenuItemLabel(title: "Add Shape", symbol: "plus", needs: isEmpty ? "The Object Is Empty" : nil)
+            MenuItemLabel(title: "Add Shape", symbol: "plus", needs: isEmpty ? .objectIsEmpty : nil)
         }
         .menuOrder(.fixed)
         .disabled(isEmpty)

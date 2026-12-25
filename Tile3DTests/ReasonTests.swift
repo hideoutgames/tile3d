@@ -11,13 +11,13 @@ import Testing
 
     @Test func pastingTellsWhatIsMissing() throws {
         UIPasteboard.general.items = []
-        #expect(text(editor.modeling.pasteNeeds) == "Copy Something First" && text(editor.levels.pasteNeeds) == "Copy Something First")
+        #expect(text(editor.modeling.pasteNeeds) == "Nothing copied yet" && text(editor.levels.pasteNeeds) == "Nothing copied yet")
         editor.modeling.select(faces: [0])
         editor.modeling.copySelection()
-        #expect(editor.modeling.pasteNeeds == nil && text(editor.levels.pasteNeeds) == "Only Fits into a Model")
+        #expect(editor.modeling.pasteNeeds == nil && text(editor.levels.pasteNeeds) == "Switch to Model to paste this")
         editor.addCollision(nil, to: editor.project.activeObjectID)
         editor.activeLayerID = editor.project.layers.first(where: \.isCollision)?.id
-        #expect(editor.modeling.editsCollision && text(editor.modeling.pasteNeeds) == "Collisions Have No Tiles")
+        #expect(editor.modeling.editsCollision && text(editor.modeling.pasteNeeds) == "Can’t paste tiles into a collision")
         editor.modeling.select(objects: [editor.project.activeObjectID])
         editor.modeling.copySelection()
         #expect(editor.modeling.pasteNeeds == nil && editor.levels.pasteNeeds == nil)
@@ -27,7 +27,7 @@ import Testing
     @Test func isolatingNeedsSomethingToHide() {
         editor.modeling.elementKind = .face
         editor.modeling.selectAll()
-        #expect(text(editor.isolation.needs) == "There Is Nothing Else to Hide")
+        #expect(text(editor.isolation.needs) == "Everything is already selected")
         editor.modeling.select(faces: [0])
         #expect(editor.isolation.needs == nil)
         editor.isolation.toggle()
@@ -36,9 +36,32 @@ import Testing
         #expect(editor.isolation.isOn && editor.isolation.needs == nil)
     }
 
+    /// Each of these can be changed in another way, so the reason must be the right one.
+    @Test func layersTellWhyTheyCannotBeChanged() throws {
+        func object(_ change: (inout Project) -> Void) -> SceneObject {
+            var project = editor.project
+            change(&project)
+            return project.activeObject
+        }
+        #expect(object { _ in }.editNeeds == nil && object { _ in }.layers[0].editNeeds == nil)
+        let locked = object { $0.layers[0].isLocked = true }, hidden = object { $0.layers[0].isVisible = false }, empty = object { $0.layers[0].mesh = Mesh() }
+        #expect(text(locked.editNeeds) == "This object is locked" && text(locked.layers[0].editNeeds) == "This layer is locked")
+        #expect(text(hidden.editNeeds) == "This object is hidden" && text(hidden.layers[0].editNeeds) == "This layer is hidden")
+        #expect(text(empty.editNeeds) == "This object is empty")
+        let level = object { $0.layers[0].level = LevelMap() }
+        #expect(text(level.editNeeds) == "Not available for levels" && text(level.layers[0].editNeeds) == "Not available for levels")
+        // One layer that can be changed is enough.
+        let mixed = object { project in
+            var second = project.layers[0]
+            (second.id, second.isLocked) = (UUID(), true)
+            project.layers.append(second)
+        }
+        #expect(mixed.layers.count == 2 && mixed.editNeeds == nil)
+    }
+
     @Test func reasonsBecomeNotes() {
-        Explanation(editor: editor)("Copy Something First")
-        #expect(text(editor.notice?.text) == "Copy Something First" && editor.notice?.symbol == "info.circle" && UIImage(systemName: "info.circle") != nil)
+        Explanation(editor: editor)("Nothing copied yet")
+        #expect(text(editor.notice?.text) == "Nothing copied yet" && editor.notice?.symbol == "info.circle" && UIImage(systemName: "info.circle") != nil)
         #expect(Explanation(editor: editor) == Explanation(editor: editor) && Explanation() != Explanation(editor: editor))
         Explanation()("Nobody is there")
     }
@@ -48,6 +71,6 @@ import Testing
         func size(_ reason: LocalizedStringResource?) -> CGSize {
             UIHostingController(rootView: BarButton(title: "Paste", symbol: "doc.on.clipboard") {}.needs(reason)).sizeThatFits(in: CGSize(width: 500, height: 500))
         }
-        #expect(size(nil) == size("Copy Something First") && size(nil).width > 30)
+        #expect(size(nil) == size("Nothing copied yet") && size(nil).width > 30)
     }
 }

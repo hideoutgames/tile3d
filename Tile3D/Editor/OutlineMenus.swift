@@ -20,11 +20,11 @@ struct OutlineObjectMenu: View {
             (list.folder, list.renaming) = (folder, folder)
         }
         let object = editor.project.objects.first { $0.id == id }, isEmpty = object?.isEmpty != false
-        MergeOverlappingButton(needs: isEmpty ? "The Object Is Empty" : object?.layers.contains { $0.isEditable && !$0.mesh.isEmpty } == true ? nil : "The Object Is Locked") {
+        MergeOverlappingButton(needs: object?.editNeeds) {
             editor.mergeOverlapping(in: .object(id))
         }
         Section {
-            MenuItem(title: "Add Collision", symbol: "cube.transparent", needs: isEmpty ? "The Object Is Empty" : nil) { editor.addCollision(to: id) }
+            MenuItem(title: "Add Collision", symbol: "cube.transparent", needs: isEmpty ? .objectIsEmpty : nil) { editor.addCollision(to: id) }
             Button("Add Empty Collision", systemImage: "square.dashed") { editor.addCollision(nil, to: id) }
         }
         Section {
@@ -86,7 +86,7 @@ struct OutlineLayerMenu: View {
         Section {
             Button("Ungroup", systemImage: "folder.badge.minus") { editor.dissolveLayerFolder(id) }
             let count = project.layers.count { inside.contains($0.id) && !$0.isFolder && !$0.isCollision }
-            MenuItem(title: "Merge into One Layer", symbol: "arrow.triangle.merge", needs: count < 2 ? "Needs Two Layers" : nil) { editor.mergeLayerFolder(id) }
+            MenuItem(title: "Merge into One Layer", symbol: "arrow.triangle.merge", needs: count < 2 ? "Needs at least two layers" : nil) { editor.mergeLayerFolder(id) }
         }
         Section { lockButton(layer) }
         Section { Button("Delete", systemImage: "trash", role: .destructive) { editor.deleteLayerFolder(id) } }
@@ -157,10 +157,10 @@ struct OutlineFolderMenu: View {
         SheetChoice(editor: editor, layers: editor.project.layerIDs(ofObjects: Set(inside)))
         Section {
             Button("Ungroup", systemImage: "folder.badge.minus") { editor.dissolveFolder(id) }
-            MenuItem(title: "Join into One Object", symbol: "arrow.triangle.merge", needs: inside.count < 2 ? "Needs Two Objects" : nil) { editor.joinFolder(id) }
+            MenuItem(title: "Join into One Object", symbol: "arrow.triangle.merge", needs: inside.count < 2 ? "Needs at least two objects" : nil) { editor.joinFolder(id) }
         }
         Section {
-            MenuItem(title: "Copy", symbol: "document.on.document", needs: inside.isEmpty ? "The Folder Is Empty" : nil) { editor.copyObjects(Set(inside)) }
+            MenuItem(title: "Copy", symbol: "document.on.document", needs: inside.isEmpty ? "This folder is empty" : nil) { editor.copyObjects(Set(inside)) }
             if list.canPaste { Button("Paste", systemImage: "document.on.clipboard") { editor.pasteObjects() } }
         }
         Section { Button("Delete", systemImage: "trash", role: .destructive) { editor.deleteFolder(id) } }

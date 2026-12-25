@@ -11,15 +11,16 @@ struct EditorCommands: Commands {
     @FocusedValue(\.editor) private var editor
     @FocusedValue(\.projectName) private var name
     @Bindable private var settings = CanvasSettings.shared
+    private var isTyping: Bool { editor?.isTyping == true }
 
     var body: some Commands {
         CommandGroup(replacing: .undoRedo) {
             Button("Undo", systemImage: "arrow.uturn.backward") { editor?.undo() }
                 .keyboardShortcut("z")
-                .disabled(editor?.canUndo != true)
+                .disabled(editor?.canUndo != true || isTyping)
             Button("Redo", systemImage: "arrow.uturn.forward") { editor?.redo() }
                 .keyboardShortcut("z", modifiers: [.command, .shift])
-                .disabled(editor?.canRedo != true)
+                .disabled(editor?.canRedo != true || isTyping)
         }
         CommandGroup(after: .importExport) {
             Button("Export Again", systemImage: ExportAgainButton.symbol) { if let name { editor?.exportAgain(name) } }
@@ -30,7 +31,7 @@ struct EditorCommands: Commands {
             Section {
                 Button("Duplicate", systemImage: "plus.square.on.square") { editor?.duplicateSelection() }
                     .keyboardShortcut("d")
-                    .disabled(editor?.mode != .model && editor?.mode != .level)
+                    .disabled(editor?.mode != .model && editor?.mode != .level || isTyping)
                 Button("Delete", systemImage: "trash") { editor?.deleteSelection() }
                     .keyboardShortcut(.delete, modifiers: [])
                     .disabled(editor?.mode != .model && editor?.mode != .pixel && editor?.mode != .level)

@@ -128,7 +128,7 @@ struct BoneActions: View {
             .pickerStyle(.inline)
             .labelsHidden()
         }
-        MenuItem(title: "Mirror", symbol: "arrow.left.and.right.righttriangle.left.righttriangle.right", needs: rigging.canMirror(bone.id) ? nil : "The Bone Is in the Middle") {
+        MenuItem(title: "Mirror", symbol: "arrow.left.and.right.righttriangle.left.righttriangle.right", needs: rigging.canMirror(bone.id) ? nil : "This bone is in the middle") {
             rigging.mirror(bone.id)
         }
         Divider()

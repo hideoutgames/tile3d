@@ -62,7 +62,7 @@ struct TilePanel: View {
             Spacer(minLength: 0)
             BarButton(title: "Corners", symbol: "skew", isOn: modeling.movesCorners) { modeling.movesCorners.toggle() }
             Menu {
-                MenuItem(title: "Unfold", symbol: "rectangle.split.3x1", needs: modeling.selection.faces.count < 2 ? "Needs Several Tiles" : nil) { modeling.unfoldTexture() }
+                MenuItem(title: "Unfold", symbol: "rectangle.split.3x1", needs: modeling.selection.faces.count < 2 ? "Select at least two tiles" : nil) { modeling.unfoldTexture() }
                 Button("Fit Whole Tiles", systemImage: "arrow.up.left.and.arrow.down.right") { modeling.fitTexture() }
                 Button("Match Pixel Size", systemImage: "squareshape.split.3x3") { modeling.matchTexture() }
             } label: {

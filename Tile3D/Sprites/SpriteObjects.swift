@@ -51,14 +51,14 @@ extension PixelController {
         let mesh = sheet.standing(
             area.moved(by: way).intersection(sheet.bounds), only: selection?.moved(x: way.x, y: way.y), depth: editor.modeling.options(for: .sprite).detail,
             turns: editor.camera.side.turnsFromFront, pixelsPerUnit: scale)
-        guard !mesh.isEmpty else { return editor.notice = selection == nil ? .emptyTile : Editor.Notice(text: "The Selection Is Empty", symbol: "square.dashed") }
+        guard !mesh.isEmpty else { return editor.notice = selection == nil ? .emptyTile : Editor.Notice(text: "The selection is empty", symbol: "square.dashed") }
         editor.place(Project(sprite: mesh, on: [sheet], pixelsPerUnit: scale), name: String(localized: "Sprite"))
     }
 }
 
 extension Editor.Notice {
     /// Clear pixels alone have no shape.
-    static var emptyTile: Editor.Notice { Editor.Notice(text: "The Tile Is Empty", symbol: "square.dashed") }
+    static var emptyTile: Editor.Notice { Editor.Notice(text: "This tile is empty", symbol: "square.dashed") }
 }
 
 /// Makes an object out of whatever is chosen in Pixel mode.

@@ -203,7 +203,7 @@ private struct ShadeBar: View {
         HStack(spacing: 0) {
             BarTextButton("Bake") { modeling.bakeShading() }
             BarTextButton("Clear") { modeling.clearShading() }
-                .needs(modeling.isShaded ? nil : "Nothing Is Shaded Yet")
+                .needs(modeling.isShaded ? nil : "No shading yet")
         }
         .glassBar()
     }

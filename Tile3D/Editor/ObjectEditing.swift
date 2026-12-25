@@ -63,7 +63,7 @@ extension Editor {
     /// Copies of linked objects are linked as well, until somebody separates them.
     func unlinkObjects(_ ids: Set<UUID>) {
         change(StepName("Make Independent", "personalhotspot.slash")) { project in for id in ids { project.updateObject(id) { $0.unlink() } } }
-        notice = Notice(text: "Independent", symbol: "personalhotspot.slash")
+        notice = Notice(text: "No longer linked", symbol: "personalhotspot.slash")
     }
 
     /// Whether an object follows others.

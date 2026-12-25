@@ -200,7 +200,7 @@ final class PixelController: CanvasController {
     /// Says why nothing can be drawn. Returns whether there is a layer to draw on.
     func checkLayer(_ layer: PixelLayer?) -> Bool {
         guard let layer, layer.isLocked || !layer.isVisible else { return layer != nil }
-        editor.notice = layer.isLocked ? Editor.Notice(text: "Layer Is Locked", symbol: "lock") : Editor.Notice(text: "Layer Is Hidden", symbol: "eye.slash")
+        editor.notice = layer.isLocked ? Editor.Notice(text: "This layer is locked", symbol: "lock") : Editor.Notice(text: "This layer is hidden", symbol: "eye.slash")
         return false
     }
 

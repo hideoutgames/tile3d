@@ -39,7 +39,7 @@ final class Isolation {
 
     // MARK: Switching
 
-    var needs: LocalizedStringResource? { isOn || canBegin ? nil : "There Is Nothing Else to Hide" }
+    var needs: LocalizedStringResource? { isOn || canBegin ? nil : "Everything is already selected" }
 
     /// Whether anything can be seen beside the selection.
     var canBegin: Bool {

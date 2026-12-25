@@ -260,7 +260,7 @@ struct OverlapTests {
         merge(ModelSelection(objects: Set(editor.project.objects.map(\.id))), .object)
         // Layers and objects never melt into each other.
         #expect(counts == [10, 10, 6] && modeling.selection.objects.count == 2)
-        #expect(notice == "8 Points Joined")
+        #expect(notice == "8 points joined")
         editor.undo()
         #expect(counts == [12, 12, 6] && !editor.canUndo)
     }
@@ -268,7 +268,7 @@ struct OverlapTests {
     @Test func partsBecomeOne() {
         #expect(editor.parts(of: editor.activeLayer!).count == 2)
         merge(ModelSelection(faces: Set(0..<6)), .object)
-        #expect(counts == [12, 12, 6] && notice == "Nothing Overlaps" && !editor.canUndo)
+        #expect(counts == [12, 12, 6] && notice == "Nothing overlaps" && !editor.canUndo)
         merge(ModelSelection(faces: Set(0..<12)), .object)
         #expect(counts == [10, 12, 6] && editor.parts(of: editor.activeLayer!).count == 1)
         #expect(modeling.selection.faces == Set(0..<10) && modeling.takesParts)
@@ -284,7 +284,7 @@ struct OverlapTests {
         editor.undo()
         let one = mesh.vertices.indices.first { mesh.position($0) == SIMD3(1, 1, 1) }!
         merge(ModelSelection(points: [one]), .point)
-        #expect(counts == [12, 12, 6] && mesh.vertices.count == 15 && notice == "1 Point Joined")
+        #expect(counts == [12, 12, 6] && mesh.vertices.count == 15 && notice == "1 point joined")
         editor.undo()
         merge(ModelSelection(edges: [mesh.uniqueEdges.first { mesh.position($0.a).x == 1 && mesh.position($0.b).x == 1 }!]), .edge)
         #expect(mesh.vertices.count == 14 && modeling.selection.edges.count == 1)
@@ -298,7 +298,7 @@ struct OverlapTests {
         editor.inOneStep { editor.changeMesh { $0.updateVertices(8..<16) { $1.position.x += 0.125 } } }
         merge(ModelSelection(faces: Set(0..<12)), .object)
         // Two pixels are too far, but the bar is there.
-        #expect(notice == "Nothing Overlaps" && counts[0] == 12)
+        #expect(notice == "Nothing overlaps" && counts[0] == 12)
         #expect(modeling.adjustableMerge?.amount == Transformation.Amount(value: 0.5, unit: .pixels) && modeling.showsAmounts)
         let steps = editor.document.history.past.count
         editor.inOneStep { modeling.setMergeDistance(2) }
@@ -342,7 +342,7 @@ struct OverlapTests {
         editor.undo()
         editor.inOneStep { editor.toggleLock(ofLayer: editor.project.layers[0].id) }
         editor.inOneStep { editor.mergeOverlapping(in: .layer(editor.project.layers[0].id)) }
-        #expect(counts == [12, 10, 6] && notice == "Layer Is Locked")
+        #expect(counts == [12, 10, 6] && notice == "This layer is locked")
     }
 
     /// Hidden tiles take no part, and stay hidden when a point that they share moves.
@@ -352,7 +352,7 @@ struct OverlapTests {
         editor.isolation.begin()
         #expect(editor.visibleProject.layers[0].mesh.faces.count == 6)
         editor.inOneStep { modeling.mergeOverlapping() }
-        #expect(counts[0] == 12 && notice == "Nothing Overlaps")
+        #expect(counts[0] == 12 && notice == "Nothing overlaps")
         editor.isolation.end()
 
         // Of one block, only the top can be seen, and it has a second tile a little above it.

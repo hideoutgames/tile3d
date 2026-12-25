@@ -276,4 +276,6 @@ Maps from Tiled and LDtk are no models, so `ModelImport` hands them to `MapImpor
 * Whatever stays at the top of the canvas for a while goes into `TopBars`, and notes appear below it. In small windows there is no room for that beside the panels, so these begin farther down (`Editor.panelInset`).
 * Symbols with accessibility labels instead of text where the meaning is clear. As little text as possible.
 * Whatever is greyed out says why, unless that is plain to see. `needs` takes the reason for buttons and shows it as a note when somebody taps, and a `MenuItem` has it below its name.
+* Notes are written the way people talk: a few plain words with only the first one in upper case, which say what is missing or what to do. "No keyframes yet" is one, and anything that sounds like a riddle is not.
+* Shortcuts for Copy, Undo and the like belong to the text field while somebody types, so they are disabled for as long as `Editor.isTyping`.
 * Text uses plain punctuation. No em dashes, emoji or dots as separators.

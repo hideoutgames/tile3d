@@ -215,7 +215,7 @@ import UIKit
         editor.mode = .export
         await export.check()
         #expect(export.findings.list.map(\.kind) == [.doubled, .missing, .empty])
-        #expect(export.findings.list.map { String(localized: $0.title) } == ["1 Doubled Tile", "1 Missing Tile", "1 Empty Object"])
+        #expect(export.findings.list.map { String(localized: $0.title) } == ["1 overlapping tile", "1 missing tile", "1 empty object"])
 
         // Each of them is one step.
         export.fix(export.findings.list[0])

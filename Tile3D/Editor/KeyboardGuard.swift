@@ -48,16 +48,18 @@ extension UIHostingController: KeyboardAvoiding {
     fileprivate func stayInPlace() { safeAreaRegions.remove(.keyboard) }
 }
 
-/// Tells whether somebody types into a text field that lies on top of this view.
+/// Tells whether somebody types into a text field that lies on top of this view, or anywhere in its window.
 struct TypingDetector: UIViewRepresentable {
+    var inWindow = false
     let change: (Bool) -> Void
 
     func makeUIView(context: Context) -> TypingDetectorView { TypingDetectorView() }
 
-    func updateUIView(_ view: TypingDetectorView, context: Context) { view.change = change }
+    func updateUIView(_ view: TypingDetectorView, context: Context) { (view.inWindow, view.change) = (inWindow, change) }
 }
 
 final class TypingDetectorView: UIView {
+    var inWindow = false
     var change: (Bool) -> Void = { _ in }
 
     override init(frame: CGRect) {
@@ -72,7 +74,7 @@ final class TypingDetectorView: UIView {
 
     private func contains(_ notification: Notification) -> Bool {
         guard let field = notification.object as? UIView, let window, field.window == window else { return false }
-        return bounds.contains(field.convert(CGPoint(x: field.bounds.midX, y: field.bounds.midY), to: self))
+        return inWindow || bounds.contains(field.convert(CGPoint(x: field.bounds.midX, y: field.bounds.midY), to: self))
     }
 
     @objc private func typingBegins(_ notification: Notification) { change(contains(notification)) }

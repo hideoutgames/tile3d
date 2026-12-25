@@ -76,6 +76,7 @@ private struct AnimateShortcuts: View {
             Button("Paste Mirrored") { animation.pastePose(isMirrored: true) }.keyboardShortcut("v", modifiers: [.command, .shift])
             Button("Pin") { animation.togglePin() }.keyboardShortcut("p", modifiers: [])
         }
+        .disabled(animation.editor.isTyping)
         .opacity(0)
         .accessibilityHidden(true)
     }

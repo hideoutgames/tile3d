@@ -63,7 +63,7 @@ extension PixelController {
     func beginGlowing(at point: PixelPoint, isTap: Bool) {
         guard let sheet else { return }
         guard let spot = region(from: point).place(point.x, point.y) else {
-            if selection != nil { editor.notice = Editor.Notice(text: "Outside the Selection", symbol: "rectangle.dashed") }
+            if selection != nil { editor.notice = Editor.Notice(text: "Outside the selection", symbol: "rectangle.dashed") }
             return
         }
         if lastTile != sheet.tile(at: spot) { lastTile = sheet.tile(at: spot) }
@@ -79,7 +79,7 @@ extension PixelController {
 
     private func showTap(_ touch: GlowTouch) {
         guard let index = editor.project.sheetIndex(sheet?.id) else { return }
-        if touch.tapped.isEmpty { editor.notice = Editor.Notice(text: "Empty Pixels Cannot Shine", symbol: "lightbulb.slash") }
+        if touch.tapped.isEmpty { editor.notice = Editor.Notice(text: "Empty pixels can’t glow", symbol: "lightbulb.slash") }
         live = editor.project
         for mask in touch.tapped { live?.sheets[index].setGlow(touch.putsOut ? 0 : glowLevel, of: mask) }
     }

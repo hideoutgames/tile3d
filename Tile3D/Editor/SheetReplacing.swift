@@ -46,7 +46,7 @@ extension Editor {
         guard let name = names.first else { return }
         endMoment()
         change(StepName("Reload", "arrow.clockwise")) { $0 = next }
-        notice = Notice(text: names.count == 1 ? "“\(name)” Updated" : "\(names.count) Sheets Updated", symbol: "arrow.clockwise", seconds: 2)
+        notice = Notice(text: names.count == 1 ? "“\(name)” updated" : "\(names.count) sheets updated", symbol: "arrow.clockwise", seconds: 2)
     }
 
     /// All of them together are one step. Returns whether every picture could be read.

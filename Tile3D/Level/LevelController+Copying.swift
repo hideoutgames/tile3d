@@ -7,8 +7,8 @@ extension LevelController {
     var pasteNeeds: LocalizedStringResource? {
         switch ClipboardWatch.shared.content {
         case .cells, .objects: nil
-        case .layers, .tiles: "Only Fits into a Model"
-        case nil: "Copy Something First"
+        case .layers, .tiles: "Switch to Model to paste this"
+        case nil: "Nothing copied yet"
         }
     }
     var canCopy: Bool { held != nil || !selection.isEmpty }

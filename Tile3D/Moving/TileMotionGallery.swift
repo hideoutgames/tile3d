@@ -36,7 +36,7 @@ struct TileMotionButton: View {
     var body: some View {
         let isMoving = trial.map { $0.tile != nil } ?? (area.flatMap { editor.activeSheet?.picture(at: $0) } != nil)
         BarButton(title: "Motion", symbol: "water.waves", isOn: isMoving) { trial = area.flatMap { TileMotionTrial(editor, area: $0) } }
-            .needs(area == nil ? "Choose Fewer Tiles" : nil)
+            .needs(area == nil ? "Select one tile at a time" : nil)
             .popover(isPresented: Binding { trial != nil } set: { if !$0 { close() } }, arrowEdge: edge) {
                 if let trial { TileMotionGallery(trial: trial, close: close).presentationCompactAdaptation(.popover) }
             }

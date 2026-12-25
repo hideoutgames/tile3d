@@ -138,12 +138,12 @@ private struct OutlineHeader: View {
                     Button("Object Folder", systemImage: "folder") { rename(editor.addFolder()) }
                 }
                 Section {
-                    MenuItem(title: "Collision", symbol: "cube.transparent", needs: editor.project.activeObject.isEmpty ? "The Object Is Empty" : nil) {
+                    MenuItem(title: "Collision", symbol: "cube.transparent", needs: editor.project.activeObject.isEmpty ? .objectIsEmpty : nil) {
                         editor.addCollision(to: editor.project.activeObjectID)
                     }
                     Button("Empty Collision", systemImage: "square.dashed") { editor.addCollision(nil, to: editor.project.activeObjectID) }
                 }
-                Section { MenuItem(title: "Light", symbol: "lightbulb", needs: editor.lights.canShow ? nil : "Needs the Model in View") { editor.lights.add() } }
+                Section { MenuItem(title: "Light", symbol: "lightbulb", needs: editor.lights.canShow ? nil : "Only available in the 3D view") { editor.lights.add() } }
                 if list.canPaste { Button("Paste Object", systemImage: "document.on.clipboard") { editor.pasteObjects() } }
             } label: {
                 Image(systemName: "plus")

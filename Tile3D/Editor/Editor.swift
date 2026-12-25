@@ -219,6 +219,8 @@ final class Editor {
     }
 
     var notice: Notice?
+    /// While somebody types, shortcuts like the one for Copy belong to the text field.
+    var isTyping = false
 
     /// Something that did not work out. It stays until people have read it, because they count on it.
     struct Problem: Identifiable {
@@ -283,7 +285,7 @@ final class Editor {
         canvasController?.cancelStroke()
         validate()
         refreshUndoState()
-        notice = Notice(text: "Updated from Another Device", symbol: "arrow.trianglehead.2.clockwise")
+        notice = Notice(text: "Updated from another device", symbol: "arrow.trianglehead.2.clockwise")
     }
 
     /// Drops references to things that no longer exist.
@@ -555,6 +557,6 @@ final class CanvasSettings {
 extension Editor.Notice {
     /// Why nothing can be done with a layer.
     static func cannotChange(_ layer: ModelLayer?) -> Editor.Notice {
-        layer?.isVisible == false ? Editor.Notice(text: "Layer Is Hidden", symbol: "eye.slash") : Editor.Notice(text: "Layer Is Locked", symbol: "lock")
+        layer?.isVisible == false ? Editor.Notice(text: "This layer is hidden", symbol: "eye.slash") : Editor.Notice(text: "This layer is locked", symbol: "lock")
     }
 }

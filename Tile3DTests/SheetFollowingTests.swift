@@ -60,7 +60,7 @@ import UIKit
         try save { $0[1, 1] = Self.red }
         await follow()
         #expect(color(1, 1) == Self.red && color(5, 5) == Self.green && lastStep == "Reload")
-        #expect(editor.notice.map { String(localized: $0.text) } == "“Tiles” Updated")
+        #expect(editor.notice.map { String(localized: $0.text) } == "“Tiles” updated")
 
         // One step takes it back, and it does not come again.
         editor.undo()

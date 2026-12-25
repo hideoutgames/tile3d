@@ -117,7 +117,7 @@ import UIKit
         setMesh(row(1, sheet: editor.activeSheet!.id))
         modeling.select(faces: [0])
         modeling.copySelection()
-        for (change, text) in [(\ModelLayer.isLocked, "Layer Is Locked"), (\.isVisible, "Layer Is Hidden")] {
+        for (change, text) in [(\ModelLayer.isLocked, "This layer is locked"), (\.isVisible, "This layer is hidden")] {
             let old = project
             inOneStep { editor.change { $0.layers[0][keyPath: change].toggle() } }
             editor.notice = nil
