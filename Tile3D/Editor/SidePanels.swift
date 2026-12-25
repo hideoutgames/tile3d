@@ -56,11 +56,12 @@ struct SidePanels: View {
         // Whoever changes the mode, or opens or closes a panel, expects them to line up right away.
         .onChange(of: editor.mode) { anchor.settle() }
         .onChange(of: kinds) { anchor.settle() }
-        // Panels may move twice before the next image, and then `onChange` would only hear of the first time.
-        .task(id: places + [modePanel].compactMap(\.self)) {
-            editor.pixels.sidePanel = places.min { $0.minX < $1.minX }
-            editor.export.sidePanels = places
-            editor.panels = places + [modePanel].compactMap(\.self)
+        .background {
+            ValueWatch(value: places + [modePanel].compactMap(\.self)) { all in
+                editor.pixels.sidePanel = places.min { $0.minX < $1.minX }
+                editor.export.sidePanels = places
+                editor.panels = all
+            }
         }
         .onDisappear { editor.export.sidePanels = [] }
         .animation(.snappy(duration: 0.28), value: kinds)
@@ -243,6 +244,8 @@ nonisolated struct PanelLayout {
 
     /// Panels that begin farther down are not in the way of anything at the top of the canvas.
     private static let reach: CGFloat = 270
+    /// With less room beside them, panels are not avoided any more.
+    private static let leastRoom: CGFloat = 240
 
     /// How far a note at the top of the canvas moves to the side, so that it stays above the model and touches no panel.
     static func noteShift(for panels: [CGRect], in size: CGSize) -> CGFloat {
@@ -251,13 +254,13 @@ nonisolated struct PanelLayout {
     }
 
     /// Whether a note fits beside the panels. `moved` is how far they have made room for others already.
-    static func hasRoom(beside panels: [CGRect], moved: CGFloat) -> Bool { panels.allSatisfy { $0.minX >= 240 || $0.minY - moved >= reach } }
+    static func hasRoom(beside panels: [CGRect], moved: CGFloat) -> Bool { panels.allSatisfy { $0.minX >= leastRoom || $0.minY - moved >= reach } }
 
     /// The room beside the panels for a note with several lines. It gets narrower before it touches one. In a small window it stays in the
     /// middle, and lies on top of the panels for its short time.
     static func longNote(for panels: [CGRect], in size: CGSize) -> (width: CGFloat, shift: CGFloat) {
         let edge = panels.filter { $0.minY < reach }.map(\.minX).min() ?? size.width, margin: CGFloat = 12
-        guard edge > 240 + margin * 2 else { return (min(size.width - margin * 2, 480), 0) }
+        guard edge >= leastRoom else { return (min(size.width - margin * 2, 480), 0) }
         let width = min(edge - margin * 2, 480)
         return (width, min(edge - margin - width / 2 - size.width / 2, 0))
     }

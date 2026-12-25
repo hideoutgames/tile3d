@@ -50,8 +50,7 @@ struct EditorView: View {
                         .padding(.horizontal, Metrics.margin)
                         .padding(.bottom, Metrics.margin)
                         .padding(.top, isNarrow ? 66 : 8)
-                        // Several changes may happen before the next image, and `onPreferenceChange` would miss the last one.
-                        .backgroundPreferenceValue(ModePanelFrame.self) { frame in Color.clear.task(id: frame) { modePanel = frame } }
+                        .backgroundPreferenceValue(ModePanelFrame.self) { frame in ValueWatch(value: frame) { modePanel = $0 } }
                     if !showsFlatSheet { CanvasNavigator(editor: editor, panel: editor.hasModePanel ? modePanel : nil).padding(Metrics.margin) }
                     SidePanels(editor: editor, modePanel: editor.hasModePanel ? modePanel : nil)
                         .padding(.horizontal, Metrics.margin)
@@ -70,7 +69,7 @@ struct EditorView: View {
             LightControls(editor: editor)
         }
         .backgroundPreferenceValue(CanvasCover.self) { cover in
-            Color.clear.task(id: cover) { (editor.references.layout.covers, editor.references.bars) = (cover.panels, cover.bars) }
+            ValueWatch(value: cover) { (editor.references.layout.covers, editor.references.bars) = ($0.panels, $0.bars) }
         }
         .overlay(alignment: .top) {
             if isSmall, !editor.hidesTools {

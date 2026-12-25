@@ -106,10 +106,10 @@ struct PanelTests {
         #expect(PanelLayout.noteShift(for: [folded, below], in: CGSize(width: 600, height: 812)) == -108)
     }
 
-    /// Several lines need more room. The note gets narrower before it touches anything.
-    @Test(arguments: [(CGFloat(1376), CGFloat(1092)), (1180, 890), (1180, 606), (834, 550), (744, 460), (700, 416)]) func longNotesStayAwayFromPanels(width: CGFloat, edge: CGFloat) {
+    /// Several lines need more room. The note gets narrower before it touches anything, also beside two columns of panels in portrait.
+    @Test(arguments: [(CGFloat(1376), CGFloat(1092)), (1180, 890), (1180, 606), (834, 550), (834, 262), (820, 248), (744, 460), (700, 416)]) func longNotesStayAwayFromPanels(width: CGFloat, edge: CGFloat) {
         let note = PanelLayout.longNote(for: [CGRect(x: edge, y: 94, width: 272, height: 360)], in: CGSize(width: width, height: 820)), middle = width / 2 + note.shift
-        #expect(note.width >= 240 && note.width <= 480)
+        #expect(note.width >= min(edge - 24, 240) && note.width <= 480)
         #expect(middle + note.width / 2 < edge && middle - note.width / 2 > 0)
     }
 
@@ -244,6 +244,31 @@ struct SidePanelTests {
         anchor.modePanelMoves(to: Self.tiles)
         anchor.modePanelMoves(to: nil)
         #expect(anchor.held == nil)
+    }
+
+    /// On the way to Level the sheet of tiles is smaller for a moment, and the panels below it move up and down again. The last place counts.
+    @Test func theEditorKnowsWherePanelsEndUp() async throws {
+        let editor = Editor(document: ProjectDocument(project: Project.starter().withFirstCube()))
+        window.rootViewController = UIHostingController(rootView: NavigationStack { EditorView(editor: editor, share: URL.temporaryDirectory) {} })
+        window.frame = CGRect(x: 0, y: 0, width: 834, height: 1210)
+        try await withScenePanel {
+            CanvasSettings.shared.showsHistory = true
+            // Only a selected tile brings its sheet along.
+            editor.modeling.elementKind = .face
+            editor.modeling.select(faces: [0])
+            try await Task.sleep(for: .milliseconds(500))
+            let sheet = try #require(editor.panels.last)
+            for _ in 0..<3 {
+                #expect(Set(editor.panels.map(\.minX)) == [sheet.minX])
+                withAnimation(.snappy(duration: 0.22)) { editor.mode = .level }
+                try await Task.sleep(for: .milliseconds(500))
+                // The model in the corner takes the room of the history, which gets a column of its own.
+                #expect(editor.panels.last == sheet && Set(editor.panels.map(\.minX)).count == 2, "\(editor.panels)")
+                #expect(editor.panels.first?.minY == sheet.maxY + PanelLayout.gap)
+                withAnimation(.snappy(duration: 0.22)) { editor.mode = .model }
+                try await Task.sleep(for: .milliseconds(500))
+            }
+        }
     }
 
     /// The panel of one mode is still there for a moment when the next mode begins.

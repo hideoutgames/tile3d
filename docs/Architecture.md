@@ -272,6 +272,7 @@ Maps from Tiled and LDtk are no models, so `ModelImport` hands them to `MapImpor
 * Native controls and Liquid Glass. Shared pieces are in `GlassControls.swift`.
 * The canvas fills the window. Tools float at the leading edge, a panel at the top trailing corner, and a bar at the bottom.
 * What changes together changes in one `withAnimation`. When something else has changed right before it, SwiftUI looks at everything again while the next change is only announced, and a view that reads both never hears that it has happened.
+* Panels may move several times before the next image. `onChange` and `task(id:)` can miss the last time, so `ValueWatch` tells the editor where they end up. Notes and the camera give way to them.
 * The switches in the bar at the top open popovers instead of menus. A menu there would take the place of all of them. In windows under 600 points the system would leave them out, so they stand below its bar there, beside a menu with the modes.
 * Whatever stays at the top of the canvas for a while goes into `TopBars`, and notes appear below it. In small windows there is no room for that beside the panels, so these begin farther down (`Editor.panelInset`).
 * Symbols with accessibility labels instead of text where the meaning is clear. As little text as possible.
