@@ -112,26 +112,40 @@ private struct PixelSelectionBar: View {
             }
             .glassBar()
         }
+        EditButtons(
+            hasSelection: pixels.selection != nil, canDuplicate: pixels.canDuplicate, canPaste: ClipboardWatch.shared.hasPicture, copy: pixels.copySelection,
+            paste: pixels.paste, duplicate: pixels.duplicateSelection, delete: pixels.deleteSelection)
+        ViewThatFits(in: .horizontal) {
+            actions(isShort: false)
+            actions(isShort: true)
+        }
+    }
+
+    private func actions(isShort: Bool) -> some View {
         HStack(spacing: 2) {
-            if pixels.selection != nil {
-                BarButton(title: "Flip Horizontally", symbol: Symbols.flipHorizontally) { pixels.flipSelection(horizontally: true) }
-                BarButton(title: "Flip Vertically", symbol: Symbols.flipVertically) { pixels.flipSelection(horizontally: false) }
-                BarButton(title: "Turn", symbol: "rotate.right") { pixels.turnSelection() }
-                BarButton(title: "Copy", symbol: "doc.on.doc") { pixels.copySelection() }
-            } else {
+            if pixels.selection == nil {
                 BarButton(title: "Select All", symbol: "checkmark.square") { pixels.selectAll() }
-            }
-            BarButton(title: "Paste", symbol: "doc.on.clipboard") { pixels.paste() }
-            if pixels.selection != nil {
-                BarButton(title: "Delete", symbol: "trash") { pixels.deleteSelection() }
-                more
+            } else {
+                if !isShort {
+                    BarButton(title: "Flip Horizontally", symbol: Symbols.flipHorizontally) { pixels.flipSelection(horizontally: true) }
+                    BarButton(title: "Flip Vertically", symbol: Symbols.flipVertically) { pixels.flipSelection(horizontally: false) }
+                    BarButton(title: "Turn", symbol: "rotate.right") { pixels.turnSelection() }
+                }
+                more(isShort: isShort)
             }
         }
         .glassBar()
     }
 
-    private var more: some View {
+    private func more(isShort: Bool) -> some View {
         Menu {
+            if isShort {
+                Section {
+                    Button("Turn", systemImage: "rotate.right") { pixels.turnSelection() }
+                    Button("Flip Horizontally", systemImage: Symbols.flipHorizontally) { pixels.flipSelection(horizontally: true) }
+                    Button("Flip Vertically", systemImage: Symbols.flipVertically) { pixels.flipSelection(horizontally: false) }
+                }
+            }
             Button("Cut", systemImage: "scissors") { pixels.cutSelection() }
             Menu("Scale", systemImage: "arrow.up.left.and.arrow.down.right") {
                 ForEach(2..<5) { factor in Button("\(factor)×") { pixels.scaleSelection(by: factor) } }

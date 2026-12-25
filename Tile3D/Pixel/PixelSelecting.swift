@@ -72,8 +72,8 @@ extension PixelController {
             noteSelectedTile()
         case .move(_, let start) where shownLift == nil && drawingTool == .wand:
             selectColor(at: start)
-        case .move, .scale:
-            if let lift = shownLift { put(lift) }
+        case .move: if let lift = shownLift { put(lift, .move) }
+        case .scale: if let lift = shownLift { put(lift, .scale) }
         default: break
         }
     }
@@ -113,30 +113,53 @@ extension PixelController {
     }
 
     /// Puts the pixels down for now. They stay selected and can be picked up again.
-    private func put(_ lift: Lift) {
+    private func put(_ lift: Lift, _ name: StepName) {
         show(lift)
         shownLift = nil
-        commit(.move)
+        commit(name)
         selection = lift.selection
         noteSelectedTile()
         if let revision = layer?.image.revision { lifts[revision] = lift }
     }
 
-    private func editLift(_ body: (inout Lift) -> Void) {
+    private func editLift(_ name: StepName, _ body: (inout Lift) -> Void) {
         guard let selection, let image = layer?.image, isDrawable else { return }
         var lift = floating(selection, in: image)
         body(&lift)
-        put(lift)
+        put(lift, name)
     }
 
     // MARK: Actions
 
-    func flipSelection(horizontally: Bool) { editLift { $0.flip(horizontally: horizontally) } }
-    func turnSelection() { editLift { $0.turn() } }
-    func moveSelection(x: Int, y: Int) { editLift { $0.frame = $0.frame.moved(x: x, y: y) } }
+    func flipSelection(horizontally: Bool) { editLift(.flip) { $0.flip(horizontally: horizontally) } }
+    func turnSelection() { editLift(.turn) { $0.turn() } }
+    func moveSelection(x: Int, y: Int) { editLift(.move) { $0.frame = $0.frame.moved(x: x, y: y) } }
+
+    /// How far a copy goes: right beside the original, or as far as there is room. Nil when everything is selected.
+    private var wayOfCopy: PixelPoint? {
+        guard let frame = selection?.bounds else { return nil }
+        let area = selectable.area
+        let ways = [
+            PixelPoint(x: min(frame.width, area.maxX - frame.maxX), y: 0), PixelPoint(x: -min(frame.width, frame.x - area.x), y: 0),
+            PixelPoint(x: 0, y: min(frame.height, area.maxY - frame.maxY)), PixelPoint(x: 0, y: -min(frame.height, frame.y - area.y))
+        ]
+        return ways.first { abs($0.x) == frame.width || abs($0.y) == frame.height } ?? ways.filter { $0.x != 0 || $0.y != 0 }.max { abs($0.x) + abs($0.y) < abs($1.x) + abs($1.y) }
+    }
+
+    var canDuplicate: Bool { wayOfCopy != nil }
+
+    /// Leaves a copy beside the original, ready to be moved on. It takes nothing away until it is put down.
+    func duplicateSelection() {
+        guard let selection, let image = layer?.image, checkLayer(layer), let way = wayOfCopy else { return }
+        var copy = floating(selection, in: image)
+        copy.base = image
+        if let glow = copy.glow { copy.glow = (sheet?.glow?.image ?? glow.base, glow.image) }
+        copy.frame = copy.frame.moved(x: way.x, y: way.y)
+        put(copy, .duplicate)
+    }
 
     func scaleSelection(by factor: Int) {
-        editLift { $0.frame = PixelRect(x: $0.frame.x, y: $0.frame.y, width: $0.frame.width * factor, height: $0.frame.height * factor) }
+        editLift(.scale) { $0.frame = PixelRect(x: $0.frame.x, y: $0.frame.y, width: $0.frame.width * factor, height: $0.frame.height * factor) }
     }
 
     func selectAll() {
@@ -206,6 +229,6 @@ extension PixelController {
         }
         put(Lift(
             base: base, image: image, mask: PixelMask(image.bounds),
-            frame: PixelRect(x: origin.x, y: origin.y, width: image.width, height: image.height), glow: glow))
+            frame: PixelRect(x: origin.x, y: origin.y, width: image.width, height: image.height), glow: glow), .paste)
     }
 }

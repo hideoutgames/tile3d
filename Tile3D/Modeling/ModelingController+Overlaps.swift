@@ -26,7 +26,7 @@ extension ModelingController {
         guard !selection.isEmpty else { return }
         // Locked layers stay the way they are, and somebody who has chosen one wants to know why.
         if let layer = editor.project.layers.first(where: { selection.layers.contains($0.id) }), layer.isLocked {
-            return editor.notice = Editor.Notice(text: "Layer Is Locked", symbol: "lock")
+            return editor.notice = .cannotChange(layer)
         }
         apply(OverlapMerge(parts: overlapParts))
     }

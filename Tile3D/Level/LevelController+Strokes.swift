@@ -215,7 +215,7 @@ extension LevelController {
         if tool.changesLayer { takeLayer(hit) }
         guard let layer, layer.isMovable, let map = layer.level else {
             editor.cancelChange()
-            return editor.notice = Editor.Notice(text: layer?.isVisible == false ? "Layer Is Hidden" : "Layer Is Locked", symbol: layer?.isVisible == false ? "eye.slash" : "lock")
+            return editor.notice = .cannotChange(layer)
         }
         if tool.isMark, !hasCollision { hasCollision = true }
         begin(at: hit, touch, map)

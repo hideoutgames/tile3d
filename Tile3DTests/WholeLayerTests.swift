@@ -258,7 +258,7 @@ import UIKit
         let arm = layer("Arm", at: SIMD3(1, 0, 0), under: body.id)
         setLayers([body, arm])
         modeling.select(layers: [body.id])
-        modeling.copyWhole()
+        modeling.copySelection()
         #expect(editor.canPasteLayers && !editor.canPasteObjects)
         // Beside the original in the same object.
         inOneStep { modeling.paste() }

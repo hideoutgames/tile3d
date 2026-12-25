@@ -26,6 +26,8 @@ struct LevelView: View {
     private var shortcuts: some View {
         Group {
             Button("Select All") { levels.selectAll() }.keyboardShortcut("a")
+            Button("Copy") { levels.copySelected() }.keyboardShortcut("c").disabled(!levels.canCopy)
+            Button("Paste") { levels.paste() }.keyboardShortcut("v")
             Button("Map") { levels.show(map: !levels.isMapInFront) }.keyboardShortcut(.tab, modifiers: [])
             ForEach(LevelTool.keys, id: \.key) { key, tool in
                 Button("Tool") { levels.tool = tool }.keyboardShortcut(KeyEquivalent(key), modifiers: [])
@@ -175,21 +177,17 @@ struct LevelBar: View {
         case .raise: HeightStepper(title: "Height", height: levels.raisedHeight, range: -LevelCell.deepest...LevelCell.highest) { levels.raisedHeight = $0 }
         case .objects: StampBar(editor: editor, modeling: editor.modeling)
         case .select:
+            EditButtons(
+                hasSelection: levels.canCopy, canPaste: levels.canPaste, copy: levels.copySelected, paste: levels.paste,
+                duplicate: levels.duplicateSelected, delete: levels.deleteSelection)
             if levels.held != nil {
-                HStack(spacing: 2) {
-                    BarButton(title: "Turn", symbol: "rotate.right") { levels.turnModel() }
-                    BarButton(title: "Duplicate", symbol: "plus.square.on.square") { levels.duplicateModel() }
-                    BarButton(title: "Delete", symbol: "trash") { levels.deleteModel() }
-                }
-                .glassBar()
+                HStack(spacing: 2) { BarButton(title: "Turn", symbol: "rotate.right") { levels.turnModel() } }.glassBar()
             } else if !levels.selection.isEmpty {
                 HeightStepper(title: "Height", height: levels.selectedHeight, range: -LevelCell.deepest...LevelCell.highest) { height in
                     levels.raiseSelection(by: height - (levels.selectedHeight ?? 0))
                 }
                 HStack(spacing: 2) {
                     BarButton(title: "Turn", symbol: "rotate.right") { levels.turnSelection() }
-                    BarButton(title: "Duplicate", symbol: "plus.square.on.square") { levels.duplicateSelection() }
-                    BarButton(title: "Delete", symbol: "trash") { levels.deleteCells() }
                     Menu {
                         Button("Connected", systemImage: "point.3.connected.trianglepath.dotted") { levels.selectConnected() }
                         Button("Same Tile", systemImage: "square.on.square") { levels.selectSameTile() }

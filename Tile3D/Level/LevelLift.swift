@@ -31,7 +31,37 @@ nonisolated struct LevelLift: Sendable {
         }
     }
 
+    /// Cells of another level that come into this one. Their tiles get the numbers that they have here.
+    init(_ copied: LevelMap, into map: LevelMap) {
+        var ground = map, known: [UInt16: UInt16] = [0: 0], taken: [SIMD2<Int>: LevelCell] = [:]
+        func number(_ old: UInt16) -> UInt16 {
+            if let next = known[old] { return next }
+            let next = copied.paint(old).map { ground.number(of: $0) } ?? 0
+            known[old] = next
+            return next
+        }
+        copied.forEachCell { place, cell in
+            var cell = cell
+            (cell.floor, cell.top, cell.side, cell.picture) = (number(cell.floor), number(cell.top), number(cell.side), number(cell.picture))
+            if cell.solid != 0, cell.top == 0 { cell.top = cell.floor }
+            taken[place] = cell
+        }
+        var sides: [(place: SIMD2<Int>, side: LevelSide, step: Int, paint: UInt16)] = []
+        copied.forEachPaintedSide { sides.append(($0, $1, $2, number($3))) }
+        (rest, cells, painted) = (ground, taken, sides)
+    }
+
     var places: Set<SIMD2<Int>> { Set(cells.keys.map { $0 &+ way }) }
+
+    /// Whether nothing would look different, because the same is at this place already.
+    var isThere: Bool {
+        !cells.isEmpty && cells.allSatisfy { place, cell in
+            var (old, new) = (rest[place &+ way], cell)
+            if old.solid != 0, old.top == 0 { old.top = old.floor }
+            if new.solid != 0, old.floor != 0 { new.floor = old.floor }
+            return old == new
+        }
+    }
 
     /// The level with the cells at their new place.
     var level: LevelMap {

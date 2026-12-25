@@ -52,6 +52,8 @@ Somebody who goes back and does something else leaves the later steps behind. Th
 
 `ToolMemory` is how the tools of a project were left: which ones were used last, and what they are set to. `ProjectFile` saves it as `Tools.json` beside the model, so a project opens the way it was closed. Undo knows nothing about it. A setting that belongs to a tool and should come back has to be added there.
 
+`Clipboard` keeps what was copied as a small project of its own, with the sheets that it needs. Its type tells whether it holds objects, layers, tiles or the cells of a level, and `ClipboardWatch` lets views follow what can be pasted. `EditButtons` are the four buttons for all of that. Every mode with a selection shows them in the same order.
+
 Each mode has a controller and a view. The controller implements `CanvasController` to receive taps, drags and Pencil strokes from `SceneCanvasView`, and adds helper graphics in `decorate`. Fingers tap to act and drag to orbit. A drag that starts on something `canGrab` accepts edits instead, and so does any Pencil drag or a drag after a short press.
 
 ## Canvas

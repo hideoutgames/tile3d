@@ -331,19 +331,52 @@ extension ModelingController {
         }
     }
 
-    func copyWhole() {
-        if !selection.layers.isEmpty { editor.copyLayers(selection.layers) } else if !selection.objects.isEmpty { editor.copyObjects(selection.objects) }
+    /// Edges and points are no things of their own, and a collision has no tiles.
+    var canCopy: Bool { !selection.objects.isEmpty || !selection.layers.isEmpty || !selection.faces.isEmpty && !editsCollision }
+    var canDuplicate: Bool { canCopy || !selection.faces.isEmpty }
+    var canPaste: Bool {
+        switch ClipboardWatch.shared.content {
+        case .objects, .layers: true
+        case .tiles: !editsCollision
+        case .cells, nil: false
+        }
     }
 
-    /// Adds what is on the clipboard: objects to the scene, and layers to the active object. A picture becomes one to build from.
+    func copySelection() {
+        guard canCopy else { return }
+        if !selection.layers.isEmpty {
+            editor.copyLayers(selection.layers)
+        } else if !selection.objects.isEmpty {
+            editor.copyObjects(selection.objects)
+        } else if let layer = editor.activeLayer {
+            editor.copyTiles(selection.faces, ofLayer: layer.id)
+        }
+    }
+
+    /// Adds what is on the clipboard: objects to the scene, layers to the active object, and tiles to the active layer. A picture becomes one
+    /// to build from.
     func paste() {
-        if !editor.canPasteLayers, !editor.canPasteObjects { return editor.references.paste() }
-        if editor.canPasteLayers {
-            let pasted = editor.pasteLayers()
-            if !pasted.isEmpty { select(layers: pasted) }
-        } else {
+        switch Clipboard.content {
+        case .objects:
             let pasted = editor.pasteObjects()
             if !pasted.isEmpty { select(objects: pasted) }
+        case .layers:
+            let pasted = editor.pasteLayers()
+            if !pasted.isEmpty { select(layers: pasted) }
+        case .tiles: pasteTiles()
+        case .cells: break
+        case nil: editor.references.paste()
+        }
+    }
+
+    /// Tiles are joined with their neighbors as soon as they are moved. Before that, they would pull them along.
+    private func pasteTiles() {
+        guard canPaste else { return }
+        let asParts = elementKind == .object
+        inOneStep(.paste) {
+            let pasted = editor.pasteTiles(withTwinsAcross: mirror)
+            guard !pasted.isEmpty, let layer = editor.activeLayer else { return }
+            if asParts { select(parts: pasted, of: layer.id) } else { select(faces: pasted) }
         }
     }
 

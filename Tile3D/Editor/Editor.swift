@@ -541,3 +541,10 @@ final class CanvasSettings {
 
     private func store(_ key: String, _ value: Any) { UserDefaults.standard.set(value, forKey: key) }
 }
+
+extension Editor.Notice {
+    /// Why nothing can be done with a layer.
+    static func cannotChange(_ layer: ModelLayer?) -> Editor.Notice {
+        layer?.isVisible == false ? Editor.Notice(text: "Layer Is Hidden", symbol: "eye.slash") : Editor.Notice(text: "Layer Is Locked", symbol: "lock")
+    }
+}

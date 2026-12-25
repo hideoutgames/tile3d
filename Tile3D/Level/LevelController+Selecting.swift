@@ -165,7 +165,7 @@ extension LevelController {
 
     private func beginMoving(_ handle: Gizmo.Handle?, _ touch: CanvasTouch) {
         guard let layer, let map = layer.level else { return }
-        guard layer.isMovable else { return editor.notice = Editor.Notice(text: "Layer Is Locked", symbol: "lock") }
+        guard layer.isMovable else { return editor.notice = .cannotChange(layer) }
         // An arrow can be in front of the sky, where no cell is.
         let hit = handle == nil ? hit(touch) : nil
         guard handle != nil || hit != nil else { return }
@@ -203,7 +203,7 @@ extension LevelController {
     }
 
     /// Puts lifted cells where they are now. They stay in hand, so that they can go on without leaving anything behind.
-    private func show(_ next: LevelLift, _ name: StepName = .move) {
+    func show(_ next: LevelLift, _ name: StepName = .move) {
         change(name) { $0 = next.level }
         selection = next.places
         lift = next
@@ -240,18 +240,18 @@ extension LevelController {
     }
 
     /// Changes the selected cells in one step, and keeps them in hand.
-    private func changeSelection(_ body: (inout LevelLift) -> Void) {
+    private func changeSelection(_ name: StepName, _ body: (inout LevelLift) -> Void) {
         guard let layer, layer.isMovable, let map = layer.level, !selection.isEmpty else { return }
         var next = lift ?? LevelLift(selection, of: map)
         next.wall = brush(wall)?.picture
         body(&next)
-        show(next)
+        show(next, name)
         isSelectionUsed = true
     }
 
-    func raiseSelection(by steps: Int) { changeSelection { $0.rise += steps } }
+    func raiseSelection(by steps: Int) { changeSelection(StepName("Height", "arrow.up.and.down")) { $0.rise += steps } }
 
-    func turnSelection() { changeSelection { $0.turn() } }
+    func turnSelection() { changeSelection(.turn) { $0.turn() } }
 
     /// Copies the selected cells, and puts the copy down right beside them.
     func duplicateSelection() {

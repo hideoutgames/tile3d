@@ -8,8 +8,14 @@ struct ModelBar: View {
     let showsHandles: Bool
     /// Tells how far the bar reaches from left to right.
     let measure: (ClosedRange<CGFloat>) -> Void
-    @State private var room = CGSize.zero
+    @State private var room: CGSize
     @State private var reach: ClosedRange<CGFloat> = 0...0
+
+    /// Until the bar has been measured, it can be told how wide it is going to be.
+    init(editor: Editor, modeling: ModelingController, showsHandles: Bool, width: CGFloat = 0, measure: @escaping (ClosedRange<CGFloat>) -> Void) {
+        (self.editor, self.modeling, self.showsHandles, self.measure) = (editor, modeling, showsHandles, measure)
+        _room = State(initialValue: CGSize(width: width, height: 0))
+    }
 
     var body: some View {
         GlassEffectContainer(spacing: SteadyBar.spacing) {
@@ -40,7 +46,7 @@ struct ModelBar: View {
 
     @ViewBuilder private var content: some View {
         switch modeling.tool {
-        case .select: SelectionBar(editor: editor, modeling: modeling, isNarrow: room.width < 760, showsHandles: showsHandles && modeling.canChooseHandles)
+        case .select: SelectionBar(editor: editor, modeling: modeling, room: BarRoom(width: room.width), showsHandles: showsHandles && modeling.canChooseHandles)
         case .draw:
             HStack(spacing: 0) { SnapButton(editor: editor); ModelMirrorButton(editor: editor) }.glassBar()
             DirectionPicker(modeling: modeling)
@@ -65,6 +71,18 @@ struct ModelBar: View {
 
     /// The compass sits in the corner and moves up when the bar needs the space.
     private var compassInset: CGFloat { reach.upperBound > room.width - 96 ? room.height + 10 : 0 }
+}
+
+/// What the bar has room for. That only depends on the window, so nothing looks different as soon as something is selected.
+private struct BarRoom {
+    let width: CGFloat
+
+    /// The kinds of things to select have words and not only symbols.
+    var showsWords: Bool { width >= 980 }
+    /// What has no button is in the menu instead. That is where hiding everything else goes first.
+    var showsIsolate: Bool { width >= 840 }
+    /// More ways to select, and pulling out, which one of the handles does as well.
+    var showsSelecting: Bool { width >= 796 }
 }
 
 private extension ContainerValues {
@@ -250,10 +268,11 @@ private struct TextureMenu: View {
 private struct SelectionBar: View {
     let editor: Editor
     @Bindable var modeling: ModelingController
-    let isNarrow: Bool
+    let room: BarRoom
     let showsHandles: Bool
 
     var body: some View {
+        let showsSelecting = room.showsSelecting || modeling.selection.isEmpty
         HStack(spacing: 0) {
             SnapButton(editor: editor)
             if modeling.elementKind != .object || modeling.editsCollision { ModelMirrorButton(editor: editor) }
@@ -262,27 +281,26 @@ private struct SelectionBar: View {
         .glassBar()
         GlassPicker(
             title: "Select", items: ElementKind.allCases.map { ToolItem(value: $0, title: $0 == .object && modeling.editsCollision ? "Shapes" : $0.title, symbol: $0.symbol) },
-            selection: $modeling.elementKind, usesSymbols: isNarrow)
+            selection: $modeling.elementKind, usesSymbols: !room.showsWords)
             .containerValue(\.isSteady, true)
-        HStack(spacing: 0) {
-            selectMenu
-            if showsHandles { HandleMenu(modeling: modeling) }
+        if showsSelecting || showsHandles {
+            HStack(spacing: 0) {
+                if showsSelecting { selectMenu }
+                if showsHandles { HandleMenu(modeling: modeling) }
+            }
+            .glassBar()
         }
-        .glassBar()
 
+        EditButtons(
+            hasSelection: !modeling.selection.isEmpty, canCopy: modeling.canCopy, canDuplicate: modeling.canDuplicate, canPaste: modeling.canPaste, copy: modeling.copySelection,
+            paste: modeling.paste, duplicate: modeling.duplicateSelection, delete: modeling.deleteSelection)
         if !modeling.selection.isEmpty {
             HStack(spacing: 2) {
-                if modeling.gizmo?.pulls.isEmpty == false {
-                    BarButton(title: "Extrude", symbol: "arrow.up.square") { modeling.extrude() }
-                }
+                if room.showsSelecting, canExtrude { BarButton(title: "Extrude", symbol: "arrow.up.square") { modeling.extrude() } }
                 switch modeling.elementKind {
-                case .face:
-                    BarButton(title: "Duplicate", symbol: "plus.square.on.square") { modeling.duplicateSelection() }
-                case .object where modeling.takesParts:
-                    BarButton(title: "Duplicate", symbol: "plus.square.on.square") { modeling.duplicateSelection() }
+                case .face: EmptyView()
                 case .object:
-                    BarButton(title: "Duplicate", symbol: "plus.square.on.square") { modeling.duplicateWhole() }
-                    BarButton(title: "Move Origin", symbol: "scope", isOn: modeling.movesOrigin) { modeling.movesOrigin.toggle() }
+                    if !modeling.takesParts { BarButton(title: "Move Origin", symbol: "scope", isOn: modeling.movesOrigin) { modeling.movesOrigin.toggle() } }
                 case .edge:
                     if modeling.canBridge { BarTextButton("Bridge") { modeling.bridgeSelection() } }
                     if modeling.canFill { BarTextButton("Fill") { modeling.fillSelection() } }
@@ -290,52 +308,62 @@ private struct SelectionBar: View {
                 case .point:
                     if modeling.selection.points.count > 1 { BarTextButton("Merge") { modeling.mergeSelection() } }
                 }
-                IsolateButton(isolation: editor.isolation)
-                BarButton(title: "Delete", symbol: "trash") { modeling.deleteSelection() }
+                if room.showsIsolate { IsolateButton(isolation: editor.isolation) }
                 if modeling.takesWhole { objectMenu } else { moreMenu }
             }
             .glassBar()
         }
     }
 
+    private var canExtrude: Bool { modeling.gizmo?.pulls.isEmpty == false }
+
     private var selectMenu: some View {
-        Menu {
-            if !modeling.selection.isEmpty, modeling.elementKind != .object {
-                Section {
-                    Button("Connected", systemImage: "point.3.connected.trianglepath.dotted") { modeling.selectConnected() }
-                    if modeling.elementKind != .point {
-                        Button("Loop", systemImage: "circle.dashed") { modeling.selectLoop() }
-                    }
-                    if modeling.elementKind == .face, !modeling.editsCollision {
-                        Button("Flat Area", systemImage: "square.dashed.inset.filled") { modeling.selectFlatArea() }
-                        Button("Same Tile", systemImage: "square.on.square") { modeling.selectSameTile() }
-                        Button("Same Direction", systemImage: "arrow.up.forward") { modeling.selectSameFacing() }
-                    }
+        Menu { waysToSelect } label: { BarSymbol(symbol: "square.dashed", isOn: modeling.selectsThrough && modeling.elementKind != .object) }
+            .menuOrder(.fixed)
+            .buttonStyle(.plain)
+            .accessibilityLabel("Extend Selection")
+    }
+
+    @ViewBuilder private var waysToSelect: some View {
+        if !modeling.selection.isEmpty, modeling.elementKind != .object {
+            Section {
+                Button("Connected", systemImage: "point.3.connected.trianglepath.dotted") { modeling.selectConnected() }
+                if modeling.elementKind != .point {
+                    Button("Loop", systemImage: "circle.dashed") { modeling.selectLoop() }
+                }
+                if modeling.elementKind == .face, !modeling.editsCollision {
+                    Button("Flat Area", systemImage: "square.dashed.inset.filled") { modeling.selectFlatArea() }
+                    Button("Same Tile", systemImage: "square.on.square") { modeling.selectSameTile() }
+                    Button("Same Direction", systemImage: "arrow.up.forward") { modeling.selectSameFacing() }
                 }
             }
-            Section {
-                Button("All", systemImage: "checkmark.circle") { modeling.selectAll() }
-                Button("Invert", systemImage: "circle.lefthalf.filled") { modeling.invertSelection() }
-            }
-            if modeling.takesWhole {
-                Button("Paste", systemImage: "doc.on.clipboard") { modeling.paste() }.disabled(!modeling.canPaste)
-            } else if !modeling.takesParts {
-                Toggle("Select Through", systemImage: "square.3.layers.3d", isOn: $modeling.selectsThrough)
-            }
-        } label: {
-            BarSymbol(symbol: "square.dashed", isOn: modeling.selectsThrough && modeling.elementKind != .object)
         }
-        .menuOrder(.fixed)
-        .buttonStyle(.plain)
-        .accessibilityLabel("Extend Selection")
+        Section {
+            Button("All", systemImage: "checkmark.circle") { modeling.selectAll() }
+            Button("Invert", systemImage: "circle.lefthalf.filled") { modeling.invertSelection() }
+        }
+        if !modeling.takesWhole, !modeling.takesParts {
+            Toggle("Select Through", systemImage: "square.3.layers.3d", isOn: $modeling.selectsThrough)
+        }
+    }
+
+    /// Whatever has no room for a button of its own.
+    @ViewBuilder private var hiddenButtons: some View {
+        Section {
+            if !room.showsSelecting {
+                Menu("Extend Selection", systemImage: "square.dashed") { waysToSelect }
+                if canExtrude { Button("Extrude", systemImage: "arrow.up.square") { modeling.extrude() } }
+            }
+            if !room.showsIsolate {
+                Toggle("Isolate", systemImage: "eye.square", isOn: Binding { editor.isolation.isOn } set: { _ in editor.isolation.toggle() })
+                    .disabled(!editor.isolation.isOn && !editor.isolation.canBegin)
+            }
+        }
     }
 
     private var objectMenu: some View {
         Menu {
-            Section {
-                Button("Copy", systemImage: "doc.on.doc") { modeling.copyWhole() }
-                Button("Paste", systemImage: "doc.on.clipboard") { modeling.paste() }.disabled(!modeling.canPaste)
-            }
+            hiddenButtons
             if !modeling.selection.objects.isEmpty { LinkMenu(editor: editor, objects: modeling.selection.objects) }
             Button("Group in Folder", systemImage: "folder.badge.plus") {
                 if modeling.selection.layers.isEmpty { editor.addFolder(with: modeling.selection.objects) } else { editor.addLayerFolder(with: modeling.selection.layers) }
@@ -372,6 +400,7 @@ private struct SelectionBar: View {
 
     private var moreMenu: some View {
         Menu {
+            hiddenButtons
             if modeling.takesParts {
                 flipMenu { modeling.flipSelection(axis: $0) }
             } else if modeling.elementKind == .face {

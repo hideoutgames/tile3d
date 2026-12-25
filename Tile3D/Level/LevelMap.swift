@@ -140,6 +140,16 @@ nonisolated struct LevelMap: Sendable {
         return (low &* Chunk.size, high &* Chunk.size &+ (Chunk.size - 1))
     }
 
+    /// The same grid with nothing but some of its cells.
+    func keeping(_ places: Set<SIMD2<Int>>) -> LevelMap {
+        var map = self, others: [SIMD2<Int>] = []
+        forEachCell { place, _ in if !places.contains(place) { others.append(place) } }
+        map.update(others) { $1 = LevelCell() }
+        map.tidyPaints()
+        map.countPaints()
+        return map
+    }
+
     // MARK: Paints
 
     /// Nil for 0, and for numbers that nobody knows.

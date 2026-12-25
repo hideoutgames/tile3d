@@ -328,7 +328,7 @@ import UIKit
         tap(SIMD3(0.5, 2, 2.5))
         #expect(modeling.takesParts && modeling.selection.faces == part && editor.isPartMarked(0, of: editor.activeLayer!))
         modeling.clearSelection()
-        #expect(modeling.menu(touch(SIMD3(0.5, 2, 2.5)))?.children.map(\.title) == ["Duplicate", "Delete"])
+        #expect(modeling.menu(touch(SIMD3(0.5, 2, 2.5)))?.children.map(\.title) == ["Copy", "Duplicate", "Delete"])
         #expect(modeling.selection.faces == part && isolation.isOn)
     }
 

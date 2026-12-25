@@ -67,8 +67,6 @@ final class ModelingController: CanvasController {
     // Whole objects
     /// How far the selected objects have been dragged. They only really move when the finger lifts.
     var objectMove: simd_float4x4?
-    /// Whether there are objects on the clipboard. The view keeps this up to date, because the clipboard tells nobody else.
-    var canPaste = false
     /// The handles move the origin of the selected objects instead of the objects.
     var movesOrigin = false
     /// Where the origin is while it is being dragged.
@@ -378,7 +376,7 @@ final class ModelingController: CanvasController {
 
     private func objectMenu(_ touch: CanvasTouch) -> UIMenu? {
         guard let hit = sceneHit(touch) else {
-            guard editor.canPasteObjects || editor.canPasteLayers else { return nil }
+            guard canPaste else { return nil }
             return UIMenu(children: [UIAction(title: String(localized: "Paste"), image: UIImage(systemName: "doc.on.clipboard")) { [weak self] _ in self?.paste() }])
         }
         if !selection.layers.isEmpty, hit.object == editor.project.activeObjectID {
@@ -388,9 +386,9 @@ final class ModelingController: CanvasController {
         }
         let duplicate = UIAction(title: String(localized: "Duplicate"), image: UIImage(systemName: "plus.square.on.square")) { [weak self] _ in self?.duplicateSelection() }
         let linked = UIAction(title: String(localized: "Linked Copy"), image: UIImage(systemName: "link")) { [weak self] _ in self?.duplicateWhole(linked: true) }
-        let copy = UIAction(title: String(localized: "Copy"), image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in self?.copyWhole() }
+        let copy = UIAction(title: String(localized: "Copy"), image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in self?.copySelection() }
         let delete = UIAction(title: String(localized: "Delete"), image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in self?.deleteSelection() }
-        return UIMenu(children: [duplicate] + (selection.objects.isEmpty ? [] : [linked]) + (takesParts ? [] : [copy]) + [delete])
+        return UIMenu(children: [copy, duplicate] + (selection.objects.isEmpty ? [] : [linked]) + [delete])
     }
 }
 

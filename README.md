@@ -80,7 +80,7 @@ For trying out skeletons and motions, Add Test Models in the settings makes a pr
 
 The list of the scene shows folders, objects, the layers of each object, and the parts of a layer that stand on their own. Folders keep objects or layers together, and Focus moves the camera to anything in the list, without coming closer. On the canvas, every tap on the same thing goes one level deeper: the object, the layer, the part.
 
-Copied objects can be pasted into other projects.
+Copy, Paste, Duplicate and Delete are always side by side in the bar, for single tiles, layers, objects, the cells of a level and pixels. Copies can go into other projects and bring the pictures along that they need.
 
 Linked copies always look the same: change one tree, and all of them change. The object brush paints with whole objects, from the scene or the library, and turns and scales every copy a little, which makes a forest out of one tree.
 

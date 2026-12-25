@@ -2,19 +2,23 @@ import SwiftUI
 import Testing
 @testable import Tile3D
 
-/// The bar at the bottom gets its longest when everything is selected, and it still has to fit into one row on the smallest iPad.
+/// The bar at the bottom gets its longest when everything is selected, and it still has to fit into one row on every iPad.
 @MainActor struct BarWidthTests {
-    /// An iPad mini that is held upright, and the narrowest window, both without the margins.
-    private static let room = 744 - 2 * Metrics.margin, narrow = 375 - 2 * Metrics.margin
+    /// The narrowest window without its margins.
+    private static let narrow = 375 - 2 * Metrics.margin
+    /// From an iPad mini that is held upright to a large iPad on its side.
+    private static let rooms = [744, 810, 820, 834, 870, 910, 1000, 1024, 1032, 1080, 1194, 1376].map { CGFloat($0) - 2 * Metrics.margin }
 
     private func size(_ editor: Editor, in width: CGFloat) -> CGSize {
         // In small windows, the choice of handles is in the bar as well.
-        UIHostingController(rootView: ModelBar(editor: editor, modeling: editor.modeling, showsHandles: width < 600) { _ in }).sizeThatFits(in: CGSize(width: width, height: 1000))
+        UIHostingController(rootView: ModelBar(editor: editor, modeling: editor.modeling, showsHandles: width < 600, width: width) { _ in })
+            .sizeThatFits(in: CGSize(width: width, height: 1000))
     }
 
     private func fits(_ editor: Editor) -> Bool {
-        let narrow = size(editor, in: Self.narrow)
-        return size(editor, in: Self.room).height == 50 && narrow.width <= Self.narrow && narrow.height <= 174
+        let narrow = size(editor, in: Self.narrow), high = Self.rooms.filter { size(editor, in: $0).height != 50 }
+        if !high.isEmpty { print("ROOM", editor.modeling.elementKind, high) }
+        return high.isEmpty && narrow.width <= Self.narrow && narrow.height <= 174
     }
 
     @Test func selectionsFit() {

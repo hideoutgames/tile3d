@@ -46,7 +46,7 @@ struct ModelingView: View {
     /// For a connected keyboard. The menu bar has the ones that work in several modes.
     private var shortcuts: some View {
         Group {
-            Button("Copy") { modeling.copyWhole() }.keyboardShortcut("c").disabled(!modeling.selectsObjects)
+            Button("Copy") { modeling.copySelection() }.keyboardShortcut("c").disabled(!modeling.canCopy)
             Button("Paste") { modeling.paste() }.keyboardShortcut("v")
             Button("Select All") { modeling.selectAll() }.keyboardShortcut("a")
             // The same keys as in most game engines.
@@ -88,10 +88,6 @@ struct ModelingView: View {
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
         .background { shortcuts }
-        .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in modeling.canPaste = editor.canPasteObjects || editor.canPasteLayers }
-        // Something may have been copied in another window or app.
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in modeling.canPaste = editor.canPasteObjects || editor.canPasteLayers }
-        .onAppear { modeling.canPaste = editor.canPasteObjects || editor.canPasteLayers }
         .onGeometryChange(for: CGSize.self) { $0.size } action: { size = $0 }
         .animation(.snappy(duration: 0.25), value: modeling.tool)
         .animation(.snappy(duration: 0.25), value: showsTiles)

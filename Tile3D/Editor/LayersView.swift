@@ -37,10 +37,6 @@ struct LayersView: View {
         .onChange(of: editor.project.activeObjectID) { list.open(editor.project.activeObjectID, in: editor.project) }
         // Whatever is taken in hand on the canvas goes before a folder in the list.
         .onChange(of: editor.markedRow) { list.folder = nil }
-        .onAppear { list.canPaste = editor.canPasteObjects }
-        // The clipboard may also have changed in another app.
-        .onReceive(NotificationCenter.default.publisher(for: UIPasteboard.changedNotification)) { _ in list.canPaste = editor.canPasteObjects }
-        .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in list.canPaste = editor.canPasteObjects }
     }
 
     private var rows: [Project.OutlineRow] {
@@ -65,7 +61,7 @@ final class OutlineState {
     var openLinks: Set<UUID> = []
     /// The object that only shows its layers because it is in hand. The next one takes its place, which keeps big scenes short.
     private var opened: UUID?
-    var canPaste = false
+    var canPaste: Bool { ClipboardWatch.shared.content == .objects }
     var isAtTop = true
     var isAtEnd = true
 

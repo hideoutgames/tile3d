@@ -121,25 +121,17 @@ extension Editor {
 
     // MARK: Clipboard
 
-    private static let layerType = "no.hideout.tile3d.layers"
-
     func copyLayers(_ ids: Set<UUID>) {
-        var copy = project.extracting(layers: ids)
-        guard !copy.layers.isEmpty else { return }
-        let used = copy.usedSheets
-        copy.sheets.removeAll { !used.contains($0.id) }
-        guard let data = (try? ProjectPackage.write(copy))?.serializedRepresentation else { return }
-        UIPasteboard.general.setData(data, forPasteboardType: Self.layerType)
-        notice = Notice(text: "Copied", symbol: "doc.on.doc")
+        let copy = project.extracting(layers: ids)
+        if !copy.layers.isEmpty { putOnClipboard(copy, as: .layers) }
     }
 
-    var canPasteLayers: Bool { UIPasteboard.general.contains(pasteboardTypes: [Self.layerType]) }
+    var canPasteLayers: Bool { Clipboard.content == .layers }
 
     /// Adds the copied layers to the active object and returns their ids. They appear where they were, or one tile beside
     /// it when that place is taken.
     func pasteLayers() -> Set<UUID> {
-        guard let data = UIPasteboard.general.data(forPasteboardType: Self.layerType), let wrapper = FileWrapper(serializedRepresentation: data),
-              let copied = try? ProjectPackage.read(wrapper) else { return [] }
+        guard let copied = Clipboard.take(.layers) else { return [] }
         var pasted: Set<UUID> = []
         change(.paste) { project in
             guard var next = project.adoptObjects(of: copied).first else { return }
