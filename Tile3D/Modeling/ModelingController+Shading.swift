@@ -24,7 +24,7 @@ extension ModelingController {
 
     func beginShading(_ touch: CanvasTouch) {
         guard let hit = hit(touch) else { return }
-        editor.beginChange()
+        editor.beginChange(tool.stepName)
         editor.activeLayerID = hit.layer
         moveShading(ShadeStroke(layer: hit.layer, base: hit.mesh, hidden: hiddenTiles(of: hit.mesh, layer: hit.layer)), touch)
     }
@@ -71,7 +71,7 @@ extension ModelingController {
         let tree = TriangleTree(visible.layers.filter(\.isShown).map(\.mesh) + [Self.ground(below: bounds, reach: reach)])
         let light = layers.map { isShadeable($0) ? $0.mesh.openness(among: tree, reach: reach) : [] }
         let strength = 0.3 + shadeStrength * 0.9
-        editor.change { project in
+        editor.change(StepName("Bake", "circle.lefthalf.filled")) { project in
             for index in layers.indices where isShadeable(layers[index]) {
                 project.layers[index].mesh.bake(light[index], strength: strength, of: editor.isolation.seen(layers[index]).faces)
             }
@@ -94,7 +94,7 @@ extension ModelingController {
 
     func clearShading() {
         let layers = editor.project.layers
-        editor.change { project in
+        editor.change(StepName("Clear Shading", "circle.slash")) { project in
             for index in layers.indices where layers[index].isEditable { project.layers[index].mesh.clearTints(of: editor.isolation.seen(layers[index]).faces) }
         }
     }

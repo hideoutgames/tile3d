@@ -59,7 +59,7 @@ extension PixelController {
     private func changePalette(_ colors: [RGBA]) {
         let colors = Palette.unique(colors)
         guard colors != editor.project.palette else { return }
-        editor.change { $0.palette = colors }
+        editor.change(StepName("Palette", "paintpalette")) { $0.palette = colors }
     }
 
     func addColorToPalette() { changePalette(editor.project.palette + [color]) }
@@ -91,7 +91,7 @@ extension PixelController {
     /// Changes a color in the palette and everywhere on the sheet.
     func replaceEverywhere(_ old: RGBA, with new: RGBA) {
         guard old != new, let index = editor.project.sheetIndex(sheet?.id) else { return }
-        editor.change { project in
+        editor.change(StepName("Replace Color", "rectangle.2.swap")) { project in
             project.palette = Palette.unique(project.palette.map { $0 == old ? new : $0 })
             for layer in project.sheets[index].layers.indices {
                 let image = project.sheets[index].layers[layer].image
@@ -121,7 +121,7 @@ extension PixelController {
 
     func finishAdjusting(keeping: Bool) {
         guard adjustment != nil else { return }
-        if keeping { commit() }
+        if keeping { commit(StepName("Adjust Colors", "slider.horizontal.3")) }
         live = nil
         adjustment = nil
     }

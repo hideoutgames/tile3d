@@ -49,7 +49,7 @@ private struct LightBar: View {
         }
     }
 
-    private func edit(_ isEditing: Bool) { if isEditing { lights.editor.beginChange() } else { lights.editor.endChange() } }
+    private func edit(_ isEditing: Bool) { if isEditing { lights.editor.beginChange(.light) } else { lights.editor.endChange() } }
 
     var body: some View {
         HStack(spacing: 2) {

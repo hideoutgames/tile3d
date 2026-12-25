@@ -294,7 +294,7 @@ extension ModelingController {
         let layers = chosenLayers.compactMap { layer in place(layer.mesh.bounds).map { (layer.id, $0) } }.filter { id, place in chosenLayers.contains { $0.id == id && $0.pivot != place } }
         guard !objects.isEmpty || !layers.isEmpty else { return }
         for object in chosenObjects { if let place = objects.first(where: { $0.0 == object.id })?.1 { editor.mirror.keepPlace(of: object, origin: place) } }
-        editor.change { project in
+        editor.change(StepName("Move Origin", "scope")) { project in
             for (id, place) in objects { project.updateObject(id) { $0.origin = place } }
             for (id, place) in layers { if let index = project.layerIndex(id) { project.layers[index].pivot = place } }
         }
@@ -373,7 +373,7 @@ extension ModelingController {
     func joinObjects() {
         let ids = chosenObjects.map(\.id)
         guard ids.count > 1 else { return }
-        editor.change { $0.joinObjects(ids) }
+        editor.change(.join) { $0.joinObjects(ids) }
         editor.validate()
         selection = ModelSelection(objects: [editor.project.activeObjectID])
     }
@@ -389,7 +389,7 @@ extension ModelingController {
             for index in vertices.indices { vertices[index] = Vertex(position: vertices[index].position) }
             for index in faces.indices { faces[index].bone = -1 }
         }
-        editor.change { project in
+        editor.change(.newObject) { project in
             var object = SceneObject.empty(named: project.freeObjectName())
             object.origin = SIMD3((bounds.min.x + bounds.max.x) / 2, bounds.min.y, (bounds.min.z + bounds.max.z) / 2)
             object.layers[0].mesh = mesh

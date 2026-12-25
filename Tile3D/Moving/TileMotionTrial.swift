@@ -89,7 +89,7 @@ final class TileMotionTrial {
         begin()
         let before = editor.projectBeforeChange
         var hasRoom = true
-        editor.change { project in
+        editor.change(.movingTile) { project in
             project = before
             guard let index = project.sheetIndex(sheetID) else { return }
             switch choice {
@@ -105,7 +105,7 @@ final class TileMotionTrial {
 
     private func begin() {
         isOpen = true
-        editor.beginChange()
+        editor.beginChange(.movingTile)
     }
 
     private func update(_ body: (inout MovingTile) -> Void) {
@@ -160,7 +160,7 @@ final class TileMotionTrial {
         if tile == nil {
             begin()
             var hasRoom = true
-            editor.change { project in
+            editor.change(.movingTile) { project in
                 if let index = project.sheetIndex(sheetID) { hasRoom = project.addPictures(to: area, onSheet: index) }
             }
             if !hasRoom { editor.notice = .sheetIsFull }

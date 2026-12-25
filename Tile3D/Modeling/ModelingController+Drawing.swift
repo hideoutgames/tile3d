@@ -125,7 +125,7 @@ extension ModelingController {
         if let surface, !editor.project.activeObject.isEmpty { enter(surface) }
         editor.goIntoFolder()
         guard let mesh = editor.activeLayer?.mesh else { return }
-        editor.beginChange()
+        editor.beginChange(tool.stepName)
         noteTile()
         drawingPlane.lastPlace = point
         let tiles = TileStroke(
@@ -227,7 +227,7 @@ extension ModelingController {
 
     func beginBlocks(_ touch: CanvasTouch) {
         guard let footing = footing(for: touch, staysUpright: false), let mesh = editor.activeLayer?.mesh else { return }
-        editor.beginChange()
+        editor.beginChange(tool.stepName)
         noteTile()
         // A drag goes on in the layer of cells that the first block started, along the surface that was touched.
         let middle = (SIMD3<Float>(footing.cell) + 0.5) * tileLength

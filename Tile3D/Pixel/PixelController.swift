@@ -255,13 +255,13 @@ final class PixelController: CanvasController {
 
     /// Makes everything drawn so far a part of the project.
     @discardableResult
-    func commit() -> Bool {
+    func commit(_ name: StepName? = nil) -> Bool {
         guard var result = surfaceStroke?.project ?? live else { return false }
         surfaceStroke = nil
         live = nil
         for index in result.sheets.indices { result.sheets[index].dropLostGlow() }
         guard editor.project.hasDifferentPictures(from: result) else { return false }
-        editor.change { $0 = result }
+        editor.change(name ?? drawingTool.stepName) { $0 = result }
         return true
     }
 
@@ -276,19 +276,19 @@ final class PixelController: CanvasController {
         if adjustment != nil { adjustment = nil }
     }
 
-    func setImage(_ image: PixelImage) {
+    func setImage(_ image: PixelImage, _ name: StepName? = nil) {
         guard let place else { return }
-        editor.change { project in
+        editor.change(name) { project in
             project.sheets[place.sheet].layers[place.layer].image = image
             project.sheets[place.sheet].dropLostGlow()
         }
     }
 
     /// Changes the active layer in one step.
-    func editImage(_ body: (inout PixelImage) -> Void) {
+    func editImage(_ name: StepName? = nil, _ body: (inout PixelImage) -> Void) {
         guard var image = layer?.image, isDrawable else { return }
         body(&image)
-        setImage(image)
+        setImage(image, name)
     }
 }
 

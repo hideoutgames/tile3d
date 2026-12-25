@@ -170,7 +170,7 @@ extension PixelController {
     func outlineShapes() {
         guard let edge = surroundings else { return }
         let color = color
-        editImage { $0.recolor(edge) { _, _, _ in color } }
+        editImage(StepName("Outline", Symbols.outline)) { $0.recolor(edge) { _, _, _ in color } }
         noteUse(of: color)
     }
 

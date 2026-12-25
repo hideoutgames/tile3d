@@ -297,13 +297,13 @@ extension Editor {
     /// All layers that lie on each other have to agree about this.
     func setLevelStep(_ step: Int, ofLayer id: UUID) {
         guard let object = project.object(ofLayer: id), let ids = object.levelStack(around: id)?.ids else { return }
-        change { $0.updateObject(object.id) { object in for index in object.layers.indices where ids.contains(object.layers[index].id) { object.layers[index].level?.step = step } } }
+        change(.level) { $0.updateObject(object.id) { object in for index in object.layers.indices where ids.contains(object.layers[index].id) { object.layers[index].level?.step = step } } }
     }
 
     /// Keeps the tiles the way they are, so that they can be changed like all others.
     func turnIntoModel(_ id: UUID) {
         guard let object = project.object(ofLayer: id) else { return }
-        change { $0.updateObject(object.id) { object in for index in object.layers.indices where object.layers[index].id == id { object.layers[index].level = nil } } }
+        change(StepName("Turn into Model", "cube")) { $0.updateObject(object.id) { object in for index in object.layers.indices where object.layers[index].id == id { object.layers[index].level = nil } } }
         mode = .model
         activateLayer(id)
     }

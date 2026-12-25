@@ -143,9 +143,9 @@ final class AnimationController: CanvasController {
     }
 
     /// Changes the current clip, and makes one if there is none.
-    func changeClip(_ body: (inout Clip) -> Void) {
+    func changeClip(_ name: StepName = .animation, _ body: (inout Clip) -> Void) {
         let current = shownClip
-        editor.change { project in
+        editor.change(name) { project in
             if project.clipIndex(current.id) == nil { project.clips.append(current) }
             body(&project.clips[project.clipIndex(current.id)!])
         }
@@ -168,7 +168,7 @@ final class AnimationController: CanvasController {
 
     private func add(_ clip: Clip) {
         let index = editor.project.clipIndex(self.clip?.id).map { $0 + 1 } ?? clips.count
-        editor.change { $0.clips.insert(clip, at: index) }
+        editor.change(StepName("Add Animation", "play.rectangle")) { $0.clips.insert(clip, at: index) }
         showClip(clip.id)
         setTime(0)
     }
@@ -192,12 +192,12 @@ final class AnimationController: CanvasController {
         add(copy)
     }
 
-    func reverseClip() { changeClip { $0 = $0.reversed } }
+    func reverseClip() { changeClip(StepName("Reverse", "arrow.uturn.backward")) { $0 = $0.reversed } }
 
     /// Swaps what the left and right side do.
     func mirrorClip() {
         let project = editor.project
-        changeClip { $0 = project.mirrored($0) }
+        changeClip(.mirror) { $0 = project.mirrored($0) }
     }
 
     var canMirrorClip: Bool { clip?.tracks.contains { editor.project.counterpart(of: $0.target) != nil } ?? false }
@@ -205,13 +205,13 @@ final class AnimationController: CanvasController {
     func deleteClip() {
         guard let id = clip?.id, let index = editor.project.clipIndex(id) else { return }
         pause()
-        editor.change { $0.clips.remove(at: index) }
+        editor.change(StepName("Delete Animation", "trash")) { $0.clips.remove(at: index) }
         clipID = clips.isEmpty ? nil : clips[min(index, clips.count - 1)].id
         validate()
     }
 
-    func renameClip(_ name: String) { changeClip { $0.name = name } }
-    func setFrameRate(_ framesPerSecond: Int) { changeClip { $0.framesPerSecond = framesPerSecond } }
+    func renameClip(_ name: String) { changeClip(.rename) { $0.name = name } }
+    func setFrameRate(_ framesPerSecond: Int) { changeClip(.speed) { $0.framesPerSecond = framesPerSecond } }
 
     // MARK: Selection
 

@@ -130,9 +130,10 @@ struct EditorView: View {
         }
     }
 
-    /// Side panels end above the view compass, or above the small picture in Pixel mode.
+    /// Side panels end above the view compass, or above the small picture in Pixel mode. In a narrow window that one makes room for a bar.
     private var panelsBottom: CGFloat {
-        editor.mode == .pixel || editor.mode == .level ? PixelStage.cornerSize.height + Metrics.margin + 12 : 116 + (editor.canvasController?.bottomInset ?? 0)
+        guard editor.mode == .pixel || editor.mode == .level else { return 116 + (editor.canvasController?.bottomInset ?? 0) }
+        return PixelStage.cornerSize.height + (PixelStage.isNarrow(width) ? PixelStage.barHeight : 0) + Metrics.margin + 12
     }
 
     /// Tips stay above the bar, and above the compass as well when the window is so small that they would reach it.
@@ -188,6 +189,8 @@ struct EditorView: View {
             if editor.mode == .model || editor.mode == .level {
                 Toggle("Library", systemImage: "shippingbox", isOn: $settings.showsLibrary)
             }
+            // The bar of a small window has no room for it.
+            if !isSmall { Toggle("History", systemImage: "clock.arrow.trianglehead.counterclockwise.rotate.90", isOn: $settings.showsHistory) }
             if editor.mode == .rig || editor.mode == .animate, editor.project.hasRig {
                 Toggle("Bones", systemImage: "point.3.connected.trianglepath.dotted", isOn: $settings.showsBones)
             }
@@ -197,7 +200,7 @@ struct EditorView: View {
             }
             if editor.references.isAllowed { ReferenceSwitch(references: editor.references) }
             Toggle("View", systemImage: "slider.horizontal.3", isOn: $showsOptions)
-                .popover(isPresented: $showsOptions, arrowEdge: .top) { ViewOptions(editor: editor) { setToolsHidden(true) }.presentationCompactAdaptation(.popover) }
+                .popover(isPresented: $showsOptions, arrowEdge: .top) { ViewOptions(editor: editor, offersHistory: isSmall) { setToolsHidden(true) }.presentationCompactAdaptation(.popover) }
         }
         .toggleStyle(BarToggleStyle(height: height))
         .padding(.horizontal, 5)

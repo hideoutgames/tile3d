@@ -179,7 +179,7 @@ extension ModelingController {
 
     func beginSolid(_ kind: SolidKind, _ touch: CanvasTouch) {
         if let draft, let handle = solidHandle(at: touch) {
-            editor.beginChange()
+            editor.beginChange(tool.stepName)
             stroke = .resize(
                 handle, start: place(of: handle, on: draft, touch.camera, touch.size), ray: touch.ray, draft: draft, builder(on: draft.base))
             return
@@ -188,7 +188,7 @@ extension ModelingController {
         guard let footing = footing(for: touch, staysUpright: kind.staysUpright), let sheet = editor.activeSheet,
               let layer = editor.activeLayer, layer.isEditable else { return }
         if kind == .sprite, sheet.body(of: brush, depth: 1).isEmpty { return editor.notice = .emptyTile }
-        editor.beginChange()
+        editor.beginChange(tool.stepName)
         noteTile()
         drawingPlane.lastPlace = footing.place * tileLength
         let roof = roof(kind, touch), builder = builder(on: layer.mesh)
@@ -361,6 +361,6 @@ extension ModelingController {
     func removeDraft() {
         guard let draft else { return }
         self.draft = nil
-        editor.changeMesh { $0 = draft.base }
+        editor.changeMesh(.delete) { $0 = draft.base }
     }
 }

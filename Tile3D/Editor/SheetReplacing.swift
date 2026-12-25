@@ -92,7 +92,7 @@ extension Editor {
             guard let index = next.sheetIndex(id) else { continue }
             if next.sheets[index].take(picture.image, isExact: picture.isExact) { isNew = true }
         }
-        if isNew { change { $0 = next } }
+        if isNew { change(StepName("Replace Picture", "photo")) { $0 = next } }
         notice = isNew ? Notice(text: "Updated", symbol: "checkmark") : Notice(text: "Nothing Has Changed", symbol: "equal")
         return true
     }

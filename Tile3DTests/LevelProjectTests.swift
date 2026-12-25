@@ -15,7 +15,7 @@ struct LevelProjectTests {
         object = editor.project.objects[0].id
     }
 
-    private func edit(_ body: (inout Project) -> Void) { editor.inOneStep { editor.change(body) } }
+    private func edit(_ body: (inout Project) -> Void) { editor.inOneStep { editor.change(nil, body) } }
 
     private var layers: [ModelLayer] { editor.project.objects.first { $0.id == object }!.layers }
     private var collision: Mesh { layers[2].mesh }

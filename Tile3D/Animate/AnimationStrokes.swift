@@ -248,7 +248,7 @@ extension AnimationController {
         }
         looseBeforeStroke = loose
         // Without automatic keys a new pose stays out of the project until it gets one.
-        if isAutoKeyOn || tool == .pivot { editor.beginChange() }
+        if isAutoKeyOn || tool == .pivot { editor.beginChange(tool == .pivot ? StepName("Move Pivot", "scope") : .pose) }
     }
 
     /// The pinned ends of limbs that would move along with a bone.

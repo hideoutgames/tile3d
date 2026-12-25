@@ -20,7 +20,7 @@ extension AnimationController {
         guard !poses.isEmpty else { return }
         let frame = frame
         let isNew = poses.keys.contains { clip?.track($0)?.key(at: frame) == nil }
-        changeClip { clip in
+        changeClip(.pose) { clip in
             for (target, pose) in poses { clip.setPose(pose, of: target, at: frame) }
         }
         for target in poses.keys { loose[target] = nil }
@@ -64,7 +64,7 @@ extension AnimationController {
         pause()
         let frame = frame
         guard shownClip.keyFrame(before: Double(frame)) != nil else { return }
-        changeClip { $0.holdPose(until: frame) }
+        changeClip(StepName("Hold Pose", "pause")) { $0.holdPose(until: frame) }
         newestKeys = (frame, newestKeys.count + 1)
     }
 

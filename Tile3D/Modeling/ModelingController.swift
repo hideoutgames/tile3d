@@ -242,7 +242,7 @@ final class ModelingController: CanvasController {
             stroke = .cut
             planCut(touch)
         case .fill, .clear:
-            editor.beginChange()
+            editor.beginChange(tool.stepName)
             stroke = .faces([:])
             if tool.usesBrush { noteTile() }
             applyToFaces(touch)

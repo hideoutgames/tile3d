@@ -10,6 +10,9 @@ enum PixelTool: String, CaseIterable, Identifiable, Codable {
 
     var id: Self { self }
 
+    /// What a step that was made with it is called.
+    var stepName: StepName { StepName(title, symbol) }
+
     var title: LocalizedStringResource {
         switch self {
         case .move: "Move"

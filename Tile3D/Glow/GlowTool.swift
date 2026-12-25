@@ -166,7 +166,7 @@ extension PixelController {
     }
 
     /// The whole way of the slider is one step to undo.
-    func beginDimming() { if canDim { editor.beginChange() } }
+    func beginDimming() { if canDim { editor.beginChange(.glow) } }
 
     func endDimming() {
         let isSame = zip(editor.project.sheets, editor.projectBeforeChange.sheets).allSatisfy { $0.glow?.image.revision == $1.glow?.image.revision }
@@ -178,7 +178,7 @@ extension PixelController {
         glowStrength = strength
         guard canDim else { return }
         let light = RGBA.glow(glowLevel)
-        editor.change { project in
+        editor.change(.glow) { project in
             for (id, mask) in lastGlow {
                 guard let index = project.sheetIndex(id), project.sheets[index].glow != nil else { continue }
                 project.sheets[index].updateGlow { $0.recolor(mask) { _, _, old in old.a > 0 ? light : old } }

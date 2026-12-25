@@ -13,7 +13,7 @@ struct SidePanels: View {
     /// How many rows the list of the scene has. Only the list knows what is folded.
     @State private var sceneRows = 0
 
-    private enum Kind { case layers, library }
+    private enum Kind { case layers, library, history }
 
     init(editor: Editor, modePanel: CGRect?) {
         self.editor = editor
@@ -21,8 +21,10 @@ struct SidePanels: View {
     }
 
     private var shown: [Kind] {
-        // The list of the scene grows while people place things, so it is the last one. Nothing moves away under a finger then.
+        // The list of the scene grows while people place things, so it comes after the library, and the history grows with every step.
+        // Nothing moves away under a finger then.
         (settings.showsLibrary && (editor.mode == .model || editor.mode == .level) ? [.library] : []) + (settings.showsLayers ? [.layers] : [])
+            + (settings.showsHistory ? [.history] : [])
     }
 
     var body: some View {
@@ -77,6 +79,8 @@ struct SidePanels: View {
             }
         case .library:
             ToolPanel(close: { settings.showsLibrary = false }) { LibraryView(editor: editor) }
+        case .history:
+            ToolPanel(close: { settings.showsHistory = false }) { HistoryPanel(editor: editor) }
         }
     }
 
@@ -88,6 +92,8 @@ struct SidePanels: View {
             return PanelLayout.Height(least: 170, ideal: min(max(ideal, 170), 420))
         case .library:
             return PanelLayout.Height(least: 230, ideal: min(max(LibraryView.height(for: Shelf.objects.items.count), 230), 460))
+        case .history:
+            return PanelLayout.Height(least: 210, ideal: min(max(HistoryPanel.height(for: editor), 210), 420))
         }
     }
 }

@@ -86,9 +86,11 @@ final class Editor {
     private(set) var lights: LightController!
     private(set) var levels: LevelController!
     @ObservationIgnored private var openChange: Project?
+    @ObservationIgnored private var openName: StepName?
     @ObservationIgnored private let levelMesher = LevelMesher()
     /// The project before the first change of this moment. A tap may change several things, and all of them are one step.
     @ObservationIgnored private var momentStart: Project?
+    @ObservationIgnored private var momentName: StepName?
 
     init(document: ProjectDocument) {
         self.document = document
@@ -117,8 +119,9 @@ final class Editor {
 
     // MARK: Changes
 
-    /// Makes a change in one undoable step. The body works on a copy, so it can safely read the editor.
-    func change(_ body: (inout Project) -> Void) {
+    /// Makes a change in one undoable step. The body works on a copy, so it can safely read the editor. The name shows up in the list of all
+    /// steps. In the middle of a drag it is the one of the drag that counts.
+    func change(_ name: StepName? = nil, _ body: (inout Project) -> Void) {
         let before = document.project
         var next = before
         body(&next)
@@ -129,23 +132,24 @@ final class Editor {
         if openChange == nil, next.hasLayerFolders { next.settleFolders() }
         document.project = next
         isolation.follow()
-        if openChange == nil { registerUndo(before) }
+        if openChange == nil { registerUndo(before, name) }
     }
 
     /// Starts a change that grows while a finger moves. Finish it with `endChange` or `cancelChange`.
-    func beginChange() { openChange = openChange ?? document.project }
+    func beginChange(_ name: StepName? = nil) { (openChange, openName) = (openChange ?? document.project, openName ?? name) }
 
     func endChange() {
         guard let before = openChange else { return }
-        openChange = nil
+        let name = openName
+        (openChange, openName) = (nil, nil)
         document.project.updateLevels(since: before, using: levelMesher)
         if document.project.hasLayerFolders { document.project.settleFolders() }
-        registerUndo(before)
+        registerUndo(before, name)
     }
 
     func cancelChange() {
         guard let before = openChange else { return }
-        openChange = nil
+        (openChange, openName) = (nil, nil)
         document.project = before
         validate()
     }
@@ -160,31 +164,34 @@ final class Editor {
     var currentHistory: ProjectHistory {
         guard let openChange else { return document.history }
         var history = document.history
-        history.add(ProjectMemory(openChange, comparedTo: document.project))
+        history.add(ProjectMemory(openChange, comparedTo: document.project), openName)
         return history
     }
 
     /// Takes the last step back without a word, to make it again in another way.
     func takeBackLastChange() {
         guard openChange == nil else { return }
-        travel { $0.stepBack(from: $1) }
+        travel { $0.stepBackToReplace(from: $1) }
     }
 
-    private func registerUndo(_ before: Project) {
+    private func registerUndo(_ before: Project, _ name: StepName?) {
         changeCount += 1
+        let start = momentStart ?? before
+        momentName = momentName ?? name
+        let step = ProjectMemory(start, comparedTo: document.project), called = momentName ?? StepName(from: start, to: document.project)
         if momentStart != nil {
-            document.history.removeLast()
+            document.history.replaceLast(with: step, called)
         } else {
             momentStart = before
+            document.history.add(step, called)
             Task { endMoment() }
         }
-        document.history.add(ProjectMemory(momentStart ?? before, comparedTo: document.project))
         refreshUndoState()
         changed?()
     }
 
     /// Whatever changes from now on is another step.
-    func endMoment() { momentStart = nil }
+    func endMoment() { (momentStart, momentName) = (nil, nil) }
 
     /// Goes to another state of the project. Returns whether there was one.
     @discardableResult
@@ -247,9 +254,21 @@ final class Editor {
         notice = Notice(text: "Redo", symbol: "arrow.uturn.forward")
     }
 
+    /// Goes to any state in the list of steps.
+    func go(toState state: Int) {
+        guard openChange == nil else { return }
+        travel { $0.go(to: state, from: $1) }
+    }
+
+    /// Goes to the end of the next branch that begins at a state.
+    func switchBranch(atState state: Int) {
+        guard openChange == nil else { return }
+        travel { $0.switchBranch(at: state, from: $1) }
+    }
+
     /// Another device or app has changed the file, and the project came in anew.
     func projectWasReplaced() {
-        openChange = nil
+        (openChange, openName) = (nil, nil)
         endMoment()
         canvasController?.cancelStroke()
         validate()
@@ -272,9 +291,9 @@ final class Editor {
     }
 
     /// Changes the mesh of the active layer.
-    func changeMesh(_ body: (inout Mesh) -> Void) {
+    func changeMesh(_ name: StepName? = nil, _ body: (inout Mesh) -> Void) {
         guard let index = project.layerIndex(activeLayer?.id), project.layers[index].isEditable else { return }
-        change { body(&$0.layers[index].mesh) }
+        change(name) { body(&$0.layers[index].mesh) }
     }
 
     /// Goes to the eraser, or back from it to the tool used before.
@@ -512,6 +531,7 @@ final class CanvasSettings {
     /// Panels that stay open next to the work.
     var showsLayers = CanvasSettings.stored("panel.layers", true) { didSet { store("panel.layers", showsLayers) } }
     var showsLibrary = CanvasSettings.stored("panel.library", false) { didSet { store("panel.library", showsLibrary) } }
+    var showsHistory = CanvasSettings.stored("panel.history", false) { didSet { store("panel.history", showsHistory) } }
     /// The panel at the trailing edge is folded to a small swatch.
     var foldsPanels = CanvasSettings.stored("canvas.foldsPanels", false) { didSet { store("canvas.foldsPanels", foldsPanels) } }
 

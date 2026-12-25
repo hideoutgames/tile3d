@@ -96,16 +96,16 @@ extension ModelingController {
     }
 
     /// Gives the selected tiles some thickness. Their front stays selected, so it can be pulled from there.
-    func makeSolid() { replaceTiles { $0.makeSolid($1, depth: spriteDepth, on: sheets, following: $2) } }
+    func makeSolid() { replaceTiles(StepName("Make Solid", Symbols.makeSolid)) { $0.makeSolid($1, depth: spriteDepth, on: sheets, following: $2) } }
 
     /// Leaves out the clear pixels of the selected tiles.
-    func trimToShape() { replaceTiles { $0.trim($1, on: sheets, following: $2) } }
+    func trimToShape() { replaceTiles(StepName("Trim to Shape", "scissors")) { $0.trim($1, on: sheets, following: $2) } }
 
     /// Does something with the selected tiles on all sides of the mirror, and goes on with what has become of those on this side.
-    private func replaceTiles(_ change: (inout Mesh, Set<Int>, Set<Int>) -> Set<Int>) {
+    private func replaceTiles(_ name: StepName, _ change: (inout Mesh, Set<Int>, Set<Int>) -> Set<Int>) {
         guard !selection.faces.isEmpty else { return }
         let tiles = everywhere.faces, own = selection.faces
-        inOneStep {
+        inOneStep(name) {
             var made: Set<Int> = []
             editor.changeMesh { made = change(&$0, tiles, own) }
             // Whoever has a whole part in hand keeps all of it.

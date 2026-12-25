@@ -39,7 +39,7 @@ extension AnimationController {
         pause()
         if !keys.isSubset(of: selectedKeys) { selectedKeys = keys }
         keyDrag = state
-        editor.beginChange()
+        editor.beginChange(.moveKeys)
     }
 
     func dragKeys(by offset: Int) {
@@ -74,13 +74,13 @@ extension AnimationController {
     func deleteSelectedKeys() {
         guard !selectedKeys.isEmpty else { return }
         let keys = selectedKeys
-        changeClip { $0.removeKeys(keys) }
+        changeClip(StepName("Delete Keys", "trash")) { $0.removeKeys(keys) }
         validate()
     }
 
     func duplicateSelectedKeys() {
         guard var next = clip, let copies = next.duplicateKeys(selectedKeys) else { return }
-        changeClip { $0 = next }
+        changeClip(StepName("Duplicate Keys", "plus.square.on.square")) { $0 = next }
         selectedKeys = copies
         if let frame = copies.map(\.frame).min() { newestKeys = (frame, newestKeys.count + 1) }
     }
@@ -89,6 +89,6 @@ extension AnimationController {
 
     func setSelectedEasing(_ easing: Easing) {
         let keys = selectedKeys
-        changeClip { $0.setEasing(easing, of: keys) }
+        changeClip(StepName("Easing", "point.bottomleft.forward.to.point.topright.scurvepath")) { $0.setEasing(easing, of: keys) }
     }
 }

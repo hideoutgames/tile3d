@@ -112,25 +112,25 @@ extension Editor {
     func useActiveSheet(forWholeModel: Bool) {
         guard let sheet = activeSheet else { return }
         let layers = forWholeModel ? Set(project.layers.map(\.id)) : Set([activeLayer?.id].compactMap(\.self))
-        change { $0.swapSheet(nil, for: sheet.id, inLayers: layers) }
+        change(.exchangeSheet) { $0.swapSheet(nil, for: sheet.id, inLayers: layers) }
     }
 
     /// Shows one sheet instead of another. The layers may belong to any object.
     func exchangeSheet(_ old: UUID, for new: UUID, inLayers layers: Set<UUID>) {
         guard new != old else { return }
-        change { $0.swapSheet(old, for: new, inLayers: layers) }
+        change(.exchangeSheet) { $0.swapSheet(old, for: new, inLayers: layers) }
         showSheet(new)
     }
 
     func add(_ sheet: Sheet) {
-        change { $0.sheets.append(sheet) }
+        change(.addSheet) { $0.sheets.append(sheet) }
         showSheet(sheet.id)
         modeling.brush = TileBrush()
     }
 
     func updateSheet(_ id: UUID, name: String, tileSize: Int, columns: Int, rows: Int) {
         guard let index = project.sheetIndex(id) else { return }
-        change { project in
+        change(StepName("Sheet Settings", "square.grid.3x3")) { project in
             let sheet = project.sheets[index]
             if !name.isEmpty { project.sheets[index].name = name }
             project.sheets[index].tileSize = tileSize
@@ -147,7 +147,7 @@ extension Editor {
         guard project.sheets.count > 1, let index = project.sheetIndex(activeSheet?.id) else { return }
         let removed = project.sheets[index].id
         let next = project.sheets[index == 0 ? 1 : index - 1].id
-        change { project in
+        change(StepName("Delete Sheet", "trash")) { project in
             project.swapSheet(removed, for: next, inLayers: Set(project.allLayers.map(\.id)))
             project.sheets.remove(at: index)
         }

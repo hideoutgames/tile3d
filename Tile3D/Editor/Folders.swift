@@ -8,31 +8,31 @@ extension Editor {
     @discardableResult
     func addLayerFolder(with ids: Set<UUID> = []) -> UUID {
         var folder = UUID()
-        change { folder = $0.addLayerFolder(with: ids, above: activeLayer?.id) }
+        change(.group) { folder = $0.addLayerFolder(with: ids, above: activeLayer?.id) }
         if ids.isEmpty { activateLayer(folder) } else { take(layer: folder) }
         return folder
     }
 
     /// Works on layers of any object.
-    private func change(inObjectOf id: UUID, _ body: (inout Project) -> Void) {
+    private func change(_ name: StepName, inObjectOf id: UUID, _ body: (inout Project) -> Void) {
         guard let object = project.object(ofLayer: id)?.id else { return }
-        change { $0.within(object, body) }
+        change(name) { $0.within(object, body) }
         modeling.layersChanged()
         validate()
     }
 
-    func dissolveLayerFolder(_ id: UUID) { change(inObjectOf: id) { $0.dissolveLayerFolder(id) } }
-    func deleteLayerFolder(_ id: UUID) { change(inObjectOf: id) { $0.removeLayerFolder(id) } }
+    func dissolveLayerFolder(_ id: UUID) { change(.ungroup, inObjectOf: id) { $0.dissolveLayerFolder(id) } }
+    func deleteLayerFolder(_ id: UUID) { change(.delete, inObjectOf: id) { $0.removeLayerFolder(id) } }
 
     func mergeLayerFolder(_ id: UUID) {
         var merged: UUID?
-        change(inObjectOf: id) { merged = $0.mergeLayerFolder(id) }
+        change(.merge, inObjectOf: id) { merged = $0.mergeLayerFolder(id) }
         if let merged { activateLayer(merged) }
     }
 
     /// Locks a layer, or everything in a folder.
     func toggleLock(ofLayer id: UUID) {
-        change(inObjectOf: id) { project in
+        change(.lock, inObjectOf: id) { project in
             guard let index = project.layerIndex(id) else { return }
             let locks = !project.layers[index].isLocked, group = project.layers[index].isFolder ? project.followers(ofLayer: id).union([id]) : [id]
             for index in project.layers.indices where group.contains(project.layers[index].id) { project.layers[index].isLocked = locks }
@@ -64,12 +64,12 @@ extension Editor {
     @discardableResult
     func addFolder(with ids: Set<UUID> = []) -> UUID {
         var folder = UUID()
-        change { folder = $0.addFolder(with: ids) }
+        change(.group) { folder = $0.addFolder(with: ids) }
         return folder
     }
 
-    func updateFolder(_ id: UUID, _ body: (inout SceneFolder) -> Void) {
-        change { project in if let index = project.folders.firstIndex(where: { $0.id == id }) { body(&project.folders[index]) } }
+    func updateFolder(_ id: UUID, _ name: StepName = .scene, _ body: (inout SceneFolder) -> Void) {
+        change(name) { project in if let index = project.folders.firstIndex(where: { $0.id == id }) { body(&project.folders[index]) } }
     }
 
     /// A folder can be seen for as long as anything in it can.
@@ -80,13 +80,13 @@ extension Editor {
 
     func toggleFolder(_ id: UUID) {
         let inside = Set(project.objects(inFolder: id)), isVisible = !isFolderVisible(id)
-        change { project in for index in project.objects.indices where inside.contains(project.objects[index].id) { project.objects[index].isVisible = isVisible } }
+        change(.show) { project in for index in project.objects.indices where inside.contains(project.objects[index].id) { project.objects[index].isVisible = isVisible } }
     }
 
-    func dissolveFolder(_ id: UUID) { change { $0.dissolveFolder(id) } }
+    func dissolveFolder(_ id: UUID) { change(.ungroup) { $0.dissolveFolder(id) } }
 
     func deleteFolder(_ id: UUID) {
-        change { $0.removeFolder(id) }
+        change(.delete) { $0.removeFolder(id) }
         modeling.clearSelection()
         validate()
     }
@@ -95,7 +95,7 @@ extension Editor {
     @discardableResult
     func duplicateFolder(_ id: UUID) -> UUID? {
         var copy: UUID?
-        change { copy = $0.duplicateFolder(id) }
+        change(.duplicate) { copy = $0.duplicateFolder(id) }
         return copy
     }
 
@@ -103,7 +103,7 @@ extension Editor {
     func joinFolder(_ id: UUID) {
         let inside = project.objects(inFolder: id), name = project.folder(id)?.name
         guard inside.count > 1 else { return }
-        change { project in
+        change(.join) { project in
             project.joinObjects(inside)
             project.updateObject(inside[0]) { $0.name = name ?? $0.name }
             project.dissolveFolder(id)
@@ -113,5 +113,5 @@ extension Editor {
     }
 
     /// Moves an object or a folder in the list.
-    func place(_ id: UUID, inFolder folder: UUID?, above sibling: UUID?) { change { $0.place(id, in: folder, above: sibling) } }
+    func place(_ id: UUID, inFolder folder: UUID?, above sibling: UUID?) { change(.reorder) { $0.place(id, in: folder, above: sibling) } }
 }

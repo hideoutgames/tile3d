@@ -123,6 +123,12 @@ The map of a level never turns. One finger draws there, and two fingers move and
 
 With Draw with Finger turned on, one finger draws, and two fingers turn and zoom. A joystick can move the view as well. Both are in the settings.
 
+## History
+
+The clock in the bar at the top shows every step of the project, back to the very first one. A tap on a step goes there, and the slider below runs through all of them. Steps that were taken back stay in the list, so the way forward is just as short.
+
+Nothing gets lost when you go back and do something else. The step where both ways part gets a button that leads from one to the other, as often as you like.
+
 ## Files
 
 Projects are `.tile3d` packages that save automatically, together with every step that led to them. Undo still works after a project was closed. They are kept in the Tile3D folder in the Files app, together with templates and library objects. Projects from other places, such as iCloud Drive, stay where they are.

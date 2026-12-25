@@ -124,6 +124,6 @@ extension ModelingController {
         }
         draft = nil
         clearSelection()
-        editor.changeMesh { $0 = result }
+        editor.changeMesh(.mirror) { $0 = result }
     }
 }

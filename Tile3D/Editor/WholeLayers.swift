@@ -61,7 +61,7 @@ extension Editor {
         guard let layer = project.object(ofLayer: id)?.layers.first(where: { $0.id == id }), case let parts = parts(of: layer), parts.indices.contains(number) else { return }
         let mesh = layer.mesh.extracting(parts[number]), home = project.object(ofLayer: id)?.id
         var place: (layer: UUID, first: Int)?
-        change { project in
+        change(.reorder) { project in
             guard let home, let goal = project.object(ofLayer: target.id) ?? project.objects.first(where: { $0.id == target.id }) else { return }
             var part = mesh
             // Bones belong to an object.
@@ -85,15 +85,15 @@ extension Editor {
     }
 
     /// Moves, turns or scales layers and everything that follows them, in one undoable step.
-    func transformLayers(_ ids: Set<UUID>, by matrix: simd_float4x4) {
+    func transformLayers(_ ids: Set<UUID>, by matrix: simd_float4x4, _ name: StepName = .move) {
         guard matrix != .identity, !project.movable(ids).isEmpty else { return }
-        change { $0.transformLayers(ids, by: matrix) }
+        change(name) { $0.transformLayers(ids, by: matrix) }
     }
 
     /// Makes copies that go on the way the last one was moved, and returns their ids.
     func duplicateLayers(_ ids: Set<UUID>) -> Set<UUID> {
         var copies: Set<UUID> = []
-        change { project in
+        change(.duplicate) { project in
             for id in project.layers.map(\.id) where ids.contains(id) {
                 if let copy = project.copyLayer(id, repeatsMovement: CanvasSettings.shared.repeatsMovement) { copies.insert(copy) }
             }
@@ -103,14 +103,14 @@ extension Editor {
 
     func deleteLayers(_ ids: Set<UUID>) {
         guard !project.movable(ids).isEmpty else { return }
-        change { $0.removeLayers(ids) }
+        change(.delete) { $0.removeLayers(ids) }
         validate()
     }
 
     /// Makes an object of its own out of a layer and everything that follows it.
     func moveLayerToNewObject(_ id: UUID) {
         guard let layer = project.layerIndex(id).map({ project.layers[$0] }) else { return }
-        change { project in
+        change(.newObject) { project in
             let object = SceneObject(name: project.freeObjectName(like: layer.name), origin: layer.foot ?? .zero, layers: [])
             project.add(object)
             project.moveLayer(id, toObject: object.id, under: nil, above: nil)
@@ -141,7 +141,7 @@ extension Editor {
         guard let data = UIPasteboard.general.data(forPasteboardType: Self.layerType), let wrapper = FileWrapper(serializedRepresentation: data),
               let copied = try? ProjectPackage.read(wrapper) else { return [] }
         var pasted: Set<UUID> = []
-        change { project in
+        change(.paste) { project in
             guard var next = project.adoptObjects(of: copied).first else { return }
             let places = project.layers.compactMap(\.mesh.bounds), step = activeSheet.map(project.tileLength) ?? 1
             while let bounds = next.bounds, places.contains(where: { $0.min == bounds.min && $0.max == bounds.max }) {

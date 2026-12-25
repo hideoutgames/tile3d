@@ -114,7 +114,7 @@ extension Editor {
 
     /// Places models next to each other, in one step.
     func place(_ models: [ImportedModel], along ray: Ray? = nil) {
-        beginChange()
+        beginChange(StepName("Add Model", "shippingbox"))
         var view = frontCamera, placed: Set<UUID> = []
         let isFirst = project.isSceneEmpty || project.firstCubeTile != nil
         for (index, model) in models.enumerated() {

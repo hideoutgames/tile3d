@@ -16,8 +16,8 @@ struct JointMove {
 /// Building and changing the skeleton.
 extension RigController {
     /// Makes a change that can be undone, and lets the model follow the new bones.
-    func change(_ body: (inout Project) -> Void) {
-        editor.change(body)
+    func change(_ name: StepName? = .bones, _ body: (inout Project) -> Void) {
+        editor.change(name, body)
         knownBones = Set(skeleton.bones.map(\.id))
         // While a joint is dragged the model waits for the finger to lift.
         if case .move = stroke { return }
@@ -31,7 +31,7 @@ extension RigController {
         let project = editor.project
         guard let fitted = Skeleton.fitted(kind, to: riggedMeshes, pixel: 1 / Float(project.pixelsPerUnit), facing: facing) else { return }
         chainStart = nil
-        change { $0.replaceSkeleton(with: fitted) }
+        change(StepName("Add Skeleton", "figure.stand")) { $0.replaceSkeleton(with: fitted) }
         selection = nil
         hasNudged = false
         tool = .select
@@ -46,7 +46,7 @@ extension RigController {
     func turn() { fit(skeleton.kind, facing: skeleton.facing.next) }
 
     func removeSkeleton() {
-        change { $0.removeSkeleton() }
+        change(StepName("Remove Skeleton", "trash")) { $0.removeSkeleton() }
         selection = nil
         tool = .add
     }
@@ -56,7 +56,7 @@ extension RigController {
     func delete(_ id: Int) {
         guard let bone = skeleton.bone(id) else { return }
         let twin = editsBothSides ? skeleton.counterpart(of: id) : nil
-        change { project in
+        change(StepName("Delete Bone", "trash")) { project in
             project.removeBone(id)
             if let twin { project.removeBone(twin) }
         }
@@ -69,7 +69,7 @@ extension RigController {
     func extend(_ id: Int) {
         var child: Int?
         let mirrors = editsBothSides && !skeleton.isInMiddle(skeleton.bone(id)?.tail ?? .zero)
-        change { project in
+        change(.addBone) { project in
             child = project.skeleton.extend(id)
             if mirrors, let child { project.skeleton.mirror(child) }
         }
@@ -95,7 +95,7 @@ extension RigController {
         let mirrors = editsBothSides && !isShared
         var added: Int?
         tool = .select
-        change { project in
+        change(.addBone) { project in
             added = project.skeleton.add(parent: nil, head: head, tail: head + .up * length)
             if mirrors, let added { project.skeleton.mirror(added) }
         }
@@ -106,14 +106,14 @@ extension RigController {
 
     func mirror(_ id: Int) {
         var twin: Int?
-        change { twin = $0.skeleton.mirror(id) }
+        change(.addBone) { twin = $0.skeleton.mirror(id) }
         if let twin { select(twin) }
     }
 
     func rename(_ id: Int, to name: String) {
         let name = name.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !name.isEmpty, name != skeleton.bone(id)?.name else { return }
-        editor.change { project in
+        editor.change(.rename) { project in
             let name = project.skeleton.availableName(name, for: id)
             project.skeleton.update(id) { $0.name = name }
         }
@@ -198,7 +198,7 @@ extension RigController {
         let mirrors = editsBothSides
         // The first bone decides how the body stands and where its middle is.
         let shape = skeleton.isEmpty ? ModelShape(riggedMeshes, facing: .along(riggedMeshes)) : nil
-        change { project in
+        change(.addBone) { project in
             if let shape { (project.skeleton.facing, project.skeleton.center) = (shape.facing, shape.center) }
             added = project.skeleton.add(parent: parent, head: head, tail: position)
             if mirrors, let added { project.skeleton.mirror(added) }
@@ -277,7 +277,7 @@ extension RigController {
         if editsBothSides {
             for joint in joints.keys { if let twin = skeleton.twin(of: joint), joints[twin] == nil { twins[joint] = twin } }
         }
-        editor.beginChange()
+        editor.beginChange(StepName("Move Bone", "arrow.up.and.down.and.arrow.left.and.right"))
         stroke = .move(JointMove(handle: handle, gizmo: gizmo, start: touch.ray, joints: joints, twins: twins, skeleton: skeleton))
     }
 

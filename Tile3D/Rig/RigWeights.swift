@@ -86,7 +86,7 @@ extension RigController {
 
     /// Lets the whole model follow its bones in one way. Painted weights make room for it.
     func setWeightStyle(_ style: WeightStyle) {
-        editor.change { project in
+        editor.change(.weights) { project in
             project.skeleton.weightStyle = style
             project.skeleton.isPainted = false
             // Taking the old weights away here puts them into the history, where painted ones have to be.
@@ -117,7 +117,7 @@ extension RigController {
 
     /// Copies what the bones on one side move to the other side.
     func mirrorWeights(from side: BoneSide) {
-        editor.change { $0.mirrorWeights(from: side) }
+        editor.change(.weights) { $0.mirrorWeights(from: side) }
     }
 
     /// The bones that move the tile under a finger, strongest first.
@@ -137,14 +137,14 @@ extension RigController {
 
     func beginPainting() {
         guard selection != nil else { return }
-        editor.beginChange()
+        editor.beginChange(.weights)
         stroke = .paint(StrokePath(spacing: brushSize / 4), WeightStroke())
     }
 
     /// A tap on a model of blocks means the one under the finger, no matter how wide the brush is.
     func paintOnce(_ touch: CanvasTouch) {
         var weights = WeightStroke()
-        editor.beginChange()
+        editor.beginChange(.weights)
         paint([touch], amount: 1, width: isRigid ? 0 : 1, &weights)
         if weights.hasChanged { editor.endChange() } else { editor.cancelChange() }
         ring = nil
@@ -203,7 +203,7 @@ extension RigController {
         let isNew = changes.contains { bone, faces in faces.contains { mesh.faces[$0].bone != Int32(bone) } }
         guard isNew else { return }
         weights.hasChanged = true
-        editor.change { project in
+        editor.change(.weights) { project in
             project.skeleton.isPainted = true
             for (bone, faces) in changes { project.layers[hit.layer].mesh.attach(faces, to: bone) }
         }
@@ -235,7 +235,7 @@ extension RigController {
             let middle = skeleton.middle
             other = (twin, dab.mirrored { skeleton.mirrored($0, middle: middle) })
         }
-        editor.change { project in
+        editor.change(.weights) { project in
             project.skeleton.isPainted = true
             brush.apply(dab, amount: amount, skeleton: skeleton, neighbors: neighbors, to: &project.layers[hit.layer].mesh)
             if let other { other.brush.apply(other.dab, amount: amount, skeleton: skeleton, neighbors: neighbors, to: &project.layers[hit.layer].mesh) }

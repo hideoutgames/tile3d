@@ -265,7 +265,7 @@ extension PixelController {
             if let tile = offer.stroke.start.face(face).map(TileArea.init) { passedOffers[tile] = nil }
         }
         let before = editor.project
-        editor.change { $0.takePictures(from: offer.stroke.withUniqueTiles()) }
+        editor.change(tool.stepName) { $0.takePictures(from: offer.stroke.withUniqueTiles()) }
         if drawingTool == .glow { noteGlow(since: before) }
     }
 

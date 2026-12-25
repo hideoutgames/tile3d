@@ -76,13 +76,13 @@ extension ModelingController {
         editor.activeLayerID = layer
         if case .clear = tool {
             let erased = done[layer] ?? []
-            editor.change { project in
+            editor.change(tool.stepName) { project in
                 project.layers[best.layer].mesh = mesh
                 project.layers[best.layer].mesh.removeFaces(erased)
             }
         } else {
             let twins = mirror.map { cache.twinTable(of: mesh, $0) }
-            editor.change { paint(new, in: &$0.layers[best.layer].mesh, from: mesh.center(of: best.face), twins) }
+            editor.change(tool.stepName) { paint(new, in: &$0.layers[best.layer].mesh, from: mesh.center(of: best.face), twins) }
         }
     }
 
@@ -153,7 +153,7 @@ extension ModelingController {
         guard case .cut(let layer, let start, _) = preview, let index = editor.project.layerIndex(layer) else { return }
         editor.activeLayerID = layer
         let mirror = mirror
-        editor.change { $0.layers[index].mesh.cut(from: start, across: mirror) { cuttableEdges(of: $0, layer: layer) } }
+        editor.change(tool.stepName) { $0.layers[index].mesh.cut(from: start, across: mirror) { cuttableEdges(of: $0, layer: layer) } }
         preview = nil
     }
 

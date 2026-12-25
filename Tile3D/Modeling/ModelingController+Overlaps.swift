@@ -59,7 +59,7 @@ extension ModelingController {
         }
         merge.isApplied = !results.isEmpty
         if merge.isApplied {
-            editor.change { project in
+            editor.change(StepName("Merge Overlapping", Self.symbolForOverlaps)) { project in
                 for object in project.objects.indices {
                     for layer in project.objects[object].layers.indices {
                         if let mesh = results[project.objects[object].layers[layer].id] { project.objects[object].layers[layer].mesh = mesh }

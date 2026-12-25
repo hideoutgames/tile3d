@@ -59,7 +59,7 @@ final class LightController: CanvasController {
 
     // MARK: Changing
 
-    func update(_ id: RenderLight.ID, _ change: (inout RenderLight) -> Void) { editor.change { $0.updateLight(id, change) } }
+    func update(_ id: RenderLight.ID, _ change: (inout RenderLight) -> Void) { editor.change(.light) { $0.updateLight(id, change) } }
 
     /// Puts a light beside the model, higher and closer to the viewer, where a photographer would have it. The next one comes from the other side.
     func add() {
@@ -71,7 +71,7 @@ final class LightController: CanvasController {
             name: editor.project.nameForLight, place: (middle + way * size * 0.75).snapped(to: step), color: RenderLight.colors[count % RenderLight.colors.count])
         light.reach = min(max(simd_distance(light.place, middle) * 1.5, RenderLight.reaches.lowerBound), RenderLight.reaches.upperBound)
         light.aim(at: middle)
-        editor.change { $0.lights.append(light) }
+        editor.change(StepName("Add Light", "lightbulb")) { $0.lights.append(light) }
         select(light.id)
     }
 
@@ -79,13 +79,13 @@ final class LightController: CanvasController {
         guard var copy = editor.project.light(id), let index = editor.project.lights.firstIndex(where: { $0.id == id }) else { return }
         (copy.id, copy.name) = (UUID(), editor.project.nameForLight)
         copy.place = (copy.place + editor.settledCamera.right * copy.reach * 0.25).snapped(to: step)
-        editor.change { $0.lights.insert(copy, at: index + 1) }
+        editor.change(.duplicate) { $0.lights.insert(copy, at: index + 1) }
         select(copy.id)
     }
 
     func delete(_ id: RenderLight.ID) {
         if selection == id { selection = nil }
-        editor.change { $0.lights.removeAll { $0.id == id } }
+        editor.change(.delete) { $0.lights.removeAll { $0.id == id } }
     }
 
     func toggle(_ id: RenderLight.ID) {
@@ -106,7 +106,7 @@ final class LightController: CanvasController {
     /// The color picker reports every place that a finger passes.
     func recolor(_ id: RenderLight.ID, _ color: RGBA) {
         guard editor.project.light(id)?.color != color else { return }
-        if coloring == nil { editor.beginChange() }
+        if coloring == nil { editor.beginChange(.color) }
         coloring?.cancel()
         update(id) { $0.color = color }
         coloring = Task { [weak self] in
@@ -221,7 +221,7 @@ final class LightController: CanvasController {
         guard let light = adjusted, let part = part(at: touch) else { return }
         grip = Grip(part: part, start: touch.ray, light: light, target: target(of: light))
         finishColoring()
-        editor.beginChange()
+        editor.beginChange(.light)
     }
 
     func moveStroke(_ touch: CanvasTouch) {

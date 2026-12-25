@@ -190,12 +190,12 @@ struct SidePanelTests {
 
     /// Runs while only the scene panel is open, and leaves the settings as they were.
     private func withScenePanel(_ body: () async throws -> Void) async throws {
-        let settings = CanvasSettings.shared, old = (settings.showsLayers, settings.showsLibrary)
+        let settings = CanvasSettings.shared, old = (settings.showsLayers, settings.showsLibrary, settings.showsHistory)
         defer {
-            (settings.showsLayers, settings.showsLibrary) = old
+            (settings.showsLayers, settings.showsLibrary, settings.showsHistory) = old
             window.isHidden = true
         }
-        (settings.showsLayers, settings.showsLibrary) = (true, false)
+        (settings.showsLayers, settings.showsLibrary, settings.showsHistory) = (true, false, false)
         try await body()
     }
 

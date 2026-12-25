@@ -202,7 +202,7 @@ struct OutlineCell: View {
         return content(isVisible: isVisible, isActive: isActive || editor.isFolderMarked(folder.id)) {
             FolderPicture(isActive: isActive)
         } name: {
-            OutlineName(list: list, id: folder.id, name: folder.name, isStrong: true, isVisible: isVisible) { name in editor.updateFolder(folder.id) { $0.name = name } }
+            OutlineName(list: list, id: folder.id, name: folder.name, isStrong: true, isVisible: isVisible) { name in editor.updateFolder(folder.id, .rename) { $0.name = name } }
         } options: {
             if isActive, list.renaming != folder.id { options("Folder Options") { OutlineFolderMenu(editor: editor, list: list, id: folder.id) } }
         } toggle: {
@@ -232,13 +232,13 @@ struct OutlineCell: View {
             OutlinePicture(layers: object.layers.filter(\.isShown), sheets: editor.project.sheets, isActive: isActive)
         } name: {
             OutlineName(list: list, id: object.id, name: object.name, isStrong: true, isVisible: object.isVisible) { name in
-                editor.updateObject(object.id) { $0.name = name }
+                editor.updateObject(object.id, .rename) { $0.name = name }
             }
         } options: {
             if row.copies > 1, let group = object.link?.group { linkButton(group) }
             if isActive, list.renaming != object.id { options("Object Options") { OutlineObjectMenu(editor: editor, list: list, id: object.id) } }
         } toggle: {
-            editor.updateObject(object.id) { $0.isVisible.toggle() }
+            editor.updateObject(object.id, .show) { $0.isVisible.toggle() }
         }
         .accessibilityLabel(object.name)
         .accessibilityAddTraits(isActive ? .isSelected : [])
@@ -260,7 +260,7 @@ struct OutlineCell: View {
             }
         } name: {
             OutlineName(list: list, id: layer.id, name: layer.name, isStrong: isActive, isVisible: layer.isVisible) { name in
-                editor.updateLayer(layer.id) { $0.name = name }
+                editor.updateLayer(layer.id, .rename) { $0.name = name }
             }
         } options: {
             if layer.isLocked {

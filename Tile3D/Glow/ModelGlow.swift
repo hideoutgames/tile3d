@@ -18,7 +18,7 @@ extension ModelingController {
 
     func beginLighting(_ touch: CanvasTouch) {
         guard let place = pixel(touch) else { return }
-        editor.beginChange()
+        editor.beginChange(.glow)
         moveLighting(LightingStroke(putsOut: place.sheet.glow(at: place.point) > 0), touch)
     }
 

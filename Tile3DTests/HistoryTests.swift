@@ -92,11 +92,140 @@ struct HistoryTests {
         }
         #expect(!session.editor.canRedo)
 
-        // A new step leaves nothing to go forward to, also on disk.
+        // A new step leaves nothing to go forward to, also on disk. What was there before is still one tap away.
         session.editor.undo()
         change(session.editor, 999, with: &random)
         session = await reopen(session)
         #expect(session.editor.canUndo && !session.editor.canRedo)
+        session.editor.switchBranch(atState: states.count - 2)
+        #expect(try look(session.editor.project) == states.last)
+        #expect(await session.close())
+    }
+
+    /// Jumps around in the list, changes something here and there, and compares every state with how it looked when it was made.
+    @Test(arguments: [4, 5, 6]) func everyStateCanBeReachedAgain(_ seed: UInt64) async throws {
+        var random = SeededRandom(seed: seed)
+        var session = await open(try store.create(.starter(), name: "Branches"))
+        struct Seen { let id: Int, look: [Data] }
+        /// Each state of the row in hand, and the rows that were left, by the state where they part.
+        var row = [Seen(id: -1, look: try look(session.editor.project))], left: [Int: [[Seen]]] = [:], position = 0
+        for round in 0..<180 {
+            let editor = session.editor
+            switch random.next() % 48 {
+            case 0..<28:
+                if position + 1 < row.count { left[row[position].id, default: []].insert(Array(row[(position + 1)...]), at: 0) }
+                change(editor, round, with: &random)
+                row = row[...position] + [Seen(id: round, look: try look(editor.project))]
+                position += 1
+            case 28..<40:
+                position = Int(random.next() % UInt64(row.count))
+                editor.go(toState: position)
+            case 40..<47:
+                let forks = row.indices.filter { left[row[$0].id]?.isEmpty == false }
+                guard !forks.isEmpty else { continue }
+                let state = forks[Int(random.next() % UInt64(forks.count))], place = row[state].id
+                editor.switchBranch(atState: state)
+                let next = left[place]!.removeFirst(), old = Array(row[(state + 1)...])
+                if !old.isEmpty { left[place]!.append(old) }
+                row = row[...state] + next
+                position = row.count - 1
+            default: session = await reopen(session)
+            }
+            #expect(try look(session.editor.project) == row[position].look)
+            let states = session.editor.document.history.states
+            #expect(states.count == row.count && session.editor.document.history.position == position)
+            #expect(states.map(\.branchCount) == row.map { left[$0.id]?.count ?? 0 })
+            #expect(states.first?.name == nil && states.dropFirst().allSatisfy { $0.name != nil })
+        }
+        #expect(!left.isEmpty)
+        #expect(await session.close())
+    }
+
+    /// The names are those of whatever did it, also after the project was closed, and a tap that does several things has the first of them.
+    @Test func stepsKeepTheirNames() async throws {
+        var session = await open(try store.create(.starter(), name: "Names"))
+        func names() -> [String] { session.editor.document.history.states.map { $0.name.map { String(localized: $0.title) } ?? "-" } }
+        session.editor.inOneStep { session.editor.change(.rename) { $0.objects[0].name = "Tree" } }
+        session.editor.inOneStep {
+            session.editor.change { $0.objects[0].isVisible = false }
+            session.editor.change(.lock) { $0.layers[0].isLocked = true }
+            session.editor.change(.rename) { $0.objects[0].name = "Bush" }
+        }
+        session.editor.beginChange(.move)
+        for step in 1...3 { session.editor.change(.paste) { $0.layers[0].pivot = SIMD3(Float(step), 0, 0) } }
+        session.editor.endChange()
+        session.editor.endMoment()
+        // Nobody has named these, so they tell what has changed.
+        session.editor.inOneStep { session.editor.change { $0.sheets[0].layers[0].image[0, 0] = .white } }
+        session.editor.inOneStep { session.editor.change { $0.layers[0].mesh.addBlock(at: .zero, size: 1, uv: { _ in [.zero, .zero, .zero, .zero] }, sheet: $0.sheets[0].id) } }
+        #expect(names() == ["-", "Rename", "Lock", "Move", "Sheet", "Model"])
+        session.editor.go(toState: 2)
+        #expect(names() == ["-", "Rename", "Lock", "Move", "Sheet", "Model"])
+        session = await reopen(session)
+        #expect(names() == ["-", "Rename", "Lock", "Move", "Sheet", "Model"] && session.editor.document.history.position == 2)
+        #expect(await session.close())
+    }
+
+    /// Steps from before there were names tell what they have changed as soon as somebody looks at the list, and know it from then on.
+    @Test func stepsOfOlderVersionsFindANameLater() async throws {
+        var session = await open(try store.create(.starter(), name: "Older"))
+        for index in 0..<70 { session.editor.inOneStep { session.editor.change(.rename) { $0.objects[0].name = "\(index)" } } }
+        session.editor.inOneStep { session.editor.change(.rename) { $0.sheets[0].layers[0].image[0, 0] = .white } }
+        session.editor.inOneStep { session.editor.change(.rename) { $0.layers[0].mesh.addBlock(at: .zero, size: 1, uv: { _ in [.zero, .zero, .zero, .zero] }, sheet: $0.sheets[0].id) } }
+        session.editor.undo()
+        #expect(await session.close())
+        let file = session.item.url.appending(path: "History/History.json")
+        var index = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
+        index["names"] = nil
+        for key in ["past", "future"] { index[key] = (index[key] as? [[String: Any]])?.map { page in page.filter { $0.key != "names" } } }
+        try JSONSerialization.data(withJSONObject: index).write(to: file)
+
+        session = await open(session.item)
+        func names() -> [StepName?] { session.editor.document.history.states.dropFirst().map(\.name) }
+        #expect(names().count == 72 && names().allSatisfy { $0 == nil })
+        var news = 0
+        session.editor.document.history.findNames { news += 1 }
+        let found = Array(repeating: StepName.scene, count: 70) + [.sheet, .model]
+        #expect(news == 3 && names() == found)
+        session.editor.redo()
+        #expect(names() == found)
+        session = await reopen(session)
+        #expect(names() == found)
+        #expect(await session.close())
+    }
+
+    /// Typing another number takes the last step back and makes it anew. Nobody has left anything there.
+    @Test func correctingAStepMakesNoBranch() async throws {
+        let session = await open(try store.create(.starter(), name: "Typed")), editor = session.editor
+        for name in ["a", "b"] { editor.inOneStep { editor.change { $0.objects[0].name = name } } }
+        editor.undo()
+        editor.inOneStep { editor.change { $0.objects[0].name = "c" } }
+        #expect(editor.document.history.states.map(\.branchCount) == [0, 1, 0])
+        editor.takeBackLastChange()
+        editor.inOneStep { editor.change { $0.objects[0].name = "d" } }
+        #expect(editor.document.history.states.map(\.branchCount) == [0, 1, 0])
+        editor.switchBranch(atState: 1)
+        #expect(editor.project.objects[0].name == "b")
+        editor.switchBranch(atState: 1)
+        #expect(editor.project.objects[0].name == "d")
+        #expect(await session.close())
+    }
+
+    /// Whoever undoes and draws again all day leaves many branches behind. The oldest of them go, and no step of the present does.
+    @Test func branchesDoNotPileUp() async throws {
+        let session = await open(try store.create(.starter(), name: "Pile")), editor = session.editor
+        for index in 0..<150 {
+            editor.inOneStep { editor.change { $0.objects[0].name = "left \(index)" } }
+            editor.undo()
+            editor.inOneStep { editor.change { $0.objects[0].name = "\(index)" } }
+        }
+        let states = editor.document.history.states
+        #expect(states.count == 151 && states.map(\.branchCount) == Array(repeating: 0, count: 50) + Array(repeating: 1, count: 100) + [0])
+        #expect(await session.save())
+        #expect(try FileManager.default.contentsOfDirectory(atPath: session.item.url.appending(path: "History").path(percentEncoded: false)).count == 104)
+        editor.go(toState: 0)
+        editor.go(toState: 150)
+        #expect(editor.project.objects[0].name == "149")
         #expect(await session.close())
     }
 

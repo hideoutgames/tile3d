@@ -63,11 +63,11 @@ extension PixelController {
     // MARK: Whole tile
 
     /// Changes the tile in focus on every layer that is not locked.
-    private func editTile(_ body: (inout PixelImage, PixelRect) -> Void) {
+    private func editTile(_ name: StepName, _ body: (inout PixelImage, PixelRect) -> Void) {
         guard let sheet, let focus, let index = editor.project.sheetIndex(sheet.id) else { return }
         let area = sheet.workArea(ofTile: focus)
         selection = nil
-        editor.change { project in
+        editor.change(name) { project in
             project.sheets[index].updateBitmaps { layer in
                 if !layer.isLocked { body(&layer.image, area) }
             }
@@ -75,18 +75,18 @@ extension PixelController {
         }
     }
 
-    private func replaceTile(_ body: (PixelImage) -> PixelImage) {
-        editTile { image, area in
+    private func replaceTile(_ name: StepName, _ body: (PixelImage) -> PixelImage) {
+        editTile(name) { image, area in
             let result = body(image.cropped(to: area))
             image.clear(area)
             image.stamp(result, x: area.x, y: area.y)
         }
     }
 
-    func turnTile() { replaceTile(\.turned) }
-    func flipTile(horizontally: Bool) { replaceTile { $0.flipped(horizontally: horizontally) } }
-    func clearTile() { editTile { image, area in image.clear(area) } }
-    func shiftTile(x: Int, y: Int) { editTile { image, area in image.shift(area, x: x, y: y) } }
+    func turnTile() { replaceTile(.turn, \.turned) }
+    func flipTile(horizontally: Bool) { replaceTile(.flip) { $0.flipped(horizontally: horizontally) } }
+    func clearTile() { editTile(StepName("Clear Tile", "trash")) { image, area in image.clear(area) } }
+    func shiftTile(x: Int, y: Int) { editTile(.move) { image, area in image.shift(area, x: x, y: y) } }
 
     // MARK: Swapping
 
@@ -101,7 +101,7 @@ extension PixelController {
         guard let first = swapSource, let sheet, let index = editor.project.sheetIndex(sheet.id) else { return }
         swapSource = nil
         guard first != other, sheet.contains(tile: other) else { return }
-        editor.change { $0.swapTiles(first, other, sheet: index) }
+        editor.change(StepName("Swap Tiles", "rectangle.2.swap")) { $0.swapTiles(first, other, sheet: index) }
         lastTile = other
     }
 }

@@ -40,7 +40,7 @@ extension AnimationController {
         guard clip != nil else { return }
         pause()
         keyDrag = state
-        editor.beginChange()
+        editor.beginChange(StepName("Length", "arrow.left.and.right"))
     }
 
     func dragLength(to frames: Int) {

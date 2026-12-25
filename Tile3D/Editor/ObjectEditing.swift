@@ -13,7 +13,7 @@ extension Editor {
     }
 
     func addObject(inFolder folder: UUID? = nil) {
-        change { project in
+        change(StepName("Add Object", "cube")) { project in
             var object = SceneObject.empty(named: project.freeObjectName())
             // It belongs to the folder of the object in hand, or to the one that was chosen.
             object.folder = folder ?? project.activeObject.folder
@@ -23,7 +23,7 @@ extension Editor {
     }
 
     func deleteObjects(_ ids: Set<UUID>) {
-        change { project in
+        change(.delete) { project in
             // The last one stays, but empty.
             if ids.count >= project.objects.count { project.add(SceneObject.empty(named: String(localized: "Object 1"))) }
             project.removeObjects(ids)
@@ -31,12 +31,12 @@ extension Editor {
         selectTopLayer()
     }
 
-    func updateObject(_ id: UUID, _ body: (inout SceneObject) -> Void) { change { $0.updateObject(id, body) } }
+    func updateObject(_ id: UUID, _ name: StepName? = nil, _ body: (inout SceneObject) -> Void) { change(name) { $0.updateObject(id, body) } }
 
     /// Moves, turns or scales whole objects in one undoable step.
-    func transformObjects(_ ids: Set<UUID>, by matrix: simd_float4x4) {
+    func transformObjects(_ ids: Set<UUID>, by matrix: simd_float4x4, _ name: StepName = .move) {
         guard matrix != .identity else { return }
-        change { project in for id in ids { project.updateObject(id) { $0.transform(by: matrix) } } }
+        change(name) { project in for id in ids { project.updateObject(id) { $0.transform(by: matrix) } } }
     }
 
     /// Makes copies and returns their ids. A copy that was moved since it was made passes its movement on to the next copy,
@@ -44,7 +44,7 @@ extension Editor {
     @discardableResult
     func duplicateObjects(_ ids: Set<UUID>, linked: Bool = false) -> Set<UUID> {
         var copies: Set<UUID> = []
-        change { project in
+        change(linked ? StepName("Linked Copy", "link") : .duplicate) { project in
             for object in project.objects where ids.contains(object.id) {
                 if linked { project.prepareLink(of: object.id) }
                 guard let index = project.objectIndex(object.id) else { continue }
@@ -62,7 +62,7 @@ extension Editor {
 
     /// Copies of linked objects are linked as well, until somebody separates them.
     func unlinkObjects(_ ids: Set<UUID>) {
-        change { project in for id in ids { project.updateObject(id) { $0.unlink() } } }
+        change(StepName("Make Independent", "personalhotspot.slash")) { project in for id in ids { project.updateObject(id) { $0.unlink() } } }
         notice = Notice(text: "Independent", symbol: "personalhotspot.slash")
     }
 
@@ -98,7 +98,7 @@ extension Editor {
         guard let data = UIPasteboard.general.data(forPasteboardType: Self.clipboardType), let wrapper = FileWrapper(serializedRepresentation: data),
               let copied = try? ProjectPackage.read(wrapper) else { return [] }
         var pasted: Set<UUID> = []
-        change { project in
+        change(.paste) { project in
             for var next in project.adoptObjects(of: copied) {
                 next.name = project.freeObjectName(like: next.name)
                 while project.objects.contains(where: { $0.origin == next.origin && $0.bounds?.min == next.bounds?.min }) {

@@ -74,7 +74,7 @@ extension ModelingController {
         var gizmo = gizmo
         if handle == .scale { gizmo.heldKnob = gizmo.scaleKnob(touch.camera, touch.size)?.place }
         guard let transformation = transformation(handle, gizmo, touch.camera) else { return }
-        if !selectsObjects { editor.beginChange() }
+        if !selectsObjects { editor.beginChange(transformation.stepName) }
         stroke = .transform(transformation, from: touch.ray)
     }
 
@@ -111,10 +111,10 @@ extension ModelingController {
         switch transformation.subject {
         case .objects(let ids):
             objectMove = nil
-            editor.transformObjects(ids, by: transformation.matrix)
+            editor.transformObjects(ids, by: transformation.matrix, transformation.stepName)
         case .layers(let ids):
             objectMove = nil
-            editor.transformLayers(ids, by: transformation.matrix)
+            editor.transformLayers(ids, by: transformation.matrix, transformation.stepName)
         case .points, .pull:
             guard transformation.isApplied else { return editor.cancelChange() }
             if case .points(let move) = transformation.subject {
@@ -156,7 +156,7 @@ extension ModelingController {
         guard next.change != old.change else { return }
         if old.isApplied { editor.takeBackLastChange() }
         if next.isApplied {
-            if !selectsObjects { editor.beginChange() }
+            if !selectsObjects { editor.beginChange(next.stepName) }
             show(next)
             finishTransforming(next)
             remember()
@@ -180,7 +180,7 @@ extension ModelingController {
     func extrude() {
         guard let gizmo, !gizmo.pulls.isEmpty, var next = transformation(.pull(0), gizmo, editor.camera) else { return }
         next.change.translation = gizmo.pulls[0] * (takesCutouts ? spriteDepth : tileLength)
-        editor.beginChange()
+        editor.beginChange(.extrude)
         show(next)
         finishTransforming(next)
         remember()

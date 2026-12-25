@@ -170,7 +170,7 @@ final class LevelController: CanvasController {
         (ground.level, ground.ignoresBones) = (emptyMap, true)
         var object = SceneObject(name: name, layers: [ground])
         object.folder = project.activeObject.folder
-        editor.change { project in
+        editor.change(StepName("Add Level", "map")) { project in
             if project.firstCubeTile != nil || project.isUntouched {
                 (project.objects, project.activeObjectID) = ([object], object.id)
             } else {
@@ -187,15 +187,15 @@ final class LevelController: CanvasController {
         var level = LevelMap(cell: map.cell, step: map.step, density: map.density)
         (level.placement, level.hasShades) = (map.placement, map.hasShades)
         (next.level, next.ignoresBones, next.parent) = (level, layer.ignoresBones, layer.parent)
-        editor.change { $0.layers.insert(next, at: index + 1) }
+        editor.change(.addLayer) { $0.layers.insert(next, at: index + 1) }
         clearSelection()
         editor.activeLayerID = next.id
     }
 
     /// Changes the grid of the layer in hand.
-    func change(_ body: (inout LevelMap) -> Void) {
+    func change(_ name: StepName = .level, _ body: (inout LevelMap) -> Void) {
         guard let place else { return }
-        editor.change { project in
+        editor.change(name) { project in
             // Taken out for the moment, so that nothing has to be copied.
             guard var map = project.objects[place.object].layers[place.layer].level.take() else { return }
             body(&map)
@@ -210,7 +210,7 @@ final class LevelController: CanvasController {
         get { object?.layers.contains { $0.collision?.followsLevel == true } ?? false }
         set {
             guard newValue != hasCollision, let object = object?.id else { return }
-            editor.change { project in
+            editor.change(StepName("Collisions", "cube.transparent")) { project in
                 guard newValue else { return project.updateObject(object) { $0.layers.removeAll { $0.collision?.followsLevel == true } } }
                 guard let id = project.addCollision(nil, to: object), let place = project.place(ofLayer: id) else { return }
                 project.objects[place.object].layers[place.layer].collision?.followsLevel = true

@@ -171,7 +171,7 @@ extension LevelController {
         guard handle != nil || hit != nil else { return }
         var lift = lift ?? LevelLift(selection, of: map)
         lift.wall = brush(wall)?.picture
-        editor.beginChange()
+        editor.beginChange(.move)
         stroke = .move(MoveStroke(
             handle: handle, ray: touch.ray, gizmo: gizmo ?? Gizmo(mode: .move, center: .zero), cell: hit?.cell ?? .zero, height: hit?.point.y ?? 0, lift: lift))
     }
@@ -203,8 +203,8 @@ extension LevelController {
     }
 
     /// Puts lifted cells where they are now. They stay in hand, so that they can go on without leaving anything behind.
-    private func show(_ next: LevelLift) {
-        change { $0 = next.level }
+    private func show(_ next: LevelLift, _ name: StepName = .move) {
+        change(name) { $0 = next.level }
         selection = next.places
         lift = next
     }
@@ -258,7 +258,7 @@ extension LevelController {
         guard let map = layer?.level, !selection.isEmpty else { return }
         var copy = LevelLift(selection, of: map, isCopy: true)
         copy.way = SIMD2(copy.size.x, 0)
-        show(copy)
+        show(copy, .duplicate)
         isSelectionUsed = true
     }
 
@@ -266,7 +266,7 @@ extension LevelController {
         let cells = selection
         guard !cells.isEmpty, layer?.isMovable == true else { return }
         clearSelection()
-        change { $0.update(cells) { $1 = LevelCell() } }
+        change(.delete) { $0.update(cells) { $1 = LevelCell() } }
     }
 
     /// Gives the selected cells the tile that was just chosen.
@@ -274,7 +274,7 @@ extension LevelController {
         guard tool == .select, !selection.isEmpty, let brush = brush(floor), let first = selection.min(by: { ($0.y, $0.x) < ($1.y, $1.x) }) else { return }
         noteTile(floor)
         let places = selection, low = places.reduce(first, pointwiseMin), high = places.reduce(first, pointwiseMax)
-        change { map in
+        change(LevelTool.tile(.free).stepName) { map in
             for place in places {
                 guard let paint = brush.paint(SIMD2(place.x - low.x, high.y - place.y), at: place) else { continue }
                 let number = map.number(of: paint)
@@ -366,14 +366,14 @@ extension LevelController {
         var turned = object
         turned.transform(by: turn)
         guard let next = self.piece(of: turned) else { return }
-        editor.transformObjects([object.id], by: simd_float4x4(translation: offset(of: next, to: foot, ignoring: [object.id])) * turn)
+        editor.transformObjects([object.id], by: simd_float4x4(translation: offset(of: next, to: foot, ignoring: [object.id])) * turn, .turn)
     }
 
     /// A copy right beside the model.
     func duplicateModel() {
         guard let object = heldObject, let piece = piece(of: object) else { return }
         let cell = ground.stack.cellLength, width = max((piece.size.x / cell - 0.01).rounded(.up), 1) * cell
-        editor.beginChange()
+        editor.beginChange(.duplicate)
         defer { editor.endChange() }
         guard let copy = editor.duplicateObjects([object.id]).first, let made = editor.project.objects.first(where: { $0.id == copy }), let piece = self.piece(of: made) else { return }
         let foot = SIMD3((piece.low.x + piece.high.x) / 2 + width, piece.low.y, (piece.low.z + piece.high.z) / 2)

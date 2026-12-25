@@ -3,12 +3,14 @@ import SwiftUI
 /// What the canvas shows and how touches move it.
 struct ViewOptions: View {
     let editor: Editor
+    let offersHistory: Bool
     let hideTools: () -> Void
     @Bindable private var settings = CanvasSettings.shared
     @Environment(\.dismiss) private var dismiss
 
-    init(editor: Editor, hideTools: @escaping () -> Void) {
+    init(editor: Editor, offersHistory: Bool, hideTools: @escaping () -> Void) {
         self.editor = editor
+        self.offersHistory = offersHistory
         self.hideTools = hideTools
     }
 
@@ -26,6 +28,7 @@ struct ViewOptions: View {
                 row { Toggle("Night", isOn: editor.needsNight ? .constant(true) : $settings.showsNight).disabled(editor.needsNight) }
                 if editor.project.sheets.contains(where: { !$0.moving.isEmpty }) { row { Toggle("Moving Tiles", isOn: $settings.movesTiles) } }
                 if editor.project.hasCollisions { row { Toggle("Collisions", isOn: $settings.showsCollisions) } }
+                if offersHistory { row { Toggle("History", isOn: $settings.showsHistory) } }
                 row { Toggle("Draw with Finger", isOn: $settings.drawsWithFinger) }
                 row(isLast: true) { Toggle("Joystick", isOn: $settings.showsJoystick) }
             }

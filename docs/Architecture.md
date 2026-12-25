@@ -46,6 +46,10 @@ The app comes without models that people would use. `TestModel` has plain bodies
 
 Everything that changes in the same moment is one step. `ProjectHistory` holds all steps, each as a `ProjectMemory`, and is saved with the project. Its pages have up to 64 steps. A full page never changes, and it is only unpacked when somebody goes back that far. A step only says what is different from the one after it, so all of them depend on the exact state of the project that they were saved with, and are ignored with any other.
 
+Every step has a `StepName`: the words and the symbol of the button or tool that made it, which `change` and `beginChange` take along. A new action should name its step. Steps without a name tell which part of the project they have changed.
+
+Somebody who goes back and does something else leaves the later steps behind. They become a branch, which the `StepNote` of the state keeps where both begin. A branch starts from exactly that state, so it can be exchanged for the steps in hand at any time. Names and branches are in the list of pages (`HistoryIndex`) and not in the pages, so `HistoryPanel` can show all steps without unpacking one. There are never more than 100 branches, because each of them has files of its own.
+
 `ToolMemory` is how the tools of a project were left: which ones were used last, and what they are set to. `ProjectFile` saves it as `Tools.json` beside the model, so a project opens the way it was closed. Undo knows nothing about it. A setting that belongs to a tool and should come back has to be added there.
 
 Each mode has a controller and a view. The controller implements `CanvasController` to receive taps, drags and Pencil strokes from `SceneCanvasView`, and adds helper graphics in `decorate`. Fingers tap to act and drag to orbit. A drag that starts on something `canGrab` accepts edits instead, and so does any Pencil drag or a drag after a short press.

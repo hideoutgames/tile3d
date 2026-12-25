@@ -72,10 +72,10 @@ extension PixelController {
     }
 
     /// Changes the tile in focus as one step, and then shows one of its pictures.
-    private func changePictures(showing frame: Int, _ body: (inout Project, _ sheet: Int, _ tile: UUID) -> Void) {
+    private func changePictures(_ name: StepName, showing frame: Int, _ body: (inout Project, _ sheet: Int, _ tile: UUID) -> Void) {
         guard let (tile, _) = focusedPicture, let index = editor.project.sheetIndex(sheet?.id) else { return }
         cancel()
-        editor.change { body(&$0, index, tile.id) }
+        editor.change(name) { body(&$0, index, tile.id) }
         // A tile whose last other picture is gone does not move any more.
         let place = editor.project.sheets[index].moving.first { $0.id == tile.id }.map { $0.frames[min(frame, $0.frames.count - 1)] } ?? tile.frames[0]
         playsPictures = false
@@ -84,20 +84,20 @@ extension PixelController {
 
     func duplicatePicture(_ frame: Int) {
         var hasRoom = true
-        changePictures(showing: frame + 1) { hasRoom = $0.duplicatePicture(frame, of: $2, onSheet: $1) }
+        changePictures(StepName("Add Picture", "film"), showing: frame + 1) { hasRoom = $0.duplicatePicture(frame, of: $2, onSheet: $1) }
         if !hasRoom { editor.notice = .sheetIsFull }
     }
 
     func deletePicture(_ frame: Int) {
         guard let (tile, shown) = focusedPicture else { return }
         // The one that is being drawn stays in sight, and the next one takes the place of one that is gone.
-        changePictures(showing: shown > frame || shown == tile.frames.count - 1 ? max(shown - 1, 0) : shown) { $0.removePicture(frame, of: $2, onSheet: $1) }
+        changePictures(StepName("Delete Picture", "trash"), showing: shown > frame || shown == tile.frames.count - 1 ? max(shown - 1, 0) : shown) { $0.removePicture(frame, of: $2, onSheet: $1) }
     }
 
     func movePicture(_ frame: Int, to target: Int) {
         guard let (_, shown) = focusedPicture, frame != target else { return }
         let next = shown == frame ? target : shown > frame && shown <= target ? shown - 1 : shown < frame && shown >= target ? shown + 1 : shown
-        changePictures(showing: next) { $0.movePicture(frame, to: target, of: $2, onSheet: $1) }
+        changePictures(.reorder, showing: next) { $0.movePicture(frame, to: target, of: $2, onSheet: $1) }
     }
 }
 

@@ -5,8 +5,8 @@ extension ModelingController {
     // MARK: Actions
 
     /// Runs several changes as one step that can be undone.
-    func inOneStep(_ body: () -> Void) {
-        editor.beginChange()
+    func inOneStep(_ name: StepName? = nil, _ body: () -> Void) {
+        editor.beginChange(name)
         body()
         editor.endChange()
         remember()
@@ -19,7 +19,7 @@ extension ModelingController {
         guard !selection.isEmpty, let layer = editor.activeLayer else { return }
         // Tiles that nobody can see stay, although they may share a point.
         let tiles = touchedTiles.subtracting(hiddenTiles(of: layer.mesh, layer: layer.id))
-        editor.changeMesh { $0.removeFaces(tiles) }
+        editor.changeMesh(.delete) { $0.removeFaces(tiles) }
         clearSelection()
     }
 
@@ -42,7 +42,7 @@ extension ModelingController {
         copy.updateVertices(copy.vertices.indices) { _, vertex in vertex.position = move.transform(point: vertex.position) }
         // A copy that is still in its place gets a twin as soon as it is moved.
         let others = move == .identity ? nil : mirror.map { copy.missing(across: $0, bones: bones) }
-        inOneStep {
+        inOneStep(.duplicate) {
             editor.changeMesh {
                 $0.append(copy)
                 if let others { $0.append(others) }
@@ -57,7 +57,7 @@ extension ModelingController {
     /// Turns the selected tiles over, so that they face the other way.
     func turnOverSelection() {
         let faces = everywhere.faces
-        editor.changeMesh { $0.flip(faces) }
+        editor.changeMesh(StepName("Turn Over", "arrow.up.arrow.down")) { $0.flip(faces) }
         remember()
     }
 
@@ -67,7 +67,7 @@ extension ModelingController {
         let faces = leading.faces, part = mesh.extracting(faces), old = everywhere.faces
         guard let bounds = part.bounds else { return }
         let copy = part.reflected(Reflection(across: [axis], at: (bounds.min + bounds.max) / 2)), others = mirror.map { copy.missing(across: $0, bones: bones) }
-        inOneStep {
+        inOneStep(.flip) {
             var first = 0
             editor.changeMesh { mesh in
                 mesh.removeFaces(old)
@@ -88,7 +88,7 @@ extension ModelingController {
             let sides = selectedVertices(in: mesh).map { mesh.position($0)[axis] - mirror!.place[axis] }
             if sides.contains(where: { abs($0) < Mirror.reach }) || sides.min()! * sides.max()! < 0 { middle[axis] = mirror!.place[axis] }
         }
-        inOneStep {
+        inOneStep(.merge) {
             moveSelection { _ in middle }
             weldSelection()
         }
@@ -97,7 +97,7 @@ extension ModelingController {
     /// Moves every selected point to the nearest grid step.
     func snapSelection() {
         let step = snapStep > 0 ? snapStep : 1 / Float(editor.project.pixelsPerUnit)
-        inOneStep {
+        inOneStep(StepName("Snap to Grid", "grid")) {
             moveSelection({ $0.snapped(to: step) }, keepsShape: true)
             weldSelection()
         }
@@ -115,7 +115,7 @@ extension ModelingController {
         var place = points.reduce(SIMD3<Float>.zero) { $0 + mesh.position($1) } / Float(points.count)
         // Nearly straight becomes straight, at a height that lies on the grid.
         for axis in [SIMD3<Float>.right, .up, .forward] where abs(dot(normal, axis)) > 0.85 { (normal, place) = (axis, place.snapped(to: pixelStep)) }
-        inOneStep {
+        inOneStep(StepName("Flatten", "arrow.down.to.line")) {
             moveSelection { $0 - normal * dot($0 - place, normal) }
             weldSelection()
         }
@@ -141,7 +141,7 @@ extension ModelingController {
         func sorted(_ edges: some Sequence<Edge>) -> [Edge] { edges.sorted { ($0.a, $0.b) < ($1.a, $1.b) } }
         let borders = sorted(borderEdges), others = sorted(twins.edges), tile = tileLength, mirror = mirror
         var made: Set<Int> = []
-        inOneStep {
+        inOneStep(StepName("Fill", "square.fill")) {
             editor.changeMesh { mesh in
                 for edge in borders { if let hole = mesh.hole(at: edge) { made.formUnion(mesh.fill(hole, tile: tile)) } }
                 if let mirror { _ = mesh.addTwins(of: made, across: mirror, bones: bones) }
@@ -156,7 +156,7 @@ extension ModelingController {
     func bridgeSelection() {
         let edges = selection.edges, tile = tileLength, mirror = mirror
         var made: Set<Int> = []
-        inOneStep {
+        inOneStep(StepName("Bridge", "point.topleft.down.to.point.bottomright.curvepath")) {
             editor.changeMesh { mesh in
                 made = mesh.bridge(edges, tile: tile)
                 if let mirror { _ = mesh.addTwins(of: made, across: mirror, bones: bones) }
@@ -169,7 +169,7 @@ extension ModelingController {
         let edges = everywhere.edges, pixel = 1 / Float(editor.project.pixelsPerUnit)
         let amount = max((tileLength / 4 / pixel).rounded(), 1) * pixel
         let mirror = mirror
-        editor.changeMesh { $0.bevel(edges, by: amount, mirror: mirror) }
+        editor.changeMesh(StepName("Bevel", "skew")) { $0.bevel(edges, by: amount, mirror: mirror) }
         selection = ModelSelection()
     }
 
@@ -188,7 +188,7 @@ extension ModelingController {
         var layer = ModelLayer(name: name)
         (layer.collision, layer.ignoresBones) = (editor.project.layers[index].collision, editor.project.layers[index].ignoresBones)
         layer.mesh = mesh.extracting(faces)
-        editor.change { project in
+        editor.change(StepName("Move to New Layer", "square.3.layers.3d.top.filled")) { project in
             project.layers[index].mesh.removeFaces(faces)
             project.layers.insert(layer, at: index + 1)
         }

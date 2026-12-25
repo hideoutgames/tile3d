@@ -178,6 +178,15 @@ nonisolated enum ProjectPackage {
         struct Page: Codable {
             var id: UUID
             var count: Int
+            /// What its steps are called, as places in the list of names. Those of older versions have none, and neither does -1.
+            var names: [Int]?
+            var branches: [Branch]?
+        }
+
+        /// Other steps that begin at the state that a step keeps.
+        struct Branch: Codable {
+            var step: Int
+            var pages: [Page]
         }
 
         var version = 1
@@ -185,11 +194,42 @@ nonisolated enum ProjectPackage {
         var project: Data
         var past: [Page]
         var future: [Page]
+        /// Those that begin at the present state.
+        var branches: [[Page]]?
+        /// Every name once. There are few of them, and a list with thousands of steps is written with every save.
+        var names: [StepName]?
 
         init(_ history: ProjectHistory, of project: Data) {
+            var places: [StepName: Int] = [:], names: [StepName] = []
+            func place(_ name: StepName?) -> Int {
+                guard let name else { return -1 }
+                if let known = places[name] { return known }
+                (places[name], names) = (names.count, names + [name])
+                return names.count - 1
+            }
+            func pages(_ steps: ProjectHistory.Steps) -> [Page] {
+                steps.pages.map { page in
+                    let branches = page.notes.enumerated().flatMap { step, note in note.branches.map { Branch(step: step, pages: pages($0)) } }
+                    return Page(id: page.id, count: page.count, names: page.namedNotes.map { place($0.name) }, branches: branches.isEmpty ? nil : branches)
+                }
+            }
             self.project = Data(SHA256.hash(data: project))
-            past = history.past.pages.map { Page(id: $0.id, count: $0.count) }
-            future = history.future.pages.map { Page(id: $0.id, count: $0.count) }
+            (past, future) = (pages(history.past), pages(history.future))
+            branches = history.branches.isEmpty ? nil : history.branches.map(pages)
+            self.names = names
+        }
+
+        /// What is known about the steps of a page without looking into it.
+        func notes(of page: Page, _ steps: ([Page]) -> ProjectHistory.Steps) -> [StepNote] {
+            var notes = (0..<page.count).map { step in
+                let place = page.names?.count == page.count ? page.names![step] : -1
+                return StepNote(name: names.flatMap { $0.indices.contains(place) ? $0[place] : nil })
+            }
+            for branch in page.branches ?? [] where notes.indices.contains(branch.step) {
+                let others = steps(branch.pages)
+                if !others.isEmpty { notes[branch.step].branches.append(others) }
+            }
+            return notes
         }
     }
 
@@ -204,10 +244,10 @@ nonisolated enum ProjectPackage {
             for page in pages.reversed() {
                 // Only looks at the file. It is read when somebody goes back that far.
                 guard page.count > 0, let file = try? Data(contentsOf: folder.appending(path: page.id.uuidString), options: .mappedIfSafe) else { break }
-                result.insert(HistoryPage(id: page.id, count: page.count, file: file), at: 0)
+                result.insert(HistoryPage(id: page.id, notes: index.notes(of: page, steps), file: file), at: 0)
             }
             return ProjectHistory.Steps(result)
         }
-        return ProjectHistory(past: steps(index.past), future: steps(index.future))
+        return ProjectHistory(past: steps(index.past), future: steps(index.future), branches: (index.branches ?? []).map(steps).filter { !$0.isEmpty })
     }
 }

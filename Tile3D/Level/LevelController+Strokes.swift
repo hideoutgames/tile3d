@@ -210,7 +210,7 @@ extension LevelController {
             guard tool.worksOnNothing, layer != nil else { return editor.notice = Editor.Notice(text: "Draw Some Tiles First", symbol: LevelTool.tile(.free).symbol) }
         }
         guard layer != nil || tool.adds else { return }
-        editor.beginChange()
+        editor.beginChange(tool.stepName)
         if layer == nil { addLevel() }
         if tool.changesLayer { takeLayer(hit) }
         guard let layer, layer.isMovable, let map = layer.level else {

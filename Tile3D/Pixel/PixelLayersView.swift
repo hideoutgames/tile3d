@@ -40,10 +40,10 @@ struct PixelLayersView: View {
     private func options(for layer: PixelLayer) -> some View {
         HStack(spacing: 14) {
             Text("Opacity").font(.callout).fixedSize().accessibilityHidden(true)
-            Slider(value: Binding { layer.opacity } set: { value in update(layer.id) { $0.opacity = value } }, in: 0...1) {
+            Slider(value: Binding { layer.opacity } set: { value in update(layer.id, StepName("Opacity", "circle.lefthalf.filled")) { $0.opacity = value } }, in: 0...1) {
                 Text("Opacity")
             } onEditingChanged: { editing in
-                if editing { editor.beginChange() } else { editor.endChange() }
+                if editing { editor.beginChange(StepName("Opacity", "circle.lefthalf.filled")) } else { editor.endChange() }
             }
             Text(Double(layer.opacity), format: .percent.precision(.fractionLength(0)))
                 .font(.footnote.monospacedDigit())
@@ -71,33 +71,33 @@ struct PixelLayersView: View {
 
     private func act(_ action: PixelLayerRow.Action, on layer: PixelLayer) {
         switch action {
-        case .show: update(layer.id) { $0.isVisible.toggle() }
-        case .lock: update(layer.id) { $0.isLocked.toggle() }
-        case .protect: update(layer.id) { $0.locksAlpha.toggle() }
-        case .rename(let name): update(layer.id) { $0.name = name }
+        case .show: update(layer.id, .show) { $0.isVisible.toggle() }
+        case .lock: update(layer.id, .lock) { $0.isLocked.toggle() }
+        case .protect: update(layer.id, .lock) { $0.locksAlpha.toggle() }
+        case .rename(let name): update(layer.id, .rename) { $0.name = name }
         case .duplicate: duplicate(layer)
         case .merge: mergeDown(layer.id)
         case .delete:
-            change { sheet in
+            change(.delete) { sheet in
                 if sheet.layers.count > 1 { sheet.layers.removeAll { $0.id == layer.id } }
                 sheet.dropLostGlow()
             }
         }
     }
 
-    private func change(_ body: (inout Sheet) -> Void) {
+    private func change(_ name: StepName, _ body: (inout Sheet) -> Void) {
         guard let index = editor.project.sheetIndex(pixels.sheet?.id) else { return }
-        editor.change { body(&$0.sheets[index]) }
+        editor.change(name) { body(&$0.sheets[index]) }
     }
 
-    private func update(_ id: UUID, _ body: (inout PixelLayer) -> Void) {
-        change { sheet in
+    private func update(_ id: UUID, _ name: StepName, _ body: (inout PixelLayer) -> Void) {
+        change(name) { sheet in
             if let index = sheet.layerIndex(id) { body(&sheet.layers[index]) }
         }
     }
 
     private func move(from source: IndexSet, to destination: Int) {
-        change { sheet in
+        change(.reorder) { sheet in
             var reversed = Array(sheet.layers.reversed())
             reversed.move(fromOffsets: source, toOffset: destination)
             sheet.layers = reversed.reversed()
@@ -108,7 +108,7 @@ struct PixelLayersView: View {
         guard let sheet = pixels.sheet else { return }
         let layer = PixelLayer(name: String(localized: "Layer \(sheet.layers.count + 1)"), image: PixelImage(width: sheet.width, height: sheet.height))
         let index = sheet.layerIndex(pixels.layer?.id).map { $0 + 1 } ?? sheet.layers.count
-        change { $0.layers.insert(layer, at: index) }
+        change(.addLayer) { $0.layers.insert(layer, at: index) }
         pixels.activeLayerID = layer.id
     }
 
@@ -116,7 +116,7 @@ struct PixelLayersView: View {
         var copy = layer
         copy.id = UUID()
         copy.name = String(localized: "\(layer.name) copy")
-        change { sheet in
+        change(.duplicate) { sheet in
             if let index = sheet.layerIndex(layer.id) { sheet.layers.insert(copy, at: index + 1) }
         }
         pixels.activeLayerID = copy.id
@@ -124,7 +124,7 @@ struct PixelLayersView: View {
 
     private func mergeDown(_ id: UUID) {
         guard let sheet = pixels.sheet, let index = sheet.layerIndex(id), index > 0 else { return }
-        change { $0.mergeLayerDown(at: index) }
+        change(.merge) { $0.mergeLayerDown(at: index) }
         pixels.activeLayerID = sheet.layers[index - 1].id
     }
 }

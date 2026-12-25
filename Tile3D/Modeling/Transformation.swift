@@ -52,6 +52,16 @@ struct Transformation {
     }
 
     var isApplied: Bool { change != Gizmo.Change() }
+
+    var stepName: StepName {
+        switch handle {
+        case .move, .slide: .move
+        case .pull: .extrude
+        case .turn: .turn
+        case .stretch: .stretch
+        case .scale: .scale
+        }
+    }
     var matrix: simd_float4x4 { change.matrix(around: center) }
 
     /// The handles where they are now.

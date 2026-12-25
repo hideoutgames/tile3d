@@ -23,7 +23,7 @@ extension AnimationController {
     /// Everything between these two is one step to undo.
     func beginSpeedDrag() {
         speedBefore = shownClip.speed
-        editor.beginChange()
+        editor.beginChange(.speed)
     }
 
     func endSpeedDrag() {
@@ -33,14 +33,14 @@ extension AnimationController {
     /// Plays faster or slower from here on. No key moves, and nobody jumps.
     func setSpeed(_ speed: Double) {
         guard speed != shownClip.speed else { return }
-        changeClip { $0.speed = speed }
+        changeClip(.speed) { $0.speed = speed }
         if isPlaying { keepRound() } else { synchronize() }
     }
 
     /// Without a loop, the clip plays once and stops at its end. A round that is on its way goes on either way.
     func setLoops(_ loops: Bool) {
         guard clip != nil else { return }
-        changeClip { $0.loops = loops }
+        changeClip(StepName("Loop", "repeat")) { $0.loops = loops }
         if isPlaying { keepRound() }
     }
 

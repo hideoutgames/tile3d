@@ -28,21 +28,21 @@ extension Editor {
     }
 
     /// Changes the object of a layer, as if it was the active one.
-    private func change(around id: UUID, _ body: (inout Project) -> Void) {
+    private func change(_ name: StepName, around id: UUID, _ body: (inout Project) -> Void) {
         guard let object = project.object(ofLayer: id)?.id else { return }
-        change { $0.within(object, body) }
+        change(name) { $0.within(object, body) }
         modeling.layersChanged()
     }
 
-    func updateLayer(_ id: UUID, _ body: (inout ModelLayer) -> Void) {
-        change(around: id) { project in
+    func updateLayer(_ id: UUID, _ name: StepName = .scene, _ body: (inout ModelLayer) -> Void) {
+        change(name, around: id) { project in
             if let index = project.layerIndex(id) { body(&project.layers[index]) }
         }
     }
 
     /// Shows or hides a layer together with everything that follows it.
     func toggleLayer(_ id: UUID) {
-        change(around: id) { project in
+        change(.show, around: id) { project in
             guard let index = project.layerIndex(id) else { return }
             let isVisible = !project.layers[index].isVisible, group = project.followers(ofLayer: id).union([id])
             for index in project.layers.indices where group.contains(project.layers[index].id) { project.layers[index].isVisible = isVisible }
@@ -59,26 +59,26 @@ extension Editor {
         // With a folder in hand, the new layer goes into it.
         layer.parent = activeLayer.flatMap { $0.isFolder ? $0.id : $0.parent }
         let index = project.layerIndex(activeLayer?.id).map { $0 + 1 } ?? project.layers.count
-        change { $0.layers.insert(layer, at: index) }
+        change(.addLayer) { $0.layers.insert(layer, at: index) }
         modeling.clearSelection()
         activateLayer(layer.id)
     }
 
     func duplicateLayer(_ id: UUID) {
         var copy: UUID?
-        change(around: id) { copy = $0.duplicateLayer(id) { String(localized: "\($0) copy") } }
+        change(.duplicate, around: id) { copy = $0.duplicateLayer(id) { String(localized: "\($0) copy") } }
         if let copy { activateLayer(copy) }
     }
 
     /// An object always keeps one layer.
     func deleteLayer(_ id: UUID) {
         guard let object = project.object(ofLayer: id), object.layers.count > 1 else { return }
-        change(around: id) { $0.removeLayer(id) }
+        change(.delete, around: id) { $0.removeLayer(id) }
         validate()
     }
 
     func mergeLayer(_ id: UUID, into target: UUID) {
-        change(around: id) { $0.mergeLayer(id, into: target) }
+        change(.merge, around: id) { $0.mergeLayer(id, into: target) }
         activateLayer(target)
         validate()
     }
@@ -88,7 +88,7 @@ extension Editor {
         guard let source = project.object(ofLayer: id), let old = source.layers.first(where: { $0.id == id }) else { return }
         let isInFolder = project.allLayers.first { $0.id == parent }?.isFolder == true
         let target = target ?? source.id, isNew = parent != nil && parent != old.parent && !isInFolder
-        change { project in
+        change(.reorder) { project in
             project.moveLayer(id, toObject: target, under: parent, above: sibling)
             // A hand turns where it meets the arm, not in its own middle.
             guard isNew, let parent else { return }
@@ -110,7 +110,7 @@ extension Editor {
     }
 
     func setIgnoresBones(_ ignores: Bool, ofLayer id: UUID) {
-        change(around: id) { project in
+        change(.bones, around: id) { project in
             guard let index = project.layerIndex(id) else { return }
             project.layers[index].ignoresBones = ignores ? true : nil
             project.layers[index].mesh.removeWeights()

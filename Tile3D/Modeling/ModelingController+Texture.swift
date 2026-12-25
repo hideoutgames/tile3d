@@ -47,23 +47,23 @@ extension ModelingController {
 
     // MARK: Changing
 
-    private func changeTexture(_ body: (inout Mesh, Set<Int>) -> Void) {
+    private func changeTexture(_ name: StepName, _ body: (inout Mesh, Set<Int>) -> Void) {
         let faces = leading.faces, mirror = mirror
         guard !faces.isEmpty else { return }
-        editor.changeMesh { mesh in
+        editor.changeMesh(name) { mesh in
             body(&mesh, faces)
             if let mirror { mesh.reflectTextures(of: faces, across: mirror) }
         }
         remember()
     }
 
-    func turnTexture() { changeTexture { $0.turnTexture(of: $1) } }
-    func mirrorTexture(vertically: Bool) { changeTexture { $0.mirrorTexture(of: $1, vertically: vertically) } }
+    func turnTexture() { changeTexture(StepName("Turn Texture", "rotate.right")) { $0.turnTexture(of: $1) } }
+    func mirrorTexture(vertically: Bool) { changeTexture(StepName("Flip Texture", "arrow.left.arrow.right")) { $0.mirrorTexture(of: $1, vertically: vertically) } }
 
     /// Stretches the texture so that every selected tile shows whole tiles of the sheet.
     func fitTexture() {
         let project = editor.project
-        changeTexture { mesh, faces in
+        changeTexture(StepName("Fit Whole Tiles", "square.dashed")) { mesh, faces in
             for (sheet, group) in Dictionary(grouping: faces, by: { mesh.faces[$0].sheet }) {
                 if let size = project.sheet(sheet)?.tileSize { mesh.fitTexture(of: group, tileSize: size) }
             }
@@ -73,7 +73,7 @@ extension ModelingController {
     /// Gives the texture the same number of pixels per unit as everywhere else.
     func matchTexture() {
         let project = editor.project
-        changeTexture { mesh, faces in
+        changeTexture(StepName("Match Pixel Size", "square.dashed")) { mesh, faces in
             mesh.matchPixels(of: faces, pixelsPerUnit: Float(project.pixelsPerUnit)) { id in
                 project.sheet(id).map { SIMD2(Float($0.width), Float($0.height)) }
             }
@@ -90,18 +90,18 @@ extension ModelingController {
             }
         }
         guard !nets.contains(where: { $0 == nil }) else { return editor.notice = .sheetIsTooSmall }
-        changeTexture { mesh, _ in for net in nets { net?.apply(to: &mesh) } }
+        changeTexture(StepName("Unfold", "shippingbox.and.arrow.backward")) { mesh, _ in for net in nets { net?.apply(to: &mesh) } }
     }
 
     /// Shows the chosen tile on everything that is selected.
     func paintSelection() {
         noteTile()
-        changeTexture { paint($1, in: &$0) }
+        changeTexture(ModelTool.fill(.tile).stepName) { paint($1, in: &$0) }
     }
 
     // MARK: Dragging on the sheet
 
-    func beginTextureDrag() { editor.beginChange() }
+    func beginTextureDrag() { editor.beginChange(StepName("Move Texture", "square.dashed")) }
 
     /// Moves or stretches what the selected tiles show, starting from how it was when the drag began.
     func dragTexture(from old: TextureArea, to new: TextureArea) {

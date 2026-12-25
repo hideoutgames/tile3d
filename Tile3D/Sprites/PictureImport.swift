@@ -100,7 +100,7 @@ extension Editor {
             guard !found.models.isEmpty || !found.sheets.isEmpty else { return }
             await waitForFingers()
             var sheets: [UUID: UUID] = [:]
-            beginChange()
+            beginChange(StepName("Add Pictures", "photo.on.rectangle"))
             if !found.sheets.isEmpty { change { sheets = $0.adopt(found.sheets) } }
             place(found.models)
             endChange()

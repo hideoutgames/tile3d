@@ -92,6 +92,9 @@ enum ModelTool: Hashable, Codable {
         }
     }
 
+    /// What a step that was made with it is called.
+    var stepName: StepName { StepName(title, symbol) }
+
     var symbol: String {
         switch self {
         case .select: "cursorarrow"

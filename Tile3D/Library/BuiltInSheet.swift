@@ -50,7 +50,7 @@ extension Editor {
         // Colors that somebody has chosen for painting stay.
         let isUntouched = BuiltInPalette.all.contains { $0.colors == project.palette }
         let old = activeSheet.flatMap { used.contains($0.id) || !plain.contains($0.composite.pixels) ? nil : project.sheetIndex($0.id) }
-        change { project in
+        change(.addSheet) { project in
             if isUntouched { project.palette = palette.colors }
             guard let old else { return project.sheets.append(sheet) }
             let isOnCube = isNew && project.usedSheets.contains(project.sheets[old].id)

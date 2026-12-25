@@ -145,12 +145,12 @@ extension ModelingController {
 
     func beginStamping(_ touch: CanvasTouch) {
         if isErasingStamps {
-            editor.beginChange()
+            editor.beginChange(tool.stepName)
             stroke = .eraseStamps
             return eraseStamps(touch)
         }
         guard let plan = plan() else { return showsStampSources = true }
-        editor.beginChange()
+        editor.beginChange(tool.stepName)
         let project = editor.project
         let family = stampFamily, taken = project.objects.filter { family.contains($0.id) }.map { ($0.origin, project.standingRadius(of: $0)) }
         stroke = .stamp(StampStroke(last: touch, taken: taken, next: plan))

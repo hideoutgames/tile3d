@@ -116,7 +116,7 @@ extension PixelController {
     private func put(_ lift: Lift) {
         show(lift)
         shownLift = nil
-        commit()
+        commit(.move)
         selection = lift.selection
         noteSelectedTile()
         if let revision = layer?.image.revision { lifts[revision] = lift }
@@ -152,7 +152,7 @@ extension PixelController {
         if let selection {
             guard let place, let image = layer?.image, isDrawable else { return }
             let lift = floating(selection, in: image)
-            editor.change { project in
+            editor.change(.delete) { project in
                 project.sheets[place.sheet].layers[place.layer].image = lift.base
                 if let glow = lift.glow { project.sheets[place.sheet].updateGlow { $0 = glow.base } }
                 project.sheets[place.sheet].dropLostGlow()

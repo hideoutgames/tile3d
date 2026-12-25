@@ -52,7 +52,7 @@ extension Editor {
     /// waits for the first one that is drawn.
     func addCollision(_ shape: CollisionShape? = .automatic, to id: UUID) {
         var added: UUID?
-        change { added = $0.addCollision(shape, to: id) }
+        change(StepName("Add Collision", "cube.transparent")) { added = $0.addCollision(shape, to: id) }
         guard let added else { return }
         mode = .model
         CanvasSettings.shared.showsCollisions = true
@@ -73,7 +73,7 @@ extension Editor {
         guard !mesh.isEmpty, let index = project.layerIndex(id) else { return }
         let first = project.layers[index].mesh.faces.count
         modeling.clearSelection()
-        changeMesh { $0.append(mesh) }
+        changeMesh(StepName("Add Shape", "cube.transparent")) { $0.append(mesh) }
         modeling.select(parts: Set(first..<first + mesh.faces.count), of: id)
     }
 
@@ -187,7 +187,7 @@ struct CollisionColorMenu: View {
 
     var body: some View {
         Menu("Color", systemImage: "paintpalette") {
-            Picker("Color", selection: Binding { layer.collision?.hue ?? .green } set: { hue in editor.updateLayer(layer.id) { $0.collision?.hue = hue } }) {
+            Picker("Color", selection: Binding { layer.collision?.hue ?? .green } set: { hue in editor.updateLayer(layer.id, .color) { $0.collision?.hue = hue } }) {
                 ForEach(Collision.Hue.allCases, id: \.self) { hue in
                     Label { Text(hue.title) } icon: {
                         Image(uiImage: UIImage(systemName: "circle.fill")!.withTintColor(hue.uiColor, renderingMode: .alwaysOriginal))
