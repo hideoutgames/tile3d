@@ -99,31 +99,6 @@ private struct LibraryReports: ViewModifier {
     }
 }
 
-/// Knows whether people see a view right now.
-private final class PlaceOnScreen {
-    fileprivate weak var view: UIView?
-
-    /// Whether the window is in use, and no sheet, alert or other screen lies on top of the view.
-    var isInFront: Bool {
-        guard let view, view.window?.windowScene?.activationState == .foregroundActive else { return false }
-        let controller = sequence(first: view as UIResponder, next: \.next).lazy.compactMap { $0 as? UIViewController }.first
-        return controller?.presentedViewController == nil
-    }
-}
-
-private struct PlaceFinder: UIViewRepresentable {
-    let place: PlaceOnScreen
-
-    func makeUIView(context: Context) -> UIView {
-        let view = UIView()
-        view.isUserInteractionEnabled = false
-        place.view = view
-        return view
-    }
-
-    func updateUIView(_ view: UIView, context: Context) {}
-}
-
 extension View {
     /// Scrolls to what comes into the library, unless somebody has scrolled away meanwhile. `begin` is called when an import starts.
     func followsImport(_ importer: LibraryImport?, _ scroller: ScrollViewProxy, begin: @escaping () -> Void) -> some View {

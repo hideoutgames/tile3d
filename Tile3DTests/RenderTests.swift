@@ -103,7 +103,7 @@ struct RenderTests {
         try await Task.sleep(for: .milliseconds(450))
         export.start(named: "Test")
         while export.isWorking { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(export.errorMessage == nil)
+        #expect(export.editor.problem == nil)
         return try #require(export.sharedFile).url
     }
 
@@ -387,7 +387,7 @@ struct RenderTests {
         #expect(export.isWorking)
         export.cancel()
         while export.isWorking { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(export.sharedFile == nil && export.errorMessage == nil && export.work == .none)
+        #expect(export.sharedFile == nil && export.editor.problem == nil && export.work == .none)
     }
 
     /// Somebody goes on working while a video is made. It is the one that was asked for, and it waits in Export.

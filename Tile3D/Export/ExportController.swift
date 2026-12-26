@@ -391,7 +391,6 @@ final class ExportController: CanvasController {
     /// Whether the file goes to a folder, and nobody has to take it.
     @ObservationIgnored private var goesToPlace = false
     var sharedFile: SharedFile?
-    var errorMessage: String?
     /// Files in the folder that this project would replace without having written them.
     private(set) var strangers: [String] = []
     @ObservationIgnored private var strangersOf: String?
@@ -461,7 +460,7 @@ final class ExportController: CanvasController {
                 sharedFile = SharedFile(urls: urls, title: files.count > 1 ? several : name, thumbnail: thumbnail.map { UIImage(cgImage: $0.cgImage) })
                 if !isInFront { editor.notice = .readyToShare }
             } catch {
-                if Task.isCancelled {} else if isRepeating || !isInFront { editor.problem = Editor.Problem(title: "Could Not Export", error) } else { errorMessage = error.localizedDescription }
+                if !Task.isCancelled { editor.problem = Editor.Problem(title: "Could Not Export", error) }
             }
             waiting.cancel()
             if job == id { (job, work) = (nil, .none) }

@@ -686,7 +686,7 @@ struct MovingFileTests {
         let plan = export.plan
         export.start(named: "Water")
         while export.isWorking { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(export.errorMessage == nil)
+        #expect(export.editor.problem == nil)
         return (try Data(contentsOf: #require(export.sharedFile).url), plan)
     }
 

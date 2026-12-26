@@ -84,7 +84,7 @@ import UIKit
         try other.write(to: folder.appending(path: "Rock.glb"))
         editor.exportPlace = ExportPlaces.shared.add(folder)
         try await run()
-        #expect(export.asksAboutStrangers && export.strangers == ["Rock.glb"] && contents("Rock.glb") == other && editor.lastExport(of: "Rock") == nil && export.errorMessage == nil)
+        #expect(export.asksAboutStrangers && export.strangers == ["Rock.glb"] && contents("Rock.glb") == other && editor.lastExport(of: "Rock") == nil && editor.problem == nil)
         export.asksAboutStrangers = false
         export.replaceStrangers()
         try await finish(export)
@@ -212,7 +212,7 @@ import UIKit
         #expect(editor.problem?.message.contains("Choose another one") == true)
         editor.problem = nil
         try await run()
-        #expect(export.errorMessage?.contains(folder.lastPathComponent) == true && editor.problem == nil && export.sharedFile == nil)
+        #expect(editor.problem?.message.contains(folder.lastPathComponent) == true && export.sharedFile == nil)
     }
 
     /// Out to a drawing app and back, without choosing the file ever again.

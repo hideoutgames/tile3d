@@ -49,10 +49,6 @@ struct ExportView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
         .onAppear { export.prepare() }
         .onDisappear { export.leavePanel() }
-        .alert("Could Not Export", isPresented: Binding { export.errorMessage != nil } set: { if !$0 { export.errorMessage = nil } }) {
-        } message: {
-            Text(export.errorMessage ?? "")
-        }
     }
 
     /// Which objects of the scene are exported.

@@ -170,12 +170,13 @@ extension View {
     /// Files that a project has not written itself are only replaced after a yes.
     func asksToReplace(_ export: ExportController?) -> some View {
         let files = export?.strangers ?? [], folder = ExportPlaces.shared.place(export?.editor.exportPlace)?.name ?? ""
-        return alert(
-            files.count == 1 ? "Replace “\(files[0])”?" : "Replace \(files.count) Files?", isPresented: Binding { export?.asksAboutStrangers ?? false } set: { export?.asksAboutStrangers = $0 }
-        ) {
+        return alertInTurn(
+            Text(files.count == 1 ? "Replace “\(files[0])”?" : "Replace \(files.count) Files?"),
+            isPresented: Binding { export?.asksAboutStrangers ?? false } set: { export?.asksAboutStrangers = $0 }, presenting: export
+        ) { export in
             Button("Cancel", role: .cancel) {}
-            Button("Replace", role: .destructive) { export?.replaceStrangers() }
-        } message: {
+            Button("Replace", role: .destructive) { export.replaceStrangers() }
+        } message: { _ in
             Text(files.count == 1 ? "“\(folder)” already has a file with this name." : "“\(folder)” already has files with these names.")
         }
     }

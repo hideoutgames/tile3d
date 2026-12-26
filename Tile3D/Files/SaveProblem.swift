@@ -59,7 +59,7 @@ struct SaveAlert<Actions: View>: ViewModifier {
     @ViewBuilder let others: (ProjectSession) -> Actions
 
     func body(content: Content) -> some View {
-        content.alert("“\(session?.name ?? "")” can’t be saved.", isPresented: $isShown, presenting: session) { session in
+        content.alertInTurn(Text("“\(session?.name ?? "")” can’t be saved."), isPresented: $isShown, presenting: session) { session in
             Button("Try Again") { retry(session) }
             Button("Save a Copy") { saveCopy(session) }
             others(session)

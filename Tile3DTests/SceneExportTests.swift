@@ -33,7 +33,7 @@ struct SceneExportTests {
         export.subject = subject
         export.start(named: "Village")
         while export.isWorking { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(export.errorMessage == nil)
+        #expect(export.editor.problem == nil)
         return try #require(export.sharedFile).urls
     }
 

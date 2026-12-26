@@ -671,6 +671,45 @@ import UIKit
         #expect(!modeling.isShaded)
     }
 
+    /// The shades of the four corners of a tile.
+    private func shades(_ place: SIMD3<Float>) throws -> [RGBA] {
+        let tile = try #require(mesh.faces.indices.first { face in
+            let corners = (0..<4).map { mesh.position(mesh.faces[face][$0]) }
+            return simd_distance(corners.reduce(.zero, +) / 4, place) < 1e-3
+        })
+        return (0..<4).map { mesh.faces[tile].tint(at: $0) }
+    }
+
+    /// Close up, a finger is much smaller than a tile. A touch in the middle still darkens all of it, and one at a corner nothing else.
+    @Test func shadowsReachFromTheMiddleOfATile() throws {
+        buildBox(3, 1, 3)
+        (editor.camera.target, editor.camera.distance) = (SIMD3(1.5, 1, 1.5), 2.5)
+        modeling.tool = .shade(.shadow)
+        tap(SIMD3(1.5, 1, 1.5))
+        let middle = try shades(SIMD3(1.5, 1, 1.5))
+        #expect(middle.allSatisfy { $0 == middle[0] && $0 != .white })
+        // The tiles around it fade out, and those that are farther away stay as they are.
+        #expect(try shades(SIMD3(2.5, 1, 1.5)).count { $0 == .white } == 2)
+        #expect(try shades(SIMD3(2.5, 1, 2.5)).count { $0 == .white } == 3)
+        inOneStep { modeling.clearShading() }
+        tap(SIMD3(1.1, 1, 1.1))
+        #expect(try shades(SIMD3(1.5, 1, 1.5)).count { $0 == .white } == 3)
+    }
+
+    /// Stretched tiles and models from elsewhere have corners that are much farther apart.
+    @Test func shadowsReachTheCornersOfLargeTiles() throws {
+        buildBox(3, 1, 3)
+        inOneStep { editor.changeMesh { mesh in mesh.updateVertices(mesh.vertices.indices) { _, vertex in vertex.position *= 5 } } }
+        (editor.camera.target, editor.camera.distance) = (SIMD3(7.5, 5, 7.5), 14)
+        modeling.tool = .shade(.shadow)
+        tap(SIMD3(7.5, 5, 7.5))
+        let middle = try shades(SIMD3(7.5, 5, 7.5))
+        #expect(middle.allSatisfy { $0 == middle[0] && $0 != .white })
+        inOneStep { modeling.clearShading() }
+        tap(SIMD3(6, 5, 6.5))
+        #expect(try shades(SIMD3(7.5, 5, 7.5)).contains { $0 != .white })
+    }
+
     @Test func texturesMoveByWholePixels() {
         buildBox(1, 1, 1)
         modeling.tool = .select

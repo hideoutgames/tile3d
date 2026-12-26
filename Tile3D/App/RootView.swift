@@ -106,7 +106,7 @@ private struct EditorScreen: View {
         } others: { _ in
             Button("Not Now", role: .cancel) {}
         })
-        .alert("Both versions are kept.", isPresented: Binding { session.conflict != nil } set: { if !$0 { session.conflict = nil } }, presenting: session.conflict) { _ in
+        .alertInTurn(Text("Both versions are kept."), isPresented: Binding { session.conflict != nil } set: { if !$0 { session.conflict = nil } }, presenting: session.conflict) { _ in
         } message: { conflict in
             if let device = conflict.device {
                 Text("“\(session.name)” was also changed on “\(device)”. That version is now called “\(conflict.copy.name)”.")

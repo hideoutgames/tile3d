@@ -341,7 +341,7 @@ struct MovingLightTests {
         let count = export.plan.count
         export.start(named: "Fire")
         while export.isWorking { try await Task.sleep(for: .milliseconds(5)) }
-        #expect(export.errorMessage == nil)
+        #expect(export.editor.problem == nil)
         let file = try #require(export.sharedFile).url, source = try #require(CGImageSourceCreateWithURL(file as CFURL, nil))
         #expect(CGImageSourceGetCount(source) == count)
         let pictures = try (0..<count).map { PixelImage(try #require(CGImageSourceCreateImageAtIndex(source, $0, nil))) }

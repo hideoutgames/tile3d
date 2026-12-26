@@ -33,7 +33,10 @@ extension ModelingController {
         var shading = shading
         stroke = .shade(shading)
         guard let hit = hit(touch), hit.layer == shading.layer, let index = editor.project.layerIndex(shading.layer) else { return }
-        let radius = max(44 * touch.camera.unitsPerPoint(at: hit.point, in: touch.size), tileLength * 0.6), mesh = shading.base
+        // Close up, a finger is smaller than a tile. The brush reaches all corners from the middle of one even then, and at least the closest
+        // one of anything that is larger.
+        let face = hit.mesh.faces[hit.face], closest = (0..<face.count).map { simd_distance(hit.mesh.position(face[$0]), hit.point) }.min() ?? 0
+        let radius = max(44 * touch.camera.unitsPerPoint(at: hit.point, in: touch.size), tileLength * 0.85, closest * 1.2), mesh = shading.base
         let points = [(hit.point, hit.normal)] + (mirror?.reflections ?? []).map { ($0(hit.point), $0.direction(hit.normal)) }
         var isChanged = false
         for (point, normal) in points {
