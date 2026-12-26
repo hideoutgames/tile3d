@@ -46,8 +46,12 @@ extension ModelingController {
     func sceneHit(_ touch: CanvasTouch) -> Hit? {
         let own = hit(touch), ray = touch.ray
         if editsCollision, !tool.places { return own }
-        guard let other = editor.otherObject(hitBy: ray), other.distance < (own?.distance ?? .infinity) - 1e-4 else { return own }
-        return Hit(other.layer, editor.isolation.seen(other.layer, of: other.id), of: other.id, face: other.face, at: other.distance, along: ray)
+        guard let other = editor.otherObject(hitBy: ray) else { return own }
+        let hit = Hit(other.layer, editor.isolation.seen(other.layer, of: other.id), of: other.id, other.tile, along: ray)
+        guard let own else { return hit }
+        // Objects are drawn one after the other as well.
+        let isLater = editor.project.objectIndex(other.id) ?? 0 > editor.project.objectIndex(own.object) ?? 0
+        return (isLater ? other.tile.shows(over: own.tile) : !own.tile.shows(over: other.tile)) ? hit : own
     }
 
     /// Goes on with the object that was touched.
@@ -76,13 +80,23 @@ extension ModelingController {
     var movedLayers: Set<UUID> { selection.layers.isEmpty ? [] : editor.project.movable(selection.layers) }
 
     func tapObject(_ touch: CanvasTouch) {
-        if movesOrigin, !selection.isEmpty { return placeOrigin(at: touch) }
         // A tap on a handle asks for its numbers. Handles are drawn on top, so they win over whatever is behind them.
         if let gizmo = objectGizmo(touch.camera, touch.size),
            let handle = gizmo.handle(at: touch.location, camera: touch.camera, size: touch.size, isTap: true) {
-            return prepare(handle, gizmo, touch.camera)
+            // Those are for the objects themselves.
+            if !movesOrigin { prepare(handle, gizmo, touch.camera) }
+            return
         }
-        guard let hit = sceneHit(touch) else { return clearSelection() }
+        guard let hit = sceneHit(touch) else {
+            // With nothing selected, there is no button that shows how things are.
+            movesOrigin = false
+            return clearSelection()
+        }
+        if movesOrigin, !selection.isEmpty {
+            // Only the handles move the origin. Parts have none, so a tap on the same thing does not go inside of it.
+            if !selection.objects.contains(hit.object), !selection.layers.contains(hit.layer) { select(objects: [hit.object]) }
+            return
+        }
         if editsCollision {
             // Inside of a collision, the next thing to take is one of its shapes.
             selection = ModelSelection()
@@ -94,6 +108,7 @@ extension ModelingController {
 
     /// Selects whole objects, whatever tool was active before.
     func select(objects: Set<UUID>) {
+        if selection.isEmpty { movesOrigin = false }
         for id in objects { editor.isolation.show(.object(id)) }
         tool = .select
         elementKind = .object
@@ -104,6 +119,7 @@ extension ModelingController {
     /// Selects layers of one object as a whole, whatever tool was active before.
     func select(layers: Set<UUID>) {
         guard let first = layers.first, let object = editor.project.object(ofLayer: first) else { return }
+        if selection.isEmpty { movesOrigin = false }
         for id in layers { editor.isolation.show(.layer(id)) }
         tool = .select
         elementKind = .object
@@ -282,13 +298,6 @@ extension ModelingController {
     func finishOrigin() {
         guard let place = movedOrigin else { return }
         movedOrigin = nil
-        setOrigin { _ in place }
-    }
-
-    /// Puts the origin on the point or the surface that was tapped.
-    private func placeOrigin(at touch: CanvasTouch) {
-        let floor = WorkPlane().hit(touch.ray)
-        guard let place = nearest(to: touch.location, in: originTargets(touch)) ?? (sceneHit(touch)?.point ?? floor)?.snapped(to: originStep) else { return }
         setOrigin { _ in place }
     }
 

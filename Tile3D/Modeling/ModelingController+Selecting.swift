@@ -9,16 +9,17 @@ extension ModelingController {
         var mesh: Mesh
         /// What can be seen of the layer. Whoever looks for more tiles looks in here.
         var seen: SeenMesh
-        var face: Int
-        var distance: Float
+        var tile: TileHit
+        var face: Int { tile.face }
+        var distance: Float { tile.distance }
         var point: SIMD3<Float>
         /// The side of the face that the viewer sees.
         var normal: SIMD3<Float>
 
-        init(_ layer: ModelLayer, _ seen: SeenMesh, of object: UUID, face: Int, at distance: Float, along ray: Ray) {
-            (self.object, self.layer, mesh, self.seen, self.face, self.distance) = (object, layer.id, layer.mesh, seen, face, distance)
-            point = ray.point(at: distance)
-            normal = layer.mesh.normal(of: face)
+        init(_ layer: ModelLayer, _ seen: SeenMesh, of object: UUID, _ tile: TileHit, along ray: Ray) {
+            (self.object, self.layer, mesh, self.seen, self.tile) = (object, layer.id, layer.mesh, seen, tile)
+            point = ray.point(at: tile.distance)
+            normal = layer.mesh.normal(of: tile.face)
             if dot(normal, ray.direction) > 0 { normal = -normal }
         }
     }
@@ -62,13 +63,13 @@ extension ModelingController {
     /// The closest surface of the active object.
     func hit(_ touch: CanvasTouch) -> Hit? {
         let ray = touch.ray
-        var best: (layer: ModelLayer, seen: SeenMesh, face: Int, distance: Float)?
+        var best: (layer: ModelLayer, seen: SeenMesh, tile: TileHit)?
         // What a collision is built on can be the model, but a tool that changes surfaces must not touch that.
         for layer in editor.project.layers where canReach(layer) || editsCollision && tool.places && layer.isReachable {
             let seen = editor.isolation.seen(layer)
-            if let hit = seen.hit(ray), hit.distance < best?.distance ?? .infinity { best = (layer, seen, hit.face, hit.distance) }
+            if let hit = seen.hit(ray), hit.shows(over: best?.tile) { best = (layer, seen, hit) }
         }
-        return best.map { Hit($0.layer, $0.seen, of: editor.project.activeObjectID, face: $0.face, at: $0.distance, along: ray) }
+        return best.map { Hit($0.layer, $0.seen, of: editor.project.activeObjectID, $0.tile, along: ray) }
     }
 
     /// Tells where the tiles of a level can be changed when a finger has come to one of them. Returns whether it has.

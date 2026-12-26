@@ -42,6 +42,14 @@ final class ProjectSession: Identifiable, Equatable {
         file.changedOutside = { [weak editor] in editor?.projectWasReplaced() }
         file.saveEnded = { [weak self] in self?.noteEndOfSaving($0) }
         file.foundConflict = { [weak self] in self?.conflict = $0 }
+        // Saving takes a moment, and the card is on screen again already.
+        file.drewPicture = { [weak self, store] picture in
+            guard let item = self?.item else { return }
+            Task {
+                let image = UIImage(cgImage: picture.cgImage)
+                store.pictures.show(await image.byPreparingForDisplay() ?? image, for: item)
+            }
+        }
         file.lookForConflicts(store)
     }
 

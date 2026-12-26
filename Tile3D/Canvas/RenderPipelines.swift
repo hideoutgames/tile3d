@@ -1,8 +1,11 @@
 import Metal
 
 /// Everything on the graphics chip that never changes. All canvases share it.
-final class RenderPipelines {
+nonisolated final class RenderPipelines: Sendable {
     static let shared = RenderPipelines()
+
+    /// Making them takes a while, above all after an update of the app. In the background, nobody has to wait for that.
+    @concurrent static func prepare() async { _ = shared }
 
     static let sampleCount = 4
     static let colorFormat = MTLPixelFormat.bgra8Unorm

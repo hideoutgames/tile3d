@@ -377,6 +377,31 @@ struct RenderTests {
         #expect(abs(Int(corner.r) - 90) < 6 && abs(Int(corner.g) - 160) < 6 && abs(Int(corner.b) - 220) < 6)
     }
 
+    /// Whoever slows an animation down or speeds it up in Animate mode gets that in the file.
+    @Test(arguments: [VideoFormat.gif, .mp4], [0.5, 1, 2]) func filmsPlayAtTheSpeedOfAnimateMode(format: VideoFormat, speed: Double) async throws {
+        let editor = makeEditor(moving()), clip = editor.project.clips[0]
+        editor.mode = .animate
+        editor.animation.clipID = clip.id
+        editor.animation.setSpeed(speed)
+        editor.mode = .export
+        editor.export.choose(clip: clip.id)
+        (editor.export.render.videoFormat, editor.export.render.gifSide, editor.export.render.videoSide) = (format, 240, 720)
+        let url = try await export(editor, .video), round = Double(clip.frameCount) / Double(clip.framesPerSecond) / speed
+        var seconds = 0.0
+        if format == .mp4 {
+            seconds = try await AVURLAsset(url: url).load(.duration).seconds
+        } else {
+            let source = try #require(CGImageSourceCreateWithURL(url as CFURL, nil))
+            for index in 0..<CGImageSourceGetCount(source) {
+                let properties = try #require(CGImageSourceCopyPropertiesAtIndex(source, index, nil) as? [CFString: Any]), gif = try #require(properties[kCGImagePropertyGIFDictionary] as? [CFString: Any])
+                seconds += try #require(gif[kCGImagePropertyGIFUnclampedDelayTime] as? Double)
+            }
+        }
+        // A GIF is one round, because it repeats by itself. A video goes on for at least three seconds.
+        let rounds = format == .gif ? 1 : max((3 / round).rounded(.up), 1)
+        #expect(abs(seconds - round * rounds) < 0.06, "\(seconds) s instead of \(rounds) times \(round) s")
+    }
+
     @Test func cancellingLeavesNothingBehind() async throws {
         let editor = makeEditor(Look.cube()), export = editor.export!
         export.kind = .video

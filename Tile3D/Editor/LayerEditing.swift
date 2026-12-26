@@ -24,7 +24,7 @@ extension Editor {
     func object(inFrontOfActive ray: Ray) -> UUID? {
         guard let other = otherObject(hitBy: ray) else { return nil }
         let own = project.layers.filter(\.isShown).compactMap { $0.mesh.hit(ray)?.distance }.min() ?? .infinity
-        return other.distance < own ? other.id : nil
+        return other.tile.distance < own ? other.id : nil
     }
 
     /// Changes the object of a layer, as if it was the active one.

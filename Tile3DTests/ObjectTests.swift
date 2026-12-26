@@ -152,7 +152,7 @@ struct ObjectTests {
         let editor = Editor(document: ProjectDocument(project: pair()))
         let hit = try #require(editor.otherObject(hitBy: Ray(origin: SIMD3(3.5, 10, 0.5), direction: SIMD3(0, -1, 0))))
         #expect(hit.id == editor.project.objects[1].id)
-        #expect(abs(hit.distance - 8) < 1e-4)
+        #expect(abs(hit.tile.distance - 8) < 1e-4)
         #expect(editor.otherObject(hitBy: Ray(origin: SIMD3(0.5, 10, 0.5), direction: SIMD3(0, -1, 0))) == nil)
     }
 

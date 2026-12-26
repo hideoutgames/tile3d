@@ -138,12 +138,14 @@ struct ProjectFileTests {
         editor.mirror.axes = [1, 2]
         editor.mirror.isOn = true
         editor.mirror.put(at: SIMD3(0, 2, 0.5))
-        let left = editor.toolMemory
+        var left = editor.toolMemory
         #expect(left != first)
         #expect(await session.file.closeProject())
 
         session = await open(item)
-        #expect(session.editor.toolMemory == left)
+        // Only what to select starts over: whole objects, and none of them.
+        left.modeling.elementKind = .object
+        #expect(session.editor.toolMemory == left && session.editor.modeling.selection.isEmpty)
         // Selecting is always in hand, and the palette still offers what was used last.
         #expect(session.editor.modeling.tool == .select && session.editor.modeling.latestTools == [.clear(.connected), .fill(.sameTile)])
         #expect(session.editor.modeling.shape == .solid(.stairs))

@@ -353,10 +353,46 @@ import Testing
         #expect(project.activeObject.origin == SIMD3(0.5, 0.5, 0.5))
         // The object itself stays.
         #expect(project.activeObject.bounds!.min == SIMD3(4, 0, 0))
-        try await tap(SIMD3(5, 2, 1))
-        #expect(project.activeObject.origin == SIMD3(5, 2, 1))
         modeling.moveOriginToBottom()
         #expect(project.activeObject.origin == SIMD3(4.5, 0, 0.5))
+    }
+
+    /// Only the handles move an origin. A tap does what it does everywhere else.
+    @Test func tapsNeverMoveAnOrigin() async throws {
+        let (first, second) = try await twoBoxes()
+        modeling.select(objects: [second])
+        modeling.movesOrigin = true
+        let origins = project.objects.map(\.origin), steps = editor.changeCount
+        // On the object itself, and on one of the handles.
+        try await tap(SIMD3(4.9, 1.7, 1))
+        #expect(modeling.selection == ModelSelection(objects: [second]) && modeling.movesOrigin)
+        modeling.tap(touch(try grip(.slide)))
+        #expect(modeling.selection == ModelSelection(objects: [second]) && modeling.movesOrigin && modeling.lastTransformation == nil)
+        // Another object is the next one whose origin can be moved.
+        try await tap(SIMD3(0.5, 1, 0.5))
+        #expect(modeling.selection == ModelSelection(objects: [first]) && modeling.movesOrigin)
+        // A blank place takes nothing in hand, and then handles move objects again.
+        try await tap(SIMD3(-6, 0, 6))
+        #expect(modeling.selection.isEmpty && !modeling.movesOrigin)
+        #expect(project.objects.map(\.origin) == origins && editor.changeCount == steps)
+    }
+
+    /// Nobody has chosen anything yet when a project opens, and nothing that happens by itself changes that.
+    @Test func selectingStartsWithObjectsAndNothingSelected() async throws {
+        let editor = Editor(document: ProjectDocument(project: try #require(Starter.empty.project))), modeling = editor.modeling!
+        #expect(modeling.tool == .select && modeling.elementKind == .object && modeling.selection.isEmpty)
+        editor.toolMemory = editor.toolMemory
+        editor.validate()
+        for mode in [EditorMode.pixel, .rig, .animate, .model] { editor.mode = mode }
+        modeling.tool = .tile
+        modeling.tool = .select
+        editor.projectWasReplaced()
+        #expect(modeling.elementKind == .object && modeling.selection.isEmpty && !editor.canUndo)
+        // Whoever worked on tiles goes on with them, as long as the project is open.
+        modeling.elementKind = .face
+        modeling.tool = .tile
+        modeling.tool = .select
+        #expect(modeling.elementKind == .face)
     }
 
     @Test func newObjectsStandWhereTheyBegin() async throws {

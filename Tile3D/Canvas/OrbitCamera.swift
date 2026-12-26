@@ -90,6 +90,8 @@ nonisolated struct OrbitCamera: Sendable, Equatable {
 
     /// The change in clip space depth that equals moving a point all the way to the camera, to first order.
     var depthUnit: Float { isOrthographic ? distance / (2 * far) : near }
+    /// How much depth changes with every unit of distance. With perspective, it is for one divided by the distance instead.
+    var depthRate: Float { isOrthographic ? 1 / (2 * far) : near }
 
     func ray(through point: CGPoint, in size: CGSize) -> Ray {
         let x = Float(point.x / max(size.width, 1)) * 2 - 1 - offset.x

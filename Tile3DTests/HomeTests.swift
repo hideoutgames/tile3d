@@ -20,6 +20,12 @@ struct HomeTests {
         #expect(layout.headerHeight >= layout.titleSize * 1.2)
     }
 
+    /// The field and the button that ends the search fit beside the tabs, or the system would hide both of them.
+    @Test(arguments: windows) func searchingHasRoom(_ window: (size: CGSize, bar: Double, foot: Double)) {
+        let layout = HomeLayout(size: window.size, bar: window.bar, foot: window.foot), beside = layout.isCompact ? layout.size.width - 70 : (layout.size.width - 200) / 2
+        #expect(layout.searchWidth >= 110 && layout.searchWidth + 44 + 12 + 16 < beside)
+    }
+
     /// The name and the button stand in the middle of the sky, and three ways to start fit below them.
     @Test(arguments: layouts) func emptyTabsHaveRoomForEverything(_ layout: HomeLayout) {
         var layout = layout

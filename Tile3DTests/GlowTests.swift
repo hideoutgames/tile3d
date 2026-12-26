@@ -479,6 +479,35 @@ struct GlowTests {
     }
 
     /// The light in the air stays in pictures that are placed on top of something else.
+    /// Lamps can lie on a wall, in the same layer. How much light there is must not depend on chance while the camera turns.
+    @Test func lampsOnWallsStayCalm() throws {
+        var project = Project.starter(), image = PixelImage(width: 32, height: 16, fill: RGBA(r: 60, g: 60, b: 70, a: 255))
+        image.stamp(PixelImage(width: 16, height: 16, fill: yellow), x: 16, y: 0)
+        project.sheets = [Sheet(name: "Lamp", image: image, tileSize: 16)]
+        project.sheets[0].setGlow(255, of: PixelMask(PixelRect(x: 16, y: 0, width: 16, height: 16)))
+        func tile(_ x: Float, _ y: Float, _ column: Int) {
+            project.layers[0].mesh.setFace([SIMD3(x, y, 0), SIMD3(x + 1, y, 0), SIMD3(x + 1, y + 1, 0), SIMD3(x, y + 1, 0)], uv: Look.tile(column, 0), sheet: project.sheets[0].id)
+        }
+        for x in -4..<4 { for y in 0..<4 { tile(Float(x), Float(y), 0) } }
+        tile(-0.3, 1.4, 1)
+        /// All light around the lamp, but not on it.
+        func light(_ step: Int) throws -> Double {
+            var frame = Look.frame(project, OrbitCamera(target: SIMD3(0.2, 1.9, 0), yaw: 0.5 + Float(step) * 0.02, pitch: 0.2, distance: 5))
+            frame.night = 1
+            let picture = try Look.canvas(frame, width: 300, height: 220, scale: 1, detail: ImageDetail(isFine: false)), size = CGSize(width: 300, height: 220)
+            var sum = 0.0
+            for x in stride(from: Float(-1.8), to: 2.2, by: 0.1) {
+                for y in stride(from: Float(0.4), to: 3.4, by: 0.1) where abs(x - 0.2) > 0.65 || abs(y - 1.9) > 0.65 {
+                    guard let place = frame.camera.project(SIMD3(x, y, 0), in: size) else { continue }
+                    sum += pow(Double(picture[Int(place.x), Int(place.y)].r) / 255, 2.2)
+                }
+            }
+            return sum
+        }
+        let values = try (0..<20).map(light), jump = zip(values, values.dropFirst()).map { abs($0 - $1) }.max()! / values.max()!
+        #expect(values.min()! > 1 && jump < 0.05, "\(jump) of \(values)")
+    }
+
     @Test func clearPicturesKeepTheHalo() throws {
         let clear = try picture(lampFrame(night: 1), width: 400, height: 400), blue = RGBA(r: 20, g: 24, b: 60, a: 255)
         let filled = try picture(lampFrame(night: 1), width: 400, height: 400, background: blue)

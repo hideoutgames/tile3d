@@ -35,6 +35,7 @@ struct LibraryView: View {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 62, maximum: 110), spacing: 10)], spacing: 10) {
                         ForEach(shown) { item in
                             LibraryCard(item: item, shelf: shelf, isPulled: pulled?.item == item) { place(item) } pull: { move(item, $0) } drop: { drop(at: $0) }
+                                .onAppear { shelf.preparePictures(after: item, in: shown) }
                                 .shelfMenu(item, in: shelf) { editor.problem = $0 } actions: {
                                     if !shelf.isEmpty(item) { Button("Paint with It", systemImage: "tree") { paint(with: item) } }
                                 }

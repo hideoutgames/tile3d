@@ -804,8 +804,7 @@ struct MovingEditorTests {
         // Tiles of the model that show them side by side have to stay the way they are.
         let editor = editor(), row = PixelRect(x: 0, y: 384, width: 48, height: 16)
         #expect(TileMotionTrial(editor, area: row)?.row.count == 3)
-        editor.modeling.tool = .select
-        editor.modeling.selection.faces = [0]
+        editor.modeling.select(faces: [0])
         #expect(editor.modeling.editsTexture && TileMotionTrial(editor, area: row)?.row.isEmpty == true)
     }
 

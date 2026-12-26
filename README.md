@@ -17,6 +17,8 @@ Tiles, blocks and shapes take their texture from a tile sheet and snap to its pi
 
 In Model and Pixel, a mirror repeats everything on the other side: left and right, front and back, up and down, or any of them together. It shows where it stands, and a handle moves it.
 
+Tiles can lie on others, such as a window on a wall. Whatever was placed last is on top, from everywhere and however flat the view is.
+
 When points move, their tiles either stretch the texture or show more or less of it, like a window that is made larger. The button Texture switches between Stretch and Clip.
 
 Selected tiles show their place on the sheet, which can be dragged and stretched there. Corners moves every corner on its own. Unfold lays the tiles side by side like a box of paper that is folded open, so that one picture runs around the edges between them. A sheet that is too small for that grows, and every tile takes its picture along, so the model looks the same and each of them can be painted on its own.

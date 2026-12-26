@@ -25,6 +25,7 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
     @State private var layout: HomeLayout
     @State private var scroll = SkyScroll()
     @State private var search = ""
+    @State private var isSearching = false
     @State private var isSelecting = false
     @State private var selection: Set<ProjectItem.ID> = []
     /// The card whose menu was used last.
@@ -74,7 +75,7 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
             }
             .animation(isOnScreen ? .smooth(duration: 0.4) : nil, value: isEmpty)
             .onGeometryChange(for: HomeLayout.self) { [tab] in HomeLayout(tab, $0) } action: { next in
-                // Scrolling can fold the search field away. The sky stays where it is meanwhile.
+                // The bar can change its height while people scroll. The sky stays where it is meanwhile.
                 if scroll.offset < 1 || next.size != layout.size { layout = next }
             }
             .toolbar { toolbar }
@@ -153,7 +154,7 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
                         columns: [GridItem(.adaptive(minimum: layout.cardWidth, maximum: widest), spacing: layout.spacing, alignment: .top)],
                         alignment: .leading, spacing: layout.spacing + 6
                     ) {
-                        ForEach(items) { item in card(item) }
+                        ForEach(items) { item in card(item).onAppear { store.preparePictures(after: item, in: items) } }
                     }
                     if isFew, !isSelecting {
                         Text("Start with")
@@ -191,11 +192,7 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
             .padding(.bottom, 10)
             .animation(.snappy(duration: 0.3), value: isSelecting)
         }
-        .background {
-            // On a view of its own, so that the cards stay the way they are when it comes or goes.
-            if hasSearch { Color.clear.searchable(text: $search, placement: .toolbar) }
-        }
-        .onChange(of: hasSearch) { if !hasSearch { search = "" } }
+        .onChange(of: hasSearch) { if !hasSearch { endSearching() } }
         // Everything that was found has been deleted.
         .onChange(of: store.items.count) { old, new in if new < old, self.items.isEmpty { search = "" } }
         .transition(.opacity)
@@ -243,6 +240,10 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
                 Button(hasAll ? "Deselect All" : "Select All") { if hasAll { selection.subtract(shown) } else { selection.formUnion(shown) } }
             }
             ToolbarItem(placement: .confirmationAction) { Button(role: .confirm, action: endSelecting) }
+        } else if isSearching {
+            ToolbarItem(placement: .topBarTrailing) { SearchField(text: $search, width: layout.searchWidth) }
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            ToolbarItem(placement: .topBarTrailing) { Button("End Search", systemImage: "xmark", action: endSearching).keyboardShortcut(.cancelAction) }
         } else {
             if store.items.count > 1 {
                 ToolbarItem(placement: .topBarTrailing) {
@@ -260,12 +261,21 @@ struct HomePage<Tools: View, Action: View, Note: View, Starters: View>: View {
                 tools
                 Button("Settings", systemImage: "gearshape") { showsSettings = true }.keyboardShortcut(",")
             }
+            if hasSearch {
+                ToolbarSpacer(.fixed, placement: .topBarTrailing)
+                ToolbarItem(placement: .topBarTrailing) { Button("Search", systemImage: "magnifyingglass") { isSearching = true }.keyboardShortcut("f") }
+            }
         }
     }
 
     private func endSelecting() {
         isSelecting = false
         selection = []
+    }
+
+    private func endSearching() {
+        search = ""
+        isSearching = false
     }
 
     // MARK: Changes
@@ -295,6 +305,27 @@ private extension HomeTab {
 }
 
 // MARK: Pieces
+
+/// Stands in the bar while somebody looks for something. The one of the system hides all other buttons in most windows, or only leaves dots of
+/// them, so nothing there would show how to end the search.
+private struct SearchField: View {
+    @Binding var text: String
+    let width: CGFloat
+    @FocusState private var isFocused: Bool
+
+    var body: some View {
+        HStack(spacing: 8) {
+            Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
+            TextField("Search", text: $text)
+                .focused($isFocused)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+        }
+        .padding(.horizontal, 10)
+        .frame(width: width)
+        .onAppear { isFocused = true }
+    }
+}
 
 /// A clear pane in front of the sky.
 struct SkyCard<Content: View>: View {

@@ -12,6 +12,7 @@ nonisolated struct SceneUniforms {
     var lineScale: Float
     var lighting: Float
     var depthUnit: Float
+    var depthRate: Float
     var tones: Float = 0
     var night: Float = 0
     var hasLamps: Float = 0
@@ -31,6 +32,9 @@ private nonisolated struct MeshUniforms {
     var tileSize: Float = 1
     var hasGlass: Int32 = 0
     var hasGlow: Int32 = 0
+    var hasLevels: Int32 = 0
+    var steps: Float = 1
+    var order: Float = 0
     var shift = SIMD2<Float>.zero
 }
 
@@ -147,6 +151,9 @@ final class Renderer {
 
     private var meshes: [UUID: (key: MeshKey, mesh: SceneMesh?)] = [:]
     private var textures: [UUID: CachedTexture] = [:]
+    /// Which tiles lie on others, and that for every layer where the chip can read it.
+    private var tileLevels = TileLevels()
+    private var levels: [UUID: (revision: Revision, buffer: MTLBuffer)] = [:]
     private var bones: [UUID: Listed<Int>] = [:]
     private var surfaces = Listed<ListedSheet>()
     private var holes = Listed<ListedSheet>()
@@ -174,6 +181,8 @@ final class Renderer {
         var uniforms: MeshUniforms
         /// Where the joints of its object begin.
         var firstJoint = 0
+        /// How many others each tile lies on. Nil when none of them does.
+        var levels: MTLBuffer?
     }
 
     /// A scene that is ready to be drawn, whole or in pieces.
@@ -221,17 +230,20 @@ final class Renderer {
         holes.update(project.sheets.compactMap { sheet in textures[sheet.id].map { ListedSheet(id: sheet.id, revision: $0.holes) } })
 
         let bodies = frame.bodies, count = bodies.reduce(0) { $0 + $1.layers.count }
-        var parts: [Part] = [], joints: [simd_float4x4] = [], bounds = Bounds(), rest = Bounds(), number: Float = 0, lamps: [Lamp] = [], shapes: [(layer: ModelLayer, matrix: simd_float4x4)] = []
+        var parts: [Part] = [], joints: [simd_float4x4] = [], bounds = Bounds(), rest = Bounds(), numbers: [Int] = [], lamps: [Lamp] = [], shapes: [(layer: ModelLayer, matrix: simd_float4x4)] = []
+        var layers: [(id: UUID, mesh: Mesh)] = [], news: [(since: Revision, faces: [Int])?] = []
         parts.reserveCapacity(count)
         for body in bodies {
             let weightJoint = frame.overlay.weightBone.flatMap { body.object == project.activeObjectID ? body.bones.firstIndex(of: $0) : nil }
             for layer in body.layers {
-                // Where two layers have the same surface, the upper one shows.
-                number += 1
-                guard let mesh = mesh(for: layer, of: body, in: project) else { continue }
+                let found = mesh(for: layer, of: body, in: project)
+                layers.append((layer.id, layer.mesh))
+                news.append(found?.news)
+                guard let mesh = found else { continue }
                 var uniforms = MeshUniforms(transform: body.moves[layer.id] ?? .identity, weightJoint: Int32(weightJoint ?? -1))
                 uniforms.hasJoints = mesh.hasJoints ? 1 : 0
-                uniforms.depthBias = number * max(0.0015 / Float(count), 2.5e-5)
+                uniforms.order = Float(layers.count) / Float(count)
+                numbers.append(layers.count - 1)
                 if let focused = frame.focusedLayer, focused != layer.id { uniforms.opacity = 0.35 }
                 if frame.edgeOpacity > 0 { uniforms.edgeColor = frame.colors.label.opacity(frame.edgeOpacity) }
                 bounds.add(mesh.bounds(moved: uniforms.transform, joints: body.joints))
@@ -246,6 +258,12 @@ final class Renderer {
             joints += body.joints
         }
         guard let jointPlace = memory.store(joints.isEmpty ? [.identity] : joints) else { return nil }
+        // Where two tiles have the same place, the upper one shows.
+        tileLevels.update(layers, pixel: 1 / Float(max(project.pixelsPerUnit, 1)), isHurried: !isPicture && !detail.isFine) { news[$0] }
+        for (index, number) in numbers.enumerated() {
+            parts[index].levels = levels(of: layers[number], number: number)
+            (parts[index].uniforms.hasLevels, parts[index].uniforms.steps) = (parts[index].levels == nil ? 0 : 1, Float(tileLevels.highest + 1))
+        }
         movingTiles = parts.flatMap { self.movingTiles(of: $0.mesh, in: project) }
 
         let window = frame.window ?? SceneWindow(aspect: Float(width) / Float(max(height, 1)))
@@ -307,7 +325,7 @@ final class Renderer {
         scene.occlusion.glow.update(
             scene.lamps, lights: GlowMaps.Lights(list: scene.lights, shadows: lightShadows, isFine: isFine), sheets: glow.revisions, pictures: scene.frame.pictures.filter { glow[$0.key] != nil }, opacities: scene.parts.map(\.uniforms.opacity),
             camera: scene.frame.camera, window: scene.window, size: size,
-            view: glowView(scene, window: scene.window), occlusion: scene.occlusion, lampPlace: place, mapView: scene.mapView, mapMatrix: uniforms.viewProjection, commands: commands
+            view: glowView(scene, window: scene.window, width: size.x, height: size.y), occlusion: scene.occlusion, lampPlace: place, mapView: scene.mapView, mapMatrix: uniforms.viewProjection, commands: commands
         ) { [scene] in drawGlow(of: scene, on: $0) }
     }
 
@@ -316,7 +334,7 @@ final class Renderer {
         var uniforms = SceneUniforms(
             viewProjection: window.matrix * camera.projectionMatrix(aspect: window.viewAspect) * camera.viewMatrix,
             view: ViewUniforms(camera, window: window, width: width, height: height), light: scene.light,
-            viewport: SIMD2(Float(width), Float(height)), lineScale: lineScale, lighting: scene.frame.isLit ? 1 : 0, depthUnit: camera.depthUnit)
+            viewport: SIMD2(Float(width), Float(height)), lineScale: lineScale, lighting: scene.frame.isLit ? 1 : 0, depthUnit: camera.depthUnit, depthRate: camera.depthRate)
         // This image may be a piece of the area that the maps show.
         let whole = scene.mapWindow, size = scene.mapView.size
         let low = (window.center - SIMD2(1, -1) / window.scale - whole.center) * whole.scale
@@ -335,11 +353,11 @@ final class Renderer {
     }
 
     /// The view that light of its own is drawn in.
-    private func glowView(_ scene: Scene, window: SceneWindow) -> GlowView {
+    private func glowView(_ scene: Scene, window: SceneWindow, width: Int, height: Int) -> GlowView {
         let camera = scene.frame.camera
         return GlowView(
-            matrix: window.matrix * camera.projectionMatrix(aspect: window.viewAspect) * camera.viewMatrix, away: SIMD4(-camera.back, dot(camera.back, camera.position)),
-            fog: fog(of: scene, window: window))
+            matrix: window.matrix * camera.projectionMatrix(aspect: window.viewAspect) * camera.viewMatrix, view: ViewUniforms(camera, window: window, width: max(width, 1), height: max(height, 1)),
+            fog: fog(of: scene, window: window), depthUnit: camera.depthUnit, depthRate: camera.depthRate)
     }
 
     // MARK: Drawing
@@ -409,7 +427,7 @@ final class Renderer {
 
     /// Draws only the depth of tiles that let light through.
     func encodeGlass(_ scene: Scene, part: CGRect, of size: CGSize, into encoder: MTLRenderCommandEncoder) {
-        var view = glowView(scene, window: scene.window.part(part, in: size))
+        var view = glowView(scene, window: scene.window.part(part, in: size), width: Int(part.width), height: Int(part.height))
         encoder.setVertexBytes(&view.matrix, length: MemoryLayout<simd_float4x4>.stride, index: 1)
         encoder.setDepthStencilState(pipelines.depthWrite)
         for part in scene.parts where !part.mesh.glass.isEmpty {
@@ -422,7 +440,7 @@ final class Renderer {
     /// Draws only the light that a part of the model gives off by itself.
     func encodeLight(_ scene: Scene, part: CGRect, of size: CGSize, into encoder: MTLRenderCommandEncoder) {
         guard !scene.lamps.isEmpty else { return }
-        var view = glowView(scene, window: scene.window.part(part, in: size))
+        var view = glowView(scene, window: scene.window.part(part, in: size), width: Int(part.width), height: Int(part.height))
         encoder.setVertexBytes(&view, length: MemoryLayout<GlowView>.stride, index: 1)
         drawGlow(of: scene, on: encoder)
     }
@@ -510,9 +528,10 @@ final class Renderer {
         let mesh = part.mesh
         encoder.setVertexBuffer(mesh.points, offset: 0, index: 0)
         encoder.setVertexBuffer(joints.buffer, offset: joints.offset + (mesh.hasJoints ? part.firstJoint : 0) * MemoryLayout<simd_float4x4>.stride, index: 3)
-        // Nothing reads these without joints, but something has to be there.
+        // Nothing reads these without joints, or without tiles that lie on others, but something has to be there.
         encoder.setVertexBuffer(mesh.influences ?? mesh.corners, offset: 0, index: 4)
         encoder.setVertexBuffer(mesh.corners, offset: 0, index: 5)
+        encoder.setVertexBuffer(part.levels ?? mesh.corners, offset: 0, index: 6)
     }
 
     private func draw(
@@ -783,6 +802,20 @@ final class Renderer {
         return mesh
     }
 
+    /// How many tiles are below each one of a layer, for the graphics chip.
+    private func levels(of layer: (id: UUID, mesh: Mesh), number: Int) -> MTLBuffer? {
+        let known = levels[layer.id], next = tileLevels.levels(ofLayer: number), count = layer.mesh.faces.count
+        if let known, known.revision == next?.revision, known.buffer.length >= count { return known.buffer }
+        if let known { memory.retire(known.buffer) }
+        levels[layer.id] = nil
+        guard let next, let buffer = memory.buffer(length: max(count, next.values.count)) else { return nil }
+        // Tiles that nobody has looked at yet lie on nothing.
+        buffer.contents().initializeMemory(as: UInt8.self, repeating: 0, count: buffer.length)
+        next.values.withUnsafeBytes { buffer.contents().copyMemory(from: $0.baseAddress!, byteCount: $0.count) }
+        levels[layer.id] = (next.revision, buffer)
+        return buffer
+    }
+
     private func update(_ sheet: Sheet, commands: MTLCommandBuffer) {
         let key = SheetKey(sheet), cached = textures[sheet.id]
         if let cached, cached.key == key { return }
@@ -811,6 +844,7 @@ final class Renderer {
         if meshes.count > project.objects.reduce(0, { $0 + $1.layers.count }) {
             let live = Set(project.objects.flatMap { $0.layers.map(\.id) })
             meshes = meshes.filter { live.contains($0.key) }
+            levels = levels.filter { live.contains($0.key) }
         }
         if bones.count > project.objects.count {
             let live = Set(project.objects.map(\.id))

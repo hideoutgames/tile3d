@@ -76,6 +76,8 @@ struct Uniforms {
     float lighting;
     /// Moves something toward the viewer by a share of its distance, when multiplied with that share.
     float depthUnit;
+    /// How quickly depth changes, see `OrbitCamera`.
+    float depthRate;
     /// Limits light to this many tones when above zero.
     float tones;
     /// From 0 by day to 1 at night.

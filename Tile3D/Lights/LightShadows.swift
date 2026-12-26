@@ -118,7 +118,7 @@ final class LightShadows {
 }
 
 /// Everything on the graphics chip that lights need and that never changes.
-struct LightPipelines {
+nonisolated struct LightPipelines: Sendable {
     /// For an image that moves, and for one that stays.
     let lights, fineLights: MTLRenderPipelineState
 

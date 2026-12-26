@@ -292,6 +292,7 @@ final class Editor {
         (openChange, openName) = (nil, nil)
         endMoment()
         canvasController?.cancelStroke()
+        modeling.knownObject = project.activeObjectID
         validate()
         refreshUndoState()
         notice = Notice(text: "Updated from another device", symbol: "arrow.trianglehead.2.clockwise")

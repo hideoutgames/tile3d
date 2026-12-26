@@ -3,39 +3,14 @@ import simd
 
 /// Lets tiles stand out that lie directly on others, such as moss, a poster or a door on a wall.
 ///
-/// On the canvas, whatever comes later is on top. An engine only goes by how far away things are, and where that is the same, both of them
-/// flicker. So in files the upper one is a little in front, which is too little to be seen.
+/// On the canvas, whatever comes later is on top, see `TileLevels`. An engine only goes by how far away things are, and where that is the same,
+/// both of them flicker. So in files the upper one is a little in front, which is too little to be seen.
 nonisolated struct TileStack {
-    /// The space that something takes up.
-    private struct Box {
-        var low: SIMD3<Float>
-        var high: SIMD3<Float>
-    }
-
-    /// A flat piece with up to four corners. Triangles have their last one twice.
-    private struct Tile {
-        var a, b, c, d: SIMD3<Float>
-        var normal: SIMD3<Float>
+    /// A flat piece of a tile, and how far it stands out.
+    private struct Piece {
+        var tile: FlatTile
         var face: Int32
-        /// How far it stands out.
         var height: Float = 0
-
-        var box: Box { Box(low: simd_min(simd_min(a, b), simd_min(c, d)), high: simd_max(simd_max(a, b), simd_max(c, d))) }
-
-        /// Whether another tile is in the same plane.
-        func isLevel(with other: Tile, _ slack: Float) -> Bool {
-            func isLevel(_ corner: SIMD3<Float>) -> Bool { abs(dot(corner - a, normal)) < slack }
-            return isLevel(other.a) && isLevel(other.b) && isLevel(other.c) && isLevel(other.d)
-        }
-
-        /// Whether a straight line along one side keeps another tile apart. Having less than `margin` in common does not count.
-        func isApart(from other: Tile, _ margin: Float) -> Bool {
-            func separates(_ start: SIMD3<Float>, _ end: SIMD3<Float>) -> Bool {
-                let out = cross(end - start, normal), border = dot(start, out) - margin * simd_length(out)
-                return start != end && dot(other.a, out) >= border && dot(other.b, out) >= border && dot(other.c, out) >= border && dot(other.d, out) >= border
-            }
-            return separates(a, b) || separates(b, c) || separates(c, d) || separates(d, a)
-        }
     }
 
     /// The direction that a point has to move in, and how far.
@@ -49,14 +24,9 @@ nonisolated struct TileStack {
         var height: Float
     }
 
-    private var tiles: [Tile] = []
-    private var boxes: [Box] = []
-    /// The latest tile in every cell of space, and the one before each of them.
-    private var latest: [Int32]
-    private var entries: [(tile: Int32, before: Int32)] = []
-    /// Those that take up so many cells that it is faster to look at them every time.
-    private var large: [Int32] = []
-    private let cell: Float
+    private var tiles: [Piece] = []
+    private var boxes: [FlatTile.Box] = []
+    private var cells: TileCells
     /// How far one tile is in front of the next.
     private let step: Float
     /// Tiles that are closer than this are in the same plane.
@@ -67,21 +37,10 @@ nonisolated struct TileStack {
     init(_ meshes: [Mesh], pixel: Float) {
         step = pixel / 50
         (slack, margin) = (step / 2, pixel / 16)
-        var count = 0, length: Float = 0
-        for mesh in meshes {
-            count += mesh.faces.count
-            // A few of them tell how large most tiles are.
-            let share = max(mesh.faces.count / 64, 1)
-            for index in stride(from: 0, to: mesh.faces.count, by: share) {
-                let corners = mesh.faces[index].corners
-                length += simd_distance(mesh.position(Int(corners.x)), mesh.position(Int(corners.z))) * Float(share)
-            }
-        }
-        cell = max(length / Float(max(count, 1)) * 1.4, pixel)
-        latest = Array(repeating: -1, count: 1 << (Int.bitWidth - max(count, 8).leadingZeroBitCount + 1))
+        let count = meshes.reduce(0) { $0 + $1.faces.count }
+        cells = TileCells(size: TileCells.size(for: meshes, pixel: pixel), slack: slack, count: count)
         tiles.reserveCapacity(count)
         boxes.reserveCapacity(count)
-        entries.reserveCapacity(count * 3)
     }
 
     /// Adds the next mesh, from bottom to top. `normals` has one direction for every face. Returns the number of the old point for every
@@ -97,28 +56,15 @@ nonisolated struct TileStack {
         mesh.vertices.withUnsafeBufferPointer { vertices in
             mesh.faces.withUnsafeBufferPointer { faces in
                 for index in faces.indices {
-                    let corners = faces[index].corners, normal = normals[index], face = Int32(index)
-                    let a = vertices[Int(corners.x)].position + origin, b = vertices[Int(corners.y)].position + origin, c = vertices[Int(corners.z)].position + origin
-                    guard corners.w >= 0 else {
-                        add(Tile(a: a, b: b, c: c, d: c, normal: normal, face: face))
-                        continue
-                    }
-                    let d = vertices[Int(corners.w)].position + origin, isFlat = abs(dot(b - a, normal)) < slack && abs(dot(c - a, normal)) < slack && abs(dot(d - a, normal)) < slack
-                    if isFlat, dot(cross(b - a, d - a), normal) > 0, dot(cross(d - c, b - c), normal) > 0 {
-                        add(Tile(a: a, b: b, c: c, d: d, normal: normal, face: face))
-                    } else {
-                        // Both halves of a bent tile are flat.
-                        add(Tile(a: a, b: b, c: c, d: c, normal: cross(b - a, c - a).normalizedOrZero, face: face))
-                        add(Tile(a: a, b: c, c: d, d: d, normal: cross(c - a, d - a).normalizedOrZero, face: face))
+                    let corners = faces[index].corners
+                    func corner(_ number: Int32) -> SIMD3<Float> { vertices[Int(number)].position + origin }
+                    FlatTile.pieces(corner(corners.x), corner(corners.y), corner(corners.z), corners.w < 0 ? nil : corner(corners.w), normal: normals[index], slack: slack) {
+                        tiles.append(Piece(tile: $0, face: Int32(index)))
+                        boxes.append($0.box)
                     }
                 }
             }
         }
-    }
-
-    private mutating func add(_ tile: Tile) {
-        tiles.append(tile)
-        boxes.append(tile.box)
     }
 
     // MARK: Finding
@@ -132,49 +78,32 @@ nonisolated struct TileStack {
         tiles.withUnsafeMutableBufferPointer { tiles in
             boxes.withUnsafeBufferPointer { boxes in
                 for index in first..<tiles.count {
-                    let box = boxes[index], (low, high, isLarge) = cells(box), tile = tiles[index]
-                    guard low.x <= high.x, tile.normal != .zero else { continue }
+                    let box = boxes[index], piece = tiles[index], tile = piece.tile
+                    guard let area = cells.area(of: box), tile.normal != .zero else { continue }
                     var height: Float = 0, meetsBack = false
 
                     func look(at other: Int) {
-                        // Two of its own cells can share a place in the table, and then a tile comes across itself.
-                        guard other != index else { return }
-                        // Two tiles in one plane have an area in common only if they do so along two axes at least.
-                        let common = simd_min(box.high, boxes[other].high) - simd_max(box.low, boxes[other].low)
-                        guard SIMD3<Int32>.zero.replacing(with: 1, where: common .> margin).wrappedSum() > 1 else { return }
-                        let facing = dot(tile.normal, tiles[other].normal)
-                        guard abs(facing) > 0.9995, tiles[other].isLevel(with: tile, slack), !tile.isApart(from: tiles[other], margin), !tiles[other].isApart(from: tile, margin) else { return }
+                        guard box.reaches(boxes[other], by: margin) else { return }
+                        let below = tiles[other].tile, facing = dot(tile.normal, below.normal)
+                        guard abs(facing) > 0.9995, below.isLevel(with: tile, slack), !tile.isApart(from: below, margin), !below.isApart(from: tile, margin) else { return }
                         guard facing > 0 else { return meetsBack = true }
                         height = max(height, tiles[other].height + step)
-                        if other >= first, tiles[other].face != tile.face { shared.formUnion(mesh.points(sharedBy: Int(tile.face), Int(tiles[other].face))) }
+                        if other >= first, tiles[other].face != piece.face { shared.formUnion(mesh.points(sharedBy: Int(piece.face), Int(tiles[other].face))) }
                     }
 
-                    if isLarge {
+                    if area.isLarge {
                         for other in 0..<index { look(at: other) }
-                        large.append(Int32(index))
                     } else {
-                        for other in large { look(at: Int(other)) }
-                        for z in low.z...high.z {
-                            for y in low.y...high.y {
-                                for x in low.x...high.x {
-                                    let place = place(x, y, z)
-                                    var entry = latest[place]
-                                    while entry >= 0 {
-                                        look(at: Int(entries[Int(entry)].tile))
-                                        entry = entries[Int(entry)].before
-                                    }
-                                    entries.append((Int32(index), latest[place]))
-                                    latest[place] = Int32(entries.count - 1)
-                                }
-                            }
-                        }
+                        for other in cells.large { look(at: Int(other)) }
+                        cells.visit(area, look)
                     }
+                    cells.add(index, area)
 
                     if meetsBack, height == 0 {
                         // Blocks that touch hide this place. Something flat, such as a poster on the inside of a wall, is meant to be seen from its front.
                         let known = table ?? VertexTable(mesh)
                         table = known
-                        if mesh.isLoose(Int(tile.face), normals, known) { height = step }
+                        if mesh.isLoose(Int(piece.face), normals, known) { height = step }
                     }
                     guard height > 0 else { continue }
                     tiles[index].height = min(height, step * 25)
@@ -184,18 +113,6 @@ nonisolated struct TileStack {
         }
         self.tiles = tiles
         return (isRaised, shared)
-    }
-
-    /// The first and the last cell that something reaches into. The first one comes after the last one for places that make no sense.
-    private func cells(_ box: Box) -> (low: SIMD3<Int32>, high: SIMD3<Int32>, isLarge: Bool) {
-        // Many planes are at whole numbers, where a cell should not begin.
-        let low = ((box.low - slack) / cell + 0.37).rounded(.down), high = ((box.high + slack) / cell + 0.37).rounded(.down), size = high - low + 1
-        guard simd_reduce_max(simd_max(simd_abs(low), simd_abs(high))) < 1e9 else { return (.one, .zero, false) }
-        return (SIMD3<Int32>(low), SIMD3<Int32>(high), size.x * size.y * size.z > 128)
-    }
-
-    private func place(_ x: Int32, _ y: Int32, _ z: Int32) -> Int {
-        Int(truncatingIfNeeded: UInt32(bitPattern: x &* 73_856_093 ^ y &* 19_349_663 ^ z &* 83_492_791)) & (latest.count - 1)
     }
 
     // MARK: Moving
@@ -208,7 +125,7 @@ nonisolated struct TileStack {
         for tile in raised {
             for corner in mesh.faces[Int(tile.face)].indices {
                 let place = mesh.position(corner)
-                if pushes[place]?.contains(where: { $0.height == tile.height && dot($0.normal, tile.normal) > 0.9999 }) != true { pushes[place, default: []].append(Push(normal: tile.normal, height: tile.height)) }
+                if pushes[place]?.contains(where: { $0.height == tile.height && dot($0.normal, tile.tile.normal) > 0.9999 }) != true { pushes[place, default: []].append(Push(normal: tile.tile.normal, height: tile.height)) }
             }
         }
         var ways = [SIMD3<Float>](repeating: .zero, count: mesh.vertices.count)
@@ -231,7 +148,7 @@ nonisolated struct TileStack {
         }
         // Whatever comes next has to stand out from where these tiles are now.
         for index in first..<tiles.count {
-            for corner in mesh.faces[Int(tiles[index].face)].indices where ways[corner] != .zero { tiles[index].height = max(tiles[index].height, dot(ways[corner], tiles[index].normal)) }
+            for corner in mesh.faces[Int(tiles[index].face)].indices where ways[corner] != .zero { tiles[index].height = max(tiles[index].height, dot(ways[corner], tiles[index].tile.normal)) }
         }
         return added
     }

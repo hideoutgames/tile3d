@@ -10,7 +10,7 @@ nonisolated struct HomeLayout: Equatable {
     var tab = HomeTab.projects
     /// The whole window.
     var size = CGSize(width: 1200, height: 800)
-    /// Where the bar with the tabs ends, or the search field below it.
+    /// Where the bar with the tabs ends.
     var bar: CGFloat = 74
     /// What the system needs at the lower edge. Narrow windows have their tabs there.
     var foot: CGFloat = 20
@@ -37,6 +37,10 @@ nonisolated struct HomeLayout: Equatable {
     var cardShape: CGFloat { tab == .library ? 1 : 1.3 }
     var cardRadius: CGFloat { tab == .library ? 22 : 26 }
     var spacing: CGFloat { tab == .library ? (isCompact ? 14 : 22) : (isCompact ? 16 : 26) }
+
+    /// The field for a search, between the tabs in the middle of the bar and the button that ends the search. The system would only leave dots of
+    /// what does not fit. In narrow windows the tabs are at the lower edge, but the buttons of the window need room.
+    var searchWidth: CGFloat { isCompact ? size.width - 170 : min(max((size.width - 200) / 2 - 110, 110), 280) }
 
     var titleSize: CGFloat { isCompact ? 44 : 68 }
     /// The space for the name, below the bar.

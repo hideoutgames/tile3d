@@ -122,7 +122,7 @@ extension OrbitCamera {
 }
 
 /// Everything on the graphics chip that depth needs and that never changes.
-struct DepthPipelines {
+nonisolated struct DepthPipelines: Sendable {
     let fog, source, shrink, tiles, reach, blur, glass: MTLRenderPipelineState
     /// The shadow and the outline, in an image that is more precise than a screen. Rounded twice, a soft shadow would get rings.
     let ground, outline: MTLRenderPipelineState

@@ -30,7 +30,8 @@ final class ModelingController: CanvasController {
     var movesCorners = false
 
     // Selecting and shaping
-    var elementKind = ElementKind.point {
+    /// Every project opens with whole objects, and with none of them selected.
+    var elementKind = ElementKind.object {
         didSet {
             guard elementKind != oldValue else { return }
             movesOrigin = false
@@ -151,7 +152,10 @@ final class ModelingController: CanvasController {
         case cut(UUID, Mesh.CutStart, [Mesh.Cut])
     }
 
-    init(editor: Editor) { self.editor = editor }
+    init(editor: Editor) {
+        self.editor = editor
+        knownObject = editor.project.activeObjectID
+    }
 
     /// Whether a finger or the Pencil is changing something right now.
     var isDrawing: Bool {

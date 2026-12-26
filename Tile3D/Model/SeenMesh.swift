@@ -78,7 +78,11 @@ nonisolated struct SeenMesh: Sendable {
 
     // MARK: Finding
 
-    func hit(_ ray: Ray) -> (face: Int, distance: Float)? { mesh.hit(ray).map { (whole($0.face), $0.distance) } }
+    func hit(_ ray: Ray) -> TileHit? {
+        var hit = mesh.hit(ray)
+        if let face = hit?.face { hit?.face = whole(face) }
+        return hit
+    }
 
     private func find(from face: Int, _ body: (Int) -> Set<Int>) -> Set<Int> { seen(face).map { whole(body($0)) } ?? [] }
 

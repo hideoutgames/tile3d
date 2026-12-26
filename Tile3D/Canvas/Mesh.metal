@@ -33,6 +33,7 @@ struct MeshUniforms {
     int hasJoints;
     /// 1 for the back of a face to look black.
     float backShade;
+    /// Brings something that is not a part of the model yet toward the viewer, by a share of its distance.
     float depthBias;
     /// Whether the occlusion map knows about these faces.
     float isGrounded;
@@ -42,6 +43,12 @@ struct MeshUniforms {
     int hasGlass;
     /// Whether the sheet has pixels that shine by themselves.
     int hasGlow;
+    /// Whether some tiles lie on others, so that it has to be looked up how many are below each one.
+    int hasLevels;
+    /// One more than the most tiles that any tile of the scene lies on.
+    float steps;
+    /// Where this layer comes among all others, from 0 to 1.
+    float order;
     /// How far away the picture is that a moving tile shows, in pixels of the sheet.
     float2 shift;
 };
@@ -63,22 +70,46 @@ static float3 place(uint id, constant MeshUniforms &mesh, const device Point *po
 /// How far every tile reaches over its edges, in pixels of the screen.
 ///
 /// The chip rounds each corner to 1/256 of a pixel. Where the corner of one tile meets the edge of another one, they would not
-/// quite touch, and whatever is behind them would flash through in single pixels. This is just enough to prevent that. With more,
-/// tiles in one plane would flicker where they lie on top of each other.
+/// quite touch, and whatever is behind them would flash through in single pixels. This is just enough to prevent that.
 constant float overlap = 1.0 / 400;
 
-/// Moves a corner on the screen so that both edges that meet in it move outward a little.
-static float4 reachingOut(float4 corner, float4 before, float4 after, float2 viewport) {
+/// How far a corner moves on the screen so that both edges that meet in it move outward a little, in pixels to the right and up.
+static float2 reachingOut(float4 corner, float4 before, float4 after, float2 viewport) {
     // Corners behind the viewer have no place on the screen.
-    if (min(corner.w, min(before.w, after.w)) <= 1e-4) return corner;
+    if (min(corner.w, min(before.w, after.w)) <= 1e-4) return 0;
     float2 at = corner.xy / corner.w, scale = viewport * 0.5, along = (at - before.xy / before.w) * scale, back = (at - after.xy / after.w) * scale;
-    if (length_squared(along) * length_squared(back) <= 0) return corner;
+    if (length_squared(along) * length_squared(back) <= 0) return 0;
     along = normalize(along);
     back = normalize(back);
     // Very sharp corners would go far, and show up beside whatever covers their tile.
     float2 way = along + back;
     way *= min(1 / max(abs(along.x * back.y - along.y * back.x), 1e-3), 2.5 * rsqrt(max(length_squared(way), 1e-6)));
-    return corner + float4(way * overlap / scale * corner.w, 0, 0);
+    return way * overlap;
+}
+
+/// How far tiles that lie on each other are apart, for every one below them.
+///
+/// The chip rounds depth, and it rounds where corners are on the screen. On a tile that is seen from the side, that changes its depth as well, and
+/// all the more the flatter the view is. So one part of the step is in depth, and the other one in pixels along the slope of the tile.
+constant float depthStep = 5e-7, slopeStep = 0.01;
+/// The same for all layers together. Things that are being moved or posed can come to lie on others that they did not lie on before.
+constant float orderStep = 1e-5;
+
+/// Where a corner is drawn. Of all tiles in one plane those that face the viewer are in front, and then whatever comes later.
+static float4 drawn(float3 at, float3 before, float3 after, float level, float4x4 matrix, constant View &view, float depthUnit, float depthRate, constant MeshUniforms &mesh) {
+    float4 corner = matrix * float4(at, 1);
+    float2 moved = reachingOut(corner, matrix * float4(before, 1), matrix * float4(after, 1), view.size);
+    // How much depth changes from pixel to pixel, to the right and down. Seen from the very edge there would be no end to it.
+    float3 way = toCamera(view, cross(at - before, after - at));
+    float toward = view.spread.y > 0 ? -dot(way, seen(view, at)) : way.z, least = length(way) * depthRate * 0.02 + 1e-12;
+    float2 slope = way.xy * view.ray.zw * depthRate / (toward < 0 ? min(toward, -least) : max(toward, least));
+
+    // Tiles that show their back make way, by more than any of the others can come forward.
+    float step = depthStep + slopeStep * (abs(slope.x) + abs(slope.y)), most = corner.w > 0 ? 0.01 * depthUnit / corner.w : INFINITY;
+    float closer = min(level * step, most) + mesh.order * orderStep - (toward > 0 ? 0 : min(mesh.steps * step, most) + orderStep);
+    // On its way outward the corner stays in the plane of its tile.
+    float3 change = float3(moved / (view.size * 0.5), dot(slope, float2(moved.x, -moved.y)) - closer);
+    return corner + float4(change * corner.w - float3(0, 0, mesh.depthBias * depthUnit), 0);
 }
 
 /// Moves toward the middle of a pixel of the sheet, except for a soft edge.
@@ -150,7 +181,8 @@ vertex MeshVaryings meshVertex(uint id [[vertex_id]],
                                constant MeshUniforms &mesh [[buffer(2)]],
                                const device float4x4 *joints [[buffer(3)]],
                                const device Influences *influences [[buffer(4)]],
-                               const device Corner *corners [[buffer(5)]]) {
+                               const device Corner *corners [[buffer(5)]],
+                               const device uchar *levels [[buffer(6)]]) {
     Corner corner = corners[id];
     uint first = id & ~3u, number = id & 3, count = corner.tint.a < 4 ? 4 : 3, next = (number + 1) % count, last = (number + count - 1) % count;
     float3 at, before, after, normal;
@@ -170,8 +202,8 @@ vertex MeshVaryings meshVertex(uint id [[vertex_id]],
     }
 
     MeshVaryings out;
-    out.position = reachingOut(uniforms.viewProjection * float4(at, 1), uniforms.viewProjection * float4(before, 1), uniforms.viewProjection * float4(after, 1), uniforms.viewport);
-    out.position.z -= mesh.depthBias * uniforms.depthUnit;
+    float level = mesh.hasLevels != 0 ? levels[id >> 2] : 0;
+    out.position = drawn(at, before, after, level, uniforms.viewProjection, uniforms.view, uniforms.depthUnit, uniforms.depthRate, mesh);
     out.seen = seen(uniforms.view, at);
     out.normal = half3(length_squared(normal) > 0 ? normalize(normal) : float3(0, 1, 0));
     out.uv = corner.uv + mesh.shift;
@@ -444,11 +476,13 @@ fragment half4 contactCutoutFragment(CutoutVaryings in [[stage_in]], constant fl
 
 // MARK: Light of its own
 
-/// The view that light is drawn in. The distance of a place is `dot(away, place)`.
+/// The view that light is drawn in.
 struct GlowView {
     float4x4 matrix;
-    float4 away;
+    View view;
     Fog fog;
+    float depthUnit;
+    float depthRate;
 };
 
 struct GlowVaryings {
@@ -465,11 +499,15 @@ vertex GlowVaryings glowVertex(uint id [[vertex_id]],
                                constant MeshUniforms &mesh [[buffer(2)]],
                                const device float4x4 *joints [[buffer(3)]],
                                const device Influences *influences [[buffer(4)]],
-                               const device Corner *corners [[buffer(5)]]) {
+                               const device Corner *corners [[buffer(5)]],
+                               const device uchar *levels [[buffer(6)]]) {
     Corner corner = corners[id];
-    float4 at = float4(place(id, mesh, points, joints, influences), 1);
-    half clear = half(1 - lost(dot(view.away, at), view.fog, 0));
-    return { view.matrix * at, corner.uv + mesh.shift, half3(corner.tint.rgb) / 255 * clear, corner.area + mesh.shift.xyxy };
+    uint first = id & ~3u, number = id & 3, count = corner.tint.a < 4 ? 4 : 3;
+    float3 at = place(id, mesh, points, joints, influences);
+    float3 before = place(first + (number + count - 1) % count, mesh, points, joints, influences), after = place(first + (number + 1) % count, mesh, points, joints, influences);
+    float level = mesh.hasLevels != 0 ? levels[id >> 2] : 0;
+    half clear = half(1 - lost(-seen(view.view, at).z, view.fog, 0));
+    return { drawn(at, before, after, level, view.matrix, view.view, view.depthUnit, view.depthRate, mesh), corner.uv + mesh.shift, half3(corner.tint.rgb) / 255 * clear, corner.area + mesh.shift.xyxy };
 }
 
 /// How much light a tile gives off. It adds up in linear light, unlike colors on screen.

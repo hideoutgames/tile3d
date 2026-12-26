@@ -174,17 +174,17 @@ nonisolated struct Surface: Sendable {
     }
 
     private func nearest(in parts: [Part], _ ray: Ray) -> SurfaceSpot? {
-        var best: (layer: UUID, tree: FaceTree, face: Int, distance: Float)?
+        var best: (layer: UUID, tree: FaceTree, hit: TileHit)?
         for part in parts {
-            guard let tree = trees[part.layer], let hit = tree.hit(ray), hit.distance < (best?.distance ?? .infinity) + FaceTree.tieDistance else { continue }
-            best = (part.layer, tree, hit.face, hit.distance)
+            guard let tree = trees[part.layer], let hit = tree.hit(ray), hit.shows(over: best?.hit) else { continue }
+            best = (part.layer, tree, hit)
         }
         guard let best else { return nil }
-        let position = ray.point(at: best.distance), face = best.tree.mesh.faces[best.face]
-        guard let uv = best.tree.mesh.textureCoordinate(on: best.face, at: position) else { return nil }
+        let position = ray.point(at: best.hit.distance), face = best.tree.mesh.faces[best.hit.face]
+        guard let uv = best.tree.mesh.textureCoordinate(on: best.hit.face, at: position) else { return nil }
         let area = face.pixelArea
         let pixel = PixelPoint(x: min(max(Int(uv.x.rounded(.down)), area.x), area.maxX - 1), y: min(max(Int(uv.y.rounded(.down)), area.y), area.maxY - 1))
-        return SurfaceSpot(layer: best.layer, sheet: face.sheet, at: FacePixel(face: best.face, pixel: pixel), position: position)
+        return SurfaceSpot(layer: best.layer, sheet: face.sheet, at: FacePixel(face: best.hit.face, pixel: pixel), position: position)
     }
 
     /// The spots below a straight line on screen, without gaps. Nil stands for places next to the model.

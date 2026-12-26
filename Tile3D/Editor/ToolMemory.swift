@@ -15,6 +15,7 @@ struct ToolMemory: Codable, Equatable {
         var direction: DrawingPlane.Direction
         var brush: TileBrush
         var recentTiles: [RecentTile]
+        /// Only older versions of the app go on with this. Every project opens with whole objects.
         var elementKind: ElementKind
         var selectsThrough: Bool
         var shadeStrength: Float
@@ -134,7 +135,7 @@ extension ModelingController {
             if newValue.direction != .automatic { choose(newValue.direction) }
             if let sheet = editor.activeSheet, newValue.brush.area.maxX <= sheet.columns, newValue.brush.area.maxY <= sheet.rows { brush = newValue.brush }
             recentTiles = newValue.recentTiles.filter { editor.project.sheet($0.sheet) != nil }
-            (elementKind, selectsThrough) = (newValue.elementKind, newValue.selectsThrough)
+            selectsThrough = newValue.selectsThrough
             (shadeStrength, shadeColor) = (newValue.shadeStrength, newValue.shadeColor)
             freeStamp = newValue.stamp ?? ObjectStamp()
             handleMode = newValue.handles ?? .all

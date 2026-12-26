@@ -3,7 +3,7 @@ import Metal
 import simd
 
 /// Everything on the graphics chip that light of its own needs and that never changes.
-struct GlowPipelines {
+nonisolated struct GlowPipelines: Sendable {
     /// The light that tiles give off.
     let tiles, cutouts, glass: MTLRenderPipelineState
     let lamps, down, up: MTLRenderPipelineState
@@ -45,11 +45,13 @@ struct GlowPipelines {
     }
 }
 
-/// The layout that `Mesh.metal` reads.
+/// The layout that `Mesh.metal` reads. Single numbers come last: Swift would put them right behind the last one of `view`, where shaders have a gap.
 nonisolated struct GlowView {
     var matrix: simd_float4x4
-    var away: SIMD4<Float>
-    var fog = FogUniforms()
+    var view: ViewUniforms
+    var fog: FogUniforms
+    var depthUnit: Float
+    var depthRate: Float
 }
 
 /// The layouts that `Glow.metal` reads.
@@ -196,6 +198,7 @@ final class GlowMaps {
         pass.depthAttachment.storeAction = .dontCare
         guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass) else { return }
         var glow = glow
+        glow.view = ViewUniforms(camera, window: window, width: start.light.width, height: start.light.height)
         encoder.setVertexBytes(&glow, length: MemoryLayout<GlowView>.stride, index: 1)
         drawModel(encoder)
         encoder.endEncoding()

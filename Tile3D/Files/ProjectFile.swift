@@ -10,6 +10,8 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
     @MainActor var changedOutside: (() -> Void)?
     /// Called with what went wrong, or with nil as soon as everything is safe on disk again.
     @MainActor var saveEnded: ((SaveProblem?) -> Void)?
+    /// Called with a new picture for the main menu, before the project is on disk with it.
+    @MainActor var drewPicture: ((PixelImage) -> Void)?
     /// Called when another device has changed the project at the same time. Its version has become a project of its own.
     @MainActor var foundConflict: ((SavedConflict) -> Void)?
 
@@ -62,7 +64,10 @@ nonisolated final class ProjectFile: UIDocument, @unchecked Sendable {
     /// that nothing is lost.
     @MainActor func closeProject() async -> Bool {
         let project = document.project
-        if hasUnsavedChanges || needsPicture || hasNewSurroundings, !project.isSceneEmpty { picture = await Renderer.picture(of: project) }
+        if hasUnsavedChanges || needsPicture || hasNewSurroundings, !project.isSceneEmpty {
+            picture = await Renderer.picture(of: project)
+            if let picture { drewPicture?(picture) }
+        }
         defer { picture = nil }
         guard await saveNow() else { return false }
         return await letGo()

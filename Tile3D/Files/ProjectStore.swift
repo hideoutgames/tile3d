@@ -44,16 +44,14 @@ final class ProjectStore {
     @ObservationIgnored let folder: URL
     /// Where projects from elsewhere are remembered. Nil when there are none.
     @ObservationIgnored private let defaults: UserDefaults?
-    @ObservationIgnored private let pictureSize: CGFloat
-    @ObservationIgnored private var pictures: [String: Picture] = [:]
-    @ObservationIgnored private var pictureUses = 0
+    @ObservationIgnored let pictures: ProjectPictures
     @ObservationIgnored private var itemsByName: [ProjectItem]?
     @ObservationIgnored private var names: [String: ProjectItem]?
     @ObservationIgnored private var revision = 0
 
     /// `pictureSize` is how many pixels the pictures on the cards need.
     init(folder: URL, defaults: UserDefaults? = nil, pictureSize: CGFloat = 512) {
-        (self.folder, self.defaults, self.pictureSize) = (folder, defaults, pictureSize)
+        (self.folder, self.defaults, pictures) = (folder, defaults, ProjectPictures(size: pictureSize))
         items = Self.sorted(Self.projects(in: folder))
     }
 
@@ -122,7 +120,7 @@ final class ProjectStore {
         let url = freeURL(for: name)
         try ProjectPackage.write(project, preview: preview).write(to: url, options: .atomic, originalContentsURL: nil)
         let item = insert(url)
-        if let preview { show(UIImage(cgImage: preview.cgImage), for: item) }
+        if let preview { pictures.show(UIImage(cgImage: preview.cgImage), for: item) }
         return item
     }
 
@@ -134,8 +132,8 @@ final class ProjectStore {
         let next = freeURL(for: clean, in: item.url.deletingLastPathComponent())
         try await Self.move(item.url, to: next)
         if item.isElsewhere { bookmarks = bookmarks.filter { Self.resolve($0) != nil } }
-        pictures[ProjectItem(url: next, modified: item.modified).id] = pictures.removeValue(forKey: item.id)
         let renamed = ProjectItem(url: next, modified: item.modified, isElsewhere: item.isElsewhere)
+        pictures.move(item.id, to: renamed.id)
         items = items.map { $0.id == item.id ? renamed : $0 }
         return renamed
     }
@@ -180,7 +178,7 @@ final class ProjectStore {
             if projects.contains(where: \.isElsewhere) {
                 bookmarks = bookmarks.filter { bookmark in Self.resolve(bookmark).map { !gone.contains(ProjectItem(url: $0, modified: .now).id) } ?? false }
             }
-            for id in gone { pictures[id] = nil }
+            pictures.forget(gone)
             items.removeAll { gone.contains($0.id) }
             Task { await Self.remove(trash) }
         }
@@ -289,62 +287,14 @@ final class ProjectStore {
 
     // MARK: Pictures
 
-    @Observable
-    final class Picture {
-        fileprivate(set) var image: UIImage?
-        /// Whether a missing picture means that there is nothing to see.
-        fileprivate(set) var isLoaded = false
-        @ObservationIgnored fileprivate var date: Date?
-        @ObservationIgnored fileprivate var lastUse = 0
-    }
-
-    /// The picture that was saved with a project. Answers at once, and loads a missing or outdated one in the background.
-    func picture(of item: ProjectItem) -> UIImage? {
-        let picture = entry(for: item)
-        if picture.date != item.modified {
-            picture.date = item.modified
-            Task {
-                var image = await Self.loadPicture(item.url, size: pictureSize)
-                if image == nil { image = await Self.drawPicture(item.url) }
-                guard picture.date == item.modified else { return }
-                if let image { picture.image = image }
-                picture.isLoaded = true
-            }
-        }
-        return picture.image
-    }
-
+    /// The picture that was saved with a project. Answers at once, and gets a missing or outdated one in the background.
+    func picture(of item: ProjectItem) -> UIImage? { pictures.picture(of: item) }
     /// Whether a project is known to be empty, and not only waiting for its picture.
-    func isEmpty(_ item: ProjectItem) -> Bool { pictures[item.id].map { $0.isLoaded && $0.image == nil } ?? false }
+    func isEmpty(_ item: ProjectItem) -> Bool { pictures.isEmpty(item) }
 
-    private func show(_ image: UIImage, for item: ProjectItem) {
-        let picture = entry(for: item)
-        (picture.image, picture.isLoaded, picture.date) = (image, true, item.modified)
-    }
-
-    private func entry(for item: ProjectItem) -> Picture {
-        let picture = pictures[item.id] ?? Picture()
-        pictureUses += 1
-        picture.lastUse = pictureUses
-        pictures[item.id] = picture
-        // Hundreds of pictures need a lot of memory, so the ones that nobody has seen for the longest time make room for others.
-        let limit = Int(64_000_000 / (pictureSize * pictureSize * 4))
-        if pictures.count > limit {
-            for (id, _) in pictures.sorted(by: { $0.value.lastUse < $1.value.lastUse }).prefix(limit / 4) { pictures[id] = nil }
-        }
-        return picture
-    }
-
-    /// For projects that were saved without a picture.
-    private static func drawPicture(_ url: URL) async -> UIImage? {
-        guard let project = try? await ProjectPackage.load(url), !project.isSceneEmpty else { return nil }
-        return await Renderer.picture(of: project).map { UIImage(cgImage: $0.cgImage) }
-    }
-
-    @concurrent private nonisolated static func loadPicture(_ url: URL, size: CGFloat) async -> UIImage? {
-        let access = ScopedAccess(url)
-        defer { withExtendedLifetime(access) {} }
-        guard let image = UIImage(contentsOfFile: url.appending(path: ProjectPackage.previewFile).path(percentEncoded: false)) else { return nil }
-        return image.size.width > size ? image.preparingThumbnail(of: CGSize(width: size, height: size * image.size.height / image.size.width)) : image.preparingForDisplay()
+    /// Whoever scrolls will see the next ones soon.
+    func preparePictures(after item: ProjectItem, in items: [ProjectItem]) {
+        guard let index = items.firstIndex(where: { $0.id == item.id }) else { return }
+        pictures.prepare(items[(index + 1)...].prefix(16))
     }
 }

@@ -57,20 +57,20 @@ extension ModelingController {
     /// does not dig deeper while the finger rests.
     func applyToFaces(_ touch: CanvasTouch) {
         let before = editor.projectBeforeChange
-        var best: (layer: Int, seen: SeenMesh, face: Int, distance: Float)?
+        var best: (layer: Int, seen: SeenMesh, hit: TileHit)?
         for (index, layer) in before.layers.enumerated() where canReach(layer) {
             let seen = editor.isolation.seen(layer)
-            if let hit = seen.hit(touch.ray), hit.distance < best?.distance ?? .infinity { best = (index, seen, hit.face, hit.distance) }
+            if let hit = seen.hit(touch.ray), hit.shows(over: best?.hit) { best = (index, seen, hit) }
         }
         guard let best else { return }
         let layer = before.layers[best.layer].id, mesh = before.layers[best.layer].mesh
-        guard case .faces(var done) = stroke, !(done[layer]?.contains(best.face) ?? false) else { return }
+        guard case .faces(var done) = stroke, !(done[layer]?.contains(best.hit.face) ?? false) else { return }
         let scope: FillScope
         switch tool {
         case .fill(let chosen), .clear(let chosen): scope = chosen
         default: return
         }
-        let new = faces(scope, from: best.face, in: mesh, best.seen).subtracting(done[layer] ?? [])
+        let new = faces(scope, from: best.hit.face, in: mesh, best.seen).subtracting(done[layer] ?? [])
         done[layer, default: []].formUnion(new)
         stroke = .faces(done)
         editor.activeLayerID = layer
@@ -82,7 +82,7 @@ extension ModelingController {
             }
         } else {
             let twins = mirror.map { cache.twinTable(of: mesh, $0) }
-            editor.change(tool.stepName) { paint(new, in: &$0.layers[best.layer].mesh, from: mesh.center(of: best.face), twins) }
+            editor.change(tool.stepName) { paint(new, in: &$0.layers[best.layer].mesh, from: mesh.center(of: best.hit.face), twins) }
         }
     }
 

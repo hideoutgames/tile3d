@@ -235,23 +235,22 @@ nonisolated struct Mesh: Sendable {
         return result
     }
 
-    /// The closest face that a ray hits. Looks at every face, which takes less time than keeping a search tree up to date.
-    func hit(_ ray: Ray) -> (face: Int, distance: Float)? {
-        var best = -1, nearest = Float.infinity
+    /// The closest face that a ray hits, or the one that shows where several are in the same place. Looks at every face, which takes less time than
+    /// keeping a search tree up to date.
+    func hit(_ ray: Ray) -> TileHit? {
+        var best: TileHit?
         vertices.withUnsafeBufferPointer { vertices in
             faces.withUnsafeBufferPointer { faces in
                 for index in faces.indices {
                     let corners = faces[index].corners
-                    let a = vertices[Int(corners.x)].position, c = vertices[Int(corners.z)].position
-                    var distance = ray.distance(toTriangle: a, vertices[Int(corners.y)].position, c)
-                    if distance == nil, corners.w >= 0 {
-                        distance = ray.distance(toTriangle: a, c, vertices[Int(corners.w)].position)
-                    }
-                    if let distance, distance < nearest { (best, nearest) = (index, distance) }
+                    let hit = ray.hit(
+                        index, vertices[Int(corners.x)].position, vertices[Int(corners.y)].position, vertices[Int(corners.z)].position,
+                        corners.w < 0 ? nil : vertices[Int(corners.w)].position)
+                    if let hit, hit.shows(over: best) { best = hit }
                 }
             }
         }
-        return best < 0 ? nil : (best, nearest)
+        return best
     }
 
     func vertex(at position: SIMD3<Float>) -> Int? {

@@ -69,7 +69,7 @@ nonisolated struct Bounds: Equatable {
 }
 
 /// What is different between two versions of a mesh.
-private nonisolated struct MeshChanges {
+nonisolated struct MeshChanges {
     /// Faces that look different or have moved, in order.
     var faces: [Int] = []
     var vertices: [Int] = []
@@ -250,6 +250,8 @@ struct SceneMesh {
     /// Whether pixels that are gone from a tile with holes may leave a hole in one of its pieces, see `MeshWriter`.
     let hasPieces: Bool
     let rest: Bounds
+    /// Tiles that are different since an earlier version. Nil when everything was written.
+    let news: (since: Revision, faces: [Int])?
     /// The space around everything that follows one joint. The last one is for points without weights.
     private let jointBounds: [Bounds]
     /// What the buffers show, to find out what an edit has changed.
@@ -278,6 +280,7 @@ struct SceneMesh {
               let corners = keepsCorners ? before!.corners : buffer(before?.corners, MemoryLayout<CornerData>.stride) else { return nil }
         let influences = keepsInfluences ? before!.influences : hasJoints ? buffer(before?.influences, MemoryLayout<InfluenceData>.stride) : nil
         (self.points, self.corners, self.influences, source) = (points, corners, influences, mesh)
+        news = changes.map { (before!.source.revision, $0.faces) }
 
         // Bounds of joints may stay a little too large after small changes. That only costs shadows some detail.
         var rest = Bounds(), bounds = before?.jointBounds ?? [Bounds](repeating: Bounds(), count: joints.count + 1)

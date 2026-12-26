@@ -34,11 +34,20 @@ struct HomeView: View {
         .alert(failure ?? "", isPresented: Binding { failure != nil } set: { if !$0 { failure = nil } }) {}
         .showsLibraryReports()
         .onChange(of: tab) { HomeTab.last = tab }
-        // Both tabs open with their pictures in place.
         .task(priority: .low) {
-            for item in library.items(in: libraryOrder).prefix(40) { _ = library.picture(of: item) }
-            for item in store.items(in: projectOrder).prefix(12) { _ = store.picture(of: item) }
+            // Both tabs open with their pictures in place, and whoever scrolls down finds them there.
+            store.pictures.prepare(store.items(in: projectOrder))
+            library.pictures.prepare(library.items(in: libraryOrder).prefix(60))
+            // The first project opens sooner with these.
+            await RenderPipelines.prepare()
         }
+    }
+
+    /// Reads the pictures that people see first. The menu needs a moment until it has all of its cards, so they are there by then.
+    static func preparePictures() {
+        func order(_ key: String) -> ProjectOrder { UserDefaults.standard.string(forKey: key).flatMap(ProjectOrder.init) ?? .date }
+        let isLibrary = HomeTab.last == .library, store = isLibrary ? Shelf.objects : .shared
+        store.pictures.prepare(store.items(in: order(isLibrary ? "library.order" : "home.order")).prefix(isLibrary ? 40 : 16), .userInitiated)
     }
 
     // MARK: Projects

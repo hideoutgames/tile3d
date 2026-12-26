@@ -75,21 +75,18 @@ nonisolated final class FaceTree: Sendable {
         fanFaces = faces
     }
 
-    /// Faces closer together than this count as lying on top of each other.
-    static let tieDistance: Float = 1e-4
-
-    /// The closest face that a ray hits. Of faces in the same place it is the one drawn last, because that one shows.
-    func hit(_ ray: Ray) -> (face: Int, distance: Float)? {
+    /// The closest face that a ray hits. Of faces in the same place it is the one that shows.
+    func hit(_ ray: Ray) -> TileHit? {
         guard !nodes.isEmpty else { return nil }
         // A direction of exactly zero would turn a ray along the side of a box into a miss.
         let inverse = 1 / ray.direction.replacing(with: SIMD3(repeating: 1e-12), where: simd_abs(ray.direction) .< 1e-12)
-        var best: (face: Int, distance: Float)?
+        var best: TileHit?
 
         func entry(_ node: Node) -> Float? {
             let a = (node.low - ray.origin) * inverse, b = (node.high - ray.origin) * inverse
             let near = simd_min(a, b).max(), far = simd_max(a, b).min()
             // Flat boxes need some tolerance.
-            return near <= far + 1e-4 * max(abs(far), 1) && far >= 0 && near <= (best?.distance ?? .infinity) + Self.tieDistance ? near : nil
+            return near <= far + 1e-4 * max(abs(far), 1) && far >= 0 && near <= (best?.distance ?? .infinity) * 1.0001 + 0.1 ? near : nil
         }
 
         var stack = [0]
@@ -105,12 +102,9 @@ nonisolated final class FaceTree: Sendable {
             }
             for slot in Int(node.first)..<Int(node.first + node.count) {
                 let index = Int(order[slot]), face = mesh.faces[index]
-                let a = mesh.position(face[0]), c = mesh.position(face[2])
-                var distance = ray.distance(toTriangle: a, mesh.position(face[1]), c)
-                if distance == nil, face.count == 4 { distance = ray.distance(toTriangle: a, c, mesh.position(face[3])) }
-                guard let distance else { continue }
-                if let known = best, abs(distance - known.distance) < Self.tieDistance ? index < known.face : distance > known.distance { continue }
-                best = (index, distance)
+                let hit = ray.hit(index, mesh.position(face[0]), mesh.position(face[1]), mesh.position(face[2]), face.count == 4 ? mesh.position(face[3]) : nil)
+                // The faces come in any order here.
+                if let hit, best.map({ $0.face < index ? hit.shows(over: $0) : !$0.shows(over: hit) }) ?? true { best = hit }
             }
         }
         return best

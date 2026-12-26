@@ -10,7 +10,8 @@ import simd
 final class LevelController: CanvasController {
     unowned let editor: Editor
 
-    var tool = LevelTool.tile(.free) {
+    /// The mode opens with this one in hand, so that people can look around first.
+    var tool = LevelTool.select {
         didSet {
             guard tool != oldValue else { return }
             hovered = nil
@@ -160,8 +161,8 @@ final class LevelController: CanvasController {
         let hasLevel = takeLevel()
         if !hasFramedMap {
             hasFramedMap = true
-            // There is nothing to select before something was drawn.
-            if hasLevel { tool = .select } else { cornerCamera = editor.settledCamera }
+            tool = .select
+            if !hasLevel { cornerCamera = editor.settledCamera }
             let aside = mapCamera.offset.x
             mapCamera = Self.camera(around: layer?.mesh.bounds, cell: ground.stack.cellLength)
             mapCamera.stand(aside: aside)

@@ -64,7 +64,9 @@ struct LevelControllerTests {
     // MARK: Drawing
 
     @Test func theFirstTileMakesALevel() {
-        #expect(levels.layer == nil && levels.tool == .tile(.free))
+        // The first drag only looks around.
+        #expect(levels.layer == nil && levels.tool == .select && !levels.canGrab(touch(0.5, 0.5)))
+        levels.tool = .tile(.free)
         drag(at(0.5, 0.5), at(3.5, 0.5), at(3.5, 2.5))
         #expect(editor.project.objects.count == 1 && editor.project.activeObject.isLevel && editor.project.firstCubeTile == nil)
         #expect(count == 6)
@@ -90,6 +92,9 @@ struct LevelControllerTests {
         editor.changeMesh { $0.removeFaces([0]) }
         editor.endMoment()
         editor.mode = .level
+        tap(5.5, 5.5)
+        #expect(editor.project.objects.count == 1)
+        levels.tool = .tile(.free)
         tap(5.5, 5.5)
         #expect(editor.project.objects.count == 2 && editor.project.activeObject.isLevel)
     }
