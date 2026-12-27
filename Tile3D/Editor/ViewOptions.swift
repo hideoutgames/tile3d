@@ -28,7 +28,7 @@ struct ViewOptions: View {
                 row { Toggle("Shadows", isOn: $settings.showsShadows) }
                 row { Toggle("Night", isOn: editor.needsNight ? .constant(true) : $settings.showsNight).needs(editor.needsNight ? "Stays on while you edit lights" : nil) }
                 if editor.project.sheets.contains(where: { !$0.moving.isEmpty }) { row { Toggle("Moving Tiles", isOn: $settings.movesTiles) } }
-                if editor.project.hasCollisions { row { Toggle("Collisions", isOn: $settings.showsCollisions) } }
+                if editor.offersCollisions { row { Toggle("Collisions", isOn: $settings.showsCollisions) } }
                 if offersHistory { row { Toggle("History", isOn: $settings.showsHistory) } }
                 row { Toggle("Draw with Finger", isOn: $settings.drawsWithFinger) }
                 row(isLast: true) { Toggle("Joystick", isOn: $settings.showsJoystick) }

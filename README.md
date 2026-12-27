@@ -59,7 +59,7 @@ Choose a tile and draw the floor on the map, the way every map editor works. The
 
 Layers lie on top of each other, so flowers follow a hill when it grows. A layer can also float at a height of its own, as the floor of an upper story.
 
-Collisions tell a game where people cannot go. The switch Auto Collision makes them from the level and follows every change, with as few shapes as possible: one for a floor, one for each straight piece of a wall, nothing where a door is, and a wedge for a whole ramp. With the Collision tool, a drag draws a box, a ramp, a cylinder or a ball by hand, on the map or in 3D. A tap takes a shape in hand, to move it, to pull its sides or to delete it. Edit Shapes does that with the automatic ones as well. From then on they stay the way they are.
+Collisions tell a game where people cannot go. They only show while the Collision tool is in hand. Its switch Auto Collision makes them from the level and follows every change, with as few shapes as possible: one for a floor, one for each straight piece of a wall, nothing where a door is, and a wedge for a whole ramp. A drag draws a box, a ramp, a cylinder or a ball by hand, on the map or in 3D. A tap takes a shape in hand, to move it, to pull its sides or to delete it. Edit Shapes does that with the automatic ones as well. From then on they stay the way they are.
 
 A level is an object in the scene, next to all others, so it can be painted on, rendered and exported like them. It keeps its grid when it is saved. Turn into Model makes ordinary tiles out of it.
 

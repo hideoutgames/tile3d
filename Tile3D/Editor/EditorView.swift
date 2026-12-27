@@ -211,7 +211,7 @@ struct EditorView: View {
             if editor.mode == .rig || editor.mode == .animate, editor.project.hasRig {
                 Toggle("Bones", systemImage: "point.3.connected.trianglepath.dotted", isOn: $settings.showsBones)
             }
-            if editor.mode != .pixel, editor.mode != .export, editor.project.hasCollisions {
+            if editor.offersCollisions {
                 Toggle("Collisions", systemImage: "cube.transparent", isOn: $settings.showsCollisions)
                     .onChange(of: settings.showsCollisions) { if !settings.showsCollisions { editor.leaveCollision() } }
             }

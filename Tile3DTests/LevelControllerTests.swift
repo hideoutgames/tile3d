@@ -454,6 +454,48 @@ struct LevelControllerTests {
         #expect(editor.activeLayer?.level != nil && levels.heldShape == nil)
     }
 
+    /// Everything about collisions belongs to their tool. With any other one they are out of the way, on the map and in 3D.
+    @Test func collisionsOnlyShowWithTheirTool() throws {
+        let settings = CanvasSettings.shared, shows = settings.showsCollisions
+        defer { settings.showsCollisions = shows }
+        floor()
+        levels.hasCollision = true
+        editor.endMoment()
+        let found = editor.project.layers.first(where: \.isCollision), made = try #require(found), ground = levels.layer?.id
+        /// How much is drawn over the level, in the large view and in the small one.
+        func marks() -> (large: Int, small: Int) {
+            func count(_ camera: OrbitCamera, isPreview: Bool, isMap: Bool) -> Int {
+                editor.sceneFrame(camera: camera, colors: Look.colors(), size: size, isPreview: isPreview, isMap: isMap).overlay.still.reduce(0) { $0 + $1.solids.count }
+            }
+            let isMap = levels.isMapInFront
+            return (count(editor.frontCamera, isPreview: false, isMap: isMap), count(isMap ? editor.camera : levels.mapCamera, isPreview: true, isMap: !isMap))
+        }
+        for isShown in [true, false] {
+            settings.showsCollisions = isShown
+            for isMap in [true, false] {
+                levels.show(map: isMap)
+                for tool in LevelTool.groups.joined() where !tool.isCollision {
+                    levels.tool = tool
+                    #expect(marks() == (0, 0), "\(tool)")
+                }
+                levels.tool = .collision
+                #expect(marks().large > 0 && marks().small > 0)
+            }
+            // Whatever people have chosen for models stays that way.
+            #expect(settings.showsCollisions == isShown && !editor.offersCollisions)
+        }
+        // Somebody who picks one in the list wants to see it.
+        levels.tool = .tile(.free)
+        editor.activateLayer(made.id)
+        #expect(levels.tool == .collision && !settings.showsCollisions && marks().large > 0)
+        levels.tool = .select
+        #expect(editor.activeLayer?.id == ground && marks().large == 0)
+        editor.mode = .model
+        #expect(editor.offersCollisions && !editor.showsCollisions)
+        settings.showsCollisions = true
+        #expect(editor.showsCollisions)
+    }
+
     /// Tools that are gone by now are in many files.
     @Test func oldToolsDoNotCostTheOthers() throws {
         floor()

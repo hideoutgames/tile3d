@@ -393,7 +393,7 @@ final class Editor {
             frame.edgeOpacity = 0
         }
         // Somebody who draws shapes on the map wants to see in the corner how high they are.
-        if !hidesTools, !isPreview || mode == .level && levels.tool.isCollision { addCollisions(to: &frame) }
+        if !hidesTools, !isPreview || mode == .level { addCollisions(to: &frame) }
         if !isPreview {
             frame.lights += lights.shining
             lights.show(in: &frame, size: size)

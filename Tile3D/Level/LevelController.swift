@@ -19,9 +19,7 @@ final class LevelController: CanvasController {
                 held = nil
                 clearSelection()
             }
-            if tool.isCollision {
-                CanvasSettings.shared.showsCollisions = true
-            } else if oldValue.isCollision {
+            if oldValue.isCollision {
                 heldShape = nil
                 if editor.activeLayer?.isCollision == true { takeLevel() }
             }
@@ -184,8 +182,8 @@ final class LevelController: CanvasController {
             let isOther = lastLayer != editor.activeLayer?.id
             lastLayer = editor.activeLayer?.id
             if isOther, !isDrawing { clearSelection() }
-        } else if isChosen, let active = editor.activeLayer, active.isCollision, !active.isMade, editor.project.activeObject.isLevel {
-            // Shapes were chosen in the list.
+        } else if isChosen, let active = editor.activeLayer, active.isCollision, editor.project.activeObject.isLevel {
+            // Shapes were chosen in the list, and only their tool shows them.
             if object?.id != editor.project.activeObjectID { lastLayer = editor.project.activeObject.layers.last { $0.level != nil }?.id }
             if !isDrawing { tool = .collision }
         } else if isChosen, !editor.project.activeObject.isLevel, !editor.project.activeObject.isEmpty, lastLayer != nil, !isDrawing {
@@ -265,7 +263,6 @@ final class LevelController: CanvasController {
                 guard let id = project.addCollision(nil, to: object), let place = project.place(ofLayer: id) else { return }
                 project.objects[place.object].layers[place.layer].collision?.followsLevel = true
             }
-            if newValue { CanvasSettings.shared.showsCollisions = true }
         }
     }
 

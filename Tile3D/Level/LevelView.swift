@@ -160,14 +160,7 @@ struct LevelBar: View {
     var body: some View {
         GlassEffectContainer(spacing: SteadyBar.spacing) {
             SteadyBar {
-                HStack(spacing: 2) {
-                    // Selected cells need the room.
-                    WordSwitch(title: "Auto Collision", symbol: "cube.transparent", isOn: levels.hasCollision, hidesWord: levels.tool == .select && !levels.selection.isEmpty) { levels.hasCollision.toggle() }
-                    LevelMenu(editor: editor, levels: levels)
-                }
-                .needs(levels.layer == nil ? "No level yet" : nil)
-                .opacity(levels.layer == nil ? 0.45 : 1)
-                .glassBar()
+                LevelMenu(editor: editor, levels: levels).needsLevel(in: levels).glassBar()
                 options
             }
         }
@@ -209,11 +202,17 @@ struct LevelBar: View {
     }
 }
 
-/// Which shape of a collision comes next, or what to do with the one in hand.
+private extension View {
+    /// Nothing about a level can be set before there is one.
+    func needsLevel(in levels: LevelController) -> some View { needs(levels.layer == nil ? "No level yet" : nil).opacity(levels.layer == nil ? 0.45 : 1) }
+}
+
+/// Everything about collisions: the ones that follow the level, which shape comes next, or what to do with the one in hand.
 private struct ShapeBar: View {
     @Bindable var levels: LevelController
 
     var body: some View {
+        WordSwitch(title: "Auto Collision", symbol: "cube.transparent", isOn: levels.hasCollision) { levels.hasCollision.toggle() }.needsLevel(in: levels).glassBar()
         if levels.heldShape == nil {
             GlassPicker(title: "Shape", items: LevelController.shapeKinds.map { ToolItem(value: $0, title: $0.title, symbol: $0.symbol) }, selection: $levels.shapeKind, usesSymbols: true)
         }

@@ -130,11 +130,21 @@ struct CollisionPicture {
 }
 
 extension Editor {
+    /// Whether people can show and hide collisions right now. In a level, that goes by the tool.
+    var offersCollisions: Bool { project.hasCollisions && (mode == .model || mode == .rig || mode == .animate) }
+
+    /// Whether they can be seen. In a level they belong to the tool for them, and are out of the way for everybody who builds.
+    var showsCollisions: Bool {
+        switch mode {
+        case .level: levels.tool.isCollision
+        case .model, .rig, .animate: CanvasSettings.shared.showsCollisions
+        case .pixel, .export: false
+        }
+    }
+
     /// Draws collisions over the model, wherever the model is right now. No picture that leaves the app comes through here.
     func addCollisions(to frame: inout SceneFrame) {
-        guard mode == .model || mode == .level || mode == .rig || mode == .animate, CanvasSettings.shared.showsCollisions else { return }
-        // From above, they would hide the whole map.
-        if mode == .level, levels.isMapInFront, !levels.tool.isCollision { return }
+        guard showsCollisions else { return }
         let traits = UITraitCollection(userInterfaceStyle: frame.colors.label.x > 0.5 ? .dark : .light)
         var seen: Set<UUID> = []
         for object in frame.project.objects where object.isVisible {
