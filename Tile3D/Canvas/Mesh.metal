@@ -134,17 +134,18 @@ static half4 sampleTile(texture2d<half> sheet, float2 uv, float4 area, float til
     // Four samples along the longer side of what a screen pixel covers. A smaller copy of the sheet does the rest.
     // Tiles have whole pixels in every copy, so their edges stay where they are.
     float widest = max(min(reach.x, reach.y), max(reach.x, reach.y) / 9);
-    float level = clamp(round(log2(widest) * 0.5), 0.0, float(sheet.get_num_mip_levels() - 1));
-    float shrink = floor(tileSize * exp2(-level)) / tileSize;
-    float2 scale = 1 / float2(sheet.get_width(uint(level)), sheet.get_height(uint(level)));
+    uint copy = uint(clamp(round(log2(widest) * 0.5), 0.0, float(sheet.get_num_mip_levels() - 1)));
+    // In whole numbers. Some chips make a little less than a half out of exp2(-1), and rounded down, all tiles would show the colors beside them.
+    float shrink = float(uint(tileSize) >> copy) / tileSize;
+    float2 scale = 1 / float2(sheet.get_width(copy), sheet.get_height(copy));
     float2 middle = (area.xy + area.zw) * 0.5 * shrink, inner = max((area.zw - area.xy) * 0.5 * shrink - 0.5, 0.0);
     float2 low = middle - inner, high = middle + inner, sharpness = 1 / min(softness * shrink, 1.0);
     float2 along = (reach.x > reach.y ? across : down) * shrink * 0.25;
     uv = uv * shrink - along * 1.5;
-    half4 sum = sheet.sample(copies, clamp(sharpened(uv, sharpness), low, high) * scale, metal::level(level));
-    sum += sheet.sample(copies, clamp(sharpened(uv + along, sharpness), low, high) * scale, metal::level(level));
-    sum += sheet.sample(copies, clamp(sharpened(uv + along * 2, sharpness), low, high) * scale, metal::level(level));
-    sum += sheet.sample(copies, clamp(sharpened(uv + along * 3, sharpness), low, high) * scale, metal::level(level));
+    half4 sum = sheet.sample(copies, clamp(sharpened(uv, sharpness), low, high) * scale, metal::level(float(copy)));
+    sum += sheet.sample(copies, clamp(sharpened(uv + along, sharpness), low, high) * scale, metal::level(float(copy)));
+    sum += sheet.sample(copies, clamp(sharpened(uv + along * 2, sharpness), low, high) * scale, metal::level(float(copy)));
+    sum += sheet.sample(copies, clamp(sharpened(uv + along * 3, sharpness), low, high) * scale, metal::level(float(copy)));
     return sum * 0.25h;
 }
 
