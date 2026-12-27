@@ -209,39 +209,111 @@ struct Plane {
     }
 };
 
+// MARK: Sun
+
+/// Averages a circle of the shadow map. Every pixel turns the circle a little, and blurring evens that out.
+///
+/// The low map has the highest point of every sixteen pixels of the shadow map. Nothing on it that is in the way means full sun, which is -1 here.
+static inline float sunlight(float3 place, float3 normal, float turn, bool isFine, constant Light &light, depth2d<float> shadowMap, texture2d<float> lowMap) {
+    // Evenly spread places in a circle.
+    constexpr float2 few[8] = {
+        {0.250, 0.000}, {-0.319, 0.292}, {0.049, -0.557}, {0.402, 0.524}, {-0.739, -0.131}, {0.700, -0.445}, {-0.234, 0.870}, {-0.446, -0.859}
+    };
+    constexpr float2 many[16] = {
+        {0.177, 0.000}, {-0.226, 0.207}, {0.035, -0.394}, {0.285, 0.371},
+        {-0.522, -0.092}, {0.495, -0.315}, {-0.165, 0.616}, {-0.316, -0.608},
+        {0.685, 0.250}, {-0.712, 0.294}, {0.343, -0.734}, {0.254, 0.809},
+        {-0.765, -0.443}, {0.897, -0.197}, {-0.548, 0.779}, {-0.126, -0.976}
+    };
+    constexpr sampler compare(filter::linear, address::clamp_to_edge, compare_func::less_equal);
+    constexpr sampler nearest(filter::nearest, address::clamp_to_edge);
+    float slope = dot(normal, light.sun.xyz);
+    if (slope <= 0.001) return 0;
+
+    float3 start = place - light.shadowOrigin.xyz;
+    float range = light.shadowOrigin.w, mapLength = light.shadowTexel * shadowMap.get_width();
+    float2 at = float2(dot(start, light.shadowRight.xyz), dot(start, light.shadowDown.xyz));
+    float depth = -dot(start, light.sun.xyz) / range;
+    // The surface is flat, so its depth is known everywhere in the circle and it never shades itself.
+    float steepness = max(slope, 0.08);
+    float2 tilt = float2(dot(normal, light.shadowRight.xyz), dot(normal, light.shadowDown.xyz)) * mapLength * mapLength / (steepness * range);
+    float slack = (light.shadowTexel * (0.6 + 1.2 * sqrt(1 - slope * slope) / steepness) + 0.002) / range;
+    float lowSlack = slack + (abs(tilt.x) + abs(tilt.y)) * 1.5 / lowMap.get_width();
+    float2 along = float2(cos(turn), sin(turn));
+    float2x2 spin = float2x2(along, float2(-along.y, along.x));
+
+    constexpr float widest = 1.6;
+    float2x2 search = spin * (min(widest, max(depth, 0.0) * range * light.softness + light.shadowTexel * 2) / mapLength);
+    const int count = isFine ? 16 : 8;
+    float blockers = 0, blockerDepth = 0;
+    for (int index = -2; index < count; index += 2) {
+        // Four pixels at once. The first ones are right here, so that nothing thin gets lost between the others.
+        float2 step = index < 0 ? float2(0) : search * (isFine ? many[index] : few[index]);
+        float4 found = lowMap.gather(nearest, at + step);
+        float4 blocks = select(float4(0), float4(1), found < depth + dot(step, tilt) - lowSlack);
+        blockers += dot(blocks, 1);
+        blockerDepth += dot(blocks, found);
+    }
+    if (blockers == 0) return -1;
+    float gap = max(depth - blockerDepth / blockers, 0.0) * range;
+    float2x2 radius = spin * (clamp(gap * light.softness, light.shadowTexel * 1.5, widest) / mapLength);
+    float sum = 0;
+    for (int index = 0; index < count; index++) {
+        float2 step = radius * (isFine ? many[index] : few[index]);
+        sum += shadowMap.sample_compare(compare, at + step, saturate(depth + dot(step, tilt) - slack));
+    }
+    return sum / count;
+}
+
 /// Reads how open a surface is and how much sun it gets, from places on the same surface only. `lamps` is the light of everything that
 /// shines close by.
-static inline half2 readOcclusion(float2 pixel, float3 seen, float3 across, float3 down, bool onGround, constant Uniforms &uniforms,
+///
+/// The shadow at the foot of a wall can be thinner than a pixel of the map, above all in a flat view. The map only knows it here and there, and
+/// it would look like a broken line. So next to edges, the sun is looked up once more. `inside` is a place that belongs to the surface for sure,
+/// while the middle of the pixel may lie behind something else.
+static inline half2 readOcclusion(float2 pixel, float3 seen, float3 inside, float3 across, float3 down, bool onGround, constant Uniforms &uniforms,
                                   constant View &view, texture2d<half> occlusionMap, texture2d<float> distanceMap, texture2d<uint> facingMap,
-                                  texture2d<half> lampMap, thread half3 &lamps) {
+                                  texture2d<half> lampMap, depth2d<float> shadowMap, texture2d<float> lowMap, thread half3 &lamps) {
     constexpr sampler smooth(filter::linear, address::clamp_to_edge, coord::pixel);
     constexpr sampler exact(filter::nearest, address::clamp_to_edge, coord::pixel);
     float2 at = uniforms.occlusionArea.xy + pixel * uniforms.occlusionArea.zw;
+    float2 base = floor(at - 0.5), part = at - 0.5 - base, middle = base + 1;
     // Every pixel of the map stands for its upper left corner, because the blur covers an even number of pixels.
-    half4 even = occlusionMap.sample(smooth, at + 0.5);
+    half4 even = occlusionMap.sample(smooth, at + 0.5), suns = occlusionMap.gather(smooth, middle, int2(0), component::y);
+    half range = max(max(suns.x, suns.y), max(suns.z, suns.w)) - min(min(suns.x, suns.y), min(suns.z, suns.w)), doubt = smoothstep(0.03h, 0.12h, range);
+    half2 result = even.rg;
     // Most places have nothing but their own surface around them.
     if (even.b > 0.99h) {
         if (uniforms.hasLamps > 0) lamps = lampMap.sample(smooth, at).rgb;
-        return even.rg;
+        if (doubt <= 0) return result;
     }
-
-    // The closest four pixels at once, in the order that the graphics chip gives them.
-    float2 base = floor(at - 0.5), part = at - 0.5 - base, middle = base + 1, last = view.size - 1;
-    float4 x = clamp(base.x + float4(0, 1, 1, 0), 0.0, last.x) + 0.5, y = clamp(base.y + float4(1, 1, 0, 0), 0.0, last.y) + 0.5;
-    float4 share = float4(1 - part.x, part.x, part.x, 1 - part.x) * float4(part.y, part.y, 1 - part.y, 1 - part.y);
-    uint4 facings = facingMap.gather(exact, middle);
     float3 normal = facing(view, seen, across, down);
-    float2 flat = folded(normal) * 32767;
-    float4 turned = max(abs(float4(facings >> 15 & 0x7FFF) - flat.x), abs(float4(facings & 0x7FFF) - flat.y));
-    bool4 same = turned < 500 && facings != 0 && ((facings & 0x40000000) != 0) == onGround;
-    float4 away = abs(Plane(view, seen, normal).above(view, x, y, distanceMap.gather(exact, middle)));
-    float4 weights = 1e-3 + select(float4(0), share, same) * saturate(1.5 - away / (0.004 + unitsPerPixel(view, -seen.z) * 0.75));
-    half4 parts = half4(weights / dot(weights, 1));
-    if (uniforms.hasLamps > 0) {
-        lamps = half3(dot(lampMap.gather(smooth, middle, int2(0), component::x), parts), dot(lampMap.gather(smooth, middle, int2(0), component::y), parts),
-                      dot(lampMap.gather(smooth, middle, int2(0), component::z), parts));
+    if (even.b <= 0.99h) {
+        // The closest four pixels at once, in the order that the graphics chip gives them.
+        float2 last = view.size - 1;
+        float4 x = clamp(base.x + float4(0, 1, 1, 0), 0.0, last.x) + 0.5, y = clamp(base.y + float4(1, 1, 0, 0), 0.0, last.y) + 0.5;
+        float4 share = float4(1 - part.x, part.x, part.x, 1 - part.x) * float4(part.y, part.y, 1 - part.y, 1 - part.y);
+        uint4 facings = facingMap.gather(exact, middle);
+        float2 flat = folded(normal) * 32767;
+        float4 turned = max(abs(float4(facings >> 15 & 0x7FFF) - flat.x), abs(float4(facings & 0x7FFF) - flat.y));
+        bool4 same = turned < 500 && facings != 0 && ((facings & 0x40000000) != 0) == onGround;
+        float4 away = abs(Plane(view, seen, normal).above(view, x, y, distanceMap.gather(exact, middle)));
+        float4 weights = 1e-3 + select(float4(0), share, same) * saturate(1.5 - away / (0.004 + unitsPerPixel(view, -seen.z) * 0.75));
+        half4 parts = half4(weights / dot(weights, 1));
+        if (uniforms.hasLamps > 0) {
+            lamps = half3(dot(lampMap.gather(smooth, middle, int2(0), component::x), parts), dot(lampMap.gather(smooth, middle, int2(0), component::y), parts),
+                          dot(lampMap.gather(smooth, middle, int2(0), component::z), parts));
+        }
+        result = half2(dot(occlusionMap.gather(smooth, middle, int2(0), component::x), parts), dot(suns, parts));
     }
-    return half2(dot(occlusionMap.gather(smooth, middle, int2(0), component::x), parts), dot(occlusionMap.gather(smooth, middle, int2(0), component::y), parts));
+    if (doubt > 0) {
+        float3 place = view.camera[3].xyz + fromCamera(view, inside);
+        float exactly = sunlight(place, fromCamera(view, normal), 0, true, uniforms.light, shadowMap, lowMap);
+        // At the rim of a soft shadow, a few looks can miss what is in the way. The map has more of them.
+        if (exactly < 0) doubt = smoothstep(0.12h, 0.3h, range);
+        result.y = mix(result.y, half(mix(1.0, abs(exactly), 0.92 * uniforms.light.shadowStrength)), doubt);
+    }
+    return result;
 }
 
 // MARK: Light

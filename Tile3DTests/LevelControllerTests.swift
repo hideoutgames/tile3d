@@ -266,36 +266,177 @@ struct LevelControllerTests {
         #expect(editor.changeCount == steps)
     }
 
-    @Test func marksBringACollision() {
+    // MARK: Collision
+
+    private var shapes: ModelLayer? { editor.project.layers.first { $0.isCollision && !$0.isMade } }
+
+    /// From the lowest to the highest corner of all shapes.
+    private var shapeBounds: [SIMD3<Float>]? { shapes?.mesh.bounds.map { [$0.min, $0.max] } }
+
+    @Test func aDragDrawsAShape() throws {
+        // Without a level there is nothing that it could belong to.
+        levels.tool = .collision
+        tap(1.5, 1.5)
+        #expect(editor.notice != nil && !editor.project.hasCollisions)
         floor()
-        #expect(!levels.hasCollision)
-        levels.tool = .mark(isOpen: false)
-        drag(at(2.5, 2.5), at(3.5, 2.5))
-        #expect(levels.hasCollision && cell(2, 2).mark == .blocked && cell(3, 2).mark == .blocked)
-        let shapes = editor.project.layers.first(where: \.isCollision)!.mesh
-        #expect(shapes.bounds!.max.y == 2)
-        tap(2.5, 2.5)
-        #expect(cell(2, 2).mark == .automatic)
-        levels.hasCollision = false
-        #expect(!editor.project.hasCollisions)
+        let ground = levels.layer?.id, tiles = map
+        levels.tool = .collision
+        let steps = editor.changeCount
+        drag(at(1.5, 1.5), at(3.5, 2.5))
+        // The layer came with the first shape, in one step, and the level is still the layer in hand.
+        #expect(editor.changeCount == steps + 1 && shapeBounds == [SIMD3(1, 0, 1), SIMD3(4, 2, 3)] && shapes?.mesh.pieces.count == 1 && shapes?.mesh.faces.count == 6)
+        #expect(!levels.hasCollision && editor.activeLayer?.id == ground && map.revision == tiles.revision && levels.heldShape?.faces == Set(0..<6))
+        // It is in hand, so its height can be set right away, also on a map.
+        levels.heightOfShape = 3
+        editor.endMoment()
+        #expect(shapes?.mesh.bounds?.max.y == 3 && levels.shapeHeight == 3)
+        // The next one is as high. A tap makes one that fills a cell, but beside a shape in hand it only lets go.
+        tap(6.5, 6.5)
+        #expect(levels.heldShape == nil && shapes?.mesh.pieces.count == 1)
+        tap(6.5, 6.5)
+        #expect(shapes?.mesh.pieces.count == 2 && shapeBounds == [SIMD3(1, 0, 1), SIMD3(7, 3, 7)])
+        for _ in 0..<3 { editor.undo() }
+        #expect(!editor.project.hasCollisions && levels.heldShape == nil && levels.layer?.id == ground)
+        editor.redo()
+        #expect(levels.heldShape != nil && shapeBounds == [SIMD3(1, 0, 1), SIMD3(4, 2, 3)])
+        // Other tools let go of it.
+        levels.tool = .tile(.free)
+        #expect(levels.heldShape == nil)
+        drag(at(8.5, 0.5), at(9.5, 0.5))
+        #expect(count == 66 && shapes?.mesh.pieces.count == 1)
     }
 
-    /// Around the edge of a level, a mark stops people from falling off.
-    @Test func wallsThatNobodySees() throws {
+    @Test func shapesStandOnTheLevelAndCanBeMoved() throws {
         floor()
-        levels.tool = .mark(isOpen: false)
-        drag(at(8.5, 0.5), at(8.5, 7.5))
-        #expect(count == 72 && cell(8, 0).mark == .blocked && !cell(8, 0).exists && cell(8, 7).mark == .blocked)
-        let shapes = try #require(editor.project.layers.first(where: \.isCollision)?.mesh), bounds = try #require(shapes.bounds)
-        #expect(bounds.min == SIMD3(0, -0.5, 0) && bounds.max == SIMD3(9, 2, 8) && shapes.pieces.count == 2)
-        #expect(editor.project.layers.filter { !$0.isCollision }.allSatisfy { $0.mesh.faces.count == 64 })
-        // Without the mark, nothing is left of them.
-        drag(at(8.5, 0.5), at(8.5, 6.5))
-        #expect(count == 65 && cell(8, 0).isEmpty)
-        // There is nothing to walk through.
-        levels.tool = .mark(isOpen: true)
-        drag(at(9.5, 0.5), at(9.5, 6.5))
-        #expect(count == 65)
+        levels.tool = .raise(.area)
+        levels.raisedHeight = 2
+        drag(at(4.5, 0.5), at(7.5, 7.5))
+        levels.tool = .collision
+        drag(at(1.5, 1.5), at(2.5, 1.5))
+        #expect(shapeBounds == [SIMD3(1, 0, 1), SIMD3(3, 2, 2)] && levels.canGrab(touch(1.5, 1.5)))
+        // Up on the hill it goes, and back again.
+        drag(at(1.5, 1.5), at(5.5, 3.5))
+        #expect(shapeBounds == [SIMD3(5, 2, 3), SIMD3(7, 4, 4)] && shapes?.mesh.pieces.count == 1)
+        editor.undo()
+        #expect(shapeBounds == [SIMD3(1, 0, 1), SIMD3(3, 2, 2)] && levels.heldShape != nil)
+        // A drag that leaves it where it was is no step.
+        let steps = editor.changeCount
+        drag(at(1.5, 1.5), at(1.6, 1.6))
+        #expect(editor.changeCount == steps)
+        levels.turnShape()
+        #expect(shapeBounds == [SIMD3(1, 0, 1), SIMD3(2, 2, 3)])
+        editor.endMoment()
+        levels.duplicateSelected()
+        editor.endMoment()
+        #expect(shapes?.mesh.pieces.count == 2 && shapeBounds == [SIMD3(1, 0, 1), SIMD3(3, 2, 3)])
+        // The copy is the one in hand.
+        levels.deleteSelection()
+        editor.endMoment()
+        #expect(shapeBounds == [SIMD3(1, 0, 1), SIMD3(2, 2, 3)] && levels.heldShape == nil)
+        tap(1.5, 2.5)
+        #expect(levels.heldShape != nil)
+        levels.deleteSelection()
+        #expect(!editor.project.hasCollisions && count == 64)
+    }
+
+    @Test func sidesCanBePulled() throws {
+        floor()
+        levels.tool = .collision
+        drag(at(3.5, 3.5), at(4.5, 4.5))
+        /// Where the arrow for a side ends, on the map or on the model.
+        func handle(_ side: SIMD3<Float>, _ way: SIMD3<Float>) throws -> CanvasTouch {
+            let camera = editor.frontCamera, tip = side + way * 40 * camera.unitsPerPoint(at: side, in: size)
+            return CanvasTouch(location: try #require(camera.project(tip, in: size)), size: size, camera: camera)
+        }
+        func pull(_ side: SIMD3<Float>, _ way: SIMD3<Float>, by distance: Float) throws {
+            let start = try handle(side, way), end = try handle(side + way * distance, way)
+            #expect(levels.canGrab(start))
+            levels.beginStroke(start)
+            levels.moveStroke(end)
+            levels.endStroke()
+            editor.endMoment()
+        }
+        // From above, all four sides have one.
+        try pull(SIMD3(5, 1, 4), .right, by: 2)
+        #expect(shapeBounds == [SIMD3(3, 0, 3), SIMD3(7, 2, 5)])
+        try pull(SIMD3(3, 1, 4), -.right, by: 1)
+        #expect(shapeBounds == [SIMD3(2, 0, 3), SIMD3(7, 2, 5)])
+        try pull(SIMD3(4.5, 1, 3), -.forward, by: -5)
+        // It stops one cell before the side across from it.
+        #expect(shapeBounds == [SIMD3(2, 0, 4), SIMD3(7, 2, 5)])
+        showModel()
+        try pull(SIMD3(4.5, 2, 4.5), .up, by: 3)
+        #expect(shapeBounds == [SIMD3(2, 0, 4), SIMD3(7, 5, 5)] && levels.heightOfShape == 5)
+        try pull(SIMD3(4.5, 2.5, 5), .forward, by: 2)
+        #expect(shapeBounds == [SIMD3(2, 0, 4), SIMD3(7, 5, 7)])
+        // A tap on an arrow changes nothing.
+        let known = levels.heldShape
+        levels.tap(try handle(SIMD3(4.5, 5, 5.5), .up))
+        #expect(levels.heldShape == known && shapes?.mesh.pieces.count == 1)
+    }
+
+    @Test func shapesOfTheLevelCanBeTakenApart() throws {
+        floor()
+        levels.tool = .wall(.free)
+        drag(at(1.5, 1.5), at(1.5, 3.5))
+        drag(at(5.5, 5.5), at(6.5, 5.5))
+        levels.hasCollision = true
+        editor.endMoment()
+        let made = try #require(editor.project.layers.first(where: \.isCollision)?.mesh)
+        levels.tool = .collision
+        // Nobody can change them as long as they follow the level.
+        #expect(!levels.hasShapes)
+        levels.editCollision()
+        editor.endMoment()
+        #expect(!levels.hasCollision && levels.hasShapes && shapes?.mesh.faces == made.faces)
+        let pieces = made.pieces.count
+        showModel()
+        tap(5.7, 5.7, y: 2.9)
+        #expect(levels.heldShape != nil)
+        levels.deleteSelection()
+        #expect(shapes?.mesh.pieces.count == pieces - 1)
+        editor.undo()
+        #expect(shapes?.mesh.faces == made.faces && levels.heldShape != nil)
+        editor.undo()
+        #expect(levels.hasCollision)
+    }
+
+    @Test func shapesAreFoundByAFingerAndByTheList() throws {
+        floor()
+        levels.tool = .collision
+        drag(at(1.5, 1.5), at(5.5, 5.5))
+        levels.hold(nil)
+        drag(at(2.5, 2.5), at(3.5, 3.5))
+        let inner = levels.heldShape
+        // One lies inside of the other. Another tap takes the one behind it.
+        tap(2.5, 2.5)
+        let outer = levels.heldShape
+        #expect(outer != nil && outer != inner)
+        tap(2.5, 2.5)
+        #expect(levels.heldShape == inner)
+        let menu = try #require(levels.menu(touch(5.2, 5.2)))
+        #expect(menu.children.map(\.title) == ["Turn", "Duplicate", "Delete"] && levels.heldShape == outer)
+        levels.tool = .select
+        #expect(levels.heldShape == nil)
+        let layer = try #require(shapes), number = try #require(editor.parts(of: layer).firstIndex { inner!.faces.contains($0[0]) })
+        editor.selectPart(number, of: layer.id)
+        #expect(levels.tool == .collision && levels.heldShape == inner && editor.isPartMarked(number, of: layer) && editor.markedRow == .part(layer.id, number))
+        // Other modes go on with the level.
+        editor.mode = .model
+        #expect(editor.activeLayer?.level != nil && levels.heldShape == nil)
+    }
+
+    /// Tools that are gone by now are in many files.
+    @Test func oldToolsDoNotCostTheOthers() throws {
+        floor()
+        levels.wallHeight = 7
+        levels.latestTools = [.wall(.room), .erase]
+        var text = try #require(String(data: JSONEncoder().encode(editor.toolMemory), encoding: .utf8))
+        let known = try #require(String(data: JSONEncoder().encode(levels.memory.latest), encoding: .utf8))
+        #expect(text.contains(known))
+        text = text.replacing(known, with: #"[{"stand":{"_0":"cross"}},{"mark":{"isOpen":true}},{"wall":{"_0":"line"}}]"#)
+        let memory = try JSONDecoder().decode(ToolMemory.self, from: Data(text.utf8))
+        #expect(memory.levels?.latest.map(\.tool) == [.select, .select, .wall(.line)] && memory.levels?.wallHeight == 7)
     }
 
     // MARK: Selecting
@@ -380,7 +521,7 @@ struct LevelControllerTests {
         tap(2.5, 2.5)
         #expect(levels.selection.count == 12)
         // Without anything selected, a new tile is for drawing, and so it is with an eraser in hand.
-        for tool in [LevelTool.select, .erase, .mark(isOpen: true)] {
+        for tool in [LevelTool.select, .erase, .objects] {
             levels.clearSelection()
             levels.tool = tool
             levels.finishChoosing()
@@ -432,9 +573,13 @@ struct LevelControllerTests {
                 }
             }
         }
-        levels.choose { $0 = TileBrush(area: PixelRect(x: 0, y: 0, width: 2, height: 3)) }
-        levels.tool = .stand(.front)
-        tap(x, z)
+        // Levels from before still have them, and maps from other apps.
+        let paint = LevelPaint(sheet: editor.project.sheets[0].id, x: 0, y: 0, size: 16, width: 2, height: 3)
+        levels.change { map in
+            let number = map.number(of: paint)
+            map.update([SIMD2(Int(x.rounded(.down)), Int(z.rounded(.down)))]) { ($1.picture, $1.stand) = (number, .front) }
+        }
+        editor.endMoment()
     }
 
     /// A tree is larger than its cell, and a finger means what it sees.
@@ -474,11 +619,11 @@ struct LevelControllerTests {
         levels.choose { $0 = TileBrush(area: PixelRect(x: 4, y: 0, width: 1, height: 1)) }
         let menu = try #require(levels.menu(touch(4.5, 4.5))), pick = try #require(menu.children.first as? UIAction)
         pick.performWithSender(nil, target: nil)
-        #expect(levels.tool == .stand(.front) && levels.floor.brush.area == PixelRect(x: 0, y: 0, width: 2, height: 3))
+        #expect(levels.tool == .tile(.free) && levels.floor.brush.area == PixelRect(x: 0, y: 0, width: 2, height: 3))
         // Beside the trunk, it is the grass.
         let other = try #require((levels.menu(touch(3.2, 6.5))?.children.first) as? UIAction)
         other.performWithSender(nil, target: nil)
-        #expect(levels.tool == .stand(.front) && levels.floor.brush.area == PixelRect(x: 0, y: 0, width: 1, height: 1))
+        #expect(levels.tool == .tile(.free) && levels.floor.brush.area == PixelRect(x: 0, y: 0, width: 1, height: 1))
     }
 
     // MARK: Models

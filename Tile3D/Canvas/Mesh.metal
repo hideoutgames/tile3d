@@ -166,6 +166,8 @@ fragment float4 shrinkFragment(FullscreenVaryings in [[stage_in]], constant floa
 struct MeshVaryings {
     float4 position [[position, invariant]];
     float3 seen;
+    /// The same in the middle of what is visible of the tile, for pixels at its edge.
+    float3 inside [[centroid_perspective]];
     float2 uv;
     /// How far away the sides are, from 0 to 1 across the whole tile.
     float4 sides;
@@ -205,6 +207,7 @@ vertex MeshVaryings meshVertex(uint id [[vertex_id]],
     float level = mesh.hasLevels != 0 ? levels[id >> 2] : 0;
     out.position = drawn(at, before, after, level, uniforms.viewProjection, uniforms.view, uniforms.depthUnit, uniforms.depthRate, mesh);
     out.seen = seen(uniforms.view, at);
+    out.inside = out.seen;
     out.normal = half3(length_squared(normal) > 0 ? normalize(normal) : float3(0, 1, 0));
     out.uv = corner.uv + mesh.shift;
     out.area = corner.area + mesh.shift.xyxy;
@@ -277,14 +280,14 @@ static half3 withEdges(half3 color, float4 sides, constant MeshUniforms &mesh, f
 /// The color of a tile in the light, without its holes.
 static half3 tileColor(MeshVaryings in, half4 texel, bool front, constant Uniforms &uniforms, constant MeshUniforms &mesh, constant View &view,
                        texture2d<half> occlusionMap, texture2d<float> distanceMap, texture2d<uint> facingMap, texture2d<half> glowSheet,
-                       texture2d<half> lampMap) {
+                       texture2d<half> lampMap, depth2d<float> shadowMap, texture2d<float> lowMap) {
     float3 across = dfdx(in.seen), down = dfdy(in.seen);
     half3 color = texel.rgb / max(texel.a, 0.004h) * in.tint;
     if (mesh.weightJoint >= 0) color = heat(in.weight) * (0.75h + 0.25h * dot(color, half3(0.3h, 0.59h, 0.11h)));
     if (uniforms.lighting > 0) {
         half2 open = 1;
         half3 lamps = 0;
-        if (mesh.isGrounded > 0) open = readOcclusion(in.position.xy, in.seen, across, down, false, uniforms, view, occlusionMap, distanceMap, facingMap, lampMap, lamps);
+        if (mesh.isGrounded > 0) open = readOcclusion(in.position.xy, in.seen, in.inside, across, down, false, uniforms, view, occlusionMap, distanceMap, facingMap, lampMap, shadowMap, lowMap, lamps);
         color = shaded(color, front ? in.normal : -in.normal, front, open, lamps, uniforms, mesh);
         color = shining(color, in, texel.a, mesh, glowSheet);
         // Hides the steps between tones that are almost the same, which show in the light of a lamp. Too little to change a painted color.
@@ -308,9 +311,11 @@ fragment half4 tileFragment(MeshVaryings in [[stage_in]],
                             texture2d<float> distanceMap [[texture(3)]],
                             texture2d<uint> facingMap [[texture(4)]],
                             texture2d<half> glowSheet [[texture(6)]],
-                            texture2d<half> lampMap [[texture(7)]]) {
+                            texture2d<half> lampMap [[texture(7)]],
+                            depth2d<float> shadowMap [[texture(8)]],
+                            texture2d<float> lowMap [[texture(9)]]) {
     half4 texel = sampleTile(sheet, in.uv, in.area, mesh.tileSize);
-    half3 color = tileColor(in, texel, front, uniforms, mesh, occlusionView, occlusionMap, distanceMap, facingMap, glowSheet, lampMap);
+    half3 color = tileColor(in, texel, front, uniforms, mesh, occlusionView, occlusionMap, distanceMap, facingMap, glowSheet, lampMap, shadowMap, lowMap);
     return inFog(half4(color, 1), in, uniforms) * half(mesh.opacity);
 }
 
@@ -335,9 +340,11 @@ fragment CutoutFragment cutoutFragment(MeshVaryings in [[stage_in]],
                                        texture2d<float> distanceMap [[texture(3)]],
                                        texture2d<uint> facingMap [[texture(4)]],
                                        texture2d<half> glowSheet [[texture(6)]],
-                                       texture2d<half> lampMap [[texture(7)]]) {
+                                       texture2d<half> lampMap [[texture(7)]],
+                                       depth2d<float> shadowMap [[texture(8)]],
+                                       texture2d<float> lowMap [[texture(9)]]) {
     half4 texel = sampleTile(sheet, in.uv, in.area, mesh.tileSize);
-    half3 color = tileColor(in, texel, front, uniforms, mesh, occlusionView, occlusionMap, distanceMap, facingMap, glowSheet, lampMap);
+    half3 color = tileColor(in, texel, front, uniforms, mesh, occlusionView, occlusionMap, distanceMap, facingMap, glowSheet, lampMap, shadowMap, lowMap);
     if (texel.a < 0.125h) discard_fragment();
     return { inFog(half4(color, 1), in, uniforms) * half(mesh.opacity), coverage(texel.a) };
 }

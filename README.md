@@ -53,12 +53,12 @@ Choose a tile and draw the floor on the map, the way every map editor works. The
 * Raise pulls ground up, or down for water: a single cell, an area, everything connected, or every cell with the same tile.
 * A tap on a wall makes a door or a window. In 3D, a drag on the wall decides how large the hole gets. A second tap closes it.
 * Ramps and stairs lead up to whatever is higher beside them, and get less steep the longer they are drawn.
-* Trees, fences and grass stand up as pictures. Whole models come out of the library, or from the scene with the object brush. They stand in the cells, on whatever is there.
+* Trees and other whole models come out of the library, or from the scene with the object brush. They stand in the cells, on whatever is there.
 * Selected cells can be moved, raised, turned and copied together. The ground below a wall stays where it is.
 
 Layers lie on top of each other, so flowers follow a hill when it grows. A layer can also float at a height of its own, as the floor of an upper story.
 
-The switch Collision adds a shape for games that follows every change, with as few boxes as possible: one for a floor, one for each straight piece of a wall, nothing where a door is, and a wedge for a whole ramp. Block and Walk Through mark places where a game should act differently. Block works beside the tiles as well, as a wall that nobody sees.
+Collisions tell a game where people cannot go. The switch Auto Collision makes them from the level and follows every change, with as few shapes as possible: one for a floor, one for each straight piece of a wall, nothing where a door is, and a wedge for a whole ramp. With the Collision tool, a drag draws a box, a ramp, a cylinder or a ball by hand, on the map or in 3D. A tap takes a shape in hand, to move it, to pull its sides or to delete it. Edit Shapes does that with the automatic ones as well. From then on they stay the way they are.
 
 A level is an object in the scene, next to all others, so it can be painted on, rendered and exported like them. It keeps its grid when it is saved. Turn into Model makes ordinary tiles out of it.
 

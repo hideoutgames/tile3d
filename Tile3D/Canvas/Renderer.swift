@@ -456,6 +456,7 @@ final class Renderer {
         encoder.setFragmentBytes(&mapView, length: MemoryLayout<ViewUniforms>.stride, index: 3)
         encoder.setFragmentTextures(scene.occlusion.maps + [shadows.contact], range: 2..<6)
         encoder.setFragmentTexture(scene.occlusion.glow.lamps ?? glow.dark, index: 7)
+        encoder.setFragmentTextures([shadows.shadow, shadows.low], range: 8..<10)
 
         for part in scene.parts where part.uniforms.opacity >= 1 { drawSolid(part, scene, lineScale: lineScale, on: encoder) }
         encoder.setDepthStencilState(pipelines.depthRead)
@@ -700,6 +701,7 @@ final class Renderer {
         encoder.setFragmentBytes(&view, length: MemoryLayout<ViewUniforms>.stride, index: 3)
         encoder.setFragmentTextures(scene.occlusion.maps + [shadows.contact], range: 2..<6)
         encoder.setFragmentTexture(scene.occlusion.glow.lamps ?? glow.dark, index: 7)
+        encoder.setFragmentTextures([shadows.shadow, shadows.low], range: 8..<10)
     }
 
     /// Tells shaders what a part of a picture shows, in as many pixels as it covers.

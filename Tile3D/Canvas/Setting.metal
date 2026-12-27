@@ -24,14 +24,15 @@ fragment Surface groundSurfaceFragment(GroundVaryings in [[stage_in]], constant 
 }
 
 /// How much darker the ground is at a place than it would be without the model, and how much light it gets from everything that shines.
-static half groundShade(float2 pixel, float3 place, constant Uniforms &uniforms, constant View &view, texture2d<half> occlusionMap,
-                        texture2d<float> distanceMap, texture2d<uint> facingMap, texture2d<half> contactMap, texture2d<half> lampMap, thread half3 &lamps) {
+static half groundShade(float2 pixel, float3 place, float3 inside, constant Uniforms &uniforms, constant View &view, texture2d<half> occlusionMap,
+                        texture2d<float> distanceMap, texture2d<uint> facingMap, texture2d<half> contactMap, texture2d<half> lampMap, depth2d<float> shadowMap,
+                        texture2d<float> lowMap, thread half3 &lamps) {
     constexpr sampler linearSampler(filter::linear, address::clamp_to_edge);
     float2 offset = (place.xz - uniforms.light.contact.xz) / uniforms.light.contact.w;
     float away = length(offset);
     if (away >= 1) return 0;
     float3 across = toCamera(view, float3(0, 0, 1)), down = toCamera(view, float3(1, 0, 0));
-    half2 open = readOcclusion(pixel, seen(view, place), across, down, true, uniforms, view, occlusionMap, distanceMap, facingMap, lampMap, lamps);
+    half2 open = readOcclusion(pixel, seen(view, place), seen(view, inside), across, down, true, uniforms, view, occlusionMap, distanceMap, facingMap, lampMap, shadowMap, lowMap, lamps);
     open.x *= 1 - 0.55h * contactMap.sample(linearSampler, offset * 0.5 + 0.5).x;
     half full = daylight(half3(0, 1, 0), uniforms.light, 1, 1, half(uniforms.night), 0).y;
     half now = withTones(daylight(half3(0, 1, 0), uniforms.light, open.x, open.y, half(uniforms.night), 0), uniforms.tones).y, edge = half(1 - smoothstep(0.8, 1.0, away));
@@ -65,9 +66,11 @@ fragment half4 groundFragment(GroundVaryings in [[stage_in]],
                               texture2d<float> distanceMap [[texture(3)]],
                               texture2d<uint> facingMap [[texture(4)]],
                               texture2d<half> contactMap [[texture(5)]],
-                              texture2d<half> lampMap [[texture(7)]]) {
+                              texture2d<half> lampMap [[texture(7)]],
+                              depth2d<float> shadowMap [[texture(8)]],
+                              texture2d<float> lowMap [[texture(9)]]) {
     half3 lamps = 0;
-    half shade = groundShade(in.position.xy, in.place, uniforms, view, occlusionMap, distanceMap, facingMap, contactMap, lampMap, lamps) * half(tone.a);
+    half shade = groundShade(in.position.xy, in.place, in.place, uniforms, view, occlusionMap, distanceMap, facingMap, contactMap, lampMap, shadowMap, lowMap, lamps) * half(tone.a);
     // Pictures without a background must not cut a shadow off at their edge.
     if (edge.fade > 0) {
         float2 at = in.position.xy - edge.origin, inside = min(at, edge.size - at) / (edge.size * edge.fade);
@@ -223,6 +226,7 @@ static float dither(float2 pixel) {
 
 /// Everything behind the model at once: the backdrop, the shadow on the floor and the grid.
 fragment float4 settingFragment(FullscreenVaryings in [[stage_in]],
+                                uint visible [[sample_mask]],
                                 constant Uniforms &uniforms [[buffer(1)]],
                                 constant Setting &setting [[buffer(2)]],
                                 constant View &occlusionView [[buffer(3)]],
@@ -230,7 +234,9 @@ fragment float4 settingFragment(FullscreenVaryings in [[stage_in]],
                                 texture2d<float> distanceMap [[texture(3)]],
                                 texture2d<uint> facingMap [[texture(4)]],
                                 texture2d<half> contactMap [[texture(5)]],
-                                texture2d<half> lampMap [[texture(7)]]) {
+                                texture2d<half> lampMap [[texture(7)]],
+                                depth2d<float> shadowMap [[texture(8)]],
+                                texture2d<float> lowMap [[texture(9)]]) {
     constant View &view = uniforms.view;
     bool isDeep = view.spread.y > 0;
     float2 ray = view.ray.xy + view.ray.zw * in.position.xy;
@@ -248,7 +254,13 @@ fragment float4 settingFragment(FullscreenVaryings in [[stage_in]],
         color = mix(color, setting.horizon.rgb, glow * smoothstep(0.02, 0.35, abs(slope)));
         if (setting.hasShadow != 0) {
             half3 lamps = 0;
-            half shade = groundShade(in.position.xy, place, uniforms, occlusionView, occlusionMap, distanceMap, facingMap, contactMap, lampMap, lamps);
+            float2 shift = 0, count = 0;
+            for (uint index = 0; index < 4; index++) if ((visible >> index & 1) != 0) { shift += get_sample_position(index) - 0.5; count += 1; }
+            shift /= max(count, 1.0);
+            float2 beside = view.ray.zw * shift;
+            float3 way = along + (isDeep ? fromCamera(view, float3(beside, 0)) : float3(0)), from = start + (isDeep ? float3(0) : fromCamera(view, float3(beside, 0)));
+            float3 inside = from - way * (from.y / (abs(way.y) > 1e-5 ? way.y : 1e-5));
+            half shade = groundShade(in.position.xy, place, inside, uniforms, occlusionView, occlusionMap, distanceMap, facingMap, contactMap, lampMap, shadowMap, lowMap, lamps);
             color = mix(color, setting.shadow.rgb, float(shade) * setting.shadow.a);
             if (uniforms.hasLamps > 0) {
                 float3 light = float3(pool(lamps, in.position.xy, uniforms.tones));

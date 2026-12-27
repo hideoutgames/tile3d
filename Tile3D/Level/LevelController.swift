@@ -19,6 +19,12 @@ final class LevelController: CanvasController {
                 held = nil
                 clearSelection()
             }
+            if tool.isCollision {
+                CanvasSettings.shared.showsCollisions = true
+            } else if oldValue.isCollision {
+                heldShape = nil
+                if editor.activeLayer?.isCollision == true { takeLevel() }
+            }
             showChoice()
         }
     }
@@ -82,6 +88,15 @@ final class LevelController: CanvasController {
     private var chosenModel: UUID?
     /// How far that has been dragged. It only really moves when the finger lifts.
     var carried: simd_float4x4?
+
+    // MARK: Collision shapes
+
+    /// The one in hand.
+    var heldShape: HeldShape?
+    @ObservationIgnored var knownShapes = History<HeldShape?>()
+    /// What the next one is, and how high in steps.
+    var shapeKind = SolidKind.box
+    var shapeHeight: Float = 2
 
     // MARK: Drawing
 
@@ -147,6 +162,10 @@ final class LevelController: CanvasController {
             let isOther = lastLayer != editor.activeLayer?.id
             lastLayer = editor.activeLayer?.id
             if isOther, !isDrawing { clearSelection() }
+        } else if isChosen, let active = editor.activeLayer, active.isCollision, !active.isMade, editor.project.activeObject.isLevel {
+            // Shapes were chosen in the list.
+            if object?.id != editor.project.activeObjectID { lastLayer = editor.project.activeObject.layers.last { $0.level != nil }?.id }
+            if !isDrawing { tool = .collision }
         } else if isChosen, !editor.project.activeObject.isLevel, !editor.project.activeObject.isEmpty, lastLayer != nil, !isDrawing {
             // A model that was chosen in the list can be moved right away.
             clearSelection()
@@ -311,12 +330,15 @@ final class LevelController: CanvasController {
     func finish() {
         cancelStroke()
         hovered = nil
+        heldShape = nil
+        if editor.activeLayer?.isCollision == true { takeLevel() }
     }
 
     func validate() {
         hovered = nil
         lift = nil
         if !editor.project.objects.contains(where: { $0.id == held }) { held = nil }
+        restoreShape()
         let known = layer?.level.flatMap { knownSelections[$0.revision] } ?? []
         if known != selection { selection = known }
         for sheet in [floor.sheet, wall.sheet, roof?.sheet].compactMap(\.self) where editor.project.sheet(sheet) == nil {
@@ -449,19 +471,22 @@ final class LevelController: CanvasController {
     var memory: ToolMemory.Levels {
         get {
             ToolMemory.Levels(
-                tool: tool, latest: latestTools, floor: floor, wall: wall, roof: roof, recentTiles: recentTiles, wallHeight: wallHeight, raisedHeight: raisedHeight, isMapInFront: isMapInFront, stamp: editor.modeling.levelStamp,
-                target: mapCamera.target, distance: mapCamera.distance, isOpen: editor.mode == .level && layer != nil ? true : nil)
+                tool: SavedLevelTool(tool), latest: latestTools.map(SavedLevelTool.init), floor: floor, wall: wall, roof: roof, recentTiles: recentTiles, wallHeight: wallHeight, raisedHeight: raisedHeight, isMapInFront: isMapInFront, stamp: editor.modeling.levelStamp,
+                target: mapCamera.target, distance: mapCamera.distance, isOpen: editor.mode == .level && layer != nil ? true : nil,
+                shape: shapeKind, shapeHeight: shapeHeight)
         }
         set {
             func known(_ choice: Choice) -> Choice {
                 guard let id = choice.sheet, let sheet = editor.project.sheet(id), choice.brush.area.maxX <= sheet.columns, choice.brush.area.maxY <= sheet.rows else { return Choice(sheet: editor.activeSheet?.id) }
                 return choice
             }
-            (latestTools, floor, wall, roof) = (newValue.latest, known(newValue.floor), known(newValue.wall), newValue.roof.map(known))
+            (latestTools, floor, wall, roof) = (newValue.latest.map(\.tool), known(newValue.floor), known(newValue.wall), newValue.roof.map(known))
             recentTiles = newValue.recentTiles.filter { editor.project.sheet($0.sheet) != nil }
             (wallHeight, raisedHeight, isMapInFront) = (min(max(newValue.wallHeight, 1), 32), min(max(newValue.raisedHeight, -15), 32), newValue.isMapInFront)
             (mapCamera.target, mapCamera.distance) = (newValue.target, min(max(newValue.distance, OrbitCamera.distanceRange.lowerBound), OrbitCamera.distanceRange.upperBound))
             editor.modeling.levelStamp = newValue.stamp
+            if let shape = newValue.shape, Self.shapeKinds.contains(shape) { shapeKind = shape }
+            if let height = newValue.shapeHeight, height > 0 { shapeHeight = min(height, Float(LevelCell.highest)) }
             (hasChosen, hasFramedMap) = (true, true)
             // Like in all other modes, the first tap after opening a project never changes anything.
             tool = .select
@@ -490,8 +515,8 @@ private extension Sheet {
 extension ToolMemory {
     /// How the tools for levels were left.
     struct Levels: Codable, Equatable {
-        var tool: LevelTool
-        var latest: [LevelTool]
+        var tool: SavedLevelTool
+        var latest: [SavedLevelTool]
         var floor: LevelController.Choice
         var wall: LevelController.Choice
         var roof: LevelController.Choice?
@@ -505,6 +530,9 @@ extension ToolMemory {
         var distance: Float
         /// Whether somebody was building a level when the project was closed. Then that goes on, because no other mode can change one.
         var isOpen: Bool?
+        /// The next shape of a collision. Nil in files from before there were any.
+        var shape: SolidKind?
+        var shapeHeight: Float?
     }
 }
 

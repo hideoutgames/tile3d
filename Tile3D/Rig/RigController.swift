@@ -83,7 +83,9 @@ final class RigController: CanvasController {
     }
 
     var stroke = Stroke.none
-    var chainStart: ChainStart?
+    var chainStart: ChainStart? { didSet { if chainStart != nil, takenStart != nil { takenStart = nil } } }
+    /// A first joint that undo has taken back, and the place in the history where that was.
+    private var takenStart: (place: SIMD3<Float>, position: Int)?
     /// Earlier starts of the same chain, so that undo steps back along it.
     @ObservationIgnored var trail: [ChainStart] = []
     /// Where the joint under a finger, Pencil or pointer would go.
@@ -118,8 +120,31 @@ final class RigController: CanvasController {
     var isStartingBone: Bool { if case .place = chainStart { true } else { false } }
     var isInChain: Bool { chainStart != nil }
 
+    // The first joint of a bone is no part of the model before the second one is there, so the history knows nothing about it.
+
+    /// Takes a waiting first joint away. Returns whether there was one.
+    func takeBackStart() -> Bool {
+        guard case .place(let place) = chainStart else { return false }
+        cancelStroke()
+        (chainStart, trail, ghost) = (nil, [], nil)
+        takenStart = (place, editor.document.history.position)
+        return true
+    }
+
+    var canBringBackStart: Bool { takenStart?.position == editor.document.history.position }
+
+    func bringBackStart() -> Bool {
+        guard canBringBackStart, let takenStart else { return false }
+        chainStart = .place(takenStart.place)
+        return true
+    }
+
+    /// Something new was done instead.
+    func forgetStart() { if takenStart != nil { takenStart = nil } }
+
     private func toolChanged() {
         cancelStroke()
+        forgetStart()
         stopTest()
         ghost = nil
         ring = nil
@@ -139,6 +164,7 @@ final class RigController: CanvasController {
         cancelStroke()
         stopTest()
         if isStartingBone { chainStart = nil }
+        forgetStart()
         ghost = nil
         ring = nil
         canvasSize = .zero
@@ -159,6 +185,7 @@ final class RigController: CanvasController {
         stopTest()
         (selection, renaming, ghost, ring) = (nil, nil, nil, nil)
         (chainStart, trail) = (nil, [])
+        forgetStart()
         knownBones = Set(skeleton.bones.map(\.id))
         if skeleton.isEmpty { tool = .add } else if tool == .add { tool = .select }
         if editor.mode == .rig { prepare() }
@@ -177,6 +204,9 @@ final class RigController: CanvasController {
         // Weights that were worked out after a change are not part of the history, so they do not come back with undo.
         if let solved = solvedFor[editor.project.activeObjectID], !solved.fit(skeleton) { updateWeights() }
         guard tool == .add else { return }
+        // Nobody has started another bone by going back and forth.
+        let taken = takenStart
+        defer { takenStart = taken }
         if let added {
             if let chainStart { trail.append(chainStart) }
             continueChain(from: added)

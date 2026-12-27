@@ -39,6 +39,7 @@ extension LevelController {
         func action(_ title: LocalizedStringResource, _ symbol: String, isDestructive: Bool = false, _ body: @escaping () -> Void) -> UIAction {
             UIAction(title: String(localized: title), image: UIImage(systemName: symbol), attributes: isDestructive ? .destructive : []) { _ in body() }
         }
+        if tool.isCollision { return shapeMenu(touch) }
         if let model = model(at: touch) {
             tool = .select
             hold(model)
@@ -49,11 +50,11 @@ extension LevelController {
             ])
         }
         guard let hit = thing(at: touch), let number = hit.layer, let id = layer?.id, let object = object?.levelStack(around: id) else { return nil }
-        let map = object.stack.maps[number], cell = map[hit.cell], stand = hit.part == .picture ? cell.stand : nil
-        var paint = map.paint(stand != nil ? cell.picture : cell.solid != 0 && cell.top != 0 ? cell.top : cell.floor)
+        let map = object.stack.maps[number], cell = map[hit.cell]
+        var paint = map.paint(hit.part == .picture ? cell.picture : cell.solid != 0 && cell.top != 0 ? cell.top : cell.floor)
         if case .side(let side, let step) = hit.part { paint = map.sidePaint(at: hit.cell, side, step) }
         var actions: [UIMenuElement] = []
-        if let paint { actions.append(action("Pick Tile", "eyedropper") { [weak self] in self?.pick(paint, as: stand) }) }
+        if let paint { actions.append(action("Pick Tile", "eyedropper") { [weak self] in self?.pick(paint) }) }
         actions.append(action("Select Connected", "point.3.connected.trianglepath.dotted") { [weak self] in
             guard let self else { return }
             tool = .select
@@ -71,12 +72,12 @@ extension LevelController {
         return UIMenu(children: actions)
     }
 
-    /// Goes on drawing with a tile that is in the level already, or with something that stands there.
-    private func pick(_ paint: LevelPaint, as stand: LevelStand?) {
+    /// Goes on drawing with a tile that is in the level already.
+    private func pick(_ paint: LevelPaint) {
         guard let sheet = editor.project.sheet(paint.sheet) else { return }
         let size = sheet.tileSize
         editor.showSheet(sheet.id)
-        if let stand { tool = .stand(stand) } else if target == nil || tool == .select { tool = latestTools.first { if case .tile = $0 { true } else { false } } ?? .tile(.free) }
+        if target == nil || tool == .select { tool = latestTools.first { if case .tile = $0 { true } else { false } } ?? .tile(.free) }
         choose { brush in
             brush = TileBrush(area: PixelRect(
                 x: min(paint.x / size, sheet.columns - 1), y: min(paint.y / size, sheet.rows - 1), width: max(paint.width * paint.size / size, 1), height: max(paint.height * paint.size / size, 1)))
@@ -407,8 +408,8 @@ extension LevelController {
         return models
     }
 
-    func duplicateSelected() { if held != nil { duplicateModel() } else { duplicateSelection() } }
+    func duplicateSelected() { if tool.isCollision { duplicateShape() } else if held != nil { duplicateModel() } else { duplicateSelection() } }
 
     /// Deletes whatever is selected.
-    func deleteSelection() { if held != nil { deleteModel() } else { deleteCells() } }
+    func deleteSelection() { if tool.isCollision { deleteShape() } else if held != nil { deleteModel() } else { deleteCells() } }
 }

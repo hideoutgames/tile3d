@@ -160,7 +160,7 @@ struct LevelBar: View {
         GlassEffectContainer(spacing: SteadyBar.spacing) {
             SteadyBar {
                 HStack(spacing: 2) {
-                    WordSwitch(title: "Collision", symbol: "cube.transparent", isOn: levels.hasCollision) { levels.hasCollision.toggle() }
+                    WordSwitch(title: "Auto Collision", symbol: "cube.transparent", isOn: levels.hasCollision) { levels.hasCollision.toggle() }
                     LevelMenu(editor: editor, levels: levels)
                 }
                 .needs(levels.layer == nil ? "No level yet" : nil)
@@ -177,6 +177,7 @@ struct LevelBar: View {
         case .wall: HeightStepper(title: "Wall Height", height: levels.wallHeight, range: 1...LevelCell.highest) { levels.wallHeight = $0 }
         case .raise: HeightStepper(title: "Height", height: levels.raisedHeight, range: -LevelCell.deepest...LevelCell.highest) { levels.raisedHeight = $0 }
         case .objects: StampBar(editor: editor, modeling: editor.modeling)
+        case .collision: ShapeBar(levels: levels)
         case .select:
             EditButtons(
                 hasSelection: levels.canCopy, pasteNeeds: levels.pasteNeeds, copy: levels.copySelected, paste: levels.paste,
@@ -203,6 +204,30 @@ struct LevelBar: View {
                 .glassBar()
             }
         default: EmptyView()
+        }
+    }
+}
+
+/// Which shape of a collision comes next, or what to do with the one in hand.
+private struct ShapeBar: View {
+    @Bindable var levels: LevelController
+
+    var body: some View {
+        if levels.heldShape == nil {
+            GlassPicker(title: "Shape", items: LevelController.shapeKinds.map { ToolItem(value: $0, title: $0.title, symbol: $0.symbol) }, selection: $levels.shapeKind, usesSymbols: true)
+        }
+        HeightStepper(title: "Height", height: Int(levels.heightOfShape.rounded()), range: 1...LevelCell.highest) { levels.heightOfShape = Float($0) }
+        if levels.heldShape != nil {
+            HStack(spacing: 2) {
+                BarButton(title: "Turn", symbol: "rotate.right") { levels.turnShape() }
+                BarButton(title: "Duplicate", symbol: "plus.square.on.square") { levels.duplicateShape() }
+                BarButton(title: "Delete", symbol: "trash") { levels.deleteShape() }
+            }
+            .glassBar()
+        } else if levels.hasCollision {
+            BarTextButton("Edit Shapes") { levels.editCollision() }.glassBar()
+        } else if !levels.hasShapes {
+            Hint("Drag to draw a shape")
         }
     }
 }

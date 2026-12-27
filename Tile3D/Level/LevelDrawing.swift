@@ -16,11 +16,12 @@ extension LevelController {
         if tool == .objects { return hovered = editor.modeling.stampPreview(touch).map { .object($0.mesh, $0.sheets) } }
         guard tool != .select, let hit = tool.isClearing ? thing(at: touch) : hit(touch) else { return hovered = nil }
         switch tool {
-        case .tile, .stand:
-            if case .side(let side, let step) = hit.part, !isMapInFront, case .tile = tool { return hovered = .side(hit.cell, side, step) }
+        case .tile:
+            if case .side(let side, let step) = hit.part, !isMapInFront { return hovered = .side(hit.cell, side, step) }
             hovered = preview(at: hit).map { .tiles($0) }
         case .opening where !isMapInFront:
             if case .side(let side, let step) = hit.part { hovered = .side(hit.cell, side, step) } else { hovered = .cells([hit.cell]) }
+        case .collision: hovered = heldShape == nil || !canGrabShape(touch) ? .cells([hit.front]) : nil
         default: hovered = .cells([hit.cell])
         }
     }
@@ -29,36 +30,36 @@ extension LevelController {
     private func preview(at hit: LevelHit) -> Mesh? {
         guard let brush = brush(floor) else { return nil }
         let (stack, layer) = ground, map = stack.maps[layer]
-        if case .stand = tool, isMapInFront { return LevelFlatPictures.flat([(hit.cell, brush.picture)], on: Float(LevelFlatPictures.highest(of: stack)) + 1, in: stack) }
         var piece = LevelMap(cell: map.cell, step: map.step, density: map.density)
         (piece.hasShades, piece.placement) = (false, map.placement)
         piece.elevation = Int(hit.point.y.rounded(.down))
-        if case .stand(let stand) = tool {
-            let number = piece.number(of: brush.picture)
-            piece.update([hit.cell]) { ($1.picture, $1.stand) = (number, stand) }
-        } else {
-            for (place, part) in brush.stamp(around: hit.cell) {
-                if let paint = brush.paint(part, at: place) { piece[place].floor = piece.number(of: paint) }
-            }
+        for (place, part) in brush.stamp(around: hit.cell) {
+            if let paint = brush.paint(part, at: place) { piece[place].floor = piece.number(of: paint) }
         }
         return LevelMesher().meshes(of: LevelStack(maps: [piece]), layers: [UUID()]).first?.mesh
     }
 
     // MARK: Drawing
 
+    /// The grid lies where the next tile goes.
+    var floorPlane: WorkPlane {
+        let (stack, layer) = ground
+        var plane = WorkPlane()
+        if let elevation = stack.maps[layer].elevation { plane.origin = stack.fromGrid.transform(point: SIMD3(0, Float(elevation), 0)) }
+        return plane
+    }
+
     /// The map shows colors as they are, and the model shows them in the light.
     func decorate(_ frame: inout SceneFrame, size: CGSize) {
-        let (stack, layer) = ground, map = stack.maps[layer], matrix = stack.fromGrid
+        let (stack, layer) = ground
         frame.tileLength = stack.cellLength
-        frame.plane = WorkPlane()
-        // The grid lies where the next tile goes.
-        if let elevation = map.elevation { frame.plane.origin = matrix.transform(point: SIMD3(0, Float(elevation), 0)) }
+        frame.plane = floorPlane
         frame.edgeOpacity = CanvasSettings.shared.showsEdges ? (isMapInFront ? 0.1 : 0.12) : 0
         if isMapInFront {
             frame.isLit = false
             frame.overlay.still += contour.overlays(of: stack, frame.colors)
         }
-        if tool.isMark { drawMarks(stack, layer, into: &frame) }
+        if tool.isCollision { drawHeldShape(into: &frame, size: size) }
         drawHover(stack, layer, into: &frame)
         drawSelection(stack, layer, into: &frame)
         drawHeldModel(into: &frame)
@@ -75,18 +76,6 @@ extension LevelController {
             var rise: Float = 0
             if var slope { slope.isStairs = false; rise = slope.height(at: corner) }
             return matrix.transform(point: SIMD3(Float(place.x) + corner.x, level + rise, Float(place.y) + corner.y))
-        }
-    }
-
-    private func drawMarks(_ stack: LevelStack, _ layer: Int, into frame: inout SceneFrame) {
-        let matrix = stack.fromGrid
-        for map in stack.maps {
-            map.forEachCell { place, cell in
-                guard cell.mark != .automatic else { return }
-                let color = cell.mark == .blocked ? frame.colors.red : frame.colors.green, corners = corners(of: place, stack, matrix)
-                frame.overlay.fill(corners, color.opacity(0.35), onTop: true)
-                frame.overlay.outline(corners, color, width: 2, onTop: true)
-            }
         }
     }
 

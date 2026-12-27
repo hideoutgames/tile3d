@@ -22,6 +22,8 @@ extension Editor {
     /// The row that the list keeps in sight.
     var markedRow: Project.OutlineRow.Item? {
         guard hasWhole else {
+            if mode == .level, let shape = levels.heldShape, let layer = project.object(ofLayer: shape.layer)?.layers.first(where: { $0.id == shape.layer }),
+               let part = parts(of: layer).firstIndex(where: { $0.first.map(shape.faces.contains) ?? false }) { return .part(layer.id, part) }
             guard let layer = activeLayer else { return nil }
             if mode == .model, modeling.takesParts, let face = modeling.selection.faces.min(), let part = parts(of: layer).firstIndex(where: { $0.contains(face) }) { return .part(layer.id, part) }
             return .layer(layer.id)
@@ -44,18 +46,23 @@ extension Editor {
     }
 
     func isPartMarked(_ number: Int, of layer: ModelLayer) -> Bool {
+        if mode == .level {
+            guard let shape = levels.heldShape, shape.layer == layer.id, case let parts = parts(of: layer), parts.indices.contains(number) else { return false }
+            return parts[number].first.map(shape.faces.contains) ?? false
+        }
         guard mode == .model, modeling.takesParts, layer.id == activeLayer?.id, case let parts = parts(of: layer), parts.indices.contains(number) else { return false }
         // They are only taken as a whole, but hidden tiles stay out of it.
         let isHidden = isolation.hiddenTiles(of: layer.id, layer.mesh)
         return parts[number].first { isHidden.isEmpty || !isHidden[$0] }.map(modeling.selection.faces.contains) ?? false
     }
 
-    /// Goes on with a part that was chosen in the list. Only Model can take it as a whole.
+    /// Goes on with a part that was chosen in the list. Only Model can take it as a whole, and Level the shapes of a collision.
     func selectPart(_ number: Int, of id: UUID) {
         guard let layer = project.object(ofLayer: id)?.layers.first(where: { $0.id == id }), case let parts = parts(of: layer), parts.indices.contains(number) else { return }
         // Where nothing can be changed, only the layer is taken in hand.
         guard mode != .model || !layer.isMovable else { return modeling.select(parts: Set(parts[number]), of: id) }
         activateLayer(id)
+        if mode == .level, levels.tool.isCollision, layer.isEditable { levels.hold(LevelController.HeldShape(layer: id, faces: Set(parts[number]))) }
         if mode == .model { _ = modeling.canChange() }
     }
 

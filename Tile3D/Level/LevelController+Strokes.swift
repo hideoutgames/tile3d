@@ -14,6 +14,8 @@ extension LevelController {
         case move(MoveStroke)
         /// Models that follow the finger from cell to cell.
         case carry(CarryStroke)
+        /// A shape of a collision.
+        case collision(CollisionStroke)
         /// The object brush, which works like the one of Model mode.
         case objects
     }
@@ -92,20 +94,13 @@ extension LevelController {
     /// What happens to a cell.
     enum Action {
         case tiles(LevelBrush)
-        case picture(LevelPaint)
         case wall(height: Int, side: LevelPaint?, top: LevelPaint?)
         case raise(Int, side: LevelPaint?)
-        case mark(LevelMark)
         case clear(Clearing)
 
         var takesPictures: Bool { if case .clear(.pictures) = self { true } else { false } }
 
-        var needsClosedWay: Bool {
-            switch self {
-            case .wall, .mark: true
-            default: false
-            }
-        }
+        var needsClosedWay: Bool { if case .wall = self { true } else { false } }
     }
 
     /// What an eraser takes away. What was touched first decides, so that nobody loses the floor below a wall.
@@ -173,7 +168,7 @@ extension LevelController {
     /// How high the ground is that a finger moves on, seen from the side. Nil on the map, where everything lies next to each other.
     private func level(at hit: LevelHit) -> Int? { isMapInFront ? nil : hit.layer == nil ? reachable.grid : ground.stack.top(at: hit.cell)?.height ?? 0 }
 
-    private func cell(_ touch: CanvasTouch, at height: Float, near first: SIMD2<Int>) -> SIMD2<Int>? {
+    func cell(_ touch: CanvasTouch, at height: Float, near first: SIMD2<Int>) -> SIMD2<Int>? {
         guard let place = ground.stack.cell(touch.ray, at: height) else { return nil }
         let reach = 255
         return pointwiseMin(pointwiseMax(place, first &- reach), first &+ reach)
@@ -185,11 +180,12 @@ extension LevelController {
     private var drawsWithFinger: Bool { isMapInFront && tool != .select }
     var turnsWithTwoFingers: Bool { drawsWithFinger }
 
-    func canGrab(_ touch: CanvasTouch) -> Bool { drawsWithFinger || tool == .select && grip(at: touch) != nil }
+    func canGrab(_ touch: CanvasTouch) -> Bool { drawsWithFinger || (tool.isCollision ? canGrabShape(touch) : tool == .select && grip(at: touch) != nil) }
 
     func tap(_ touch: CanvasTouch) {
         hovered = nil
         if tool == .select { return select(touch) }
+        if tool.isCollision { return tapShape(touch) }
         beginStroke(touch)
         endStroke()
     }
@@ -202,6 +198,7 @@ extension LevelController {
             stroke = .objects
             return editor.modeling.beginStamping(touch)
         }
+        if tool.isCollision { return beginShape(touch) }
         takeLevel()
         enterLevel(touch)
         guard let hit = tool.isClearing ? thing(at: touch) : hit(touch) else { return }
@@ -217,7 +214,6 @@ extension LevelController {
             editor.cancelChange()
             return editor.notice = .cannotChange(layer)
         }
-        if tool.isMark, !hasCollision { hasCollision = true }
         begin(at: hit, touch, map)
     }
 
@@ -245,10 +241,6 @@ extension LevelController {
             case .line: layOut(.tiles(brush), .line)
             case .rectangle: layOut(.tiles(brush), .area)
             }
-        case .stand:
-            guard let picture = brush(floor)?.picture else { return }
-            noteTile(floor)
-            paintCells(.picture(picture))
         case .fill(let isEverywhere): fill(hit, isEverywhere: isEverywhere)
         case .wall(let style):
             noteTile(wall)
@@ -263,10 +255,6 @@ extension LevelController {
         case .slope:
             stroke = .slope(SlopeStroke(first: hit.front, last: hit.front, height: height, point: SIMD2(hit.point.x, hit.point.z), start: map))
             drawSlope()
-        case .mark(let isOpen):
-            let mark: LevelMark = isOpen ? .open : .blocked
-            // Going over the same place again takes the mark away.
-            paintCells(.mark(map[hit.cell].mark == mark ? .automatic : mark))
         case .clear(let scope):
             let cell = map[hit.cell], clearing: Clearing = cell.picture != 0 ? .pictures : cell.solid != 0 || cell.slope != nil || cell.depth > 0 ? .walls : .everything
             switch scope {
@@ -274,7 +262,7 @@ extension LevelController {
             case .connected: apply(.clear(clearing), to: map.region(.connected, around: hit.cell))
             default: paintCells(.clear(clearing))
             }
-        case .select, .objects: break
+        case .select, .objects, .collision: break
         }
     }
 
@@ -303,6 +291,7 @@ extension LevelController {
             stroke = .slope(slope)
             drawSlope()
         case .box, .move, .carry: moveSelecting(touch)
+        case .collision(let shape): moveShape(shape, touch)
         case .objects: editor.modeling.moveStroke(touch)
         }
     }
@@ -327,6 +316,7 @@ extension LevelController {
         switch stroke {
         case .none: return
         case .box, .move, .carry: return endSelecting()
+        case .collision(let shape): return endShape(shape)
         case .objects: return editor.modeling.endStroke()
         default: finishChange()
         }
@@ -367,10 +357,6 @@ extension LevelController {
                     let way = stamp.place &- cells.first
                     next.append((stamp.place, brush.middle &+ SIMD2(way.x, -way.y)))
                 }
-            case .picture(let picture):
-                // Wide pictures stand next to each other.
-                let isFree = cells.done.allSatisfy { $0.y != place.y || abs($0.x - place.x) >= picture.columns }
-                if isFree, cells.done.insert(place).inserted { next.append((place, .zero)) }
             default: if cells.done.insert(place).inserted { next.append((place, .zero)) }
             }
         }
@@ -427,7 +413,6 @@ extension LevelController {
             cells.removeAll { (stack.top(at: $0.place)?.height ?? grid) != level }
         }
         guard !cells.isEmpty else { return }
-        let stand: LevelStand = if case .stand(let stand) = tool { stand } else { .cross }
         change { map in
             switch action {
             case .tiles(let brush):
@@ -437,9 +422,6 @@ extension LevelController {
                     // What can be seen from above gets the tile.
                     map.update([place]) { if $1.solid != 0 { $1.top = number } else { $1.floor = number } }
                 }
-            case .picture(let picture):
-                let number = map.number(of: picture)
-                map.update(cells.map(\.place)) { ($1.picture, $1.stand) = (number, stand) }
             case .wall(let height, let side, let top):
                 let side = side.map { map.number(of: $0) } ?? 0, top = top.map { map.number(of: $0) } ?? 0
                 map.update(cells.map(\.place)) { _, cell in
@@ -454,7 +436,6 @@ extension LevelController {
                     cell.slope = nil
                     if cell.side == 0, height != 0 { cell.side = side }
                 }
-            case .mark(let mark): map.update(cells.map(\.place)) { if $1.exists || mark != .open { $1.mark = mark } }
             case .clear(let clearing):
                 map.update(cells.map(\.place)) { _, cell in
                     switch clearing {

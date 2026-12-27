@@ -13,61 +13,6 @@ vertex FullscreenVaryings coverVertex(uint id [[vertex_id]]) {
 /// Looks at twice as many places, for images that stay on screen.
 constant bool isFine [[function_constant(0)]];
 
-/// Evenly spread places in a circle.
-constant float2 few[8] = {
-    {0.250, 0.000}, {-0.319, 0.292}, {0.049, -0.557}, {0.402, 0.524}, {-0.739, -0.131}, {0.700, -0.445}, {-0.234, 0.870}, {-0.446, -0.859}
-};
-constant float2 many[16] = {
-    {0.177, 0.000}, {-0.226, 0.207}, {0.035, -0.394}, {0.285, 0.371},
-    {-0.522, -0.092}, {0.495, -0.315}, {-0.165, 0.616}, {-0.316, -0.608},
-    {0.685, 0.250}, {-0.712, 0.294}, {0.343, -0.734}, {0.254, 0.809},
-    {-0.765, -0.443}, {0.897, -0.197}, {-0.548, 0.779}, {-0.126, -0.976}
-};
-
-/// Averages a circle of the shadow map. Every pixel turns the circle a little, and blurring evens that out.
-///
-/// The low map has the highest point of every sixteen pixels of the shadow map. Nothing on it that is in the way means full sun.
-static float sunlight(float3 place, float3 normal, float turn, constant Light &light, depth2d<float> shadowMap, texture2d<float> lowMap) {
-    constexpr sampler compare(filter::linear, address::clamp_to_edge, compare_func::less_equal);
-    constexpr sampler nearest(filter::nearest, address::clamp_to_edge);
-    float slope = dot(normal, light.sun.xyz);
-    if (slope <= 0.001) return 0;
-
-    float3 start = place - light.shadowOrigin.xyz;
-    float range = light.shadowOrigin.w, mapLength = light.shadowTexel * shadowMap.get_width();
-    float2 at = float2(dot(start, light.shadowRight.xyz), dot(start, light.shadowDown.xyz));
-    float depth = -dot(start, light.sun.xyz) / range;
-    // The surface is flat, so its depth is known everywhere in the circle and it never shades itself.
-    float steepness = max(slope, 0.08);
-    float2 tilt = float2(dot(normal, light.shadowRight.xyz), dot(normal, light.shadowDown.xyz)) * mapLength * mapLength / (steepness * range);
-    float slack = (light.shadowTexel * (0.6 + 1.2 * sqrt(1 - slope * slope) / steepness) + 0.002) / range;
-    float lowSlack = slack + (abs(tilt.x) + abs(tilt.y)) * 1.5 / lowMap.get_width();
-    float2 along = float2(cos(turn), sin(turn));
-    float2x2 spin = float2x2(along, float2(-along.y, along.x));
-
-    constexpr float widest = 1.6;
-    float2x2 search = spin * (min(widest, max(depth, 0.0) * range * light.softness + light.shadowTexel * 2) / mapLength);
-    const int count = isFine ? 16 : 8;
-    float blockers = 0, blockerDepth = 0;
-    for (int index = 0; index < count; index += 2) {
-        // Four pixels at once.
-        float2 step = search * (isFine ? many[index] : few[index]);
-        float4 found = lowMap.gather(nearest, at + step);
-        float4 blocks = select(float4(0), float4(1), found < depth + dot(step, tilt) - lowSlack);
-        blockers += dot(blocks, 1);
-        blockerDepth += dot(blocks, found);
-    }
-    if (blockers == 0) return 1;
-    float gap = max(depth - blockerDepth / blockers, 0.0) * range;
-    float2x2 radius = spin * (clamp(gap * light.softness, light.shadowTexel * 1.5, widest) / mapLength);
-    float sum = 0;
-    for (int index = 0; index < count; index++) {
-        float2 step = radius * (isFine ? many[index] : few[index]);
-        sum += shadowMap.sample_compare(compare, at + step, saturate(depth + dot(step, tilt) - slack));
-    }
-    return sum / count;
-}
-
 /// The highest point in every sixteen pixels of the shadow map.
 fragment float lowFragment(FullscreenVaryings in [[stage_in]], depth2d<float> shadowMap [[texture(0)]]) {
     constexpr sampler nearest(filter::nearest, address::clamp_to_edge);
@@ -138,7 +83,7 @@ fragment uint2 occlusionFragment(FullscreenVaryings in [[stage_in]],
     float sun = 1;
     if (light.shadowStrength > 0) {
         float3 spot = view.camera[3].xyz + fromCamera(view, place);
-        sun = mix(1.0, sunlight(spot, fromCamera(view, normal), turn * 2 * M_PI_F, light, shadowMap, lowMap), 0.92 * light.shadowStrength);
+        sun = mix(1.0, abs(sunlight(spot, fromCamera(view, normal), turn * 2 * M_PI_F, isFine, light, shadowMap, lowMap)), 0.92 * light.shadowStrength);
     }
     // Seven bits for how open it is, eight for the sun, one for the ground and two times eight for the direction.
     float open = (1 - closed) * (1 - closed);

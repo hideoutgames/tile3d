@@ -533,6 +533,52 @@ struct RigControllerTests {
         #expect(editor.project.skeleton.bones.last?.parent == bones[0].id)
     }
 
+    /// The first tap only shows where a bone begins. It can be taken back like everything else.
+    @Test func theFirstTapOfABoneCanBeTakenBack() throws {
+        let editor = makeEditor(Figure.project())
+        editor.mode = .rig
+        let rig = editor.rigging!
+        #expect(rig.tool == .add && !editor.canUndo)
+        rig.tap(touch(SIMD3(6, 22, 2), editor))
+        let place = try #require(rig.position(of: rig.chainStart))
+        #expect(rig.isStartingBone && editor.canUndo && !editor.canRedo)
+        editor.undo()
+        #expect(rig.chainStart == nil && !editor.canUndo && editor.canRedo && editor.notice != nil)
+        editor.redo()
+        #expect(rig.position(of: rig.chainStart) == place && editor.canUndo && !editor.canRedo)
+        // Behind the bone comes its first joint, and the other way around.
+        grouped(editor) { rig.tap(touch(SIMD3(6, 17, 2), editor)) }
+        #expect(editor.project.skeleton.bones.count == 1)
+        editor.undo()
+        #expect(!editor.project.hasRig && rig.isStartingBone)
+        editor.undo()
+        #expect(rig.chainStart == nil && !editor.canUndo)
+        editor.redo()
+        #expect(!editor.project.hasRig && rig.isStartingBone)
+        editor.redo()
+        #expect(editor.project.skeleton.bones.count == 1 && rig.isInChain && !rig.isStartingBone && !editor.canRedo)
+        // Whoever starts another bone and takes that back gets the bones before it next.
+        rig.endChain()
+        rig.tap(touch(SIMD3(-6, 22, 2), editor))
+        editor.undo()
+        #expect(editor.project.skeleton.bones.count == 1 && rig.chainStart == nil)
+        editor.undo()
+        #expect(!editor.project.hasRig)
+        editor.redo()
+        #expect(editor.project.skeleton.bones.count == 1 && !rig.isStartingBone && editor.canRedo)
+        editor.redo()
+        #expect(rig.isStartingBone)
+        // It does not come back after something else was done, or in another mode.
+        editor.undo()
+        grouped(editor) { rig.rename(editor.project.skeleton.bones[0].id, to: "Arm") }
+        #expect(!editor.canRedo)
+        rig.tap(touch(SIMD3(-6, 22, 2), editor))
+        editor.mode = .model
+        #expect(rig.chainStart == nil)
+        editor.undo()
+        #expect(editor.project.skeleton.bones[0].name != "Arm")
+    }
+
     @Test func draggingAJointIsOneUndoStep() throws {
         let editor = makeEditor(Figure.project(rigged: true))
         let rig = editor.rigging!

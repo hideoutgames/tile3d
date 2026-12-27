@@ -182,6 +182,7 @@ final class Editor {
 
     private func registerUndo(_ before: Project, _ name: StepName?) {
         changeCount += 1
+        rigging?.forgetStart()
         let start = momentStart ?? before
         momentName = momentName ?? name
         let step = ProjectMemory(start, comparedTo: document.project), called = momentName ?? StepName(from: start, to: document.project)
@@ -256,22 +257,24 @@ final class Editor {
     /// Where the canvas was touched last.
     @ObservationIgnored var lastTouch = CGPoint(x: 400, y: 400)
 
-    private(set) var canUndo = false
-    private(set) var canRedo = false
+    private var hasPast = false
+    private var hasFuture = false
+    var canUndo: Bool { hasPast || mode == .rig && rigging.isStartingBone }
+    var canRedo: Bool { hasFuture || mode == .rig && rigging.canBringBackStart }
 
     func refreshUndoState() {
         let history = document.history
-        if canUndo == history.past.isEmpty { canUndo.toggle() }
-        if canRedo == history.future.isEmpty { canRedo.toggle() }
+        if hasPast == history.past.isEmpty { hasPast.toggle() }
+        if hasFuture == history.future.isEmpty { hasFuture.toggle() }
     }
 
     func undo() {
-        guard openChange == nil, travel({ $0.stepBack(from: $1) }) else { return }
+        guard openChange == nil, mode == .rig && rigging.takeBackStart() || travel({ $0.stepBack(from: $1) }) else { return }
         notice = Notice(text: "Undo", symbol: "arrow.uturn.backward")
     }
 
     func redo() {
-        guard openChange == nil, travel({ $0.stepForward(from: $1) }) else { return }
+        guard openChange == nil, mode == .rig && rigging.bringBackStart() || travel({ $0.stepForward(from: $1) }) else { return }
         notice = Notice(text: "Redo", symbol: "arrow.uturn.forward")
     }
 
@@ -378,7 +381,8 @@ final class Editor {
             frame.overlay = SceneOverlay()
             frame.edgeOpacity = 0
         }
-        if !isPreview, !hidesTools { addCollisions(to: &frame) }
+        // Somebody who draws shapes on the map wants to see in the corner how high they are.
+        if !hidesTools, !isPreview || mode == .level && levels.tool.isCollision { addCollisions(to: &frame) }
         if !isPreview {
             frame.lights += lights.shining
             lights.show(in: &frame, size: size)

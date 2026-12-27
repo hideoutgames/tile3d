@@ -320,6 +320,8 @@ extension ModelingController {
     /// long as it is built around it.
     func settleOrigin() {
         let project = editor.project, object = project.activeObject
+        // Shapes of a collision come to an object that has its place already.
+        guard !editsCollision else { return }
         let isOnlyDraft = draft?.base.isEmpty == true && object.pictureLayers.count { !$0.mesh.isEmpty } == 1
         guard editor.projectBeforeChange.activeObject.isEmpty || isOnlyDraft, let bounds = object.bounds else { return }
         var place = SIMD3((bounds.min.x + bounds.max.x) / 2, bounds.min.y, (bounds.min.z + bounds.max.z) / 2)

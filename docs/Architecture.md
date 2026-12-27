@@ -54,7 +54,7 @@ Every step has a `StepName`: the words and the symbol of the button or tool that
 
 Somebody who goes back and does something else leaves the later steps behind. They become a branch, which the `StepNote` of the state keeps where both begin. A branch starts from exactly that state, so it can be exchanged for the steps in hand at any time. Names and branches are in the list of pages (`HistoryIndex`) and not in the pages, so `HistoryPanel` can show all steps without unpacking one. There are never more than 100 branches, because each of them has files of its own.
 
-`ToolMemory` is how the tools of a project were left: which ones were used last, and what they are set to. `ProjectFile` saves it as `Tools.json` beside the model, so a project opens the way it was closed. Only Select is always in hand then, for whole objects and with none of them selected, so that the first tap changes nothing. Undo knows nothing about it. A setting that belongs to a tool and should come back has to be added there.
+`ToolMemory` is how the tools of a project were left: which ones were used last, and what they are set to. `ProjectFile` saves it as `Tools.json` beside the model, so a project opens the way it was closed. Only Select is always in hand then, for whole objects and with none of them selected, so that the first tap changes nothing. Undo knows nothing about it. (The first joint of a bone is no part of the model before the second one is there. `Editor.undo` asks Rig mode for it first.) A setting that belongs to a tool and should come back has to be added there.
 
 `Clipboard` keeps what was copied as a small project of its own, with the sheets that it needs. Its type tells whether it holds objects, layers, tiles or the cells of a level, and `ClipboardWatch` lets views follow what can be pasted. `EditButtons` are the four buttons for all of that. Every mode with a selection shows them in the same order.
 
@@ -66,7 +66,7 @@ A `SceneFrame` describes one image with values only, and `Renderer` draws it whe
 
 * `SceneGeometry` keeps meshes and sheets on the graphics chip. Tiles share no corners, so each knows the exact part of the sheet that it shows and never touches its neighbors. After an edit only the tiles that changed are written again. Clear pixels live in a texture of their own and are drawn last, from back to front. Tiles are sorted by sheet and by moving tile, because all tiles of one draw call show the same picture.
 * `TileLevels` counts for every tile how many others are below it in the same plane, in the order of the layers and then of the tiles. The chip rounds, so without that chance would decide which one shows, and differently in every view. The shader moves a tile closer for each one below it, by just as much as rounding can make out. That depends on how flat the view is. Tiles that show their back make way for those that show their front. `TileHit` follows the same rule, so a finger always finds the tile that shows.
-* `LightMaps` holds the shadow map, a map of what is close to the ground, and a map of how open every visible place is. Each is drawn again only when something it depends on has changed.
+* `LightMaps` holds the shadow map, a map of what is close to the ground, and a map of how open every visible place is. Each is drawn again only when something it depends on has changed. The last one has half the pixels of the image. The shadow at the foot of a wall can be thinner than one of those in a flat view, so along the edges of shadows `readOcclusion` looks up the sun once more, and only there.
 * `Setting.metal` draws everything behind the model in one go: the backdrop, the shadow on the floor and the grid.
 * Colors are drawn exactly as painted without light, and never brighter than that with it.
 * The shaders share `Scene.h`. Its structs have twins in Swift, so change both.
@@ -137,6 +137,7 @@ A `ModelLayer` with a `level` belongs to a level. Its tiles are made from that g
 * `LevelController` has two cameras, and `CanvasStageView` shows both views. Pixel mode uses the same stage. A map slides and zooms where 3D turns, see `SceneCanvasView.Home`.
 * A map shows more than the tiles: `LevelFlatPictures` lays trees on their back, because they are as thin as paper from above, and `LevelContour` draws steps, doors, windows and ramps like a floor plan.
 * `LevelLift` holds cells that were taken out. What they cover comes back when they move on.
+* `LevelController+Shapes` draws shapes into an ordinary collision layer of the level, next to the one that follows the tiles. A shape is a part of that layer, so Model mode can change it too. The one in hand is `heldShape`, while the level stays the layer in hand. A tool that is gone can still be in files, see `SavedLevelTool`.
 * A model beside the level can be in hand while the level stays ready, so `LevelController.layer` is not always the active layer. `held` is always the one that the list marks. When undo takes away what was in hand, something else becomes active, but nobody has chosen that, so it is not held.
 
 ## Sprites

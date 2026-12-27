@@ -236,6 +236,36 @@ struct LookTests {
         #expect(try color(picture, shaded, frame.camera) == .clear)
     }
 
+    /// At the foot of a wall, a shadow can be thinner than the pixels of the map that knows about it. In a flat view it is still one line, and it
+    /// must not turn into a row of dashes that wander along the wall while the view turns.
+    @Test(arguments: [0.04, 0.055, 0.08] as [Float]) func thinShadowsHaveNoGaps(pitch: Float) throws {
+        var project = Project.starter()
+        let sheet = project.sheets[0].id
+        project.layers[0].mesh.addBlocks(at: SIMD3(-6, 0, -1), count: SIMD3(12, 2, 1), size: 1, uv: { _, _ in Look.tile(0, 7) }, sheet: sheet)
+        for x in -8..<8 {
+            for z in -3..<4 {
+                let x = Float(x), z = Float(z)
+                project.layers[0].mesh.setFace([SIMD3(x, 0, z + 1), SIMD3(x + 1, 0, z + 1), SIMD3(x + 1, 0, z), SIMD3(x, 0, z)], uv: Look.tile(0, 7), sheet: sheet)
+            }
+        }
+        // The sun stands high behind the wall, so only a narrow strip in front of it is in the dark.
+        let sun = SceneLight(yaw: .pi - 0.4, pitch: 1.3), reach = 2 / tan(sun.pitch) * cos(0.4), size = CGSize(width: 605, height: 417)
+        for turn in 0..<4 {
+            for isFine in [true, false] {
+                var frame = Look.frame(project, OrbitCamera(target: SIMD3(0, 0.5, 0.5), yaw: 0.05 + Float(turn) * 0.011, pitch: pitch, distance: 14))
+                frame.light = sun
+                let image = try Look.canvas(frame, width: 605, height: 417, scale: 2, detail: ImageDetail(isFine: isFine))
+                func brightness(_ x: Float, _ z: Float) throws -> UInt8 {
+                    let place = try #require(frame.camera.project(SIMD3(x, 0, z), in: size))
+                    return image[Int(place.x * 2), Int(place.y * 2)].g
+                }
+                let gaps = try stride(from: Float(-5), to: 5, by: 0.05).count { try brightness($0, reach / 2) > 205 }
+                #expect(gaps == 0, "\(gaps) of 200 places are bright in turn \(turn)")
+                #expect(try brightness(0, reach * 3) > 235)
+            }
+        }
+    }
+
     /// Shadows and darkened corners have to follow the parts of a posed model.
     @Test func shadowsFollowThePose() throws {
         let project = Look.cube()

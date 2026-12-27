@@ -12,19 +12,17 @@ enum RaiseScope: String, CaseIterable, Codable {
     case cell, area, connected, sameTile
 }
 
-enum LevelTool: Hashable, Codable {
+nonisolated enum LevelTool: Hashable, Codable {
     case select
     case tile(DrawStyle)
-    /// Pictures that stand on the ground, such as trees.
-    case stand(LevelStand)
     /// Everything connected that looks the same, or all tiles that look the same.
     case fill(isEverywhere: Bool)
     case wall(WallStyle)
     case raise(RaiseScope)
     case opening(isWindow: Bool)
     case slope(isStairs: Bool)
-    /// Where a game stops people, or lets them through, whatever it looks like.
-    case mark(isOpen: Bool)
+    /// Shapes that stop people in a game.
+    case collision
     /// Draws with whole models, from the scene or the library.
     case objects
     case clear(FillScope)
@@ -36,13 +34,12 @@ enum LevelTool: Hashable, Codable {
         [.select],
         DrawStyle.allCases.map { .tile($0) },
         [.fill(isEverywhere: false), .fill(isEverywhere: true)],
-        [.stand(.cross), .stand(.front), .stand(.side)],
         WallStyle.allCases.map { .wall($0) },
         RaiseScope.allCases.map { .raise($0) },
         [.opening(isWindow: false), .opening(isWindow: true)],
         [.slope(isStairs: false), .slope(isStairs: true)],
         [.objects],
-        [.mark(isOpen: false), .mark(isOpen: true)],
+        [.collision],
         [.clear(.tile), .clear(.area), .clear(.connected)]
     ]
 
@@ -52,9 +49,6 @@ enum LevelTool: Hashable, Codable {
         case .tile(.free): "Tile"
         case .tile(.line): "Line"
         case .tile(.rectangle): "Rectangle"
-        case .stand(.cross): "Standing Cross"
-        case .stand(.front): "Standing Front"
-        case .stand(.side): "Standing Side"
         case .fill(isEverywhere: false): "Fill"
         case .fill(isEverywhere: true): "Replace Tile"
         case .wall(.free): "Wall"
@@ -68,8 +62,7 @@ enum LevelTool: Hashable, Codable {
         case .opening(isWindow: true): "Window"
         case .slope(isStairs: false): "Ramp"
         case .slope(isStairs: true): "Stairs"
-        case .mark(isOpen: false): "Block"
-        case .mark(isOpen: true): "Walk Through"
+        case .collision: "Collision"
         case .objects: "Object Brush"
         case .clear(.tile): "Erase"
         case .clear(.area): "Erase Area"
@@ -86,9 +79,6 @@ enum LevelTool: Hashable, Codable {
         case .tile(.free): "square.grid.2x2"
         case .tile(.line): "line.diagonal"
         case .tile(.rectangle): "rectangle.dashed"
-        case .stand(.cross): "leaf"
-        case .stand(.front): "rectangle.portrait"
-        case .stand(.side): "rectangle.portrait.rotate"
         case .fill(isEverywhere: false): "paint.bucket.classic"
         case .fill(isEverywhere: true): "square.on.square"
         case .wall(.free): "square.stack.3d.up"
@@ -102,8 +92,7 @@ enum LevelTool: Hashable, Codable {
         case .opening(isWindow: true): "window.vertical.closed"
         case .slope(isStairs: false): "triangle.lefthalf.filled"
         case .slope(isStairs: true): "stairs"
-        case .mark(isOpen: false): "hand.raised"
-        case .mark(isOpen: true): "figure.walk"
+        case .collision: "cube.transparent"
         case .objects: "tree"
         case .clear(.tile): "eraser"
         case .clear(.area): "eraser.line.dashed"
@@ -114,9 +103,9 @@ enum LevelTool: Hashable, Codable {
     /// What the panel with the tiles chooses for.
     var target: LevelTarget? {
         switch self {
-        case .select, .tile, .stand, .fill: .floor
+        case .select, .tile, .fill: .floor
         case .wall, .raise, .slope, .opening: .wall
-        case .mark, .objects, .clear: nil
+        case .collision, .objects, .clear: nil
         }
     }
 
@@ -132,29 +121,33 @@ enum LevelTool: Hashable, Codable {
     /// ground when a flower on it was meant.
     var changesLayer: Bool {
         switch self {
-        case .raise, .opening, .slope, .mark: true
+        case .raise, .opening, .slope: true
         default: false
         }
     }
 
     var isClearing: Bool { if case .clear = self { true } else { false } }
-    var isMark: Bool { if case .mark = self { true } else { false } }
+    var isCollision: Bool { self == .collision }
 
-    /// Whether it does something on empty cells as well, as soon as there is a level. A mark there is a wall that nobody sees.
-    var worksOnNothing: Bool {
-        switch self {
-        case .fill, .mark(isOpen: false): true
-        default: false
-        }
-    }
+    /// Whether it does something on empty cells as well, as soon as there is a level.
+    var worksOnNothing: Bool { if case .fill = self { true } else { false } }
 
     /// Whether it puts something where nothing has been. All others need something to change.
     var adds: Bool {
         switch self {
-        case .tile, .stand, .wall: true
+        case .tile, .wall: true
         default: false
         }
     }
+}
+
+/// A tool as it is saved. One that is gone by now becomes the one for selecting, so that a file does not lose everything else because of it.
+nonisolated struct SavedLevelTool: Codable, Equatable {
+    var tool: LevelTool
+
+    init(_ tool: LevelTool) { self.tool = tool }
+    init(from decoder: any Decoder) throws { tool = (try? LevelTool(from: decoder)) ?? .select }
+    func encode(to encoder: any Encoder) throws { try tool.encode(to: encoder) }
 }
 
 /// The parts of a level that have tiles of their own.

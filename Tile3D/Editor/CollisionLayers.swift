@@ -134,14 +134,14 @@ extension Editor {
     func addCollisions(to frame: inout SceneFrame) {
         guard mode == .model || mode == .level || mode == .rig || mode == .animate, CanvasSettings.shared.showsCollisions else { return }
         // From above, they would hide the whole map.
-        if mode == .level, levels.isMapInFront, !levels.tool.isMark { return }
+        if mode == .level, levels.isMapInFront, !levels.tool.isCollision { return }
         let traits = UITraitCollection(userInterfaceStyle: frame.colors.label.x > 0.5 ? .dark : .light)
         var seen: Set<UUID> = []
         for object in frame.project.objects where object.isVisible {
             for layer in object.layers where layer.isVisible && !layer.mesh.isEmpty {
                 guard let collision = layer.collision else { continue }
                 seen.insert(layer.id)
-                let isActive = mode == .model && layer.id == activeLayer?.id, isHeld = object.id == frame.project.activeObjectID
+                let isActive = mode == .model ? layer.id == activeLayer?.id : mode == .level && levels.tool.isCollision && !layer.isMade, isHeld = object.id == frame.project.activeObjectID
                 let place = (frame.objectTransforms[object.id] ?? .identity) * ((isHeld ? frame.layerTransforms[layer.id] : nil) ?? .identity)
                 let style = CollisionPicture.Style(color: collision.hue.uiColor.components(traits), isActive: isActive)
                 if isHeld, let bones = frame.bones, layer.ignoresBones != true {

@@ -136,7 +136,7 @@ extension ModelingController {
     }
 
     /// Ramps and stairs go up the way they were drawn. Roofs and openings follow the longer side.
-    private static func turns(of kind: SolidKind, along way: SIMD3<Int>, isDeep: Bool) -> Int {
+    static func turns(of kind: SolidKind, along way: SIMD3<Int>, isDeep: Bool) -> Int {
         switch kind {
         case .ramp, .stairs: isDeep ? (way.z < 0 ? 0 : 2) : (way.x > 0 ? 3 : 1)
         case .roof, .arch, .frame: isDeep ? 1 : 0
