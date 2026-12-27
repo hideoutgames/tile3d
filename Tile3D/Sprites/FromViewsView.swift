@@ -1,7 +1,7 @@
 import PhotosUI
 import SwiftUI
 
-/// Makes a body out of what it looks like from the front, the side and above. Two of them are enough.
+/// Makes a body out of what it looks like from the front, the side and above. One of them is enough when somebody says how deep it is.
 struct FromViewsView: View {
     let editor: Editor
     @Environment(\.dismiss) private var dismiss
@@ -12,9 +12,9 @@ struct FromViewsView: View {
     @State private var isImportingFile = false
     @State private var failed = false
 
-    init(editor: Editor) {
+    init(editor: Editor, draft: ViewsDraft? = nil) {
         self.editor = editor
-        _draft = State(initialValue: ViewsDraft(pixelsPerUnit: editor.project.pixelsPerUnit))
+        _draft = State(initialValue: draft ?? ViewsDraft(pixelsPerUnit: editor.project.pixelsPerUnit, depth: editor.bodyDepth))
         _sheetID = State(initialValue: editor.activeSheet?.id)
     }
 
@@ -23,19 +23,27 @@ struct FromViewsView: View {
     var body: some View {
         NavigationStack {
             GeometryReader { space in
-                VStack(spacing: 14) {
-                    CarvingRoom(model: draft.model, side: draft.side, pixelsPerUnit: editor.project.pixelsPerUnit)
-                        .clipShape(.rect(cornerRadius: 22))
-                    HStack(alignment: .top, spacing: 10) { ForEach(ViewSide.allCases) { ViewSlot(draft: draft, side: $0) } }
-                    sources
-                    if let sheet {
-                        let fit = SheetFit(sheet, width: space.size.width - 32, maxHeight: max(space.size.height * 0.34, 120))
-                        TileSheet(sheet: sheet, fit: fit, area: chosenTiles(of: sheet), pick: { draft.choose(tiles: sheet.tiles(chosenBy: $0), of: sheet) }, endPicking: draft.goOn)
-                            .frame(height: fit.height)
-                            .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 22))
+                let size = space.size, isWide = size.width > max(size.height, 640), width = isWide ? min(size.width * 0.42, 440) : size.width - 32
+                let isNarrow = (isWide ? size.width - width - 48 : width) < 480, layout = isWide ? AnyLayout(HStackLayout(spacing: 16)) : AnyLayout(VStackLayout(spacing: 14))
+                // Only a window that has no room for everything scrolls.
+                let isLow = !isWide && size.height < (isNarrow ? 800 : 760)
+                ScrollView {
+                    layout {
+                        VStack(spacing: 14) {
+                            CarvingRoom(model: draft.model, side: draft.side, pixelsPerUnit: editor.project.pixelsPerUnit)
+                                .clipShape(.rect(cornerRadius: 22))
+                                .frame(height: isLow ? 200 : nil)
+                            if draft.single != nil { DepthControls(draft: draft, isNarrow: isNarrow).transition(.opacity) }
+                        }
+                        // Beside the preview, the tiles take all the room that is left.
+                        pictures(width: width, tiles: isWide ? size.height - 220 : isLow ? 140 : size.height * (draft.single == nil ? 0.34 : 0.26))
+                            .frame(maxHeight: isWide ? .infinity : nil, alignment: .top)
                     }
+                    .padding([.horizontal, .bottom], 16)
+                    .frame(height: isLow ? nil : size.height)
+                    .animation(.snappy(duration: 0.25), value: draft.single != nil)
                 }
-                .padding([.horizontal, .bottom], 16)
+                .scrollDisabled(!isLow)
             }
             .background(Color(uiColor: .systemGroupedBackground))
             .navigationTitle("From Views")
@@ -46,6 +54,7 @@ struct FromViewsView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(role: .confirm) {
                         editor.place(draft.model)
+                        editor.bodyDepth = draft.depth.forAnyPicture
                         dismiss()
                     }
                     .disabled(draft.model.mesh.isEmpty)
@@ -65,9 +74,24 @@ struct FromViewsView: View {
             }
             .alert("The image can’t be opened.", isPresented: $failed) {}
         }
-        .presentationDetents([.large])
+        .presentationSizing(RoomSizing())
         // A drag on the preview is not meant for the sheet, and nobody wants to lose what is there already.
         .interactiveDismissDisabled()
+    }
+
+    /// What the body is made from. `tiles` is how high the sheet with the tiles may be.
+    private func pictures(width: CGFloat, tiles: CGFloat) -> some View {
+        VStack(spacing: 14) {
+            HStack(alignment: .top, spacing: 10) { ForEach(ViewSide.allCases) { ViewSlot(draft: draft, side: $0) } }
+            sources
+            if let sheet {
+                let fit = SheetFit(sheet, width: width, maxHeight: max(tiles, 120))
+                TileSheet(sheet: sheet, fit: fit, area: chosenTiles(of: sheet), pick: { draft.choose(tiles: sheet.tiles(chosenBy: $0), of: sheet) }, endPicking: draft.goOn)
+                    .frame(height: fit.height)
+                    .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 22))
+            }
+        }
+        .frame(width: width)
     }
 
     /// Where a picture for the marked side can come from, besides the tiles below.
@@ -107,6 +131,82 @@ struct FromViewsView: View {
     private func chosenTiles(of sheet: Sheet) -> PixelRect {
         guard case .tiles(let source, let area) = draft.sources[draft.side], source.id == sheet.id else { return PixelRect(x: 0, y: 0, width: 0, height: 0) }
         return sheet.tiles(touching: area)
+    }
+}
+
+/// Enough room for the preview beside the pictures, where the screen has it.
+private struct RoomSizing: PresentationSizing {
+    func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize { ProposedViewSize(width: 1000, height: 1000) }
+}
+
+/// How a body gets its depth that has only one picture.
+private struct DepthControls: View {
+    @Bindable var draft: ViewsDraft
+    let isNarrow: Bool
+
+    var body: some View {
+        let layout = isNarrow ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(alignment: .top, spacing: 32))
+        VStack(spacing: 14) {
+            Picker("Shape", selection: $draft.depth.kind) { ForEach(BodyDepth.Kind.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented)
+            layout {
+                sliders
+                switches
+            }
+        }
+        .font(.callout)
+        .padding(16)
+        .background(Color(uiColor: .secondarySystemGroupedBackground), in: .rect(cornerRadius: 22))
+    }
+
+    private var switches: some View {
+        let layout = isNarrow ? AnyLayout(HStackLayout(spacing: 32)) : AnyLayout(VStackLayout(spacing: 12))
+        return layout {
+            Toggle("Smooth", isOn: $draft.depth.isSmooth).frame(height: 34)
+            Toggle("Flat Back", isOn: $draft.depth.isFlatBehind).frame(height: 34)
+        }
+        .fixedSize(horizontal: !isNarrow, vertical: false)
+    }
+
+    private var sliders: some View {
+        let size = draft.single ?? PixelSize(width: 16, height: 16), depth = draft.depth.depth ?? draft.model.depth ?? 1, reach = max(Int(draft.depth.reach(ofDepth: depth)), 1)
+        return VStack(spacing: 12) {
+            AmountSlider(title: "Depth", value: Binding { depth } set: { draft.depth.depth = $0 }, range: 1...max(size.width, size.height, 8), most: BodyDepth.deepest)
+            AmountSlider(title: "Relief", value: $draft.depth.relief, range: 0...reach)
+            if draft.depth.kind == .extrude {
+                AmountSlider(title: "Bevel", value: $draft.depth.bevel, range: 0...reach)
+            } else {
+                AmountSlider(title: "Roundness", value: $draft.depth.roundness, range: 0...100)
+            }
+        }
+    }
+}
+
+/// A number that can be dragged or typed.
+private struct AmountSlider: View {
+    let title: LocalizedStringResource
+    @Binding var value: Int
+    let range: ClosedRange<Int>
+    /// Numbers that are typed can go beyond the end of the slider. Nil when they can not.
+    var most: Int?
+
+    var body: some View {
+        let limit = most ?? range.upperBound, shown = min(value, limit)
+        HStack(spacing: 12) {
+            Text(title).frame(width: 82, alignment: .leading)
+            Slider(value: Binding { Double(min(shown, range.upperBound)) } set: { value = Int($0.rounded()) }, in: Double(range.lowerBound)...Double(range.upperBound)) { Text(title) }
+                .sensoryFeedback(.selection, trigger: shown)
+            NumberField(title, written: String(shown), box: CGSize(width: 54, height: 34)) { if let typed = Int($0) { value = min(max(typed, range.lowerBound), limit) } }
+        }
+    }
+}
+
+extension BodyDepth.Kind {
+    var title: LocalizedStringResource {
+        switch self {
+        case .extrude: "Extrude"
+        case .inflate: "Inflate"
+        case .revolve: "Revolve"
+        }
     }
 }
 

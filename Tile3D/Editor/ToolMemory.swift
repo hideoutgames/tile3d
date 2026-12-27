@@ -85,6 +85,8 @@ struct ToolMemory: Codable, Equatable {
     var exportPlace: UUID?
     /// The side of a cell of the grid, in tiles. Nil for one tile.
     var gridSize: Double?
+    /// How the last picture became a body. Nil when nobody has changed that.
+    var bodyDepth: BodyDepth?
 }
 
 extension Editor {
@@ -94,7 +96,8 @@ extension Editor {
                 modeling: modeling.memory, pixels: pixels.memory, rigging: rigging.memory, poseTool: animation.tool, mirror: mirror.memory,
                 sheet: activeSheet?.id, layer: activeLayer?.id, focus: export.focus, levels: levels.isUsed ? levels.memory : nil,
                 hidesReferences: references.isHidden ? true : nil, sheetVersions: sheetVersions.isEmpty ? nil : sheetVersions,
-                ignoredFindings: export.ignoredFindings.isEmpty ? nil : export.ignoredFindings, exportPlace: exportPlace, gridSize: gridSize == 1 ? nil : gridSize)
+                ignoredFindings: export.ignoredFindings.isEmpty ? nil : export.ignoredFindings, exportPlace: exportPlace, gridSize: gridSize == 1 ? nil : gridSize,
+                bodyDepth: bodyDepth == BodyDepth() ? nil : bodyDepth)
         }
         set {
             // Whatever is gone by now is left out.
@@ -113,6 +116,7 @@ extension Editor {
             export.ignoredFindings = newValue.ignoredFindings ?? []
             exportPlace = newValue.exportPlace
             setGridSize(newValue.gridSize ?? 1)
+            bodyDepth = newValue.bodyDepth ?? BodyDepth()
             if let known = newValue.levels {
                 levels.memory = known
                 if known.isOpen == true, CanvasSettings.shared.showsLevels, levels.takeLevel() { mode = .level }

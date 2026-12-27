@@ -51,7 +51,8 @@ final class CarvingRoomView: MTKView, MTKViewDelegate {
         if self.room?.model.revision != room.model.revision {
             scene = Project(sprite: room.model.mesh, on: room.model.sheets, pixelsPerUnit: room.pixelsPerUnit)
             pictures = Dictionary(uniqueKeysWithValues: ViewSide.allCases.compactMap { side in room.model.picture(of: side, opacity: 130).flatMap(texture).map { (side, $0) } })
-            turnsByItself = !isStill
+            // Whoever has turned it to look at something goes on looking there while the depth changes.
+            if self.room?.model.views != room.model.views { turnsByItself = !isStill }
         }
         self.room = room
         setNeedsDisplay()

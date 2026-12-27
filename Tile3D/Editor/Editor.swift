@@ -50,6 +50,10 @@ final class Editor {
     var keyboardEdge: CGFloat?
     /// Leaves nothing but the canvas on screen.
     var hidesTools = false
+
+    /// How the next single picture becomes a body, see `FromViewsView`.
+    var bodyDepth = BodyDepth()
+
     /// The side of a cell of the grid, in tiles. Every project has its own, see `setGridSize`.
     var gridSize = 1.0 {
         didSet {

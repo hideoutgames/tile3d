@@ -16,16 +16,19 @@ nonisolated struct CarvedModel: Sendable {
     /// All sheets that it shows. Pictures from elsewhere share one.
     private(set) var sheets: [Sheet] = []
     private(set) var views: [ViewSide: ThingView] = [:]
-    /// Nil until there are two views.
+    /// The cells that it is made of. Nil until there is a view, and for something with slopes.
     private(set) var body: CarvedBody?
+    /// How deep it is at most, in pixels, when that is not known from any picture. Nil with more than one view.
+    private(set) var depth: Int?
     private(set) var mesh = Mesh()
     /// The pixels of each view that did not get into the body.
     private var missing: [ViewSide: PixelMask] = [:]
 
     init() {}
 
-    /// `turned` tells which pictures show front and back the other way around, as far as anybody has said so.
-    init(_ sources: [ViewSide: ViewSource], turned: [ViewSide: Bool], pixelsPerUnit: Int) {
+    /// `turned` tells which pictures show front and back the other way around, as far as anybody has said so. A single picture gets its depth from the
+    /// options.
+    init(_ sources: [ViewSide: ViewSource], turned: [ViewSide: Bool], depth options: BodyDepth = BodyDepth(), pixelsPerUnit: Int) {
         var pictures: [(side: ViewSide, image: PixelImage)] = []
         for side in ViewSide.allCases {
             switch sources[side] {
@@ -43,10 +46,31 @@ nonisolated struct CarvedModel: Sendable {
         }
         for (side, isTurned) in turned { views[side]?.isTurned = isTurned }
         if turned[.top] == nil, let side = ridge(.side), let above = ridge(.top) { views[.top]?.isTurned = Self.isTurned(above, beside: side) }
+        if views.count == 1, let (side, view) = views.first, let sheet = sheets.first(where: { $0.id == view.sheet }) {
+            let field = DepthField(view.parts.map { $0 > 0 }, width: view.area.width, brightness: options.relief > 0 ? Self.brightness(of: view, on: sheet) : [], options: options)
+            depth = field.depth
+            if options.isSmooth {
+                mesh = field.mesh(of: view, from: side, pixelsPerUnit: pixelsPerUnit)
+            } else {
+                let body = CarvedBody(view, from: side, field)
+                self.body = body
+                mesh = body.mesh(pixelsPerUnit: pixelsPerUnit)
+            }
+            // Nobody knows before how far down something goes that was only seen from above. It stands on the floor like everything else.
+            if side == .top, let low = mesh.bounds?.min.y { mesh.updateVertices(mesh.vertices.indices) { $1.position.y -= low } }
+            return
+        }
         body = CarvedBody(views)
         guard let body else { return }
         mesh = body.mesh(pixelsPerUnit: pixelsPerUnit)
         for side in views.keys { missing[side] = body.missing(from: side) }
+    }
+
+    /// How bright every pixel is, from 0 for the darkest one of the picture to 1.
+    private static func brightness(of view: ThingView, on sheet: Sheet) -> [Float] {
+        let image = sheet.composite.cropped(to: view.area), values = image.pixels.map { Float($0.r) * 0.299 + Float($0.g) * 0.587 + Float($0.b) * 0.114 }
+        let seen = zip(values, view.parts).filter { $1 > 0 }.map(\.0), low = seen.min() ?? 0, range = (seen.max() ?? 0) - low
+        return values.map { range > 0 ? ($0 - low) / range : 1 }
     }
 
     /// The colors on top of something from its back to its front, as far as a picture from the side or from above knows them.
@@ -69,8 +93,8 @@ nonisolated struct CarvedModel: Sendable {
         return gap(second.reversed()) < gap(second) * 0.9
     }
 
-    @concurrent static func made(of sources: [ViewSide: ViewSource], turned: [ViewSide: Bool], pixelsPerUnit: Int) async -> CarvedModel {
-        CarvedModel(sources, turned: turned, pixelsPerUnit: pixelsPerUnit)
+    @concurrent static func made(of sources: [ViewSide: ViewSource], turned: [ViewSide: Bool], depth: BodyDepth, pixelsPerUnit: Int) async -> CarvedModel {
+        CarvedModel(sources, turned: turned, depth: depth, pixelsPerUnit: pixelsPerUnit)
     }
 
     /// What a view shows. Whatever the body does not have of it is red.
@@ -107,8 +131,8 @@ nonisolated struct CarvedModel: Sendable {
     /// How much room the pictures need around the middle of the floor, in pixels.
     var extent: SIMD3<Float> {
         let known = ViewSide.allCases.compactMap(place).reduce(SIMD3<Float>.zero) { simd_max($0, simd_max(simd_abs($1.low), simd_abs($1.high)) * SIMD3(2, 1, 2)) }
-        // Nobody knows yet how deep something is that was only seen from the front.
-        return known.replacing(with: known.max() > 0 ? known.max() : 16, where: known .== 0)
+        // The room stays the same while somebody tries out how deep something should be that was only seen from the front.
+        return known.replacing(with: known.max() > 0 ? max(known.max(), Float(depth ?? 0)) : 16, where: known .== 0)
     }
 }
 
@@ -120,14 +144,20 @@ final class ViewsDraft {
     private(set) var sources: [ViewSide: ViewSource] = [:]
     /// What comes out of them. It takes a moment to follow.
     private(set) var model = CarvedModel()
+    /// How a single picture gets its depth.
+    var depth: BodyDepth { didSet { if depth != oldValue { update() } } }
     private var turned: [ViewSide: Bool] = [:]
     @ObservationIgnored private let pixelsPerUnit: Int
     @ObservationIgnored private var task: Task<Void, Never>?
+    @ObservationIgnored private var isBehind = false
 
     /// Whatever is larger in pixels has nothing to do with pixel art anymore.
     private nonisolated static let largest = 256
 
-    init(pixelsPerUnit: Int) { self.pixelsPerUnit = pixelsPerUnit }
+    init(pixelsPerUnit: Int, depth: BodyDepth = BodyDepth()) { (self.pixelsPerUnit, self.depth) = (pixelsPerUnit, depth) }
+
+    /// The size of the only picture that shows anything. As long as there is no other one, its depth has to come from somebody.
+    var single: PixelSize? { model.views.count == 1 ? model.views.values.first.map { PixelSize(width: $0.area.width, height: $0.area.height) } : nil }
 
     /// Unpacks a picture in the background, because a photo takes a while.
     @concurrent static func picture(in data: Data?) async -> PixelImage? { data.flatMap(PixelImage.init(data:)).map(fitting) }
@@ -169,11 +199,16 @@ final class ViewsDraft {
         update()
     }
 
+    /// While somebody drags a slider, there may be more to do than there is time for. Then only the latest one of all changes counts.
     private func update() {
-        task?.cancel()
-        task = Task { [sources, turned, pixelsPerUnit] in
-            let model = await CarvedModel.made(of: sources, turned: turned, pixelsPerUnit: pixelsPerUnit)
-            if !Task.isCancelled { self.model = model }
+        isBehind = true
+        guard task == nil else { return }
+        task = Task {
+            while isBehind {
+                isBehind = false
+                model = await CarvedModel.made(of: sources, turned: turned, depth: depth, pixelsPerUnit: pixelsPerUnit)
+            }
+            task = nil
         }
     }
 }

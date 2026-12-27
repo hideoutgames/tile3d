@@ -75,6 +75,21 @@ nonisolated extension Mesh {
     }
 }
 
+nonisolated extension Mesh {
+    /// Lets every tile that is not flat bend between the two opposite corners that are closer to the same height. So something round falls the same
+    /// way on all sides. Heights are along the last axis.
+    mutating func bendAlongContours() {
+        edit { vertices, faces in
+            for index in faces.indices where faces[index].count == 4 {
+                let face = faces[index], heights = (0..<4).map { vertices[face[$0]].position.z }, first = abs(heights[0] - heights[2]), second = abs(heights[1] - heights[3])
+                // The first corner and the third one are where a tile is divided.
+                guard abs(heights[0] + heights[2] - heights[1] - heights[3]) > 1e-4, second < first || second == first && abs(heights[1] + heights[3]) > abs(heights[0] + heights[2]) else { continue }
+                faces[index] = Face((0..<4).map { FaceCorner(vertex: face[($0 + 1) % 4], uv: face.uv(at: ($0 + 1) % 4), tint: face.tint(at: ($0 + 1) % 4)) }, from: face)
+            }
+        }
+    }
+}
+
 nonisolated extension Face {
     /// The way on the sheet from a side of the tile across the pixels that lie along it.
     func pixel(besideSideAt corner: Int) -> SIMD2<Float> {

@@ -48,32 +48,28 @@ enum ViewSample: String, CaseIterable, CustomStringConvertible {
     var description: String { rawValue }
 }
 
-/// Bodies out of pictures from the front, the side and above.
-@MainActor struct CarvingTests {
-    private struct Dice {
-        var seed: UInt64 = 7
+extension Dice {
+    mutating func roll(_ count: Int) -> Int { roll(0...count - 1) }
 
-        mutating func roll(_ count: Int) -> Int {
-            seed = seed &* 6364136223846793005 &+ 1442695040888963407
-            return Int(seed >> 33) % count
-        }
-    }
-
-    private static func sheet(_ dice: inout Dice) -> Sheet {
-        let density = 4 + dice.roll(6)
-        var image = PixelImage(width: 2 + dice.roll(7), height: 2 + dice.roll(7))
-        for y in 0..<image.height { for x in 0..<image.width where dice.roll(10) < density { image[x, y] = RGBA(r: UInt8(x * 20), g: UInt8(y * 20), b: 9, a: 255) } }
+    /// A small picture with holes and loose pixels.
+    mutating func sheet() -> Sheet {
+        let density = 4 + roll(6)
+        var image = PixelImage(width: 2 + roll(7), height: 2 + roll(7))
+        for y in 0..<image.height { for x in 0..<image.width where roll(10) < density { image[x, y] = RGBA(r: UInt8(x * 20), g: UInt8(y * 20), b: 9, a: 255) } }
         return Sheet(name: "", image: image, tileSize: 1)
     }
+}
 
+/// Bodies out of pictures from the front, the side and above.
+@MainActor struct CarvingTests {
     /// Whatever the pictures show, the body is closed, has exactly the cells that all of them agree on, and no corner in the middle of a side.
     @Test func anyPicturesMakeAClosedBody() {
-        var dice = Dice()
+        var dice = Dice(7)
         for round in 0..<500 {
             var views: [ViewSide: ThingView] = [:], sheets: [ViewSide: Sheet] = [:]
             let skipped = [nil, .front, .side, .top][dice.roll(4)] as ViewSide?
             for side in ViewSide.allCases where side != skipped {
-                sheets[side] = Self.sheet(&dice)
+                sheets[side] = dice.sheet()
                 views[side] = ThingView(sheets[side]!.bounds, of: sheets[side]!)
                 if side != .front { views[side]?.isTurned = dice.roll(2) == 0 }
             }
@@ -140,12 +136,11 @@ enum ViewSample: String, CaseIterable, CustomStringConvertible {
         #expect(forced.views[.top]?.isTurned == false)
     }
 
-    @Test func oneViewIsNotEnough() {
-        let model = CarvedModel([.front: ViewSample.car.sources[.front]!], turned: [:], pixelsPerUnit: 16)
-        #expect(model.body == nil && model.mesh.isEmpty && model.picture(of: .front) != nil && model.picture(of: .side) == nil)
-        #expect(model.extent == SIMD3(12, 9, 12) && CarvedModel().extent == SIMD3(repeating: 16))
-        let empty = SpriteSample.empty.sheet
+    @Test func nothingComesOutOfNothing() {
+        let empty = SpriteSample.empty.sheet, model = CarvedModel([.front: .tiles(empty, empty.bounds)], turned: [:], pixelsPerUnit: 16)
         #expect(ThingView(empty.bounds, of: empty) == nil)
+        #expect(model.body == nil && model.depth == nil && model.mesh.isEmpty && model.picture(of: .front) == nil)
+        #expect(CarvedModel().extent == SIMD3(repeating: 16) && CarvedModel().mesh.isEmpty)
     }
 
     /// Views that have nothing in common leave nothing.

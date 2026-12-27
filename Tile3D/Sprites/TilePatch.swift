@@ -45,7 +45,8 @@ nonisolated struct Cutout: Sendable {
                 if part == 0 { hasClearPixels = true }
             }
         }
-        shape = Silhouette(parts: parts, x: x, y: y, stops: Set(stops.map { places.y[$0.y]! * (columns + 1) + places.x[$0.x]! }))
+        let crossings = Set(stops.map { places.y[$0.y]! * (columns + 1) + places.x[$0.x]! })
+        shape = Silhouette(parts: parts, x: x, y: y, isStop: crossings.contains)
         self.hasClearPixels = hasClearPixels
     }
 }

@@ -36,7 +36,10 @@ nonisolated struct PieceMaker {
     static func pieces(of isInside: [Bool], points: [Int32], x: [Float], y: [Float]) -> [[Int32]] {
         func turned<Value>(_ values: [Value], columns: Int) -> [Value] {
             let rows = values.count / columns
-            return values.indices.map { values[$0 % rows * columns + $0 / rows] }
+            var result: [Value] = []
+            result.reserveCapacity(values.count)
+            for column in 0..<columns { for row in 0..<rows { result.append(values[row * columns + column]) } }
+            return result
         }
         // With rows and columns swapped it often turns out better.
         var level = PieceMaker(isInside: isInside, numbers: points, x: x, y: y)

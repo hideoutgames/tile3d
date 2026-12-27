@@ -61,10 +61,29 @@ struct SpritePictures {
         }
     }
 
+    /// Things that were only drawn from one side, in every shape with steps and with slopes.
+    @Test func inDepth() throws {
+        let looks = BodyDepth.Kind.allCases.flatMap { kind in [false, true].map { BodyDepth(kind: kind, isSmooth: $0) } }
+            + [BodyDepth(kind: .extrude, depth: 6, bevel: 2), BodyDepth(kind: .extrude, depth: 6, bevel: 2, isSmooth: true), BodyDepth(roundness: 50), BodyDepth(roundness: 50, isSmooth: true)]
+            + [BodyDepth(relief: 3), BodyDepth(relief: 3, isSmooth: true), BodyDepth(isFlatBehind: true), BodyDepth(isFlatBehind: true, isSmooth: true)]
+        for tile in [SpriteTile.mushroom, .fish, .sign, .sunflower, .door] {
+            try Body.save("views-depth-\(tile)", looks.map { look in
+                let model = CarvedModel([.front: .picture(tile.image)], turned: [:], depth: look, pixelsPerUnit: 16)
+                return Self.views(Project(sprite: model.mesh, on: model.sheets, pixelsPerUnit: 16), side: 330, edges: 0.2, turns: [(0.7, 0.3)])[0]
+            }, columns: 6)
+        }
+    }
+
     @Test func fromViews() async throws {
         let editor = Self.editor(.tileSet())
-        for (name, size, style) in [("large", CGSize(width: 580, height: 720), UIUserInterfaceStyle.light), ("narrow", CGSize(width: 375, height: 640), .dark)] {
+        for (name, size, style) in [
+            ("wide", CGSize(width: 1000, height: 760), UIUserInterfaceStyle.light), ("tall", CGSize(width: 834, height: 1140), .dark), ("half", CGSize(width: 600, height: 900), .light),
+            ("low", CGSize(width: 760, height: 480), .dark), ("narrow", CGSize(width: 375, height: 640), .light)
+        ] {
             try await ViewPicture.save("views-sheet-\(name)", size: size, style: style, FromViewsView(editor: editor))
+            let draft = ViewsDraft(pixelsPerUnit: 16)
+            draft.choose(SpriteTile.mushroom.image)
+            try await ViewPicture.save("views-sheet-\(name)-one", size: size, style: style, FromViewsView(editor: editor, draft: draft))
         }
         for sample in ViewSample.allCases {
             for (name, size) in [("wide", CGSize(width: 596, height: 248)), ("narrow", CGSize(width: 343, height: 150))] {

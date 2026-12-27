@@ -9,11 +9,11 @@ nonisolated struct Silhouette: Sendable {
     private(set) var pieces: [[Int]] = []
 
     /// `parts` tells for every cell of a grid, row by row, which part of the shape it belongs to, or 0 when it is clear. No piece goes from one
-    /// part to another. `x` and `y` are the places of the lines of the grid. `stops` are crossings of these lines that need a point when they
+    /// part to another. `x` and `y` are the places of the lines of the grid. `isStop` tells which crossings of these lines need a point when they
     /// lie on an outline, because something beside it has one there.
-    init(parts: [UInt8], x: [Float], y: [Float], stops: Set<Int> = []) {
+    init(parts: [UInt8], x: [Float], y: [Float], isStop: (Int) -> Bool = { _ in false }) {
         var numbers = [Int32](repeating: -1, count: x.count * y.count)
-        for crossing in Self.turns(of: parts, columns: x.count - 1, stops: stops) {
+        for crossing in Self.turns(of: parts, columns: x.count - 1, isStop: isStop) {
             numbers[crossing] = Int32(points.count)
             points.append(SIMD2(x[crossing % x.count], y[crossing / x.count]))
         }
@@ -23,14 +23,22 @@ nonisolated struct Silhouette: Sendable {
     }
 
     /// The crossings of the grid at which an outline turns, or stops.
-    static func turns(of parts: [UInt8], columns: Int, stops: Set<Int> = []) -> [Int] {
-        let rows = parts.count / columns, wide = columns + 1
-        func part(_ column: Int, _ row: Int) -> UInt8 { column >= 0 && row >= 0 && column < columns && row < rows ? parts[row * columns + column] : 0 }
-        return (0..<wide * (rows + 1)).filter { crossing in
-            let column = crossing % wide, row = crossing / wide
-            let a = part(column - 1, row - 1), b = part(column, row - 1), c = part(column - 1, row), d = part(column, row), isStraight = a == b && c == d || a == c && b == d
-            return !isStraight || a != d && stops.contains(crossing)
+    static func turns(of parts: [UInt8], columns: Int, isStop: (Int) -> Bool = { _ in false }) -> [Int] {
+        let rows = parts.count / columns
+        var result: [Int] = []
+        parts.withUnsafeBufferPointer { parts in
+            for row in 0...rows {
+                // The cells around a crossing: two above it, and two below.
+                var a: UInt8 = 0, c: UInt8 = 0
+                for column in 0...columns {
+                    let b = row > 0 && column < columns ? parts[(row - 1) * columns + column] : 0, d = row < rows && column < columns ? parts[row * columns + column] : 0
+                    let isStraight = a == b && c == d || a == c && b == d, crossing = row * (columns + 1) + column
+                    if !isStraight || a != d && isStop(crossing) { result.append(crossing) }
+                    (a, c) = (b, d)
+                }
+            }
         }
+        return result
     }
 
     /// The pieces as tiles that lie flat in space.

@@ -17,7 +17,7 @@ nonisolated struct ThingView: Equatable, Sendable {
     /// The part of the sheet that the thing fills.
     let area: PixelRect
     /// For every pixel of the area 0 when it is clear, and what `Sheet.solidParts` says otherwise.
-    fileprivate let parts: [UInt8]
+    let parts: [UInt8]
     /// Set when front and back have to trade places. Without it, somebody seen from the side looks to the right, and from above down.
     var isTurned = false
 
@@ -30,6 +30,15 @@ nonisolated struct ThingView: Equatable, Sendable {
         let tight = PixelRect(from: low, to: high)
         (self.sheet, self.area) = (sheet.id, tight)
         self.parts = (tight.y..<tight.maxY).flatMap { y in parts[(y - area.y) * area.width + tight.x - area.x..<(y - area.y) * area.width + tight.maxX - area.x] }
+    }
+
+    /// How large it is in the world when it was drawn from a side, in pixels. In the direction that nobody sees, that is 0.
+    fileprivate func extent(from side: ViewSide) -> SIMD3<Int> {
+        switch side {
+        case .front: SIMD3(area.width, area.height, 0)
+        case .side: SIMD3(0, area.height, area.width)
+        case .top: SIMD3(area.width, 0, area.height)
+        }
     }
 }
 
@@ -48,19 +57,9 @@ nonisolated struct CarvedBody: Sendable {
     /// Views of a different size meet in the middle and on the floor. Nil with less than two of them.
     init?(_ views: [ViewSide: ThingView]) {
         guard views.count > 1 else { return nil }
-        var size = SIMD3<Int>(), extents: [ViewSide: SIMD3<Int>] = [:]
-        for (side, view) in views {
-            let (width, height) = (view.area.width, view.area.height)
-            let extent = switch side {
-            case .front: SIMD3(width, height, 0)
-            case .side: SIMD3(0, height, width)
-            case .top: SIMD3(width, 0, height)
-            }
-            extents[side] = extent
-            size = pointwiseMax(size, extent)
-        }
+        let size = views.reduce(SIMD3<Int>()) { pointwiseMax($0, $1.value.extent(from: $1.key)) }
         (self.size, self.views, length) = (size, views, (size.x + 63) / 64)
-        corners = extents.mapValues { SIMD3((size.x - $0.x) / 2, size.y - $0.y, (size.z - $0.z) / 2) }
+        corners = Self.corners(of: views, in: size)
         cells = [UInt64](repeating: 0, count: length * size.y * size.z)
 
         func rows(_ side: ViewSide, _ count: Int, _ cell: (Int, Int) -> SIMD3<Int>) -> [[UInt64]] {
@@ -76,6 +75,36 @@ nonisolated struct CarvedBody: Sendable {
                 for word in 0..<length { cells[(z * size.y + y) * length + word] = front[y][word] & top[z][word] }
             }
         }
+    }
+
+    /// Something that was only seen from one side. The field knows how deep it is at every pixel.
+    init(_ view: ThingView, from side: ViewSide, _ field: DepthField) {
+        let (width, height, depth) = (view.area.width, view.area.height, field.depth)
+        var size = view.extent(from: side)
+        size[side.axis] = depth
+        (self.size, views, length) = (size, [side: view], (size.x + 63) / 64)
+        corners = Self.corners(of: views, in: size)
+        cells = [UInt64](repeating: 0, count: length * size.y * size.z)
+        for index in view.parts.indices where view.parts[index] > 0 {
+            let (x, y) = (index % width, index / width), (column, row) = view.isTurned ? (width - 1 - x, height - 1 - y) : (x, y)
+            for place in field.cells(atPixel: x, y) {
+                // Toward whoever has drawn it: to the front, to the left and up.
+                let cell = switch side {
+                case .front: SIMD3(x, y, place)
+                case .side: SIMD3(view.isTurned ? place : depth - 1 - place, y, column)
+                case .top: SIMD3(column, depth - 1 - place, row)
+                }
+                cells[(cell.z * size.y + cell.y) * length + cell.x / 64] |= 1 << UInt64(cell.x % 64)
+            }
+        }
+    }
+
+    /// Every view stands on the floor, in the middle of the others.
+    private static func corners(of views: [ViewSide: ThingView], in size: SIMD3<Int>) -> [ViewSide: SIMD3<Int>] {
+        Dictionary(uniqueKeysWithValues: views.map { side, view in
+            let gap = size &- view.extent(from: side)
+            return (side, SIMD3(gap.x / 2, gap.y, gap.z / 2))
+        })
     }
 
     var isEmpty: Bool { cells.allSatisfy { $0 == 0 } }
@@ -126,12 +155,7 @@ nonisolated struct CarvedBody: Sendable {
     /// Where a view is, in the directions that it shows, counted in pixels from the middle of the body and from the floor.
     func place(of side: ViewSide) -> (low: SIMD3<Float>, high: SIMD3<Float>)? {
         guard let view = views[side], let corner = corners[side] else { return nil }
-        let (width, height) = (view.area.width, view.area.height), extent = switch side {
-        case .front: SIMD3(width, height, 0)
-        case .side: SIMD3(0, height, width)
-        case .top: SIMD3(width, 0, height)
-        }
-        let low = SIMD3(corner.x - size.x / 2, size.y - corner.y - extent.y, corner.z - size.z / 2)
+        let extent = view.extent(from: side), low = SIMD3(corner.x - size.x / 2, size.y - corner.y - extent.y, corner.z - size.z / 2)
         return (SIMD3<Float>(low), SIMD3<Float>(low &+ extent))
     }
 
@@ -165,7 +189,8 @@ nonisolated struct CarvedBody: Sendable {
     /// The view that a side shows, and whether it looks right at it. Without one, the side shows the pixels at its edge, like that of a sprite.
     private func view(of side: BlockSide) -> (side: ViewSide, isStraight: Bool) {
         let straight: ViewSide = [.side, .top, .front][side.axis]
-        return views[straight] != nil ? (straight, true) : (side.axis == 2 ? .side : .front, false)
+        if views[straight] != nil { return (straight, true) }
+        return (views.count == 1 ? views.keys.first! : side.axis == 2 ? .side : .front, false)
     }
 
     private var layers: [Layer] {
@@ -215,14 +240,16 @@ nonisolated struct CarvedBody: Sendable {
     func mesh(pixelsPerUnit: Int) -> Mesh {
         // A corner of one side has to be a corner of all others that meet there, or an engine may show a gap.
         let layers = layers, turns = layers.map { Silhouette.turns(of: $0.parts, columns: $0.area.width) }
-        var known: Set<SIMD3<Int>> = []
-        for (layer, turns) in zip(layers, turns) { for turn in turns { known.insert(layer.point(turn % (layer.area.width + 1), turn / (layer.area.width + 1))) } }
+        var known = [Bool](repeating: false, count: (size.x + 1) * (size.y + 1) * (size.z + 1))
+        func number(_ point: SIMD3<Int>) -> Int { (point.z * (size.y + 1) + point.y) * (size.x + 1) + point.x }
+        for (layer, turns) in zip(layers, turns) { for turn in turns { known[number(layer.point(turn % (layer.area.width + 1), turn / (layer.area.width + 1)))] = true } }
 
         var numbers: [SIMD3<Int>: Int] = [:], points: [SIMD3<Int>] = [], faces: [Face] = [], sides: [BlockSide] = []
         for layer in layers {
             let columns = layer.area.width, (view, isStraight) = view(of: layer.side), axis = layer.side.axis
-            let stops = (0..<(columns + 1) * (layer.area.height + 1)).filter { known.contains(layer.point($0 % (columns + 1), $0 / (columns + 1))) }
-            let shape = Silhouette(parts: layer.parts, x: (0...columns).map(Float.init), y: (0...layer.area.height).map(Float.init), stops: Set(stops))
+            let shape = Silhouette(parts: layer.parts, x: (0...columns).map(Float.init), y: (0...layer.area.height).map(Float.init)) {
+                known[number(layer.point($0 % (columns + 1), $0 / (columns + 1)))]
+            }
             let places = shape.points.map { layer.point(Int($0.x), Int($0.y)) }
             for piece in shape.pieces {
                 let depths = piece.map { Float(places[$0][view.axis]) }, low = depths.min()!, high = depths.max()!
@@ -260,10 +287,10 @@ private nonisolated extension Mesh {
             return index
         }
         for (index, face) in faces.enumerated() { for corner in 0..<face.count { sides[Edge(face[corner], face[(corner + 1) % face.count]), default: []].append(index * 4 + corner) } }
-        /// The cell behind the beginning of a side, times two.
+        /// The cell behind a side, times two. Tiles that belong together go along it in opposite directions, so it is the one at the end that both agree on.
         func cell(_ side: Int) -> SIMD3<Float> {
-            let face = faces[side / 4], normal = normals[side / 4], start = places[face[side % 4]], way = simd_normalize(places[face[(side % 4 + 1) % face.count]] - start)
-            return (start * 2 + way + cross(normal, way) - normal).rounded(.toNearestOrAwayFromZero)
+            let face = faces[side / 4], normal = normals[side / 4], start = places[face[side % 4]], end = places[face[(side % 4 + 1) % face.count]], way = simd_normalize(end - start)
+            return (simd_min(start, end) * 2 + simd_abs(way) + cross(normal, way) - normal).rounded(.toNearestOrAwayFromZero)
         }
         for uses in sides.values {
             for (number, first) in uses.enumerated() {
