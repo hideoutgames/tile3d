@@ -7,13 +7,12 @@ extension ModelingController {
         frame.plane = WorkPlane()
         if tool.places {
             drawingPlane.follow(
-                frame.camera, tile: tileLength, fingers: { [weak editor] in editor?.canvasFingers ?? 0 }, isBusy: { [weak self] in self?.isDrawing ?? false })
+                frame.camera, step: editor.gridLength, fingers: { [weak editor] in editor?.canvasFingers ?? 0 }, isBusy: { [weak self] in self?.isDrawing ?? false })
             frame.plane = plane
             frame.planeOpacity = drawingPlane.opacity
             frame.fadingPlane = drawingPlane.leaving
             frame.fadingPlaneOpacity = drawingPlane.leavingOpacity
         }
-        frame.tileLength = tileLength
         frame.snapStep = snapStep
         frame.overlay.showsGrid = settings.showsGrid
         frame.edgeOpacity = settings.showsEdges ? 0.14 : 0

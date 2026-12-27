@@ -10,7 +10,10 @@ nonisolated struct LevelLift: Sendable {
     private var painted: [(place: SIMD2<Int>, side: LevelSide, step: Int, paint: UInt16)] = []
     /// How far they have been moved, and how much higher they are.
     var way = SIMD2<Int>.zero
+    /// In parts of a step.
     var rise = 0
+    /// Whether the ground beside them slopes up to them. Otherwise they get walls.
+    var slopes = false
     /// What a wall shows that has just been raised.
     var wall: LevelPaint?
 
@@ -63,19 +66,20 @@ nonisolated struct LevelLift: Sendable {
         }
     }
 
-    /// The level with the cells at their new place.
-    var level: LevelMap {
+    /// The level with the cells at their new place. `base` is where a cell begins, when there are layers below.
+    func level(on base: (SIMD2<Int>) -> LevelStack.Base) -> LevelMap {
         var map = rest
         let side = rise != 0 ? wall.map { map.number(of: $0) } ?? 0 : 0, moved = Dictionary(uniqueKeysWithValues: cells.map { ($0.key &+ way, $0.value) })
         map.update(moved.keys) { place, cell in
             let floor = cell.floor
             cell = moved[place]!
             if cell.solid != 0, floor != 0 { cell.floor = floor }
-            guard rise != 0 else { return }
-            cell.setHeight(cell.height + rise)
-            if cell.side == 0, cell.height != 0 { cell.side = side }
+            guard rise != 0, !slopes else { return }
+            cell.raise(by: rise)
+            if cell.side == 0, cell.peak != 0 { cell.side = side }
         }
         for (place, side, step, paint) in painted { map[place &+ way, side, step] = paint }
+        if rise != 0, slopes { map.lean(moved.keys, to: .higher(rise), side: side, on: base) }
         return map
     }
 
@@ -96,6 +100,8 @@ nonisolated struct LevelLift: Sendable {
         for (place, var cell) in cells {
             (cell.floor, cell.top) = (turned(cell.floor), turned(cell.top))
             if let slope = cell.slope { cell.slope = LevelSlope(side: slope.side.turned(by: 1), part: slope.part, count: slope.count, isStairs: slope.isStairs) }
+            // The corner at the lower left goes to the upper left.
+            cell.rise = SIMD4(cell.rise.y, cell.rise.z, cell.rise.w, cell.rise.x)
             if cell.picture != 0, cell.stand != .cross { cell.stand = cell.stand == .front ? .side : .front }
             next[turned(place)] = cell
         }

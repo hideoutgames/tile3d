@@ -24,8 +24,9 @@ struct SolidOptions: Codable, Equatable {
 struct Footing {
     /// Which side of things was touched. Shapes stand on it.
     var side: BlockSide
-    /// The cell in front of the surface.
-    var cell: SIMD3<Int>
+    /// The corner of the tile in front of the surface that a tap would fill, in tiles.
+    var cell: SIMD3<Float>
+    var grid = BuildGrid()
     /// Where the surface is along the axis of its side, in tiles.
     var base: Float
     /// Where it was touched, in tiles.
@@ -83,12 +84,12 @@ extension ModelingController {
     }
 
     private func footing(at place: SIMD3<Float>, normal: SIMD3<Float>, staysUpright: Bool) -> Footing {
-        let side = BlockSide(facing: normal), cell = SIMD3<Int>((place + side.direction * 0.5).rounded(.down))
-        if staysUpright, side != .top { return Footing(side: .top, cell: cell, base: Float(cell.y), place: place, wall: side) }
+        let side = BlockSide(facing: normal), grid = grid, cell = grid.tile(place + side.direction * 0.5)
+        if staysUpright, side != .top { return Footing(side: .top, cell: cell, grid: grid, base: cell.y, place: place, wall: side) }
         // Slopes have no level of their own, so shapes on them begin with the cell.
         let isStraight = simd_abs(normal).max() > 0.999
-        let base = isStraight ? place[side.axis] : Float(cell[side.axis]) + (side.isPositive ? 0 : 1)
-        return Footing(side: side, cell: cell, base: (base * 1024).rounded() / 1024, place: place)
+        let base = isStraight ? place[side.axis] : cell[side.axis] + (side.isPositive ? 0 : 1)
+        return Footing(side: side, cell: cell, grid: grid, base: (base * 1024).rounded() / 1024, place: place)
     }
 
     /// The shape that a tap places.
@@ -107,7 +108,7 @@ extension ModelingController {
             (standing.x, standing.z) = (standing.z, standing.x)
         }
         let size = footing.side.lying(standing)
-        var origin = SIMD3<Float>(footing.cell)
+        var origin = footing.cell
         origin[footing.side.axis] = footing.side.isPositive ? footing.base : footing.base - size[footing.side.axis]
         if let wall = footing.wall, !wall.isPositive { origin[wall.axis] += 1 - size[wall.axis] }
         return Solid(
@@ -122,11 +123,12 @@ extension ModelingController {
         let options = options(for: kind)
         if kind == .sprite { return sprite(at: footing.moved(to: end), camera) }
         if kind == .wall { return wall(from: footing, to: end, height: options.height, camera) }
-        let drawn = footing.drawn, limit = SIMD3<Float>(repeating: 47)
-        var way = SIMD3<Int>(simd_clamp((end + 1e-3).rounded(.down) - SIMD3<Float>(footing.cell), -limit, limit))
+        let drawn = footing.drawn, grid = footing.grid, limit = SIMD3<Float>(repeating: 47), first = grid.cell(footing.place)
+        // From cell to cell.
+        var way = SIMD3<Int>(simd_clamp(((grid.cell(end + 1e-3) - first) / grid.size).rounded(.toNearestOrAwayFromZero), -limit, limit))
         way[drawn.axis] = 0
-        let depth = footing.wall == nil ? options.height : 1, base = footing.wall == nil ? footing.base : footing.place[drawn.axis].rounded()
-        var origin = SIMD3<Float>(footing.cell &+ pointwiseMin(way, .zero)), size = SIMD3<Float>(pointwiseMax(way, .zero &- way) &+ 1)
+        let depth = footing.wall == nil ? options.height : 1, base = footing.wall == nil ? footing.base : grid.line(footing.place[drawn.axis])
+        var origin = first + SIMD3<Float>(pointwiseMin(way, .zero)) * grid.size, size = SIMD3<Float>(pointwiseMax(way, .zero &- way) &+ 1) * grid.size
         size[drawn.axis] = depth
         origin[drawn.axis] = drawn.isPositive ? base : base - depth
         return Solid(
@@ -147,15 +149,15 @@ extension ModelingController {
     /// On the floor, walls stand on the line of the grid that is closest to where they begin, and look at the viewer.
     /// On an upright plane they are drawn in the plane itself, from corner to corner.
     private func wall(from footing: Footing, to end: SIMD3<Float>?, height: Float, _ camera: OrbitCamera) -> Solid {
-        let place = footing.place, way = (end ?? place) - place, options = options(for: .wall)
-        let rest = simd_abs(place - place.rounded(.toNearestOrAwayFromZero))
+        let place = footing.place, way = (end ?? place) - place, options = options(for: .wall), grid = footing.grid
+        let rest = simd_abs(place - grid.line(place))
         let across = footing.wall?.axis ?? ((end == nil ? rest.z <= rest.x : abs(way.x) >= abs(way.z)) ? 2 : 0), along = 2 - across
-        let first = place.rounded(.down), limit = SIMD3<Float>(repeating: 47)
-        let last = simd_clamp((place + way + 1e-3).rounded(.down), first - limit, first + limit)
-        var origin = simd_min(first, last), size = simd_max(first, last) - origin + 1
-        if end == nil { size[along] = max(options.size.x, 1) }
+        let first = grid.cell(place), limit = SIMD3<Float>(repeating: 47 * grid.size)
+        let last = simd_clamp(grid.cell(place + way + 1e-3), first - limit, first + limit)
+        var origin = simd_min(first, last), size = simd_max(first, last) - origin + grid.size
+        if end == nil { (origin[along], size[along]) = (grid.tile(place)[along], max(options.size.x, 1)) }
         if footing.wall == nil || end == nil { (origin.y, size.y) = (footing.base, height) }
-        (origin[across], size[across]) = (place[across].rounded(), 0)
+        (origin[across], size[across]) = (grid.line(place[across]), 0)
         let isBehind = footing.wall.map { !$0.isPositive } ?? (camera.directionToViewer(from: origin * tileLength)[across] < 0)
         return Solid(kind: .wall, origin: origin * tileLength, size: size, detail: 1, turns: (across == 2 ? 0 : 1) + (isBehind ? 2 : 0))
     }
@@ -166,12 +168,10 @@ extension ModelingController {
         guard kind.isRoof, let hit = sceneHit(touch), hit.normal.y > 0.999, let bounds = hit.mesh.bounds,
               hit.point.y > bounds.min.y + length / 2 else { return nil }
         let points = hit.mesh.vertices(of: hit.seen.flatArea(around: hit.face)).map { hit.mesh.position($0) / length }
-        let low = points.reduce(points[0], simd_min), high = points.reduce(points[0], simd_max), size = high - low
-        guard simd_distance(low, low.rounded(.toNearestOrAwayFromZero)) < 0.02, simd_distance(high, high.rounded(.toNearestOrAwayFromZero)) < 0.02,
-              max(size.x, size.z) <= 24, min(size.x, size.z) >= 1 else { return nil }
+        let low = points.reduce(points[0], simd_min), high = points.reduce(points[0], simd_max), size = high - low, grid = grid
+        guard grid.holds(low), grid.holds(high), max(size.x, size.z) <= 24, min(size.x, size.z) >= min(grid.size, 1) - 0.02 else { return nil }
         return Solid(
-            kind: kind, origin: low.rounded(.toNearestOrAwayFromZero) * length,
-            size: SIMD3(size.x, max(min(size.x, size.z) / 2, 1), size.z).rounded(.toNearestOrAwayFromZero),
+            kind: kind, origin: grid.line(low) * length, size: grid.line(SIMD3(size.x, max(min(size.x, size.z) / 2, grid.size), size.z)),
             detail: options(for: kind).detail, turns: kind == .roof && size.z > size.x ? 1 : 0)
     }
 
@@ -208,7 +208,7 @@ extension ModelingController {
         // What a drag does not decide: the height above a surface, and the depth in front of a wall.
         let given = kind == .wall ? (footing.wall == nil ? 1 : nil) : footing.drawn.axis
         // A finger that only trembles leaves the shape that the touch placed. Sprites are as large as they are, so they follow the finger.
-        if kind != .sprite, dragLabel == nil, (0..<3).allSatisfy({ $0 == given || next.size[$0] <= 1 }) { return }
+        if kind != .sprite, dragLabel == nil, (0..<3).allSatisfy({ $0 == given || next.size[$0] <= footing.grid.size * 1.01 }) { return }
         if kind != .sprite { dragLabel = label(for: next.size, without: given) }
         guard next != draft.solid else { return }
         draft.solid = next

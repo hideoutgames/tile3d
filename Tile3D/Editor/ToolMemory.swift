@@ -83,6 +83,8 @@ struct ToolMemory: Codable, Equatable {
     var ignoredFindings: Set<String>?
     /// The folder for exports. Only this device knows where that is.
     var exportPlace: UUID?
+    /// The side of a cell of the grid, in tiles. Nil for one tile.
+    var gridSize: Double?
 }
 
 extension Editor {
@@ -92,7 +94,7 @@ extension Editor {
                 modeling: modeling.memory, pixels: pixels.memory, rigging: rigging.memory, poseTool: animation.tool, mirror: mirror.memory,
                 sheet: activeSheet?.id, layer: activeLayer?.id, focus: export.focus, levels: levels.isUsed ? levels.memory : nil,
                 hidesReferences: references.isHidden ? true : nil, sheetVersions: sheetVersions.isEmpty ? nil : sheetVersions,
-                ignoredFindings: export.ignoredFindings.isEmpty ? nil : export.ignoredFindings, exportPlace: exportPlace)
+                ignoredFindings: export.ignoredFindings.isEmpty ? nil : export.ignoredFindings, exportPlace: exportPlace, gridSize: gridSize == 1 ? nil : gridSize)
         }
         set {
             // Whatever is gone by now is left out.
@@ -110,6 +112,7 @@ extension Editor {
             sheetVersions = newValue.sheetVersions ?? [:]
             export.ignoredFindings = newValue.ignoredFindings ?? []
             exportPlace = newValue.exportPlace
+            setGridSize(newValue.gridSize ?? 1)
             if let known = newValue.levels {
                 levels.memory = known
                 if known.isOpen == true, CanvasSettings.shared.showsLevels, levels.takeLevel() { mode = .level }

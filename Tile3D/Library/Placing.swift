@@ -178,7 +178,7 @@ extension Editor {
     }
 
     /// The size of the cells that things from the library stand on, or 0 for anywhere.
-    private var cell: Float { mode == .level ? levels.ground.stack.cellLength : CanvasSettings.shared.placesOnCells ? activeSheet.map(project.tileLength) ?? 1 : 0 }
+    private var cell: Float { mode == .level || CanvasSettings.shared.placesOnCells ? gridLength : 0 }
 
     /// How far a model has to move to stand where a ray leads.
     fileprivate func offset(of piece: PlacedObject, along ray: Ray) -> SIMD3<Float> {

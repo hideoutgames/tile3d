@@ -22,7 +22,7 @@ struct LevelTests {
     private func faces(_ mesh: Mesh, facing direction: SIMD3<Float>) -> [Int] { mesh.faces.indices.filter { dot(mesh.normal(of: $0), direction) > 0.99 } }
 
     @Test func cellsRememberEverything() {
-        #expect(MemoryLayout<LevelCell>.stride == 16)
+        #expect(MemoryLayout<LevelCell>.stride == 32)
         var cell = LevelCell()
         #expect(cell.isEmpty && !cell.exists && cell.height == 0 && cell.runs.isEmpty)
         cell.setHeight(3)

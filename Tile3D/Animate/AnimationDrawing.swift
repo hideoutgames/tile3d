@@ -4,7 +4,7 @@ import simd
 /// Everything that Animate mode shows on the canvas.
 extension AnimationController {
     func decorate(_ frame: inout SceneFrame, size: CGSize) {
-        let project = editor.project, pose = currentPose
+        let pose = currentPose
         if size.height != canvasHeight {
             canvasHeight = size.height
             // The project may be closed before this runs.
@@ -12,7 +12,6 @@ extension AnimationController {
         }
         frame.plane.orientation = .floor
         frame.plane.origin = .zero
-        frame.tileLength = editor.activeSheet.map(project.tileLength) ?? 1
         frame.overlay.showsGrid = CanvasSettings.shared.showsGrid
         frame.apply(pose)
         frame.objectPoses = otherPoses

@@ -2,7 +2,7 @@ import SwiftUI
 import simd
 
 extension LevelController {
-    /// Takes all cells of a rectangle.
+    /// Takes all cells of a rectangle, counted in cells of the grid.
     struct BoxStroke {
         var first: SIMD2<Int>
         var last: SIMD2<Int>
@@ -50,7 +50,7 @@ extension LevelController {
             ])
         }
         guard let hit = thing(at: touch), let number = hit.layer, let id = layer?.id, let object = object?.levelStack(around: id) else { return nil }
-        let map = object.stack.maps[number], cell = map[hit.cell]
+        let map = ground.stack.maps[number], cell = map[hit.cell]
         var paint = map.paint(hit.part == .picture ? cell.picture : cell.solid != 0 && cell.top != 0 ? cell.top : cell.floor)
         if case .side(let side, let step) = hit.part { paint = map.sidePaint(at: hit.cell, side, step) }
         var actions: [UIMenuElement] = []
@@ -65,8 +65,7 @@ extension LevelController {
             actions.append(action("Close Opening", "rectangle.portrait") { [weak self] in
                 guard let self else { return }
                 editor.activeLayerID = object.ids[number]
-                let cells = map.throughWall(from: hit.cell, map.passage(through: hit.cell))
-                change { $0.update(cells) { $1.solid = LevelCell.steps($1.height) } }
+                closeOpening(hit, in: map)
             })
         }
         return UIMenu(children: actions)
@@ -95,15 +94,18 @@ extension LevelController {
         enterLevel(touch)
         guard let hit = thing(at: touch), hit.layer != nil else { return clearSelection() }
         takeLayer(hit)
-        guard let map = layer?.level, !map[hit.cell].isEmpty else { return clearSelection() }
+        guard let map, !map[hit.cell].isEmpty else { return clearSelection() }
         // Taps gather cells until something is done with them. After that, a tap starts over.
         var next = isSelectionUsed ? [] : selection
-        if let lastTap, lastTap.cell == hit.cell, Date.now.timeIntervalSince(lastTap.time) < 0.4 {
+        let place = gridCell(hit.cell), cells = place.cells(.zero).filter { !map[$0].isEmpty }
+        if let lastTap, lastTap.cell == place.corner, Date.now.timeIntervalSince(lastTap.time) < 0.4 {
             next.formUnion(map.region(.connected, around: hit.cell))
+        } else if next.isSuperset(of: cells) {
+            next.subtract(cells)
         } else {
-            next.formSymmetricDifference([hit.cell])
+            next.formUnion(cells)
         }
-        lastTap = (hit.cell, .now)
+        lastTap = (place.corner, .now)
         isSelectionUsed = false
         lift = nil
         selection = next
@@ -159,19 +161,20 @@ extension LevelController {
             takeLayer(hit)
             let kept = isSelectionUsed ? [] : selection
             (isSelectionUsed, lift) = (false, nil)
-            stroke = .box(BoxStroke(first: hit.cell, last: hit.cell, height: hit.point.y, kept: kept))
+            let place = hit.cell.divided(by: span)
+            stroke = .box(BoxStroke(first: place, last: place, height: hit.point.y, kept: kept))
             selectBox()
         }
     }
 
     private func beginMoving(_ handle: Gizmo.Handle?, _ touch: CanvasTouch) {
-        guard let layer, let map = layer.level else { return }
+        guard let layer, let map else { return }
         guard layer.isMovable else { return editor.notice = .cannotChange(layer) }
         // An arrow can be in front of the sky, where no cell is.
         let hit = handle == nil ? hit(touch) : nil
         guard handle != nil || hit != nil else { return }
         var lift = lift ?? LevelLift(selection, of: map)
-        lift.wall = brush(wall)?.picture
+        (lift.wall, lift.slopes) = (brush(wall)?.picture, raisesSlopes)
         editor.beginChange(.move)
         stroke = .move(MoveStroke(
             handle: handle, ray: touch.ray, gizmo: gizmo ?? Gizmo(mode: .move, center: .zero), cell: hit?.cell ?? .zero, height: hit?.point.y ?? 0, lift: lift))
@@ -180,7 +183,7 @@ extension LevelController {
     func moveSelecting(_ touch: CanvasTouch) {
         switch stroke {
         case .box(var box):
-            guard let place = ground.stack.cell(touch.ray, at: box.height), place != box.last else { return }
+            guard let place = ground.stack.cell(touch.ray, at: box.height)?.divided(by: span), place != box.last else { return }
             box.last = place
             stroke = .box(box)
             selectBox()
@@ -189,15 +192,16 @@ extension LevelController {
             if let handle = move.handle {
                 let stack = ground.stack, way = move.gizmo.change(handle, from: move.ray, to: touch.ray, camera: touch.camera, step: 0).translation
                 func steps(_ axis: Int, _ length: Float) -> Int { Int((dot(way, move.gizmo.axes[axis]) / length).rounded(.toNearestOrAwayFromZero)) }
-                lift.way = lift.way &+ SIMD2(steps(0, stack.cellLength), steps(2, stack.cellLength))
-                lift.rise += steps(1, stack.stepLength)
+                let cell = stack.cellLength * Float(span)
+                lift.way = lift.way &+ SIMD2(steps(0, cell), steps(2, cell)) &* span
+                lift.rise += steps(1, stack.stepLength * heightStep) * Self.parts(heightStep)
             } else if let place = ground.stack.cell(touch.ray, at: move.height) {
-                lift.way = lift.way &+ place &- move.cell
+                lift.way = lift.way &+ (place.divided(by: span) &- move.cell.divided(by: span)) &* span
             }
             guard lift.way != self.lift?.way || lift.rise != self.lift?.rise else { return }
             show(lift)
             let (way, rise) = (lift.way &- move.lift.way, lift.rise - move.lift.rise)
-            dragLabel = rise != 0 ? "\(rise > 0 ? "+" : "−")\(abs(rise))" : "\(way.x), \(way.y)"
+            dragLabel = rise != 0 ? "\(rise > 0 ? "+" : "−")\(Fraction.write(Double(abs(rise)) / Double(LevelCell.parts)))" : "\(tiles(way.x)), \(tiles(way.y))"
         case .carry(let carry): move(carry, touch)
         default: break
         }
@@ -205,18 +209,19 @@ extension LevelController {
 
     /// Puts lifted cells where they are now. They stay in hand, so that they can go on without leaving anything behind.
     func show(_ next: LevelLift, _ name: StepName = .move) {
-        change(name) { $0 = next.level }
+        let bases = bases
+        change(name) { $0 = next.level(on: bases) }
         selection = next.places
         lift = next
     }
 
     private func selectBox() {
-        guard case .box(let box) = stroke, let map = layer?.level else { return }
-        let low = pointwiseMin(box.first, box.last), high = pointwiseMax(box.first, box.last)
+        guard case .box(let box) = stroke, let map else { return }
+        let low = pointwiseMin(box.first, box.last) &* span, high = (pointwiseMax(box.first, box.last) &+ 1) &* span &- 1
         var next = box.kept
         map.forEachCell { place, _ in if all(place .>= low), all(place .<= high) { next.insert(place) } }
         selection = next
-        dragLabel = "\(high.x - low.x + 1) × \(high.y - low.y + 1)"
+        dragLabel = "\(tiles(high.x - low.x + 1)) × \(tiles(high.y - low.y + 1))"
     }
 
     func endSelecting() {
@@ -234,31 +239,49 @@ extension LevelController {
 
     // MARK: Cells
 
-    /// How high the selected cells are, or nil when they differ.
-    var selectedHeight: Int? {
-        guard let map = layer?.level, let first = selection.first.map({ map[$0].height }) else { return nil }
-        return selection.allSatisfy { map[$0].height == first } ? first : nil
+    /// How high the selected cells are in steps, or nil when they differ or lean.
+    var selectedHeight: Float? {
+        guard let map, let first = selection.first.flatMap({ map[$0].level }) else { return nil }
+        return selection.allSatisfy { map[$0].level == first } ? first : nil
     }
 
     /// Changes the selected cells in one step, and keeps them in hand.
     private func changeSelection(_ name: StepName, _ body: (inout LevelLift) -> Void) {
-        guard let layer, layer.isMovable, let map = layer.level, !selection.isEmpty else { return }
+        guard let layer, layer.isMovable, let map, !selection.isEmpty else { return }
         var next = lift ?? LevelLift(selection, of: map)
-        next.wall = brush(wall)?.picture
+        (next.wall, next.slopes) = (brush(wall)?.picture, raisesSlopes)
         body(&next)
         show(next, name)
         isSelectionUsed = true
     }
 
-    func raiseSelection(by steps: Int) { changeSelection(StepName("Height", "arrow.up.and.down")) { $0.rise += steps } }
+    func raiseSelection(by steps: Float) { changeSelection(StepName("Height", "arrow.up.and.down")) { $0.rise += Self.parts(steps) } }
+
+    /// Gives all selected cells the same height, however they were.
+    func setHeightOfSelection(_ height: Float) {
+        guard let layer, layer.isMovable, !selection.isEmpty else { return }
+        if let selectedHeight { return selectedHeight == height ? () : raiseSelection(by: height - selectedHeight) }
+        let places = selection, side = brush(wall)?.picture, slopes = raisesSlopes, bases = bases
+        change(StepName("Height", "arrow.up.and.down")) { map in
+            let number = side.map { map.number(of: $0) } ?? 0
+            if slopes { return map.lean(places, to: .level(Self.parts(height)), side: number, on: bases) }
+            map.update(places) { _, cell in
+                guard cell.exists else { return }
+                cell.setPeak(Self.parts(height))
+                (cell.slope, cell.rise, cell.lift) = (nil, .zero, 0)
+                if cell.side == 0, cell.peak != 0 { cell.side = number }
+            }
+        }
+        (lift, isSelectionUsed) = (nil, true)
+    }
 
     func turnSelection() { changeSelection(.turn) { $0.turn() } }
 
     /// Copies the selected cells, and puts the copy down right beside them.
     func duplicateSelection() {
-        guard let map = layer?.level, !selection.isEmpty else { return }
+        guard let map, !selection.isEmpty else { return }
         var copy = LevelLift(selection, of: map, isCopy: true)
-        copy.way = SIMD2(copy.size.x, 0)
+        copy.way = SIMD2((copy.size.x + span - 1) / span * span, 0)
         show(copy, .duplicate)
         isSelectionUsed = true
     }
@@ -286,14 +309,14 @@ extension LevelController {
     }
 
     func selectConnected() {
-        guard let map = layer?.level else { return }
+        guard let map else { return }
         var found: Set<SIMD2<Int>> = []
         for place in selection where !found.contains(place) { found.formUnion(map.region(.connected, around: place)) }
         (selection, lift) = (selection.union(found), nil)
     }
 
     func selectSameTile() {
-        guard let map = layer?.level else { return }
+        guard let map else { return }
         var seen: Set<UInt16> = []
         selection = selection.reduce(into: selection) { result, place in
             let cell = map[place]
@@ -303,7 +326,7 @@ extension LevelController {
     }
 
     func selectAll() {
-        guard takeLevel(), let map = layer?.level else { return }
+        guard takeLevel(), let map else { return }
         (held, lift) = (nil, nil)
         tool = .select
         var next: Set<SIMD2<Int>> = []
@@ -325,9 +348,9 @@ extension LevelController {
     /// How far a model has to move to stand in whole cells around a place in the scene, on whatever is there.
     func offset(of piece: PlacedObject, to spot: SIMD3<Float>, ignoring ignored: Set<UUID> = []) -> SIMD3<Float> {
         let stack = ground.stack, origin = stack.maps[0].placement.matrix.translation, isUpright = stack.maps[0].placement.matrix.directions == matrix_identity_float3x3
-        var offset = piece.offset(to: spot - origin, cell: isUpright ? stack.cellLength : 0, pixel: 1 / Float(editor.project.pixelsPerUnit)) + origin
+        var offset = piece.offset(to: spot - origin, cell: isUpright ? editor.gridLength : 0, pixel: 1 / Float(editor.project.pixelsPerUnit)) + origin
         // The cells that it came to may be higher or lower than where the finger is.
-        let middle = (piece.low + piece.high) / 2 + offset, above = SIMD3(middle.x, spot.y + stack.cellLength * 0.75, middle.z)
+        let middle = (piece.low + piece.high) / 2 + offset, above = SIMD3(middle.x, spot.y + stack.tileLength * 0.75, middle.z)
         if let floor = editor.visibleProject.ground(Ray(origin: above, direction: -.up), ignoring: ignored) { offset.y = floor.y - piece.low.y }
         return offset
     }
@@ -373,7 +396,7 @@ extension LevelController {
     /// A copy right beside the model.
     func duplicateModel() {
         guard let object = heldObject, let piece = piece(of: object) else { return }
-        let cell = ground.stack.cellLength, width = max((piece.size.x / cell - 0.01).rounded(.up), 1) * cell
+        let cell = editor.gridLength, width = max((piece.size.x / cell - 0.01).rounded(.up), 1) * cell
         editor.beginChange(.duplicate)
         defer { editor.endChange() }
         guard let copy = editor.duplicateObjects([object.id]).first, let made = editor.project.objects.first(where: { $0.id == copy }), let piece = self.piece(of: made) else { return }

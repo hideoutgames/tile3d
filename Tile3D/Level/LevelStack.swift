@@ -11,18 +11,62 @@ nonisolated struct LevelStack: Sendable {
     var step: Int { maps[0].step }
     var cellLength: Float { maps[0].cellLength }
     var stepLength: Float { maps[0].stepLength }
+    var tileLength: Float { maps[0].tileLength }
+    /// How many cells a tile has from side to side.
+    var tileCells: Int { maps[0].tileCells }
 
     /// Whether a layer can lie on another one, because both have the same grid in the same place.
     static func fits(_ map: LevelMap, on other: LevelMap) -> Bool {
-        map.cell == other.cell && map.step == other.step && map.density == other.density && map.placement.matrix == other.placement.matrix
+        map.cell == other.cell && map.tile == other.tile && map.step == other.step && map.density == other.density && map.placement.matrix == other.placement.matrix
     }
 
     var keys: Set<SIMD2<Int>> { maps.reduce(into: []) { $0.formUnion($1.chunks.keys) } }
 
-    /// Where a cell of a layer begins: the height in steps, and how what is below it rises.
+    /// Where a cell of a layer begins, and how what is below it rises.
     struct Base: Equatable, Sendable {
+        /// In whole steps.
         var height = 0
         var slope: LevelSlope?
+        /// How much higher every corner is than that, and how much lower everything is, both in parts of a step.
+        var rise = SIMD4<Int32>.zero
+        var cut: Int32 = 0
+
+        /// Without the rise, in parts of a step.
+        var peak: Int32 { Int32(height * LevelCell.parts) &- cut }
+        /// What makes the corners different from whole steps.
+        var shift: LevelRelief { LevelRelief(rise &- cut) }
+        /// How high the corners are, in parts of a step. Stairs count as a ramp.
+        var corners: LevelRelief { LevelRelief(rise &+ peak) + (slope?.relief ?? LevelRelief()) }
+        /// How high it is at a place in the cell, in steps.
+        func height(at place: SIMD2<Float>) -> Float {
+            guard let slope, slope.isStairs else { return corners.at(place) / Float(LevelCell.parts) }
+            return Float(height) + slope.height(at: place) + shift.at(place) / Float(LevelCell.parts)
+        }
+        /// The same for all of it, or nil when it slants.
+        var level: Float? { slope == nil && LevelRelief(rise).isLevel ? Float(peak &+ rise.x) / Float(LevelCell.parts) : nil }
+    }
+
+    /// The same in as little room as possible, because large maps have millions of them.
+    struct PackedBase: Sendable {
+        private var rise: (Int32, Int32, Int32, Int32) = (0, 0, 0, 0)
+        private var cut: Int32 = 0
+        private var height: Int16 = 0
+        private var side: Int8 = -1
+        private var part: UInt8 = 0
+        private var count: UInt8 = 0
+        private var isStairs = false
+
+        init() {}
+
+        init(_ base: Base) {
+            (rise, cut, height) = ((base.rise.x, base.rise.y, base.rise.z, base.rise.w), base.cut, Int16(clamping: base.height))
+            if let slope = base.slope { (side, part, count, isStairs) = (Int8(slope.side.rawValue), UInt8(clamping: slope.part), UInt8(clamping: slope.count), slope.isStairs) }
+        }
+
+        var base: Base {
+            let slope = side < 0 ? nil : LevelSlope(side: LevelSide(rawValue: Int(side))!, part: Int(part), count: Int(count), isStairs: isStairs)
+            return Base(height: Int(height), slope: slope, rise: SIMD4(rise.0, rise.1, rise.2, rise.3), cut: cut)
+        }
     }
 
     /// Steps can be this much below the middle of the scene before they do not count any more for shades and collisions.
@@ -56,7 +100,7 @@ nonisolated struct LevelStack: Sendable {
             if cell.floor != 0 || cell.solid & 1 != 0 { solid |= LevelStack.bits(min(elevation == nil ? -LevelStack.bitShift : ground - 1, ground)..<ground) }
             solid |= LevelStack.bits(cell.solid, from: start.height)
             let slope = cell.slope ?? (cell.height == 0 ? start.slope : nil)
-            base = Base(height: start.height + cell.height, slope: slope)
+            base = Base(height: start.height + cell.height, slope: slope, rise: start.rise &+ SIMD4<Int32>(truncatingIfNeeded: cell.rise) &+ Int32(cell.lift), cut: start.cut + Int32(cell.cut))
             return start
         }
     }
@@ -71,15 +115,30 @@ nonisolated struct LevelStack: Sendable {
     /// Where a cell of a layer begins.
     func base(of layer: Int, at place: SIMD2<Int>) -> Base { maps[layer].elevation.map { Base(height: $0) } ?? column(at: place, below: layer).base }
 
+    /// The same for many cells, without holding on to the layer itself while somebody changes it.
+    func bases(of layer: Int) -> (SIMD2<Int>) -> Base {
+        if let elevation = maps[layer].elevation { return { _ in Base(height: elevation) } }
+        let below = LevelStack(maps: Array(maps.prefix(layer)))
+        return { below.column(at: $0).base }
+    }
+
     /// The highest place of a column in steps, or nil where nothing is.
     func top(at place: SIMD2<Int>) -> Base? { maps.contains { $0[place].exists } ? column(at: place).base : nil }
+
+    /// Where a layer ends at a place, whatever lies on it.
+    func top(of layer: Int, at place: SIMD2<Int>) -> Base {
+        var column = Column(base: base(of: layer, at: place))
+        _ = column.add(maps[layer][place], elevation: nil)
+        return column.base
+    }
 }
 
-/// Where a tile of a level comes from.
+/// Where a tile of a level comes from. When it covers several cells, that is the first one of them, and how many there are in a row.
 nonisolated enum LevelSpot: Equatable, Sendable {
-    case floor(SIMD2<Int>)
-    case top(SIMD2<Int>)
-    case side(SIMD2<Int>, LevelSide, Int)
+    case floor(SIMD2<Int>, cells: Int = 1)
+    case top(SIMD2<Int>, cells: Int = 1)
+    /// On a side, they follow each other to the right as seen from outside.
+    case side(SIMD2<Int>, LevelSide, Int, cells: Int = 1)
     /// The underside of an opening, or the sides of something that rises.
     case other(SIMD2<Int>)
     case picture(SIMD2<Int>)
@@ -103,8 +162,10 @@ nonisolated final class LevelMesher {
         var signature: [Revision?] = []
         var revision = Revision()
         /// By layer, and then by cell.
-        var bases: [[LevelStack.Base]] = []
+        var bases: [[LevelStack.PackedBase]] = []
         var solid: [UInt64] = []
+        /// The upper side of everything.
+        var tops: [LevelStack.PackedBase] = []
     }
 
     private struct PieceKey: Hashable {
@@ -138,18 +199,18 @@ nonisolated final class LevelMesher {
                     parts.append(piece)
                 } else {
                     var piece = Piece(signature: signature)
-                    var maker = LevelTiles(map: map, layer: layer, key: key, keepsSpots: keepsSpots) { known[$0].map { ($0.bases[layer], $0.solid) } }
+                    var maker = LevelTiles(map: map, layer: layer, key: key, keepsSpots: keepsSpots) { known[$0].map { ($0.bases[layer], $0.solid, $0.tops) } }
                     maker.make()
                     (piece.places, piece.firstPicture, piece.faces, piece.spots) = (maker.places, maker.firstPicture, maker.faces, maker.spots)
                     pieces[id] = piece
                     parts.append(piece)
                 }
             }
-            return (join(parts, map, lift: Self.lift * Float(layer) * map.cellLength), parts.flatMap(\.spots))
+            return (join(parts, map, lift: Self.lift * Float(layer) * map.tileLength), parts.flatMap(\.spots))
         }
     }
 
-    /// How much higher each layer lies than the one below it, as a part of a cell. Otherwise both would flicker.
+    /// How much higher each layer lies than the one below it, as a part of a tile. Otherwise both would flicker.
     static let lift: Float = 0.01
 
     private func prepareColumns(of stack: LevelStack, _ keys: [SIMD2<Int>], for id: UUID) {
@@ -165,11 +226,12 @@ nonisolated final class LevelMesher {
                 continue
             }
             let count = LevelMap.Chunk.size * LevelMap.Chunk.size
-            var next = Columns(signature: signature, bases: stack.maps.map { _ in [LevelStack.Base](repeating: .init(), count: count) }, solid: [UInt64](repeating: 0, count: count))
+            let none = [LevelStack.PackedBase](repeating: .init(), count: count)
+            var next = Columns(signature: signature, bases: stack.maps.map { _ in none }, solid: [UInt64](repeating: 0, count: count), tops: none)
             for index in 0..<count {
                 var column = LevelStack.Column()
-                for (layer, chunk) in chunks.enumerated() { next.bases[layer][index] = column.add(chunk?.cells[index] ?? LevelCell(), elevation: stack.maps[layer].elevation) }
-                next.solid[index] = column.solid
+                for (layer, chunk) in chunks.enumerated() { next.bases[layer][index] = .init(column.add(chunk?.cells[index] ?? LevelCell(), elevation: stack.maps[layer].elevation)) }
+                (next.solid[index], next.tops[index]) = (column.solid, .init(column.base))
             }
             result[key] = next
         }
@@ -182,12 +244,14 @@ nonisolated final class LevelMesher {
         var vertices: [Vertex] = [], faces: [Face] = [], borders: [SIMD3<Int32>: Int32] = [:]
         vertices.reserveCapacity(parts.reduce(0) { $0 + $1.places.count })
         faces.reserveCapacity(parts.reduce(0) { $0 + $1.faces.count })
-        let scale = SIMD3(map.cellLength, map.stepLength, map.cellLength) / Float(LevelTiles.unit), width = Int32(LevelMap.Chunk.size) * LevelTiles.unit
+        let across = map.cellLength / Float(LevelTiles.unit), step = Double(map.stepLength), width = Int32(LevelMap.Chunk.size) * LevelTiles.unit
         for part in parts {
             let numbers = part.places.enumerated().map { index, place -> Int32 in
                 let isShared = place.x % width == 0 || place.z % width == 0 || index >= part.firstPicture
                 if isShared, let known = borders[place] { return known }
-                vertices.append(Vertex(position: SIMD3<Float>(place) * scale + SIMD3(0, lift, 0)))
+                // Whole steps have to come out exactly.
+                let height = Float(Double(place.y) * step / Double(LevelCell.parts))
+                vertices.append(Vertex(position: SIMD3(Float(place.x) * across, height + lift, Float(place.z) * across)))
                 if isShared { borders[place] = Int32(vertices.count - 1) }
                 return Int32(vertices.count - 1)
             }

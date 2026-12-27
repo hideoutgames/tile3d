@@ -9,14 +9,17 @@ struct NumberField: View {
     /// The number as it is written while nobody types.
     let written: String
     let allowsFraction: Bool
+    let allowsMinus: Bool
     /// The size of the box around it. Nil for a number that stands on its own.
     let box: CGSize?
+    /// Hears when the keys open and close. Everything in between can be one step.
+    let typing: ((Bool) -> Void)?
     /// Hears of everything that is typed, also of what is no number yet.
     let type: (String) -> Void
     @State private var entry: NumberEntry?
 
-    init(_ title: LocalizedStringResource, written: String, allowsFraction: Bool = false, box: CGSize? = nil, type: @escaping (String) -> Void) {
-        (self.title, self.written, self.allowsFraction, self.box, self.type) = (title, written, allowsFraction, box, type)
+    init(_ title: LocalizedStringResource, written: String, allowsFraction: Bool = false, allowsMinus: Bool = false, box: CGSize? = nil, typing: ((Bool) -> Void)? = nil, type: @escaping (String) -> Void) {
+        (self.title, self.written, self.allowsFraction, self.allowsMinus, self.box, self.typing, self.type) = (title, written, allowsFraction, allowsMinus, box, typing, type)
     }
 
     private var number: some View {
@@ -47,19 +50,21 @@ struct NumberField: View {
         .accessibilityLabel(Text(title))
         .accessibilityValue(written)
         .popover(isPresented: Binding { entry != nil } set: { if !$0 { entry = nil } }) {
-            NumberPad(allowsFraction: allowsFraction) { key in
+            NumberPad(allowsFraction: allowsFraction, allowsMinus: allowsMinus) { key in
                 guard key != .done else { return entry = nil }
                 entry?.type(key)
                 if let entry { type(entry.text) }
             }
             .presentationCompactAdaptation(.popover)
         }
+        .onChange(of: entry == nil) { _, isClosed in typing?(!isClosed) }
+        .onDisappear { if entry != nil { typing?(false) } }
     }
 }
 
 /// What somebody has typed so far.
 nonisolated struct NumberEntry: Equatable {
-    enum Key: Hashable { case digit(Int), separator, delete, done }
+    enum Key: Hashable { case digit(Int), separator, sign, delete, done }
 
     static let separator = Locale.current.decimalSeparator ?? "."
     private static let longest = 8
@@ -67,16 +72,25 @@ nonisolated struct NumberEntry: Equatable {
     private(set) var text: String
     /// The number that was there before is still complete, and the first key takes its place.
     private(set) var isUntouched = true
+    private var isSigned = false
 
     init(text: String) { self.text = text }
 
     mutating func type(_ key: Key) {
-        if isUntouched, key != .done { (text, isUntouched) = ("", false) }
+        if key == .sign {
+            // A word stood there, because there is no number yet.
+            if isUntouched, Fraction.read(text) == nil { (text, isUntouched) = ("-", false); return }
+            // The number that was there stays marked, and whatever takes its place is below zero as well.
+            text = text.hasPrefix("-") ? String(text.dropFirst()) : "-" + text
+            isSigned = text.hasPrefix("-")
+            return
+        }
+        if isUntouched, key != .done { (text, isUntouched) = (isSigned && key != .delete ? "-" : "", false) }
         switch key {
-        case .digit(let digit): if text.count < Self.longest { text = text == "0" ? "\(digit)" : text + "\(digit)" }
-        case .separator: if !text.contains(Self.separator) { text += text.isEmpty ? "0" + Self.separator : Self.separator }
+        case .digit(let digit): if text.count < Self.longest { text = text == "0" || text == "-0" ? "\(text.dropLast())\(digit)" : text + "\(digit)" }
+        case .separator: if !text.contains(Self.separator) { text += text.isEmpty || text == "-" ? "0" + Self.separator : Self.separator }
         case .delete: text = String(text.dropLast())
-        case .done: break
+        case .sign, .done: break
         }
     }
 }
@@ -84,6 +98,7 @@ nonisolated struct NumberEntry: Equatable {
 /// The keys. Those of a real keyboard work as well.
 private struct NumberPad: View {
     let allowsFraction: Bool
+    let allowsMinus: Bool
     let press: (NumberEntry.Key) -> Void
     @FocusState private var isFocused: Bool
 
@@ -97,6 +112,7 @@ private struct NumberPad: View {
                 digit(0)
                 key(.delete) { Image(systemName: "delete.backward").font(.title3).accessibilityLabel("Delete") }
             }
+            if allowsMinus { GridRow { key(.sign, isWide: true) { Image(systemName: "plus.forwardslash.minus").font(.title3).accessibilityLabel("Above or Below Zero") }.gridCellColumns(3) } }
         }
         .padding(14)
         .focusable()
@@ -115,17 +131,19 @@ private struct NumberPad: View {
         case .delete, .deleteForward: .delete
         case .return, .escape: .done
         case ".", ",": allowsFraction ? .separator : nil
+        case "-": allowsMinus ? .sign : nil
         default: pressed.characters.first?.wholeNumberValue.map(NumberEntry.Key.digit)
         }
     }
 
     private func digit(_ number: Int) -> some View { key(.digit(number)) { Text("\(number)") } }
 
-    private func key(_ key: NumberEntry.Key, @ViewBuilder label: () -> some View) -> some View {
+    private func key(_ key: NumberEntry.Key, isWide: Bool = false, @ViewBuilder label: () -> some View) -> some View {
         Button { press(key) } label: {
             label()
                 .font(.title2)
-                .frame(width: 74, height: 48)
+                .frame(width: isWide ? nil : 74, height: 48)
+                .frame(maxWidth: isWide ? .infinity : nil)
                 .background(.fill.tertiary, in: .rect(cornerRadius: 13))
                 .contentShape(.rect(cornerRadius: 13))
         }

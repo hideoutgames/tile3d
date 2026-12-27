@@ -87,7 +87,8 @@ struct SceneFrame {
     var focusedLayer: UUID?
     /// How strongly the edges of tiles are drawn, from 0 to 1.
     var edgeOpacity: Float = 0
-    var tileLength: Float = 1
+    /// The side of a cell of the grid.
+    var gridLength: Float = 1
     var snapStep: Float = 0
     /// Adds grids that stand on the floor, from the front and from the side.
     var showsVerticalGrid = false

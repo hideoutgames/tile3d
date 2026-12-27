@@ -3,10 +3,13 @@ import simd
 
 /// The tiles of one layer in one piece of the grid.
 ///
-/// Places are counted in cells and steps, and kept as whole numbers, so that tiles that meet share their corners exactly.
+/// Places are kept as whole numbers, in parts of a cell to the side and in parts of a step upward, so that tiles that meet share their corners
+/// exactly.
 nonisolated struct LevelTiles {
-    /// Parts of a cell or of a step.
+    /// Parts of a cell.
     static let unit: Int32 = 64
+    /// Parts of a step.
+    private static let step = Int32(LevelCell.parts)
 
     private let map: LevelMap
     private let layer: Int
@@ -20,100 +23,193 @@ nonisolated struct LevelTiles {
     private(set) var firstPicture = 0
     private var numbers: [SIMD3<Int32>: Int32] = [:]
 
-    // The piece with one cell more on every side.
-    private static let width = LevelMap.Chunk.size + 2
-    private var cells = [LevelCell](repeating: LevelCell(), count: width * width)
-    private var bases = [LevelStack.Base](repeating: .init(), count: width * width)
-    private var solid = [UInt64](repeating: 0, count: width * width)
+    /// How many cells a tile has from side to side. The piece knows as many cells more on every side.
+    private let reach: Int
+    private let width: Int
+    private var cells: [LevelCell]
+    private var bases: [LevelStack.Base]
+    private var solid: [UInt64]
+    private var tops: [LevelStack.Base]
+    /// Cells that have nothing but whole steps, also below them. Most levels have no others, and those are quicker to make.
+    private var isWhole: [Bool]
+    /// Parts of tiles in smaller cells, which wait for the others.
+    private var parts = LevelTileParts()
 
-    init(map: LevelMap, layer: Int, key: SIMD2<Int>, keepsSpots: Bool, columns: (SIMD2<Int>) -> (bases: [LevelStack.Base], solid: [UInt64])?) {
+    init(map: LevelMap, layer: Int, key: SIMD2<Int>, keepsSpots: Bool, columns: (SIMD2<Int>) -> (bases: [LevelStack.PackedBase], solid: [UInt64], tops: [LevelStack.PackedBase])?) {
         (self.map, self.layer, self.keepsSpots) = (map, layer, keepsSpots)
-        let size = LevelMap.Chunk.size
+        let size = LevelMap.Chunk.size, reach = min(max(map.tileCells, 1), size), width = size + 2 * reach
+        (self.reach, self.width) = (reach, width)
         origin = key &* size
         painted = map.chunks[key]?.painted ?? [:]
+        (cells, bases) = ([LevelCell](repeating: LevelCell(), count: width * width), [LevelStack.Base](repeating: .init(), count: width * width))
+        (solid, tops, isWhole) = ([UInt64](repeating: 0, count: width * width), bases, [Bool](repeating: true, count: width * width))
         for z in -1...1 {
             for x in -1...1 {
                 let around = key &+ SIMD2(x, z), chunk = map.chunks[around], column = columns(around)
                 guard chunk != nil || column != nil else { continue }
-                for row in max(z * size, -1)..<min(z * size + size, size + 1) {
-                    for place in max(x * size, -1)..<min(x * size + size, size + 1) {
-                        let from = (row - z * size) * size + place - x * size, to = Self.index(place, row)
+                for row in max(z * size, -reach)..<min(z * size + size, size + reach) {
+                    for place in max(x * size, -reach)..<min(x * size + size, size + reach) {
+                        let from = (row - z * size) * size + place - x * size, to = (row + reach) * width + place + reach
                         if let chunk { cells[to] = chunk.cells[from] }
-                        if let column { (bases[to], solid[to]) = (column.bases[from], column.solid[from]) }
+                        if let column { (bases[to], solid[to], tops[to]) = (column.bases[from].base, column.solid[from], column.tops[from].base) }
+                        isWhole[to] = cells[to].isWhole && bases[to].cut == 0 && bases[to].rise == .zero
                     }
                 }
             }
         }
     }
 
-    private static func index(_ x: Int, _ z: Int) -> Int { (z + 1) * width + x + 1 }
+    private func index(_ x: Int, _ z: Int) -> Int { (z + reach) * width + x + reach }
 
     mutating func make() {
         var pictures: [(paint: LevelPaint, place: SIMD2<Int>)] = []
         for z in 0..<LevelMap.Chunk.size {
             for x in 0..<LevelMap.Chunk.size {
-                let index = Self.index(x, z), cell = cells[index]
-                if cell.exists { addCell(cell, SIMD2(x, z), base: bases[index]) }
+                let own = index(x, z), cell = cells[own]
+                if cell.exists { addCell(cell, SIMD2(x, z), base: bases[own]) }
                 if let paint = map.paint(cell.picture) { pictures.append((paint, SIMD2(x, z))) }
             }
         }
+        addParts()
         firstPicture = places.count
-        for (paint, place) in pictures { addPicture(paint, cells[Self.index(place.x, place.y)], place, base: bases[Self.index(place.x, place.y)]) }
+        for (paint, place) in pictures { addPicture(paint, cells[index(place.x, place.y)], place, base: bases[index(place.x, place.y)]) }
     }
 
     // MARK: Cells
 
+    private func start(_ index: Int) -> LevelRelief { cells[index].start(on: bases[index]) }
+    private func top(_ index: Int) -> LevelRelief { cells[index].top(on: bases[index]) }
+    private func foot(_ index: Int) -> LevelRelief { cells[index].foot(on: bases[index]) }
+
     private mutating func addCell(_ cell: LevelCell, _ place: SIMD2<Int>, base: LevelStack.Base) {
-        let ground = map.paint(cell.floor), upper = map.paint(cell.top) ?? ground, wall = map.paint(cell.side), height = cell.height
-        let world = origin &+ place, slope = cell.slope
+        let world = origin &+ place, ground = map.paint(cell.floor), side = map.paint(cell.side), own = map.paint(cell.top) ?? ground, height = cell.height, cut = Int32(cell.cut)
+        // What has only one kind of tile shows it on all sides.
+        let upper = own ?? side?.part(inTile(world.x), inTile(world.y), 1, 1), wall = side ?? own?.whole(reach)
+        let slope = cell.slope, index = self.index(place.x, place.y), start = start(index), top = top(index)
+        func level(_ step: Int) -> LevelRelief { LevelRelief(start.corners &+ Int32(step) * Self.step) }
         if let ground, cell.solid & 1 == 0, cell.solid != 0 || slope == nil {
-            if cell.height == 0, let below = base.slope {
-                addSlope(below, on: base.height, paint: ground, spot: .floor(world), place)
-            } else {
-                addLevel(base.height - cell.depth, ground, place, spot: .floor(world))
-            }
+            let level = cell.solid == 0 ? top : level(-cell.depth)
+            if cell.height == 0, let below = base.slope { addSlope(below, on: level, paint: ground, spot: .floor(world), place) } else { addLevel(level, ground, place, spot: .floor(world)) }
         }
         for run in cell.runs {
-            if run.upperBound < height || slope == nil, let paint = upper ?? wall { addLevel(base.height + run.upperBound, paint, place, spot: .top(world)) }
-            if run.lowerBound > 0 || cell.depth > 0, let paint = wall ?? upper { addUnderside(base.height + run.lowerBound, paint, place) }
-            for step in run {
-                for side in LevelSide.allCases where !isCovered(place, side, step: base.height + step) {
+            let isTop = run.upperBound == height, low = level(run.lowerBound), high = isTop ? top : level(run.upperBound), leans = isTop && cell.rise != .zero
+            if !isTop || slope == nil, let upper { addLevel(high, upper, place, spot: .top(world)) }
+            if run.lowerBound > 0 || cell.depth > 0, let wall { addUnderside(low, wall, place) }
+            // Rows hang from the upper side, so whatever does not fit is missing at the bottom. Those below an opening do not follow a slope.
+            let rows = leans ? cell.rows : height, first = leans ? rows - (cell.peak - run.lowerBound * LevelCell.parts + Int(cell.rise.max()) + LevelCell.parts - 1) / LevelCell.parts : run.lowerBound
+            for step in first..<(isTop ? rows : cut == 0 ? run.upperBound : run.upperBound + 1) {
+                for side in LevelSide.allCases {
+                    let next = self.index(place.x + side.way.x, place.y + side.way.y), ends = side.corners, isPlain = isWhole[index] && isWhole[next]
+                    if isPlain, isCovered(next, step: base.height + step) { continue }
                     let own = painted.isEmpty ? nil : map.paint(painted[LevelFace(cell: place.y * LevelMap.Chunk.size + place.x, side: side, step: step)] ?? 0)
-                    guard let paint = own ?? wall ?? upper else { continue }
-                    addSide(side, place, step: base.height + step, paint, row: row(of: paint, fromTop: height - 1 - step, of: height, repeats: own != nil), spot: .side(world, side, step))
+                    guard let paint = own ?? wall else { continue }
+                    let row = row(of: paint, fromTop: rows - 1 - step, of: rows, repeats: own != nil), bottom = low[ends]
+                    let top = leans ? top[ends] &- Int32(rows - 1 - step) * Self.step : start[ends] &+ (Int32(step + 1) * Self.step - cut)
+                    var parts = [Strip(low: top &- Self.step, high: pointwiseMin(top, high[ends]))]
+                    if leans { parts = parts[0].without(Strip(low: Self.lowest, high: bottom)) } else { parts[0].low = pointwiseMax(parts[0].low, bottom) }
+                    if !isPlain { parts = parts.flatMap { visible($0, side, next) } }
+                    for part in parts { addSide(side, place, part, top: top, paint, row: row, spot: .side(world, side, step)) }
                 }
             }
         }
-        if cell.solid == 0, cell.depth > 0 { addPit(cell, place, base: base, paint: wall) }
+        addWallsAround(cell, place, index, paint: side)
         if let slope {
-            if let paint = upper ?? wall { addSlope(slope, on: base.height + height, paint: paint, spot: .top(world), place) }
-            if let paint = wall ?? upper { addSlopeSides(slope, cell, place, base: base, paint) }
+            if let upper { addSlope(slope, on: top, paint: upper, spot: .top(world), place) }
+            if let wall { addSlopeSides(slope, from: cell.solid == 0 ? foot(index) : top, on: top, place, wall) }
         }
     }
 
-    private func isSolid(_ index: Int, _ step: Int) -> Bool {
-        let bit = step + LevelStack.bitShift
-        return bit >= 0 && bit < 64 && solid[index] >> UInt64(bit) & 1 != 0
-    }
+    /// Which part of a tile lies at a place in the level.
+    private func inTile(_ place: Int) -> Int { (place % reach + reach) % reach }
 
-    /// Whether something else of this layer hides a side of a step.
-    private func isCovered(_ place: SIMD2<Int>, _ side: LevelSide, step: Int) -> Bool {
-        let index = Self.index(place.x + side.way.x, place.y + side.way.y), cell = cells[index]
+    /// Whether another cell of this layer hides a side of a step next to it.
+    private func isCovered(_ index: Int, step: Int) -> Bool {
+        let cell = cells[index]
         guard cell.exists else { return false }
         let own = step - bases[index].height
         return own < 0 ? own < -cell.depth : own < LevelCell.highest && cell.solid >> UInt32(own) & 1 != 0
     }
 
-    /// The walls around ground that was lowered.
-    private mutating func addPit(_ cell: LevelCell, _ place: SIMD2<Int>, base: LevelStack.Base, paint: LevelPaint?) {
+    /// A part of a wall between two cells, seen from outside: how high it begins and ends at its left edge and at its right one.
+    private struct Strip {
+        var low: SIMD2<Int32>
+        var high: SIMD2<Int32>
+        /// Where both edges are, in parts of a cell from the left.
+        var range = SIMD2<Int32>(0, unit)
+
+        /// A line that goes from one side of the cell to the other one, at the edges of the strip.
+        static func cut(_ line: SIMD2<Int32>, to range: SIMD2<Int32>) -> SIMD2<Int32> { range == SIMD2(0, unit) || line.x == line.y ? line : SIMD2(at(range.x, line), at(range.y, line)) }
+
+        private static func at(_ place: Int32, _ line: SIMD2<Int32>) -> Int32 {
+            let sum = Int(line.x) * Int(unit - place) + Int(line.y) * Int(place)
+            return Int32((Double(sum) / Double(unit)).rounded(.toNearestOrAwayFromZero))
+        }
+
+        /// What is left beside something else, which reaches from one side of the cell to the other one.
+        func without(_ other: Strip) -> [Strip] {
+            let hidden = (low: Self.cut(other.low, to: range), high: Self.cut(other.high, to: range))
+            func isBelow(_ first: SIMD2<Int32>, _ second: SIMD2<Int32>) -> Bool { first.x <= second.x && first.y <= second.y }
+            if isBelow(hidden.high, low) || isBelow(high, hidden.low) { return [self] }
+            // Where lines cross, both halves are looked at on their own.
+            for (first, second) in [(low, hidden.low), (low, hidden.high), (high, hidden.low), (high, hidden.high)] {
+                let start = Int(first.x) - Int(second.x), end = Int(first.y) - Int(second.y)
+                guard start != 0, end != 0, (start < 0) != (end < 0) else { continue }
+                let place = range.x + Int32((Double(range.y - range.x) * Double(start) / Double(start - end)).rounded())
+                guard place > range.x, place < range.y else { continue }
+                return part(from: range.x, to: place).without(other) + part(from: place, to: range.y).without(other)
+            }
+            // Now one is above the other all the way, except for what was lost to whole numbers.
+            func isLower(_ first: SIMD2<Int32>, _ second: SIMD2<Int32>) -> Bool { first.x &+ first.y < second.x &+ second.y }
+            var result: [Strip] = []
+            if isLower(low, hidden.low) { result.append(Strip(low: pointwiseMin(low, hidden.low), high: isLower(high, hidden.low) ? high : hidden.low, range: range)) }
+            if isLower(hidden.high, high) { result.append(Strip(low: pointwiseMin(isLower(hidden.high, low) ? low : hidden.high, high), high: high, range: range)) }
+            return result
+        }
+
+        private func part(from start: Int32, to end: Int32) -> Strip {
+            func at(_ line: SIMD2<Int32>, _ place: Int32) -> Int32 {
+                let sum = Double(line.x) * Double(range.y - place) + Double(line.y) * Double(place - range.x)
+                return Int32((sum / Double(range.y - range.x)).rounded(.toNearestOrAwayFromZero))
+            }
+            return Strip(low: SIMD2(at(low, start), at(low, end)), high: SIMD2(at(high, start), at(high, end)), range: SIMD2(start, end))
+        }
+    }
+
+    private static let lowest = SIMD2<Int32>(repeating: -1_000_000), highest = SIMD2<Int32>(repeating: 1_000_000)
+
+    /// The parts of a wall that the cell on its other side does not hide.
+    private func visible(_ strip: Strip, _ side: LevelSide, _ index: Int) -> [Strip] {
+        let cell = cells[index]
+        guard cell.exists else { return [strip] }
+        // Seen from over there, left is right.
+        let ends = (left: side.opposite.corners.right, right: side.opposite.corners.left), start = start(index)[ends], top = top(index)[ends]
+        // Below a ramp that was raised, everything is solid up to where that begins.
+        var rest = strip.without(Strip(low: Self.lowest, high: cell.solid == 0 ? pointwiseMax(foot(index)[ends], top) : foot(index)[ends]))
+        for run in cell.runs where !rest.isEmpty {
+            let other = Strip(low: start &+ Int32(run.lowerBound) * Self.step, high: run.upperBound == cell.height ? top : start &+ Int32(run.upperBound) * Self.step)
+            rest = rest.flatMap { $0.without(other) }
+        }
+        return rest
+    }
+
+    /// The walls between this cell and higher ground beside it, such as around a pit.
+    private mutating func addWallsAround(_ cell: LevelCell, _ place: SIMD2<Int>, _ index: Int, paint: LevelPaint?) {
         for side in LevelSide.allCases {
-            let index = Self.index(place.x + side.way.x, place.y + side.way.y), other = cells[index]
-            guard other.exists, bases[index].height == base.height, other.depth < cell.depth else { continue }
-            guard let paint = paint ?? map.paint(other.side) ?? map.paint(other.floor) else { continue }
-            let next = SIMD2(place.x + side.way.x, place.y + side.way.y), count = cell.depth - other.depth
+            let next = place &+ side.way, beside = self.index(next.x, next.y), other = cells[beside]
+            guard other.exists, bases[beside].height == bases[index].height else { continue }
+            if isWhole[index], isWhole[beside], cell.solid != 0 || other.depth >= cell.depth { continue }
+            // Seen from this cell.
+            let ends = side.opposite.corners, own = (left: side.corners.right, right: side.corners.left)
+            // Where the layer below is not even, that one has the wall.
+            guard bases[beside].shift[ends] == bases[index].shift[own] else { continue }
+            // In an opening, it can be seen as well.
+            let high = foot(beside)[ends], low = foot(index)[own]
+            let count = Int(max(high.x - low.x, high.y - low.y, 0) + Self.step - 1) / LevelCell.parts
+            guard count > 0, let paint = paint ?? map.paint(other.side) ?? map.paint(other.floor)?.whole(reach) else { continue }
             for step in 0..<count {
+                let top = high &- Int32(step) * Self.step, row = row(of: paint, fromTop: step, of: count, repeats: false)
                 // It belongs to the cell next to it, and looks at this one.
-                addSide(side.opposite, next, step: base.height - other.depth - 1 - step, paint, row: row(of: paint, fromTop: step, of: count, repeats: false), spot: .other(origin &+ place))
+                for part in visible(Strip(low: top &- Self.step, high: top), side.opposite, index) { addSide(side.opposite, next, part, top: top, paint, row: row, spot: .other(origin &+ place)) }
             }
         }
     }
@@ -160,46 +256,129 @@ nonisolated struct LevelTiles {
 
     private static let shades: [UInt8] = [255, 233, 212, 192]
 
-    /// How dark a corner is, by what stands around it.
-    private func shade(_ first: Bool, _ second: Bool, _ corner: Bool) -> UInt8 {
-        Self.shades[first && second ? 3 : (first ? 1 : 0) + (second ? 1 : 0) + (corner ? 1 : 0)]
+    /// Whether something solid is right above a height at one corner of a cell, or right below it.
+    private func isSolid(_ index: Int, _ height: Int32, at corner: Int, above: Bool) -> Bool {
+        let top = tops[index], local = Int(height &- top.rise[corner]) + (above ? 1 : -1), bit = local / LevelCell.parts - (local % LevelCell.parts < 0 ? 1 : 0) + LevelStack.bitShift
+        guard bit >= 0, bit < 64, solid[index] >> UInt64(bit) & 1 != 0 else { return false }
+        // The last step may not be a whole one.
+        return top.cut == 0 || bit != top.height - 1 + LevelStack.bitShift || local < Int(top.peak)
     }
 
-    /// The corners of something level, from the lower left one on.
-    private func shades(on level: Int, _ place: SIMD2<Int>) -> [UInt8]? {
+    /// How dark a place is where four parts meet, by which of them are solid. The second one lies across from the first one, and so do the others.
+    private static func darkness(_ first: Bool, _ second: Bool, _ third: Bool, _ fourth: Bool) -> Int {
+        first && second || third && fourth ? 3 : (first ? 1 : 0) + (second ? 1 : 0) + (third ? 1 : 0) + (fourth ? 1 : 0)
+    }
+
+    /// Smaller cells do not make shades any smaller, so they fade over a whole tile. `darkness` tells how dark it is somewhere beside the place.
+    private func shade(_ ways: [SIMD2<Int>], _ darkness: (SIMD2<Int>) -> Int) -> UInt8 {
+        var result = Int(Self.shades[darkness(.zero)])
+        for step in 1..<max(reach, 1) {
+            for way in ways {
+                let dark = 255 - Int(Self.shades[darkness(way &* step)])
+                result = min(result, 255 - dark * (reach - step) / reach)
+            }
+        }
+        return UInt8(result)
+    }
+
+    private static let around: [SIMD2<Int>] = [SIMD2(-1, -1), SIMD2(0, -1), SIMD2(1, -1), SIMD2(-1, 0), SIMD2(1, 0), SIMD2(-1, 1), SIMD2(0, 1), SIMD2(1, 1)]
+
+    /// The corners of an upper side, from the lower left one on.
+    private func shades(on heights: SIMD4<Int32>, _ place: SIMD2<Int>) -> [UInt8]? {
         guard map.hasShades else { return nil }
-        func at(_ x: Int, _ z: Int) -> Bool { isSolid(Self.index(place.x + x, place.y + z), level) }
-        let north = at(0, -1), east = at(1, 0), south = at(0, 1), west = at(-1, 0)
-        return [shade(west, south, at(-1, 1)), shade(east, south, at(1, 1)), shade(east, north, at(1, -1)), shade(west, north, at(-1, -1))]
+        var result: [UInt8] = []
+        for corner in 0..<4 {
+            let end = LevelRelief.ends[corner], height = heights[corner]
+            result.append(shade(Self.around) { (way: SIMD2<Int>) -> Int in darkness(on: height, x: place.x + end.x + way.x, z: place.y + end.y + way.y) })
+        }
+        return result
+    }
+
+    /// The same for one corner of the grid, by the four cells around it.
+    private func darkness(on height: Int32, x: Int, z: Int) -> Int {
+        let northWest = isSolid(index(x - 1, z - 1), height, at: 1, above: true), southEast = isSolid(index(x, z), height, at: 3, above: true)
+        let northEast = isSolid(index(x, z - 1), height, at: 0, above: true), southWest = isSolid(index(x - 1, z), height, at: 2, above: true)
+        // Where everything is higher, the ground only goes up.
+        return northWest && southEast && northEast && southWest ? 0 : Self.darkness(northWest, southEast, northEast, southWest)
     }
 
     /// The corners of a side, from the lower left one on.
-    private func shades(of side: LevelSide, _ place: SIMD2<Int>, step: Int) -> [UInt8]? {
+    private func shades(of side: LevelSide, _ place: SIMD2<Int>, _ strip: Strip) -> [UInt8]? {
         guard map.hasShades else { return nil }
-        let front = place &+ side.way, right = side.right.way
-        func at(_ across: Int, _ up: Int) -> Bool { isSolid(Self.index(front.x + right.x * across, front.y + right.y * across), step + up) }
-        let left = at(-1, 0), other = at(1, 0), below = at(0, -1), above = at(0, 1)
-        return [shade(left, below, at(-1, -1)), shade(other, below, at(1, -1)), shade(other, above, at(1, 1)), shade(left, above, at(-1, 1))]
+        let front = place &+ side.way, right = side.right.way, its = side.opposite.corners
+        func shade(_ height: Int32, isRight: Bool) -> UInt8 {
+            // The two cells in front of the wall that meet at this edge.
+            let other: SIMD2<Int> = isRight ? front &+ right : front, first: SIMD2<Int> = other &- right
+            return self.shade([right, SIMD2<Int>.zero &- right]) { (way: SIMD2<Int>) -> Int in
+                let left = index(first.x + way.x, first.y + way.y), next = index(other.x + way.x, other.y + way.y)
+                let leftAbove = isSolid(left, height, at: its.left, above: true), leftBelow = isSolid(left, height, at: its.left, above: false)
+                let rightAbove = isSolid(next, height, at: its.right, above: true), rightBelow = isSolid(next, height, at: its.right, above: false)
+                return leftAbove && leftBelow && rightAbove && rightBelow ? 0 : Self.darkness(leftAbove, rightBelow, rightAbove, leftBelow)
+            }
+        }
+        return [shade(strip.low.x, isRight: false), shade(strip.low.y, isRight: true), shade(strip.high.y, isRight: true), shade(strip.high.x, isRight: false)]
     }
 
     // MARK: Tiles
 
-    /// One tile that lies level.
-    private mutating func addLevel(_ level: Int, _ paint: LevelPaint, _ place: SIMD2<Int>, spot: LevelSpot) {
-        let x = Float(place.x), z = Float(place.y), y = Float(level)
-        add([SIMD3(x, y, z + 1), SIMD3(x + 1, y, z + 1), SIMD3(x + 1, y, z), SIMD3(x, y, z)], paint, [SIMD2(0, 1), SIMD2(1, 1), SIMD2(1, 0), .zero], shades(on: level, place), spot)
+    /// Something in the grid, along x and z in cells and upward in parts of a step.
+    private func point(_ place: SIMD2<Float>, _ height: Int32) -> SIMD3<Int32> {
+        let flat = SIMD2<Int32>(((place + SIMD2<Float>(origin)) * Float(Self.unit)).rounded(.toNearestOrAwayFromZero))
+        return SIMD3(flat.x, height, flat.y)
     }
 
-    private mutating func addUnderside(_ level: Int, _ paint: LevelPaint, _ place: SIMD2<Int>) {
-        let x = Float(place.x), z = Float(place.y), y = Float(level), column = Float(column(of: paint, .south, place)), row = Float(paint.rows - 1)
-        add([SIMD3(x, y, z), SIMD3(x + 1, y, z), SIMD3(x + 1, y, z + 1), SIMD3(x, y, z + 1)], paint,
+    private static func parts(_ steps: Float) -> Int32 { Int32((steps * Float(step)).rounded(.toNearestOrAwayFromZero)) }
+
+    /// One tile that lies on the grid, or that leans.
+    private mutating func addLevel(_ heights: LevelRelief, _ paint: LevelPaint, _ place: SIMD2<Int>, spot: LevelSpot) {
+        let shades = shades(on: heights.corners, place)
+        guard reach > 1 else { return addPlate(heights, paint, place, shades: shades, spot: spot) }
+        parts.add(LevelTileParts.Plate(place: origin &+ place, heights: heights, paint: paint, shades: shades, spot: spot), reach)
+    }
+
+    /// An upper side, by how high its corners are. It is `count` cells long and wide.
+    private mutating func addPlate(_ heights: LevelRelief, _ paint: LevelPaint, _ place: SIMD2<Int>, cells count: Int = 1, shades: [UInt8]?, spot: LevelSpot) {
+        let size = Float(count), corners = LevelRelief.places.map { $0 * size }
+        addPlate((0..<4).map { point(SIMD2<Float>(place) + corners[$0], heights.corners[$0]) }, isFlat: heights.isFlat, foldsThroughFirst: heights.foldsThroughFirst, paint, corners, shades, spot)
+    }
+
+    /// Puts parts together that still show one whole tile. All others stay as they are.
+    private mutating func addParts() {
+        for plate in parts.joinedPlates(reach) { addPlate(plate.heights, plate.paint, plate.place &- origin, cells: plate.count, shades: plate.shades, spot: plate.spot) }
+        for row in parts.joinedRows(reach) { addRow(row) }
+        parts = LevelTileParts()
+    }
+
+    /// Bent tiles are made of two halves, so that each of them is flat.
+    private mutating func addPlate(
+        _ points: [SIMD3<Int32>], isFlat: Bool, foldsThroughFirst: Bool, _ paint: LevelPaint, _ picture: [SIMD2<Float>], _ shades: [UInt8]?, _ spot: LevelSpot
+    ) {
+        if isFlat { return add(points, paint, picture, shades, spot) }
+        for half in foldsThroughFirst ? [[0, 1, 2], [0, 2, 3]] : [[0, 1, 3], [1, 2, 3]] { add(half.map { points[$0] }, paint, half.map { picture[$0] }, shades.map { shades in half.map { shades[$0] } }, spot) }
+    }
+
+    private mutating func addUnderside(_ heights: LevelRelief, _ paint: LevelPaint, _ place: SIMD2<Int>) {
+        let column = Float(column(of: paint, .south, place)), row = Float(paint.rows - 1 - inTile(origin.y + place.y))
+        // Seen from below, the corners go the other way around.
+        addPlate([3, 2, 1, 0].map { point(SIMD2<Float>(place) + LevelRelief.places[$0], heights.corners[$0]) }, isFlat: heights.isFlat, foldsThroughFirst: !heights.foldsThroughFirst, paint,
             [SIMD2(column, row + 1), SIMD2(column + 1, row + 1), SIMD2(column + 1, row), SIMD2(column, row)], nil, .other(origin &+ place))
     }
 
-    private mutating func addSide(_ side: LevelSide, _ place: SIMD2<Int>, step: Int, _ paint: LevelPaint, row: Int, spot: LevelSpot) {
-        let edge = line(side, place), low = Float(step), column = Float(column(of: paint, side, place)), height = Float(paint.rows) / Float(steps(of: paint)), top = Float(row) * height
-        add([SIMD3(edge.start.x, low, edge.start.y), SIMD3(edge.end.x, low, edge.end.y), SIMD3(edge.end.x, low + 1, edge.end.y), SIMD3(edge.start.x, low + 1, edge.start.y)], paint,
-            [SIMD2(column, top + height), SIMD2(column + 1, top + height), SIMD2(column + 1, top), SIMD2(column, top)], shades(of: side, place, step: step), spot)
+    /// One row of a wall. `top` is where the row begins, which may be higher than what can be seen of it.
+    private mutating func addSide(_ side: LevelSide, _ place: SIMD2<Int>, _ strip: Strip, top: SIMD2<Int32>, _ paint: LevelPaint, row: Int, spot: LevelSpot) {
+        let next = LevelTileParts.Row(
+            place: origin &+ place, side: side, low: strip.low, high: strip.high, top: Strip.cut(top, to: strip.range), range: SIMD2<Float>(strip.range) / Float(Self.unit), paint: paint,
+            column: column(of: paint, side, place), row: row, shades: shades(of: side, place, strip), spot: spot)
+        if reach > 1 { parts.add(next, reach) } else { addRow(next) }
+    }
+
+    private mutating func addRow(_ row: LevelTileParts.Row) {
+        let first = row.place &- origin, whole = (start: line(row.side, first).start, end: line(row.side, first &+ row.side.right.way &* (row.count - 1)).end), way = whole.end - whole.start
+        let start = whole.start + way * row.range.x, end = whole.start + way * row.range.y, count = Float(row.count)
+        let paint = row.paint, left = Float(row.column) + row.range.x * count, right = Float(row.column) + row.range.y * count, height = Float(paint.rows) / Float(steps(of: paint))
+        func down(_ place: Int32, _ top: Int32) -> Float { (Float(row.row) + Float(top - place) / Float(Self.step)) * height }
+        add([point(start, row.low.x), point(end, row.low.y), point(end, row.high.y), point(start, row.high.x)], paint,
+            [SIMD2(left, down(row.low.x, row.top.x)), SIMD2(right, down(row.low.y, row.top.y)), SIMD2(right, down(row.high.y, row.top.y)), SIMD2(left, down(row.high.x, row.top.x))], row.shades, row.spot)
     }
 
     /// The lower edge of a side from left to right, seen from outside.
@@ -209,59 +388,64 @@ nonisolated struct LevelTiles {
     }
 
     /// The upper side of something that rises. The picture lies the way it would on level ground.
-    private mutating func addSlope(_ slope: LevelSlope, on level: Int, paint: LevelPaint, spot: LevelSpot, _ place: SIMD2<Int>) {
+    private mutating func addSlope(_ slope: LevelSlope, on level: LevelRelief, paint: LevelPaint, spot: LevelSpot, _ place: SIMD2<Int>) {
+        let heights = level + slope.relief
+        if !slope.isStairs, reach > 1 { return parts.add(LevelTileParts.Plate(place: origin &+ place, heights: heights, paint: paint, shades: nil, spot: spot), reach) }
+        if !slope.isStairs, !heights.isFlat { return addPlate(heights, paint, place, shades: nil, spot: spot) }
         let count = slope.stairs, way = SIMD2<Float>(slope.side.way), right = SIMD2<Float>(slope.side.turned(by: 1).way), middle = SIMD2<Float>(repeating: 0.5)
         for stair in 0..<count {
-            let start = Float(stair) / Float(count), end = Float(stair + 1) / Float(count), rise = slope.high - slope.low
-            let high = slope.low + rise * end, low = slope.isStairs ? high : slope.low + rise * start
+            let start = Float(stair) / Float(count), end = Float(stair + 1) / Float(count), (low, high) = slope.isStairs ? (slope.height(ofStair: stair), slope.height(ofStair: stair)) : (slope.low, slope.high)
             let corners = [(start, Float(0), low), (start, 1, low), (end, 1, high), (end, 0, high)].map { along, across, height in
                 (place: middle + way * (along - 0.5) + right * (across - 0.5), height: height)
             }
-            add(corners.map { SIMD3(Float(place.x) + $0.place.x, Float(level) + $0.height, Float(place.y) + $0.place.y) }, paint, corners.map(\.place), nil, spot)
+            add(corners.map { point(SIMD2<Float>(place) + $0.place, Self.parts($0.height) + Int32(level.at($0.place).rounded())) }, paint, corners.map(\.place), nil, spot)
         }
     }
 
-    /// What can be seen of the sides of something that rises.
-    private mutating func addSlopeSides(_ slope: LevelSlope, _ cell: LevelCell, _ place: SIMD2<Int>, base: LevelStack.Base, _ paint: LevelPaint) {
-        let level = base.height + cell.height, spot = LevelSpot.other(origin &+ place)
-        let height = Float(paint.rows) / Float(steps(of: paint))
+    /// What can be seen of the sides of something that rises. `foot` is where they begin, and `level` where the slope does.
+    private mutating func addSlopeSides(_ slope: LevelSlope, from foot: LevelRelief, on level: LevelRelief, _ place: SIMD2<Int>, _ paint: LevelPaint) {
+        let spot = LevelSpot.other(origin &+ place), height = Float(paint.rows) / Float(steps(of: paint)), back = slope.side, front = back.opposite
+        func index(_ side: LevelSide) -> Int { self.index(place.x + side.way.x, place.y + side.way.y) }
+        /// The same slope on the other side of an edge.
         func neighbor(_ side: LevelSide) -> LevelSlope? {
-            let index = Self.index(place.x + side.way.x, place.y + side.way.y)
-            guard let other = cells[index].slope, bases[index].height + cells[index].height == level, other.side == slope.side, other.count == slope.count else { return nil }
+            let index = index(side), ends = side.opposite.corners
+            guard let other = cells[index].slope, other.side == slope.side, other.count == slope.count, top(index)[(ends.right, ends.left)] == level[side.corners] else { return nil }
             return other
         }
-        /// A part of a side, by how far it is from the left and how high it is.
-        func add(_ side: LevelSide, _ corners: [SIMD2<Float>]) {
-            let edge = line(side, place), shift = Float(self.column(of: paint, side, place))
-            let points = corners.map { corner -> SIMD3<Float> in
-                let along = edge.start + (edge.end - edge.start) * corner.x
-                return SIMD3(along.x, Float(level) + corner.y, along.y)
+        /// A part of a side up to a height, which counts from where the slope begins. `range` is where it is, from the left to the right.
+        func add(_ side: LevelSide, _ left: Float, _ right: Float, _ range: SIMD2<Int32> = SIMD2(0, Self.unit)) {
+            let ends = side.corners, start = level[ends], low = Strip.cut(foot[ends], to: range), high = Strip.cut(start, to: range) &+ SIMD2(Self.parts(left), Self.parts(right)), upper = Strip(low: low, high: high, range: range)
+            let edge = line(side, place), column = Float(self.column(of: paint, side, place)), zero = min(start.x, start.y)
+            // One row for every step, so that no part of the picture gets longer.
+            for row in (min(low.x, low.y) - zero - Self.step + 1) / Self.step..<max((max(high.x, high.y) - zero + Self.step - 1) / Self.step, 1) {
+                let bottom = zero + row * Self.step, from = SIMD2<Int32>(repeating: bottom), to = SIMD2<Int32>(repeating: bottom + Self.step)
+                for part in upper.without(Strip(low: Self.lowest, high: from)).flatMap({ $0.without(Strip(low: to, high: Self.highest)) }).flatMap({ visible($0, side, index(side)) }) {
+                    let share = SIMD2<Float>(part.range) / Float(Self.unit), left = edge.start + (edge.end - edge.start) * share.x, right = edge.start + (edge.end - edge.start) * share.y
+                    func down(_ height: Int32) -> Float { Float(bottom + Self.step - height) / Float(Self.step) }
+                    self.add([point(left, part.low.x), point(right, part.low.y), point(right, part.high.y), point(left, part.high.x)], paint,
+                        [SIMD2(column + share.x, down(part.low.x) * height), SIMD2(column + share.y, down(part.low.y) * height), SIMD2(column + share.y, down(part.high.y) * height), SIMD2(column + share.x, down(part.high.x) * height)], nil, spot)
+                }
             }
-            self.add(points, paint, corners.map { SIMD2(shift + $0.x, (1 - $0.y) * height) }, nil, spot)
         }
-        let back = slope.side, front = back.opposite
-        if !isCovered(place, back, step: level), neighbor(back)?.part != slope.part + 1 { add(back, [.zero, SIMD2(1, 0), SIMD2(1, slope.high), SIMD2(0, slope.high)]) }
-        if slope.part > 0, !isCovered(place, front, step: level), neighbor(front)?.part != slope.part - 1 { add(front, [.zero, SIMD2(1, 0), SIMD2(1, slope.low), SIMD2(0, slope.low)]) }
-        for side in [back.turned(by: 1), back.turned(by: 3)] where !isCovered(place, side, step: level) && neighbor(side)?.part != slope.part {
+        if neighbor(back)?.part != slope.part + 1 { add(back, slope.high, slope.high) }
+        if neighbor(front)?.part != slope.part - 1 { add(front, slope.isStairs ? slope.heightBefore : slope.low, slope.isStairs ? slope.heightBefore : slope.low) }
+        for side in [back.turned(by: 1), back.turned(by: 3)] where neighbor(side)?.part != slope.part {
             // Seen from outside, one of both sides rises to the right.
-            let risesRight = side.right == back
-            func corners(_ start: Float, _ end: Float, _ low: Float, _ high: Float) -> [SIMD2<Float>] {
-                risesRight ? [SIMD2(start, 0), SIMD2(end, 0), SIMD2(end, high), SIMD2(start, low)] : [SIMD2(1 - end, 0), SIMD2(1 - start, 0), SIMD2(1 - start, low), SIMD2(1 - end, high)]
-            }
-            let count = slope.stairs, rise = slope.high - slope.low
+            let risesRight = side.right == back, count = slope.stairs
             for stair in 0..<count {
-                let start = Float(stair) / Float(count), end = Float(stair + 1) / Float(count), high = slope.low + rise * end
-                add(side, corners(start, end, slope.isStairs ? high : slope.low, high))
+                let start = Int32((Float(stair) / Float(count) * Float(Self.unit)).rounded()), end = Int32((Float(stair + 1) / Float(count) * Float(Self.unit)).rounded())
+                let (low, high) = slope.isStairs ? (slope.height(ofStair: stair), slope.height(ofStair: stair)) : (slope.low, slope.high)
+                if risesRight { add(side, low, high, SIMD2(start, end)) } else { add(side, high, low, SIMD2(Self.unit - end, Self.unit - start)) }
             }
         }
         guard slope.isStairs else { return }
         // The front of every stair.
-        let count = slope.stairs, rise = slope.high - slope.low, edge = line(front, place), inward = SIMD2<Float>(back.way), shift = Float(self.column(of: paint, front, place))
+        let count = slope.stairs, edge = line(front, place), inward = SIMD2<Float>(back.way), column = Float(self.column(of: paint, front, place))
         for stair in 0..<count {
-            let along = inward * Float(stair) / Float(count), low = slope.low + rise * Float(stair) / Float(count), high = slope.low + rise * Float(stair + 1) / Float(count)
-            let start = edge.start + along, end = edge.end + along, floor = Float(level)
-            self.add([SIMD3(start.x, floor + low, start.y), SIMD3(end.x, floor + low, end.y), SIMD3(end.x, floor + high, end.y), SIMD3(start.x, floor + high, start.y)], paint,
-                [SIMD2(shift, (1 - low) * height), SIMD2(shift + 1, (1 - low) * height), SIMD2(shift + 1, (1 - high) * height), SIMD2(shift, (1 - high) * height)], nil, spot)
+            let along = inward * Float(stair) / Float(count), low = stair == 0 ? slope.heightBefore : slope.height(ofStair: stair - 1), high = slope.height(ofStair: stair)
+            func corner(_ end: SIMD2<Float>, _ height: Float) -> SIMD3<Int32> { point(end + along, Self.parts(height) + Int32(level.at(end + along - SIMD2<Float>(place)).rounded())) }
+            self.add([corner(edge.start, low), corner(edge.end, low), corner(edge.end, high), corner(edge.start, high)], paint,
+                [SIMD2(column, (1 - low) * height), SIMD2(column + 1, (1 - low) * height), SIMD2(column + 1, (1 - high) * height), SIMD2(column, (1 - high) * height)], nil, spot)
         }
     }
 
@@ -269,16 +453,15 @@ nonisolated struct LevelTiles {
     private mutating func addPicture(_ paint: LevelPaint, _ cell: LevelCell, _ place: SIMD2<Int>, base: LevelStack.Base) {
         let size = SIMD2(Float(paint.columns), Float(paint.rows)), spot = LevelSpot.picture(origin &+ place)
         for board in LevelBoard.boards(of: paint, on: cell, at: place, base: base, in: map) {
-            let (start, end) = (board.start, board.end)
-            add([SIMD3(start.x, board.low, start.y), SIMD3(end.x, board.low, end.y), SIMD3(end.x, board.high, end.y), SIMD3(start.x, board.high, start.y)], paint,
-                [SIMD2(0, size.y), size, SIMD2(size.x, 0), .zero], nil, spot)
+            let (low, high) = (Self.parts(board.low), Self.parts(board.high))
+            add([point(board.start, low), point(board.end, low), point(board.end, high), point(board.start, high)], paint, [SIMD2(0, size.y), size, SIMD2(size.x, 0), .zero], nil, spot)
         }
     }
 
     // MARK: Adding
 
     /// Adds a tile. The picture counts in cells from the upper left corner of the paint.
-    private mutating func add(_ points: [SIMD3<Float>], _ paint: LevelPaint, _ picture: [SIMD2<Float>], _ shades: [UInt8]?, _ spot: LevelSpot) {
+    private mutating func add(_ points: [SIMD3<Int32>], _ paint: LevelPaint, _ picture: [SIMD2<Float>], _ shades: [UInt8]?, _ spot: LevelSpot) {
         var corners: [(point: Int32, uv: SIMD2<Float>, shade: UInt8)] = []
         for index in points.indices {
             let number = number(of: points[index])
@@ -299,13 +482,11 @@ nonisolated struct LevelTiles {
         if keepsSpots { spots.append(spot) }
     }
 
-    private mutating func number(of point: SIMD3<Float>) -> Int32 {
-        let shift = SIMD3(Float(origin.x), 0, Float(origin.y))
-        let key = SIMD3<Int32>(((point + shift) * Float(Self.unit)).rounded(.toNearestOrAwayFromZero))
-        if let known = numbers[key] { return known }
+    private mutating func number(of place: SIMD3<Int32>) -> Int32 {
+        if let known = numbers[place] { return known }
         let number = Int32(places.count)
-        places.append(key)
-        numbers[key] = number
+        places.append(place)
+        numbers[place] = number
         return number
     }
 }

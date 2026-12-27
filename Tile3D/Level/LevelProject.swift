@@ -98,12 +98,21 @@ nonisolated extension LevelMap {
             return number(of: paint)
         }
         switch spot {
-        case .floor(let place): if let next = moved(paint(self[place].floor)) { self[place].floor = next }
-        case .top(let place):
-            let cell = self[place]
-            if let next = moved(paint(cell.top) ?? paint(cell.floor) ?? paint(cell.side)) { self[place].top = next }
-        case .side(let place, let side, let step):
-            if let next = moved(sidePaint(at: place, side, step)) { self[place, side, step] = next }
+        case .floor(let first, let count):
+            for index in 0..<count * count {
+                let place = first &+ SIMD2(index % count, index / count)
+                if let next = moved(paint(self[place].floor)) { self[place].floor = next }
+            }
+        case .top(let first, let count):
+            for index in 0..<count * count {
+                let place = first &+ SIMD2(index % count, index / count), cell = self[place]
+                if let next = moved(paint(cell.top) ?? paint(cell.floor) ?? paint(cell.side)) { self[place].top = next }
+            }
+        case .side(let first, let side, let step, let count):
+            for index in 0..<count {
+                let place = first &+ side.right.way &* index
+                if let next = moved(sidePaint(at: place, side, step)) { self[place, side, step] = next }
+            }
         case .picture(let place): if let next = moved(paint(self[place].picture)) { self[place].picture = next }
         case .other: break
         }
@@ -113,7 +122,7 @@ nonisolated extension LevelMap {
     func sidePaint(at place: SIMD2<Int>, _ side: LevelSide, _ step: Int) -> LevelPaint? {
         let cell = self[place]
         if let own = paint(self[place, side, step]) { return own }
-        guard let paint = paint(cell.side) ?? paint(cell.top) ?? paint(cell.floor) else { return nil }
+        guard let paint = paint(cell.side) ?? (paint(cell.top) ?? paint(cell.floor))?.whole(tileCells) else { return nil }
         let part = LevelTiles.part(of: paint, side, place, fromTop: cell.height - 1 - step, of: cell.height, self)
         return paint.tile(column: part.column, row: min(part.row * self.step / self.cell, paint.rows - 1))
     }

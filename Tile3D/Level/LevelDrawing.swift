@@ -18,11 +18,11 @@ extension LevelController {
         switch tool {
         case .tile:
             if case .side(let side, let step) = hit.part, !isMapInFront { return hovered = .side(hit.cell, side, step) }
-            hovered = preview(at: hit).map { .tiles($0) }
+            hovered = isGridTooFine ? nil : preview(at: hit).map { .tiles($0) }
         case .opening where !isMapInFront:
-            if case .side(let side, let step) = hit.part { hovered = .side(hit.cell, side, step) } else { hovered = .cells([hit.cell]) }
-        case .collision: hovered = heldShape == nil || !canGrabShape(touch) ? .cells([hit.front]) : nil
-        default: hovered = .cells([hit.cell])
+            if case .side(let side, let step) = hit.part { hovered = .side(hit.cell, side, step) } else { hovered = .cells(gridCell(hit.cell).cells(.zero)) }
+        case .collision: hovered = heldShape == nil || !canGrabShape(touch) ? .cells(gridCell(hit.front).cells(.zero)) : nil
+        default: hovered = .cells(gridCell(hit.cell).cells(.zero))
         }
     }
 
@@ -30,11 +30,17 @@ extension LevelController {
     private func preview(at hit: LevelHit) -> Mesh? {
         guard let brush = brush(floor) else { return nil }
         let (stack, layer) = ground, map = stack.maps[layer]
-        var piece = LevelMap(cell: map.cell, step: map.step, density: map.density)
+        var piece = LevelMap(cell: map.cell, tile: map.tile, step: map.step, density: map.density)
         (piece.hasShades, piece.placement) = (false, map.placement)
         piece.elevation = Int(hit.point.y.rounded(.down))
-        for (place, part) in brush.stamp(around: hit.cell) {
-            if let paint = brush.paint(part, at: place) { piece[place].floor = piece.number(of: paint) }
+        // It may lie between two steps.
+        let height = Int(((hit.point.y - Float(piece.elevation!)) * Float(LevelCell.parts)).rounded())
+        let pieces = pieces(for: brush, at: hit)
+        for place in pieces.cells(.zero) {
+            guard let paint = brush.paint(pieces.part(place), at: place) else { continue }
+            var cell = LevelCell()
+            (cell.floor, cell.rise) = (piece.number(of: paint), SIMD4(repeating: Int16(height)))
+            piece[place] = cell
         }
         return LevelMesher().meshes(of: LevelStack(maps: [piece]), layers: [UUID()]).first?.mesh
     }
@@ -52,12 +58,12 @@ extension LevelController {
     /// The map shows colors as they are, and the model shows them in the light.
     func decorate(_ frame: inout SceneFrame, size: CGSize) {
         let (stack, layer) = ground
-        frame.tileLength = stack.cellLength
         frame.plane = floorPlane
         frame.edgeOpacity = CanvasSettings.shared.showsEdges ? (isMapInFront ? 0.1 : 0.12) : 0
         if isMapInFront {
             frame.isLit = false
-            frame.overlay.still += contour.overlays(of: stack, frame.colors)
+            frame.overlay.still += contour.overlays(of: saved.stack, frame.colors)
+            drawGrid(stack, into: &frame, size: size)
         }
         if tool.isCollision { drawHeldShape(into: &frame, size: size) }
         drawHover(stack, layer, into: &frame)
@@ -69,13 +75,39 @@ extension LevelController {
         shown?.draw(into: &frame.overlay, camera: frame.camera, size: size, colors: frame.colors, active: active)
     }
 
+    /// Tiles hide the grid. That is fine as long as its cells are tiles as well, because everybody can see those.
+    private func drawGrid(_ stack: LevelStack, into frame: inout SceneFrame, size: CGSize) {
+        guard CanvasSettings.shared.showsGrid, span != tileCells, let bounds = bounds(of: stack) else { return }
+        // Lines closer to each other than this would only make everything gray.
+        guard editor.gridLength / frame.camera.unitsPerPoint(at: frame.camera.target, in: size) > 7 else { return }
+        // Only what is on the screen.
+        guard let first = stack.cell(frame.camera.ray(through: .zero, in: size), at: 0), let last = stack.cell(frame.camera.ray(through: CGPoint(x: size.width, y: size.height), in: size), at: 0) else { return }
+        let low = pointwiseMax(bounds.low, first).divided(by: span), high = pointwiseMin(bounds.high, last).divided(by: span) &+ 1
+        guard low.x < high.x, low.y < high.y else { return }
+        let matrix = stack.fromGrid, color = frame.colors.label.opacity(0.2)
+        func line(_ start: SIMD2<Int>, _ end: SIMD2<Int>) {
+            let ends = [start, end].map { matrix.transform(point: SIMD3(Float($0.x * span), 0, Float($0.y * span))) }
+            frame.overlay.line(ends[0], ends[1], color, width: 1, onTop: true)
+        }
+        for x in low.x...high.x { line(SIMD2(x, low.y), SIMD2(x, high.y)) }
+        for z in low.y...high.y { line(SIMD2(low.x, z), SIMD2(high.x, z)) }
+    }
+
+    /// From the first cell to the last one of all layers. Looking at every cell takes a moment, so it only happens after a change.
+    private func bounds(of stack: LevelStack) -> (low: SIMD2<Int>, high: SIMD2<Int>)? {
+        let key = stack.maps.map(\.revision)
+        if let knownBounds, knownBounds.key == key { return knownBounds.bounds }
+        let all = stack.maps.compactMap(\.bounds), bounds = all.first.map { first in all.reduce(first) { (pointwiseMin($0.low, $1.low), pointwiseMax($0.high, $1.high)) } }
+        knownBounds = (key, bounds)
+        return bounds
+    }
+
     /// The upper corners of a cell in the scene, counterclockwise from the lower left one on the map.
-    private func corners(of place: SIMD2<Int>, _ stack: LevelStack, _ matrix: simd_float4x4, on height: Float? = nil) -> [SIMD3<Float>] {
-        let top = stack.top(at: place), level = height ?? Float(top?.height ?? stack.maps[0].elevation ?? 0), slope = height == nil ? top?.slope : nil
-        return [SIMD2<Float>(0, 1), SIMD2(1, 1), SIMD2(1, 0), SIMD2(0, 0)].map { corner in
-            var rise: Float = 0
-            if var slope { slope.isStairs = false; rise = slope.height(at: corner) }
-            return matrix.transform(point: SIMD3(Float(place.x) + corner.x, level + rise, Float(place.y) + corner.y))
+    private func corners(of place: SIMD2<Int>, _ stack: LevelStack, _ matrix: simd_float4x4) -> [SIMD3<Float>] {
+        let heights = (stack.top(at: place) ?? LevelStack.Base(height: stack.maps[0].elevation ?? 0)).corners.corners
+        return (0..<4).map { corner in
+            let flat = SIMD2<Float>(place) + LevelRelief.places[corner]
+            return matrix.transform(point: SIMD3(flat.x, Float(heights[corner]) / Float(LevelCell.parts), flat.y))
         }
     }
 
@@ -83,15 +115,18 @@ extension LevelController {
         let matrix = stack.fromGrid, accent = tool.isClearing ? frame.colors.red : frame.colors.accent
         switch hovered {
         case .cells(let cells):
+            let all = Set(cells)
             for cell in cells {
                 let corners = corners(of: cell, stack, matrix)
                 frame.overlay.fill(corners, accent.opacity(0.18))
-                frame.overlay.outline(corners, accent, width: 2.5)
+                for (index, side) in [LevelSide.south, .east, .north, .west].enumerated() where !all.contains(cell &+ side.way) { frame.overlay.line(corners[index], corners[(index + 1) % 4], accent, width: 2.5) }
             }
         case .side(let cell, let side, let step):
-            let middle = SIMD2<Float>(cell) + 0.5 + SIMD2<Float>(side.way) / 2, right = SIMD2<Float>(side.right.way) / 2, low = Float(stack.base(of: layer, at: cell).height + step)
-            let corners = [(-1, 0), (1, 0), (1, 1), (-1, 1)].map { across, up in
-                matrix.transform(point: SIMD3(middle.x + right.x * Float(across), low + Float(up), middle.y + right.y * Float(across)))
+            let base = stack.base(of: layer, at: cell), own = stack.maps[layer][cell], ends = side.corners
+            // The lowest row may not be whole.
+            let corners = [(ends.left, 1), (ends.right, 1), (ends.right, 0), (ends.left, 0)].map { corner, down in
+                let flat = SIMD2<Float>(cell) + LevelRelief.places[corner], height = max(own.rowTop(step, at: corner) - down * LevelCell.parts, 0) + Int(own.lift)
+                return matrix.transform(point: SIMD3(flat.x, Float(base.height) + (Float(base.shift.corners[corner]) + Float(height)) / Float(LevelCell.parts), flat.y))
             }
             frame.overlay.fill(corners, accent.opacity(0.18))
             frame.overlay.outline(corners, accent, width: 2.5)
@@ -133,9 +168,11 @@ extension LevelController {
                 let start = corners[index], end = corners[(index + 1) % 4]
                 rims.append((start, end))
                 // The sides of something raised belong to it.
-                guard !isMapInFront, let height, case let drop = Float(height.height - max(other?.height ?? 0, 0)), drop > 0 else { continue }
-                let down = matrix.transform(direction: SIMD3(0, -drop, 0))
-                overlay.fill([start + down, end + down, end, start], color.opacity(0.16))
+                guard !isMapInFront, let height, stack.maps.contains(where: { $0[place].solid != 0 }) else { continue }
+                let ends = side.opposite.corners, own = LevelRelief(height.rise &+ height.peak)[side.corners], its = other.map { LevelRelief($0.rise &+ $0.peak)[(ends.right, ends.left)] } ?? .zero
+                let drop = SIMD2<Float>(own &- pointwiseMax(its, .zero)) / Float(LevelCell.parts)
+                guard drop.min() >= 0, drop.max() > 0 else { continue }
+                overlay.fill([start + matrix.transform(direction: SIMD3(0, -drop.x, 0)), end + matrix.transform(direction: SIMD3(0, -drop.y, 0)), end, start], color.opacity(0.16))
             }
         }
         for (start, end) in rims { overlay.line(start, end, halo, width: 5.5) }

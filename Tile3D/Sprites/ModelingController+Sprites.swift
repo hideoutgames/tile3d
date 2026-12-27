@@ -15,7 +15,7 @@ extension ModelingController {
         if let wall {
             let place = (footing.place[wall.axis] * 1024).rounded() / 1024
             corner[wall.axis] = wall.isPositive ? place : place - depth
-            corner.y = Float(max(footing.cell.y - (brush.rows - 1) / 2, min(footing.cell.y, 0)))
+            corner.y = max(footing.cell.y - Float((brush.rows - 1) / 2), min(footing.cell.y, 0))
         } else {
             // Few pictures reach down to the last row of their tile.
             corner.y = footing.base - (editor.activeSheet?.body(of: brush, depth: depth).bounds?.min.y ?? 0)
@@ -25,8 +25,8 @@ extension ModelingController {
     }
 
     /// The corner with the lowest coordinates of a sprite that stands in the middle of a cell, on whole pixels.
-    private static func corner(ofSpriteIn cell: SIMD3<Int>, _ brush: TileBrush, turns: Int, depth: Float, pixel: Float) -> SIMD3<Float> {
-        var corner = SIMD3<Float>(cell)
+    private static func corner(ofSpriteIn cell: SIMD3<Float>, _ brush: TileBrush, turns: Int, depth: Float, pixel: Float) -> SIMD3<Float> {
+        var corner = cell
         corner[turns % 2 == 0 ? 0 : 2] -= Float((brush.columns - 1) / 2)
         corner[turns % 2 == 0 ? 2 : 0] += ((1 - depth) / 2 / pixel).rounded(.down) * pixel
         return corner
@@ -39,8 +39,8 @@ extension ModelingController {
         solidOptions[.sprite] = options
         guard var draft, draft.solid.kind == .sprite else { return }
         let solid = draft.solid, length = draft.tileLength, middle = solid.origin / length + solid.size / 2, turns = (solid.turns + 3) % 4
-        var cell = SIMD3<Int>(middle.rounded(.down))
-        cell[2 - solid.depthAxis] = Int((solid.origin[2 - solid.depthAxis] / length).rounded()) + (draft.brush.columns - 1) / 2
+        var cell = grid.tile(middle)
+        cell[2 - solid.depthAxis] = grid.line(solid.origin[2 - solid.depthAxis] / length) + Float((draft.brush.columns - 1) / 2)
         var corner = Self.corner(ofSpriteIn: cell, draft.brush, turns: turns, depth: solid.size[solid.depthAxis], pixel: 1 / Float(draft.sheet.tileSize)) * length
         corner.y = solid.origin.y
         (draft.solid.origin, draft.solid.turns) = (corner, turns)
@@ -65,7 +65,7 @@ extension Footing {
     /// The same surface at another place.
     func moved(to place: SIMD3<Float>) -> Footing {
         var result = self
-        for axis in 0..<3 where axis != drawn.axis { (result.place[axis], result.cell[axis]) = (place[axis], Int((place[axis] + 1e-3).rounded(.down))) }
+        for axis in 0..<3 where axis != drawn.axis { (result.place[axis], result.cell[axis]) = (place[axis], grid.tile(place + 1e-3)[axis]) }
         return result
     }
 }

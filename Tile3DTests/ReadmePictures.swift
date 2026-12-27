@@ -40,7 +40,7 @@ struct ReadmePictures {
             let isMap = half == 0
             var project = village
             if isMap { flat.add(to: &project) }
-            var camera = isMap ? LevelController.camera(around: bounds, cell: 1) : OrbitCamera(yaw: 0.5, pitch: 0.7)
+            var camera = isMap ? LevelController.camera(around: bounds, tile: 1) : OrbitCamera(yaw: 0.5, pitch: 0.7)
             if !isMap { camera.frame(bounds, space: 0.98) }
             var frame = Look.frame(project, camera)
             (frame.isLit, frame.light.castsShadows, frame.overlay.showsGrid) = (!isMap, !isMap, isMap)

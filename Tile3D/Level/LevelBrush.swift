@@ -53,13 +53,15 @@ nonisolated struct LevelBrush: Sendable {
         return LevelPaint(corners: [corner(0, 0), corner(1, 0), corner(1, 1), corner(0, 1)], sheet: sheet)
     }
 
-    /// The cells around the one that was touched, and the part of the brush that each of them shows.
-    func stamp(around place: SIMD2<Int>) -> [(place: SIMD2<Int>, part: SIMD2<Int>)] {
-        (0..<rows).flatMap { row in (0..<columns).map { column in (place &+ SIMD2(column - middle.x, middle.y - row), SIMD2(column, row)) } }
+    /// The same for a side of a wall, which is as high as a tile. `tile` counts whole tiles, and `column` the cells in that.
+    func paint(column: Int, ofTile tile: SIMD2<Int>, cells count: Int, at place: SIMD2<Int>) -> LevelPaint? {
+        guard count > 1 else { return paint(tile, at: place) }
+        let whole = (0..<count).compactMap { paint(tile &* count &+ SIMD2(column, count - 1 - $0), at: place &+ SIMD2(0, $0)) }
+        guard whole.count == count, let first = whole.first else { return nil }
+        // They only fit together when they are parts of one tile. Otherwise the first one is all there is room for.
+        let next = first.whole(count).part(column, 0, 1, count)
+        return zip(whole.indices, whole).allSatisfy { next.part(0, $0, 1, 1) == $1 } ? next : first
     }
-
-    /// The part of the brush that is under the finger.
-    var middle: SIMD2<Int> { SIMD2((columns - 1) / 2, (rows - 1) / 2) }
 }
 
 nonisolated extension LevelMap {
@@ -71,25 +73,42 @@ nonisolated extension LevelMap {
         case sameTile
     }
 
-    /// What can be seen of a cell from above.
-    private func look(_ cell: LevelCell) -> UInt16 { cell.solid != 0 && cell.top != 0 ? cell.top : cell.floor }
+    /// What can be seen of a cell from above. In small cells, that is a part of a tile, and all parts of it count as the same.
+    private func look(_ cell: LevelCell, _ tiles: [UInt16]) -> UInt16 {
+        let number = cell.solid != 0 && cell.top != 0 ? cell.top : cell.floor
+        return tiles.isEmpty ? number : tiles[Int(number)]
+    }
+
+    /// The first paint that shows a part of the same tile, for every one. Empty as long as cells are as large as tiles.
+    private var wholeTiles: [UInt16] {
+        guard tileCells > 1 else { return [] }
+        var known: [LevelPaint: UInt16] = [:]
+        return [0] + paints.enumerated().map { index, paint in
+            let whole = paint.whole(tileCells), first = known[whole] ?? UInt16(index + 1)
+            known[whole] = first
+            return first
+        }
+    }
 
     /// On empty ground, the area ends at the borders of the level.
     func region(_ region: Region, around place: SIMD2<Int>) -> Set<SIMD2<Int>> {
-        let first = self[place], tile = look(first), height = first.height, exists = first.exists
+        let first = self[place], tiles = wholeTiles, tile = look(first, tiles), exists = first.exists
         if region == .sameTile {
             var result: Set<SIMD2<Int>> = []
-            if exists { forEachCell { if $1.exists, look($1) == tile { result.insert($0) } } }
+            if exists { forEachCell { if $1.exists, look($1, tiles) == tile { result.insert($0) } } }
             return result
         }
         guard let bounds = exists ? roughBounds : bounds, exists || all(place .>= bounds.low) && all(place .<= bounds.high) else { return [] }
+        /// How high a side is at both ends. Ground that slopes up stays in one piece.
+        func edge(_ cell: LevelCell, _ ends: (left: Int, right: Int)) -> SIMD2<Int32> { LevelRelief(cell.corners)[ends] }
         var result: Set = [place], next = [place]
         while let place = next.popLast() {
+            let own = self[place]
             for side in LevelSide.allCases {
                 let other = place &+ side.way
                 guard all(other .>= bounds.low), all(other .<= bounds.high), !result.contains(other) else { continue }
-                let cell = self[other]
-                guard cell.exists == exists, look(cell) == tile, cell.height == height, (cell.slope == nil) == (first.slope == nil) else { continue }
+                let cell = self[other], ends = side.opposite.corners
+                guard cell.exists == exists, look(cell, tiles) == tile, (cell.slope == nil) == (first.slope == nil), edge(cell, (ends.right, ends.left)) == edge(own, side.corners) else { continue }
                 result.insert(other)
                 next.append(other)
             }

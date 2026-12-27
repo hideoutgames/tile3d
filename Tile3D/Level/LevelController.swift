@@ -35,7 +35,7 @@ final class LevelController: CanvasController {
 
     /// Whether the map fills the window and the model waits in the corner, or the other way around.
     private(set) var isMapInFront = true
-    var mapCamera = LevelController.camera(around: nil, cell: 1)
+    var mapCamera = LevelController.camera(around: nil, tile: 1)
     @ObservationIgnored private var hasFramedMap = false
     @ObservationIgnored let flight = CameraFlight()
 
@@ -57,9 +57,11 @@ final class LevelController: CanvasController {
     /// Tiles that were drawn with, latest first.
     private(set) var recentTiles: [RecentTile] = []
 
-    /// In steps.
-    var wallHeight = 3
-    var raisedHeight = 1
+    /// In steps, which do not have to be whole ones.
+    var wallHeight: Float = 3
+    var raisedHeight: Float = 1
+    /// Whether the ground slopes up to what is raised. Otherwise that gets walls.
+    var raisesSlopes = false
 
     // MARK: Selecting
 
@@ -112,6 +114,7 @@ final class LevelController: CanvasController {
     var trailingInset: CGFloat { isMapInFront ? 0 : LevelStage.cornerSpace }
     @ObservationIgnored var flatPictures = LevelFlatPictures()
     @ObservationIgnored var contour = LevelContour()
+    @ObservationIgnored var knownBounds: (key: [Revision], bounds: (low: SIMD2<Int>, high: SIMD2<Int>)?)?
 
     init(editor: Editor) { self.editor = editor }
 
@@ -131,9 +134,28 @@ final class LevelController: CanvasController {
     var object: SceneObject? { place.map { editor.project.objects[$0.object] } }
 
     /// The layers that lie on each other, and which of them is in hand. Before there is any level, it is an empty grid that fits the sheet.
+    ///
+    /// These are the ones that all tools work on. Their cells are small enough for the grid, even when the level still has larger ones.
     var ground: (stack: LevelStack, layer: Int) {
+        var (stack, layer) = saved
+        if let maps = divided(stack) { stack.maps = maps }
+        return (stack, layer)
+    }
+
+    /// The same as they are in the project.
+    var saved: (stack: LevelStack, layer: Int) {
         if let place, case let object = editor.project.objects[place.object], let found = object.levelStack(around: object.layers[place.layer].id) { return (found.stack, found.layer) }
         return (LevelStack(maps: [emptyMap]), 0)
+    }
+
+    /// Layers in smaller cells than they have in the project, by the versions that they were made from.
+    @ObservationIgnored var knownCells: (key: [Revision], count: Int, maps: [LevelMap]?)?
+
+    /// The grid of the layer in hand. Nil as long as there is no level.
+    var map: LevelMap? {
+        guard layer != nil else { return nil }
+        let (stack, layer) = ground
+        return stack.maps[layer]
     }
 
     private var emptyMap: LevelMap { LevelMap(cell: editor.activeSheet?.tileSize ?? editor.project.pixelsPerUnit, density: editor.project.pixelsPerUnit) }
@@ -183,7 +205,7 @@ final class LevelController: CanvasController {
             tool = .select
             if !hasLevel { cornerCamera = editor.settledCamera }
             let aside = mapCamera.offset.x
-            mapCamera = Self.camera(around: layer?.mesh.bounds, cell: ground.stack.cellLength)
+            mapCamera = Self.camera(around: layer?.mesh.bounds, tile: saved.stack.tileLength)
             mapCamera.stand(aside: aside)
         }
         showChoice()
@@ -210,7 +232,7 @@ final class LevelController: CanvasController {
     func addLayer() {
         guard takeLevel(), let layer, let map = layer.level, let index = editor.project.layerIndex(layer.id) else { return addLevel() }
         var next = ModelLayer(name: editor.project.freeLayerName(like: String(localized: "Layer \(editor.project.layers.count + 1)")))
-        var level = LevelMap(cell: map.cell, step: map.step, density: map.density)
+        var level = LevelMap(cell: map.cell, tile: map.tile, step: map.step, density: map.density)
         (level.placement, level.hasShades) = (map.placement, map.hasShades)
         (next.level, next.ignoresBones, next.parent) = (level, layer.ignoresBones, layer.parent)
         editor.change(.addLayer) { $0.layers.insert(next, at: index + 1) }
@@ -220,8 +242,10 @@ final class LevelController: CanvasController {
 
     /// Changes the grid of the layer in hand.
     func change(_ name: StepName = .level, _ body: (inout LevelMap) -> Void) {
-        guard let place else { return }
+        guard let place, let stack = editor.project.objects[place.object].levelStack(around: editor.project.objects[place.object].layers[place.layer].id) else { return }
+        let smaller = divided(stack.stack).map { Dictionary(uniqueKeysWithValues: zip(stack.ids, $0)) }
         editor.change(name) { project in
+            if let smaller { for index in project.objects[place.object].layers.indices { if let map = smaller[project.objects[place.object].layers[index].id] { project.objects[place.object].layers[index].level = map } } }
             // Taken out for the moment, so that nothing has to be copied.
             guard var map = project.objects[place.object].layers[place.layer].level.take() else { return }
             body(&map)
@@ -339,7 +363,7 @@ final class LevelController: CanvasController {
         lift = nil
         if !editor.project.objects.contains(where: { $0.id == held }) { held = nil }
         restoreShape()
-        let known = layer?.level.flatMap { knownSelections[$0.revision] } ?? []
+        let known = map.flatMap { knownSelections[$0.revision] } ?? []
         if known != selection { selection = known }
         for sheet in [floor.sheet, wall.sheet, roof?.sheet].compactMap(\.self) where editor.project.sheet(sheet) == nil {
             let other = editor.activeSheet?.id
@@ -356,7 +380,7 @@ final class LevelController: CanvasController {
     }
 
     /// Notes what belongs to the current version of the level.
-    func remember() { if let revision = layer?.level?.revision { knownSelections.set(selection, for: revision) } }
+    func remember() { if let revision = map?.revision { knownSelections.set(selection, for: revision) } }
 
     // MARK: Views
 
@@ -378,12 +402,12 @@ final class LevelController: CanvasController {
     }
 
     /// Looks straight down, with north at the top.
-    static func camera(around bounds: BoundingBox?, cell: Float) -> OrbitCamera {
+    static func camera(around bounds: BoundingBox?, tile: Float) -> OrbitCamera {
         var camera = OrbitCamera(target: .zero, yaw: 0, pitch: .pi / 2 - 0.001, isOrthographic: true)
         let half = tan(OrbitCamera.fieldOfView / 2) * 2, size = bounds.map { $0.max - $0.min } ?? .zero
         camera.target = bounds.map { ($0.min + $0.max) / 2 } ?? .zero
         // Something around the level stays free, because that is where it grows.
-        camera.distance = min(max(max(size.x * 0.75, size.z) * 1.35, 14 * cell), 64 * cell) / half
+        camera.distance = min(max(max(size.x * 0.75, size.z) * 1.35, 14 * tile), 64 * tile) / half
         return camera
     }
 
@@ -418,7 +442,7 @@ final class LevelController: CanvasController {
 
     /// Shows all of the level.
     func frameMap() {
-        var end = Self.camera(around: selectionBounds ?? layer?.mesh.bounds, cell: ground.stack.cellLength)
+        var end = Self.camera(around: selectionBounds ?? layer?.mesh.bounds, tile: saved.stack.tileLength)
         end.stand(aside: settledMap.offset.x)
         fly(to: end)
     }
@@ -454,8 +478,10 @@ final class LevelController: CanvasController {
         let (stack, layer) = ground, matrix = stack.fromGrid
         var result: BoundingBox?
         for place in selection {
-            let cell = stack.maps[layer][place], base = stack.base(of: layer, at: place).height
-            for corner in [SIMD3(Float(place.x), Float(base), Float(place.y)), SIMD3(Float(place.x + 1), Float(base + cell.height), Float(place.y + 1))] {
+            let top = stack.top(of: layer, at: place).corners.corners, base = stack.base(of: layer, at: place).corners.corners, parts = Float(LevelCell.parts)
+            // What was only moved up has nothing below it.
+            let low = stack.maps[layer][place].solid == 0 ? Float(top.min()) / parts : Float(min(base.min(), top.min())) / parts
+            for corner in [SIMD3(Float(place.x), low, Float(place.y)), SIMD3(Float(place.x + 1), Float(top.max()) / parts, Float(place.y + 1))] {
                 let point = matrix.transform(point: corner)
                 result = (simd_min(result?.min ?? point, point), simd_max(result?.max ?? point, point))
             }
@@ -473,7 +499,7 @@ final class LevelController: CanvasController {
             ToolMemory.Levels(
                 tool: SavedLevelTool(tool), latest: latestTools.map(SavedLevelTool.init), floor: floor, wall: wall, roof: roof, recentTiles: recentTiles, wallHeight: wallHeight, raisedHeight: raisedHeight, isMapInFront: isMapInFront, stamp: editor.modeling.levelStamp,
                 target: mapCamera.target, distance: mapCamera.distance, isOpen: editor.mode == .level && layer != nil ? true : nil,
-                shape: shapeKind, shapeHeight: shapeHeight)
+                shape: shapeKind, shapeHeight: shapeHeight, raisesSlopes: raisesSlopes ? true : nil)
         }
         set {
             func known(_ choice: Choice) -> Choice {
@@ -482,7 +508,8 @@ final class LevelController: CanvasController {
             }
             (latestTools, floor, wall, roof) = (newValue.latest.map(\.tool), known(newValue.floor), known(newValue.wall), newValue.roof.map(known))
             recentTiles = newValue.recentTiles.filter { editor.project.sheet($0.sheet) != nil }
-            (wallHeight, raisedHeight, isMapInFront) = (min(max(newValue.wallHeight, 1), 32), min(max(newValue.raisedHeight, -15), 32), newValue.isMapInFront)
+            (wallHeight, raisedHeight, isMapInFront) = (min(max(newValue.wallHeight, Self.lowestWall), 32), min(max(newValue.raisedHeight, -15), 32), newValue.isMapInFront)
+            raisesSlopes = newValue.raisesSlopes ?? false
             (mapCamera.target, mapCamera.distance) = (newValue.target, min(max(newValue.distance, OrbitCamera.distanceRange.lowerBound), OrbitCamera.distanceRange.upperBound))
             editor.modeling.levelStamp = newValue.stamp
             if let shape = newValue.shape, Self.shapeKinds.contains(shape) { shapeKind = shape }
@@ -521,8 +548,8 @@ extension ToolMemory {
         var wall: LevelController.Choice
         var roof: LevelController.Choice?
         var recentTiles: [RecentTile]
-        var wallHeight: Int
-        var raisedHeight: Int
+        var wallHeight: Float
+        var raisedHeight: Float
         var isMapInFront: Bool
         var stamp: ObjectStamp
         /// Where the map was.
@@ -533,6 +560,8 @@ extension ToolMemory {
         /// The next shape of a collision. Nil in files from before there were any.
         var shape: SolidKind?
         var shapeHeight: Float?
+        /// Nil for walls.
+        var raisesSlopes: Bool?
     }
 }
 

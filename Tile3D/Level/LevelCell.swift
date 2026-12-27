@@ -56,6 +56,36 @@ nonisolated struct LevelPaint: Hashable, Codable, Sendable {
         return nil
     }
 
+    /// The same picture in smaller cells.
+    func refined(by count: Int) -> LevelPaint {
+        var next = self
+        (next.size, next.width, next.height) = (size / count, width * count, height * count)
+        return next
+    }
+
+    /// The whole tile that a small cell shows a part of. `count` is how many cells that has from side to side.
+    func whole(_ count: Int) -> LevelPaint {
+        guard count > 1, width * height == 1 else { return self }
+        var next = self
+        (next.x, next.y, next.width, next.height) = (x / (size * count) * size * count, y / (size * count) * size * count, count, count)
+        return next
+    }
+
+    /// Which part of that tile it is, as a column and a row. Nil when it is something else.
+    func place(inTileOf count: Int) -> SIMD2<Int>? {
+        let whole = whole(count)
+        return (0..<count * count).map { SIMD2($0 % count, $0 / count) }.first { whole.part($0.x, $0.y, 1, 1) == self }
+    }
+
+    /// A part of the picture as one of its own. Counts in cells from the upper left corner, the way it lies in the level.
+    func part(_ column: Int, _ row: Int, _ columns: Int, _ rows: Int) -> LevelPaint {
+        let first = pixel(at: SIMD2(Float(column), Float(row))), last = pixel(at: SIMD2(Float(column + columns), Float(row + rows))), low = simd_min(first, last)
+        var next = self
+        (next.x, next.y) = (Int(low.x.rounded()), Int(low.y.rounded()))
+        (next.width, next.height) = turn % 2 == 0 ? (columns, rows) : (rows, columns)
+        return next
+    }
+
     /// The same tiles on another sheet, where they may have another size.
     mutating func move(to other: UUID, tileSize: Int, from oldSize: Int) {
         func scaled(_ value: Int) -> Int { value * tileSize / max(oldSize, 1) }
@@ -95,7 +125,7 @@ nonisolated enum LevelSide: Int, CaseIterable, Codable, Sendable {
 
 /// The upper side of a cell that rises toward one of its sides, by a whole step or by a part of one.
 nonisolated struct LevelSlope: Equatable, Sendable {
-    /// The most cells that one step can be spread over.
+    /// The most cells of the grid that one step can be spread over. Smaller cells can make more out of that later.
     static let longest = 4
 
     var side: LevelSide
@@ -108,20 +138,34 @@ nonisolated struct LevelSlope: Equatable, Sendable {
         (self.side, self.part, self.count, self.isStairs) = (side, part, count, isStairs)
     }
 
-    /// As a number that is saved. 0 stands for no slope.
+    /// As a number that is saved. 0 stands for no slope. It only has room for up to 4 cells.
     init?(code: UInt8) {
         guard code & 128 != 0 else { return nil }
         (side, part, count, isStairs) = (LevelSide(rawValue: Int(code & 3))!, Int(code >> 2 & 3), Int(code >> 4 & 3) + 1, code & 64 != 0)
         part = min(part, count - 1)
     }
 
-    var code: UInt8 { 128 | UInt8(side.rawValue) | UInt8(part) << 2 | UInt8(count - 1) << 4 | (isStairs ? 64 : 0) }
+    var code: UInt8 { 128 | UInt8(side.rawValue) | UInt8(min(part, 3)) << 2 | UInt8(min(count, 4) - 1) << 4 | (isStairs ? 64 : 0) }
 
     /// Where it begins and ends, in steps.
     var low: Float { Float(part) / Float(count) }
     var high: Float { Float(part + 1) / Float(count) }
-    /// Every stair is about a quarter of a step high.
+    /// Every stair is about a quarter of a step high. This is how many of them begin in one cell. In small cells, one stair takes several.
     var stairs: Int { isStairs ? max(4 / count, 1) : 1 }
+
+    /// How high the stairs of this cell are, from the lowest one on.
+    func height(ofStair stair: Int) -> Float {
+        guard count > 4 else { return low + (high - low) * Float(stair + 1) / Float(stairs) }
+        let all: Float = count % 3 == 0 ? 3 : 4
+        return min(((Float(part) + 0.5) / Float(count) * all).rounded(.down) + 1, all) / all
+    }
+
+    /// How high the stair before the first one of this cell is.
+    var heightBefore: Float {
+        guard part > 0 else { return 0 }
+        guard count > 4 else { return low }
+        return LevelSlope(side: side, part: part - 1, count: count, isStairs: true).height(ofStair: 0)
+    }
 
     /// How high it is at a place in the cell, from 0 to 1 along x and z.
     func height(at place: SIMD2<Float>) -> Float {
@@ -133,7 +177,7 @@ nonisolated struct LevelSlope: Equatable, Sendable {
         }
         let share = min(max(along, 0), 1)
         guard isStairs else { return low + (high - low) * share }
-        return low + (high - low) * min((share * Float(stairs)).rounded(.down) + 1, Float(stairs)) / Float(stairs)
+        return height(ofStair: min(Int(share * Float(stairs)), stairs - 1))
     }
 }
 
@@ -150,7 +194,8 @@ nonisolated enum LevelStand: UInt8, CaseIterable, Codable, Sendable {
 
 /// One cell of the grid. Nothing in it is a color or a picture, only the numbers of the paints that its level knows. 0 stands for none.
 ///
-/// Levels are saved with exactly these bytes, so nothing may change its place.
+/// Levels are saved with exactly these bytes, so nothing may change its place. The second half came later. It is only saved where somebody has
+/// used it, and older versions of the app leave it out.
 nonisolated struct LevelCell: Equatable, Sendable {
     /// The ground.
     var floor: UInt16 = 0
@@ -168,8 +213,23 @@ nonisolated struct LevelCell: Equatable, Sendable {
     /// One bit for each step above the ground that is solid. Those that are missing below others are openings.
     var solid: UInt32 = 0
 
+    /// How much higher every corner of the upper side lies than usual, which is the ground as long as nothing is raised. In parts of a step, from
+    /// the lower left corner on a map on, counterclockwise.
+    var rise = SIMD4<Int16>.zero
+    /// How much lower the upper side is than its last whole step, in parts of a step. Without anything solid, that is the ground.
+    var cut: UInt16 = 0
+    /// For slopes with more cells to a step than their number has room for.
+    private var slopePart: UInt8 = 0
+    private var slopeCount: UInt8 = 0
+    private var footCode: UInt8 = 0
+    private var free: UInt8 = 0
+    /// How much higher everything in the cell begins, such as a wall on ground that slopes up. In parts of a step.
+    var lift: Int16 = 0
+
     static let highest = 32
     static let deepest = 15
+    /// A step has as many parts as it takes for tenths, sixteenths and thirds.
+    static let parts = 960
 
     /// Whether there is nothing at all.
     var isEmpty: Bool { self == LevelCell() }
@@ -177,8 +237,21 @@ nonisolated struct LevelCell: Equatable, Sendable {
     var exists: Bool { floor != 0 || solid != 0 }
 
     var slope: LevelSlope? {
-        get { LevelSlope(code: slopeCode) }
-        set { slopeCode = newValue?.code ?? 0 }
+        get {
+            guard var slope = LevelSlope(code: slopeCode) else { return nil }
+            if slopeCount > 0 { (slope.part, slope.count) = (Int(slopePart), Int(slopeCount)) }
+            return slope
+        }
+        set {
+            slopeCode = newValue?.code ?? 0
+            (slopePart, slopeCount) = newValue.map { $0.count > LevelSlope.longest ? (UInt8(clamping: $0.part), UInt8(clamping: $0.count)) : (0, 0) } ?? (0, 0)
+        }
+    }
+
+    /// How far behind the front of the cell a picture stands, in halves of a cell. Usually that is in the middle.
+    var foot: Int {
+        get { footCode == 0 ? 1 : Int(footCode) }
+        set { footCode = newValue == 1 ? 0 : UInt8(clamping: newValue) }
     }
 
     var depth: Int {
@@ -196,20 +269,67 @@ nonisolated struct LevelCell: Equatable, Sendable {
         set { standCode = newValue.rawValue }
     }
 
-    /// How high the upper side is, in steps. Below 0 when the ground was lowered.
+    /// How high the upper side is, in whole steps. Below 0 when the ground was lowered.
     var height: Int { solid == 0 ? -depth : Self.highest - solid.leadingZeroBitCount }
+    /// The same in parts of a step and without what is cut off, but still from where the cell begins, and without the rise.
+    var peak: Int { height * Self.parts - Int(cut) }
+    /// How high the corners of the upper side are with all of that, in parts of a step. A ramp on top does not count.
+    var corners: SIMD4<Int32> { SIMD4<Int32>(truncatingIfNeeded: rise) &+ Int32(peak + Int(lift)) }
+    /// The same in steps for all of it. Nil when it slants.
+    var level: Float? { rise == SIMD4(repeating: rise.x) && slope == nil ? Float(corners.x) / Float(Self.parts) : nil }
+    /// The same for its highest corner.
+    var reach: Float { Float(corners.max()) / Float(Self.parts) }
+    /// Whether it has nothing but whole steps, like every cell in older files.
+    var isWhole: Bool { cut == 0 && rise == .zero && lift == 0 }
 
     /// The first steps, all of them solid.
     static func steps(_ count: Int) -> UInt32 { count >= highest ? .max : count <= 0 ? 0 : 1 << UInt32(count) - 1 }
 
+    /// Raises or lowers the cell to a height that does not have to be a whole step, in parts of one.
+    mutating func setPeak(_ next: Int) {
+        let next = min(max(next, -Self.deepest * Self.parts), Self.highest * Self.parts), steps = (next + Self.deepest * Self.parts + Self.parts - 1) / Self.parts - Self.deepest
+        setHeight(steps)
+        cut = UInt16(steps * Self.parts - next)
+    }
+
     /// Raises or lowers the cell. Openings stay where they are, unless nothing is left above them.
     mutating func setHeight(_ next: Int) {
+        cut = 0
         let next = min(max(next, -Self.deepest), Self.highest), old = max(height, 0)
         guard next > 0 else { return (solid, depth) = (0, -next) }
         depth = 0
         solid = next > old ? solid | Self.steps(next) & ~Self.steps(old) : solid & Self.steps(next)
         if solid == 0 { solid = Self.steps(next) }
     }
+
+    /// Raises or lowers the upper side by as much, with walls below it. On ground that was raised before, those begin there.
+    mutating func raise(by way: Int) {
+        if solid == 0 { (lift, rise) = (rise.min(), rise &- rise.min()) }
+        setPeak(peak + way)
+        if solid == 0 { (lift, rise) = (0, rise &+ lift) }
+    }
+
+    /// What stands on the ground stays there when only its corners have moved, and gets higher or lower instead. Nothing is left of what would be
+    /// below the ground.
+    mutating func settle() {
+        guard solid != 0, rise != .zero else { return }
+        let next = corners, low = peak + Int(rise.min())
+        if low > 0 {
+            setPeak(low)
+        } else {
+            if top != 0 { floor = top }
+            (solid, depth, cut, lift) = (0, 0, 0, 0)
+        }
+        rise = SIMD4<Int16>(truncatingIfNeeded: next &- Int32(peak + Int(lift)))
+    }
+
+    // MARK: Rows of a wall
+
+    /// Walls are made of rows that hang from the upper side, one for each step. This is how many there are at the highest corner.
+    var rows: Int { (peak + Int(rise.max()) + Self.parts - 1) / Self.parts }
+
+    /// Where a row begins at one corner, counted from the lowest one on. In parts of a step, from where the cell begins.
+    func rowTop(_ row: Int, at corner: Int) -> Int { peak + Int(rise[corner]) - (rows - 1 - row) * Self.parts }
 
     /// Makes a hole. Returns whether there was anything to take away.
     @discardableResult
@@ -233,5 +353,138 @@ nonisolated struct LevelCell: Equatable, Sendable {
             base += gap + length
         }
         return result
+    }
+}
+
+// MARK: Corners
+
+/// How much higher the corners of something square lie than usual, in parts of a step. From the lower left one on a map on, counterclockwise.
+nonisolated struct LevelRelief: Equatable, Sendable {
+    var corners: SIMD4<Int32>
+
+    init(_ corners: SIMD4<Int32> = .zero) { self.corners = corners }
+
+    /// Where the corners are, along x and z.
+    static let places: [SIMD2<Float>] = [SIMD2(0, 1), SIMD2(1, 1), SIMD2(1, 0), SIMD2(0, 0)]
+    static let ends: [SIMD2<Int>] = [SIMD2(0, 1), SIMD2(1, 1), SIMD2(1, 0), SIMD2(0, 0)]
+
+    var isLevel: Bool { corners == SIMD4(repeating: corners.x) }
+    /// Whether all four corners lie in one plane.
+    var isFlat: Bool { corners.x &+ corners.z == corners.y &+ corners.w }
+
+    /// Anything else is folded between the two opposite corners that are closer to the same height. So around something that was raised, the
+    /// ground falls the same way on all sides. True for the first corner and the third one.
+    var foldsThroughFirst: Bool {
+        let first = abs(corners.x &- corners.z), second = abs(corners.y &- corners.w)
+        return first != second ? first < second : corners.x &+ corners.z >= corners.y &+ corners.w
+    }
+
+    /// How much higher a place in it is, still in parts of a step.
+    func at(_ place: SIMD2<Float>) -> Float {
+        if isLevel { return Float(corners.x) }
+        let (a, b, c, d) = (Float(corners.x), Float(corners.y), Float(corners.z), Float(corners.w)), right = place.x, up = 1 - place.y
+        if foldsThroughFirst { return right >= up ? a + (b - a) * right + (c - b) * up : a + (d - a) * up + (c - d) * right }
+        return right + up <= 1 ? a + (b - a) * right + (d - a) * up : c + (d - c) * (1 - right) + (b - c) * (1 - up)
+    }
+
+    /// How it leans, as the change along x and z. Of two halves, the one that a place is in.
+    func way(at place: SIMD2<Float>) -> SIMD2<Float> {
+        let (a, b, c, d) = (Float(corners.x), Float(corners.y), Float(corners.z), Float(corners.w)), right = place.x, up = 1 - place.y
+        if foldsThroughFirst { return right >= up ? SIMD2(b - a, b - c) : SIMD2(c - d, a - d) }
+        return right + up <= 1 ? SIMD2(b - a, a - d) : SIMD2(c - d, b - c)
+    }
+
+    /// How much higher a corner of a smaller cell is, when this one is divided. Counts from the upper left corner, and from everywhere around it
+    /// comes to the same number.
+    func at(_ column: Int32, _ row: Int32, of count: Int32) -> Int32 {
+        let right = Int(column), up = Int(count - row), all = Int(count), (a, b, c, d) = (Int(corners.x), Int(corners.y), Int(corners.z), Int(corners.w))
+        /// From one corner, so far toward the two beside it.
+        func sum(_ start: Int, _ first: Int, _ way: Int, _ second: Int, _ other: Int) -> Int { start * all + first * way + second * other }
+        let total = foldsThroughFirst
+            ? (right >= up ? sum(a, b - a, right, c - b, up) : sum(a, d - a, up, c - d, right)) : (right + up <= all ? sum(a, b - a, right, d - a, up) : sum(c, d - c, all - right, b - c, all - up))
+        return Int32((Double(total) / Double(all)).rounded(.toNearestOrAwayFromZero))
+    }
+
+    static func + (first: LevelRelief, second: LevelRelief) -> LevelRelief { LevelRelief(first.corners &+ second.corners) }
+
+    /// The two ends of a side.
+    subscript(ends: (left: Int, right: Int)) -> SIMD2<Int32> { SIMD2(corners[ends.left], corners[ends.right]) }
+}
+
+/// How high things are in a cell that lies on something, by its corners.
+nonisolated extension LevelCell {
+    /// Where its steps are counted from.
+    func start(on base: LevelStack.Base) -> LevelRelief { LevelRelief(base.shift.corners &+ Int32(base.height * Self.parts + Int(lift))) }
+    /// Its upper side, which is the ground as long as nothing is raised. A ramp on top does not count.
+    func top(on base: LevelStack.Base) -> LevelRelief { LevelRelief(base.shift.corners &+ Int32(base.height * Self.parts) &+ corners) }
+
+    /// Where everything that stands in it begins. Below that, there is only ground.
+    func foot(on base: LevelStack.Base) -> LevelRelief {
+        let top = top(on: base)
+        if solid == 0, slope == nil { return top }
+        let ground = start(on: base).corners &- Int32(depth * Self.parts)
+        return LevelRelief(solid == 0 ? pointwiseMin(ground, top.corners) : ground)
+    }
+}
+
+nonisolated extension LevelSlope {
+    /// The corners of the whole cell, as if it had no stairs.
+    var relief: LevelRelief {
+        let parts = Float(LevelCell.parts), (low, high) = (Int32((low * parts).rounded()), Int32((high * parts).rounded()))
+        return switch side {
+        case .north: LevelRelief(SIMD4(low, low, high, high))
+        case .east: LevelRelief(SIMD4(low, high, high, low))
+        case .south: LevelRelief(SIMD4(high, high, low, low))
+        case .west: LevelRelief(SIMD4(high, low, low, high))
+        }
+    }
+}
+
+nonisolated extension LevelSide {
+    /// The corners at its ends, seen from outside: the one at the left, and then the one at the right.
+    var corners: (left: Int, right: Int) {
+        let first = switch self {
+        case .south: 0
+        case .east: 1
+        case .north: 2
+        case .west: 3
+        }
+        return (first, (first + 1) % 4)
+    }
+}
+
+// MARK: Storage
+
+nonisolated extension LevelCell {
+    private static let half = 16
+
+    /// The first half of every cell, and the second one when there is anything in it.
+    static func pack(_ cells: [LevelCell]) -> (first: Data, second: Data?) {
+        assert(MemoryLayout<LevelCell>.stride == 2 * half && MemoryLayout<LevelCell>.size == 2 * half)
+        func halves(from start: Int) -> Data {
+            var data = Data(count: cells.count * half)
+            cells.withUnsafeBytes { source in
+                data.withUnsafeMutableBytes { target in
+                    for index in cells.indices { target.baseAddress!.advanced(by: index * half).copyMemory(from: source.baseAddress!.advanced(by: index * 2 * half + start), byteCount: half) }
+                }
+            }
+            return data
+        }
+        let second = halves(from: half)
+        return (halves(from: 0), second.allSatisfy { $0 == 0 } ? nil : second)
+    }
+
+    /// Nil when there are more or fewer than there have to be.
+    static func unpack(_ first: Data, _ second: Data?, count: Int) -> [LevelCell]? {
+        guard first.count == count * half, second?.count ?? first.count == first.count else { return nil }
+        var cells = [LevelCell](repeating: LevelCell(), count: count)
+        cells.withUnsafeMutableBytes { target in
+            for (start, data) in [(0, first), (half, second)] {
+                data?.withUnsafeBytes { source in
+                    for index in 0..<count { target.baseAddress!.advanced(by: index * 2 * half + start).copyMemory(from: source.baseAddress!.advanced(by: index * half), byteCount: half) }
+                }
+            }
+        }
+        return cells
     }
 }

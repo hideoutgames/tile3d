@@ -96,6 +96,20 @@ struct LevelPictures {
             if name == "above" { frame.overlay.still += contour.overlays(of: project.objects[0].levelStack([0, 1]), frame.colors) }
             try Look.save(Look.canvas(frame), "level-\(name)")
         }
+        // On a finer grid, everything looks the same.
+        var fine = Self.village()
+        for layer in 0...1 { fine.objects[0].layers[layer].level = fine.objects[0].layers[layer].level!.refined(by: 2) }
+        fine.updateLevels(since: Project(layers: [], sheets: [], palette: []), using: LevelMesher())
+        let camera = Look.camera(Self.village(), yaw: 0.5, pitch: 0.7, closer: 1.5)
+        func image(_ project: Project) throws -> PixelImage {
+            var frame = Look.frame(project, camera)
+            frame.edgeOpacity = 0
+            return try Look.canvas(frame)
+        }
+        let (before, after) = (try image(Self.village()), try image(fine))
+        try Look.save(after, "level-fine")
+        let gaps = zip(before.pixels, after.pixels).count { first, second in abs(Int(first.r) - Int(second.r)) + abs(Int(first.g) - Int(second.g)) + abs(Int(first.b) - Int(second.b)) > 12 }
+        #expect(gaps < before.pixels.count / 400, "\(gaps) of \(before.pixels.count)")
         let project = Self.village(shades: false)
         try Look.save(Look.canvas(Look.frame(project, Look.camera(project, yaw: 0.5, pitch: 0.7, closer: 1.5))), "level-plain")
         print("LEVEL \(project.layers.map { "\($0.name) \($0.mesh.faces.count) \($0.mesh.pieces.count)" })")

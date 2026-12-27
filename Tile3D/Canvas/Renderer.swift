@@ -729,7 +729,7 @@ final class Renderer {
         return GridUniforms(
             origin: SIMD4(origin, 1), right: SIMD4(right, 0), up: SIMD4(up, 0), center: SIMD4(focus - normal * dot(focus - origin, normal), 1),
             focus: SIMD4(focus, 1), lineColor: color, extent: reach * 2.4, reach: reach, axisLength: frame.camera.visibleLength,
-            tilesPerUnit: 1 / max(frame.tileLength, 0.01))
+            tilesPerUnit: 1 / max(frame.gridLength, 0.001))
     }
 
     private func draw(_ grid: inout GridUniforms, on encoder: MTLRenderCommandEncoder) {

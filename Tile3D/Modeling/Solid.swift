@@ -187,8 +187,11 @@ private nonisolated struct SolidBuilder {
         var up: SIMD3<Float>
         /// Which part of a brush for blocks it shows.
         var side = BlockSide.front
+        /// How much of the first tile is missing. Without that, the tiles of two sides would not meet when a shape is half a tile longer than whole
+        /// ones.
+        var start = SIMD2<Float>.zero
 
-        func callAsFunction(_ point: SIMD2<Float>) -> SIMD3<Float> { origin + right * point.x + up * point.y }
+        func callAsFunction(_ point: SIMD2<Float>) -> SIMD3<Float> { origin + right * (point.x - start.x) + up * (point.y - start.y) }
     }
 
     let brush: TileBrush
@@ -211,6 +214,7 @@ private nonisolated struct SolidBuilder {
 
     /// Adds a counterclockwise outline.
     private mutating func add(_ outline: [SIMD2<Float>], on patch: Patch) {
+        let outline = outline.map { $0 + patch.start }
         let low = outline.dropFirst().reduce(outline[0], simd_min) + 1e-3, high = outline.dropFirst().reduce(outline[0], simd_max) - 1e-3
         for y in Int(low.y.rounded(.down))...Int(max(low.y, high.y).rounded(.down)) {
             for x in Int(low.x.rounded(.down))...Int(max(low.x, high.x).rounded(.down)) {
@@ -318,12 +322,17 @@ private nonisolated struct SolidBuilder {
 
     // MARK: Sides of a box
 
+    // Tiles begin at the front on the left, on all sides.
+
+    /// How much is missing to a whole number of tiles.
+    private func rest(_ length: Float) -> Float { max((length - 1e-3).rounded(.up) - length, 0) }
+
     private func front(_ size: SIMD3<Float>, z: Float? = nil) -> Patch { Patch(origin: SIMD3(0, 0, z ?? size.z), right: .right, up: .up) }
-    private func back(_ size: SIMD3<Float>) -> Patch { Patch(origin: SIMD3(size.x, 0, 0), right: -.right, up: .up, side: .back) }
+    private func back(_ size: SIMD3<Float>) -> Patch { Patch(origin: SIMD3(size.x, 0, 0), right: -.right, up: .up, side: .back, start: SIMD2(rest(size.x), 0)) }
     private func right(_ size: SIMD3<Float>) -> Patch { Patch(origin: SIMD3(size.x, 0, size.z), right: -.forward, up: .up, side: .right) }
-    private func left(_ size: SIMD3<Float>) -> Patch { Patch(origin: .zero, right: .forward, up: .up, side: .left) }
+    private func left(_ size: SIMD3<Float>) -> Patch { Patch(origin: .zero, right: .forward, up: .up, side: .left, start: SIMD2(rest(size.z), 0)) }
     private func top(_ size: SIMD3<Float>, y: Float? = nil) -> Patch { Patch(origin: SIMD3(0, y ?? size.y, size.z), right: .right, up: -.forward, side: .top) }
-    private func bottom() -> Patch { Patch(origin: .zero, right: .right, up: .forward, side: .bottom) }
+    private func bottom(_ size: SIMD3<Float>) -> Patch { Patch(origin: .zero, right: .right, up: .forward, side: .bottom, start: SIMD2(0, rest(size.z))) }
 
     // MARK: Flat shapes
 
@@ -345,7 +354,7 @@ private nonisolated struct SolidBuilder {
         add(0...size.z, 0...size.y, on: right(size))
         add(0...size.z, 0...size.y, on: left(size))
         add(0...size.x, 0...size.z, on: top(size))
-        add(0...size.x, 0...size.z, on: bottom())
+        add(0...size.x, 0...size.z, on: bottom(size))
     }
 
     /// Rows of tiles on a slope. The longer of its two directions decides, so that they line up with the walls beside it.
@@ -358,7 +367,7 @@ private nonisolated struct SolidBuilder {
         add([SIMD2(0, 0), SIMD2(size.z, 0), SIMD2(size.z, size.y)], on: right(size))
         add([SIMD2(0, 0), SIMD2(size.z, 0), SIMD2(0, size.y)], on: left(size))
         add(0...size.x, 0...size.y, on: back(size))
-        add(0...size.x, 0...size.z, on: bottom())
+        add(0...size.x, 0...size.z, on: bottom(size))
     }
 
     /// Where two ramps meet around a hill. The highest point is at the back on the left.
@@ -370,7 +379,7 @@ private nonisolated struct SolidBuilder {
             origin: SIMD3(size.x, 0, size.z), right: -.forward, up: SIMD3(-size.x, size.y, 0) / side, side: .top))
         add([SIMD2(0, 0), SIMD2(size.z, 0), SIMD2(0, size.y)], on: left(size))
         add([SIMD2(0, 0), SIMD2(size.x, 0), SIMD2(size.x, size.y)], on: back(size))
-        add(0...size.x, 0...size.z, on: bottom())
+        add(0...size.x, 0...size.z, on: bottom(size))
     }
 
     mutating func addStairs(_ size: SIMD3<Float>, count: Int) {
@@ -386,7 +395,7 @@ private nonisolated struct SolidBuilder {
         add([SIMD2(size.z, 0), SIMD2(size.z, size.y)] + steps.reversed(), on: right(size))
         add([SIMD2(0, size.y), SIMD2(0, 0)] + steps.map { SIMD2(size.z - $0.x, $0.y) }, on: left(size))
         add(0...size.x, 0...size.y, on: back(size))
-        add(0...size.x, 0...size.z, on: bottom())
+        add(0...size.x, 0...size.z, on: bottom(size))
     }
 
     /// Two slopes that meet in a ridge from left to right.
@@ -397,7 +406,7 @@ private nonisolated struct SolidBuilder {
         add(0...size.x, 0...rows, on: Patch(
             origin: SIMD3(size.x, 0, 0), right: -.right, up: SIMD3(0, size.y, size.z / 2) / rows, side: .top))
         for side in [right(size), left(size)] { add([SIMD2(0, 0), SIMD2(size.z, 0), SIMD2(size.z / 2, size.y)], on: side) }
-        add(0...size.x, 0...size.z, on: bottom())
+        add(0...size.x, 0...size.z, on: bottom(size))
     }
 
     mutating func addPyramid(_ size: SIMD3<Float>) {
@@ -407,7 +416,7 @@ private nonisolated struct SolidBuilder {
             let up = (tip - patch.origin - patch.right * width / 2) / rows
             add([SIMD2(0, 0), SIMD2(width, 0), SIMD2(width / 2, rows)], on: Patch(origin: patch.origin, right: patch.right, up: up, side: patch.side))
         }
-        add(0...size.x, 0...size.z, on: bottom())
+        add(0...size.x, 0...size.z, on: bottom(size))
     }
 
     // MARK: Openings
@@ -432,8 +441,8 @@ private nonisolated struct SolidBuilder {
         add(0...size.z, 0...size.y, on: right(size))
         add(0...size.z, 0...size.y, on: left(size))
         add(0...size.x, 0...size.z, on: top(size))
-        add(0...post, 0...size.z, on: bottom())
-        add(size.x - post...size.x, 0...size.z, on: bottom())
+        add(0...post, 0...size.z, on: bottom(size))
+        add(size.x - post...size.x, 0...size.z, on: bottom(size))
     }
 
     private static func post(_ size: SIMD3<Float>) -> Float { size.x >= 3 ? 1 : size.x / 4 }
@@ -507,7 +516,7 @@ private nonisolated struct SolidBuilder {
         }
         guard hasEnds else { return }
         if let last = profile.last, last.x > 0 { add((0..<sides).map { point($0, last) }.map { SIMD2($0.x, size.z - $0.z) }, on: top(size)) }
-        if let first = profile.first, first.x > 0 { add((0..<sides).reversed().map { point($0, first) }.map { SIMD2($0.x, $0.z) }, on: bottom()) }
+        if let first = profile.first, first.x > 0 { add((0..<sides).reversed().map { point($0, first) }.map { SIMD2($0.x, $0.z) }, on: bottom(size)) }
     }
 
     mutating func addCapsule(_ size: SIMD3<Float>, sides: Int) {
@@ -531,7 +540,7 @@ private nonisolated struct SolidBuilder {
             add(start...start + share, 0...size.y, on: Patch(origin: inner[next] - right * start, right: right, up: .up))
             let rim = [outer[side], outer[next], inner[next], inner[side]]
             add(rim.map { SIMD2($0.x, size.z - $0.z) }, on: top(size))
-            add(rim.reversed().map { SIMD2($0.x, $0.z) }, on: bottom())
+            add(rim.reversed().map { SIMD2($0.x, $0.z) }, on: bottom(size))
         }
     }
 
@@ -544,7 +553,7 @@ private nonisolated struct SolidBuilder {
         }
         // An odd number of cuts has no corner in the middle of a side, so the shape is stretched to its full size.
         let middle = Float(cuts / 2) / Float(cuts), reach = round(SIMD3(middle, middle, 1)).z
-        for patch in [front(cube), back(cube), right(cube), left(cube), top(cube), bottom()] {
+        for patch in [front(cube), back(cube), right(cube), left(cube), top(cube), bottom(cube)] {
             addFacets(SIMD2(cuts, cuts), tiles: SIMD2(tiles, tiles), side: patch.side) { corner in
                 (round(patch(SIMD2<Float>(corner) / Float(cuts))) / reach + 1) / 2 * size
             }

@@ -49,7 +49,8 @@ nonisolated struct LevelFlatPictures {
         var result = 0
         for map in stack.maps {
             var own = 0
-            map.forEachCell { own = max(own, $1.height + 1) }
+            // Every corner counts, and layers below may have some as well.
+            map.forEachCell { own = max(own, $1.height + 1 + Int((Float(Int($1.rise.max()) + Int($1.lift)) / Float(LevelCell.parts)).rounded(.up))) }
             result = max(result, (map.elevation ?? result) + own)
         }
         return result

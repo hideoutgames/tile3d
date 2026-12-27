@@ -15,7 +15,7 @@ extension LevelController {
 
     func copySelected() {
         if let held { return editor.copyObjects([held]) }
-        guard var layer, let map = layer.level, !selection.isEmpty, var object else { return }
+        guard var layer, let map, !selection.isEmpty, var object else { return }
         (layer.level, layer.parent) = (map.keeping(selection), nil)
         object.layers = [layer]
         var copy = editor.project.keeping(object)
@@ -42,20 +42,29 @@ extension LevelController {
         guard let layer, layer.isMovable else { return editor.notice = .cannotChange(layer) }
         var cells: LevelMap?
         editor.change { cells = $0.adoptObjects(of: copied).first?.layers.first?.level }
-        guard let cells, let bounds = cells.bounds else { return }
+        guard var cells, !cells.isEmpty else { return }
         let isFirst = object?.layers.allSatisfy { $0.level?.isEmpty ?? true } ?? true
         if isFirst {
-            change { map in
-                var grid = LevelMap(cell: cells.cell, step: cells.step, density: map.density)
+            guard let place = editor.project.place(ofLayer: layer.id) else { return }
+            editor.change { project in
+                let map = project.objects[place.object].layers[place.layer].level!
+                var grid = LevelMap(cell: cells.cell, tile: cells.tile, step: cells.step, density: map.density)
                 (grid.placement, grid.elevation, grid.isSolid, grid.hasShades) = (map.placement, map.elevation, map.isSolid, map.hasShades)
-                map = grid
+                project.objects[place.object].layers[place.layer].level = grid
             }
         }
-        guard let map = self.layer?.level else { return }
+        // Tiles come to tiles, so both need cells of the same size.
+        let (own, count) = (tileCells, cells.tileCells)
+        if own % count == 0, cells.canBeRefined(by: own / count) {
+            cells = cells.refined(by: own / count)
+        } else if count % own == 0 {
+            guard divideCells(by: count / own) else { return editor.notice = Editor.Notice(text: "Grid too fine for this level", symbol: "grid") }
+        }
+        guard let map, let bounds = cells.bounds else { return }
         tool = .select
         held = nil
         var lift = LevelLift(cells, into: map)
-        if isFirst { lift.way = SIMD2((bounds.low.x + bounds.high.x) / -2, (bounds.low.y + bounds.high.y) / -2) }
+        if isFirst { lift.way = SIMD2((bounds.low.x + bounds.high.x) / -2, (bounds.low.y + bounds.high.y) / -2).divided(by: tileCells) &* tileCells }
         while lift.isThere { lift.way.x += lift.size.x }
         show(lift, .paste)
         isSelectionUsed = true

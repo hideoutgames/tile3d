@@ -13,7 +13,7 @@ import Testing
     }
 
     private func look(_ camera: OrbitCamera, fingers: Int = 0, isBusy: Bool = false) {
-        drawing.follow(camera, tile: 1, fingers: { fingers }, isBusy: { isBusy })
+        drawing.follow(camera, step: 1, fingers: { fingers }, isBusy: { isBusy })
     }
 
     private func rest(_ milliseconds: Int = 400) async throws { try await Task.sleep(for: .milliseconds(milliseconds)) }
@@ -110,7 +110,7 @@ import Testing
         }
         // Choosing one by hand brings the same ones.
         for (direction, height) in [(DrawingPlane.Direction.floor, Float(4)), (.side, -7), (.front, 5)] {
-            drawing.choose(direction, camera(pitch: 30), tile: 1)
+            drawing.choose(direction, camera(pitch: 30), step: 1)
             #expect(drawing.plane.height == height && drawing.direction == direction)
         }
         // Whoever draws in front of it takes it along.
@@ -118,8 +118,8 @@ import Testing
         wall.move(to: SIMD3(0, 0, 8))
         drawing.visit(wall)
         drawing.settle(on: wall)
-        drawing.choose(.floor, camera(pitch: 30), tile: 1)
-        drawing.choose(.front, camera(pitch: 30), tile: 1)
+        drawing.choose(.floor, camera(pitch: 30), step: 1)
+        drawing.choose(.front, camera(pitch: 30), step: 1)
         #expect(drawing.plane == wall)
         drawing.reset()
         #expect(drawing.plane == WorkPlane() && drawing.direction == .automatic && drawing.places.isEmpty)
@@ -130,10 +130,10 @@ import Testing
     @Test func movedGridsAreSavedWithTheProject() throws {
         let editor = Editor(document: ProjectDocument(project: .starter())), drawing = editor.modeling.drawingPlane
         drawing.move(by: 2)
-        drawing.choose(.front, editor.camera, tile: 1)
+        drawing.choose(.front, editor.camera, step: 1)
         drawing.move(by: -3.5 - drawing.plane.height)
         for direction in [DrawingPlane.Direction.automatic, .front] {
-            drawing.choose(direction, camera(pitch: 40), tile: 1)
+            drawing.choose(direction, camera(pitch: 40), step: 1)
             let next = Editor(document: editor.document), saved = try JSONDecoder().decode(ToolMemory.self, from: JSONEncoder().encode(editor.toolMemory))
             next.toolMemory = saved
             let plane = next.modeling.drawingPlane
@@ -186,12 +186,12 @@ import Testing
     }
 
     @Test func aChoiceStays() async throws {
-        drawing.choose(.side, camera(pitch: 40), tile: 1)
+        drawing.choose(.side, camera(pitch: 40), step: 1)
         #expect(drawing.plane.orientation == .side)
         for pitch in [Float(80), 2, 40] { look(camera(pitch: pitch)) }
         try await rest()
         #expect(drawing.plane.orientation == .side)
-        drawing.choose(.automatic, camera(pitch: 40), tile: 1)
+        drawing.choose(.automatic, camera(pitch: 40), step: 1)
         #expect(drawing.plane.isFloor)
     }
 

@@ -278,8 +278,8 @@ extension ModelingController {
         return best?.place
     }
 
-    /// Half a tile is as good as a whole one here, because the middle of things often lies there.
-    private var originStep: Float { settings.snapsToTile && snapStep > 0 ? tileLength / 2 : snapStep }
+    /// Half a cell is as good as a whole one here, because the middle of things often lies there.
+    private var originStep: Float { settings.snapsToTile && snapStep > 0 ? snapStep / 2 : snapStep }
 
     func moveOrigin(_ moving: OriginStroke, _ touch: CanvasTouch) {
         let spot = CGPoint(x: touch.location.x + moving.offset.x, y: touch.location.y + moving.offset.y), start = moving.gizmo.center

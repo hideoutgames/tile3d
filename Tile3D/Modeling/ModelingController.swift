@@ -169,12 +169,14 @@ final class ModelingController: CanvasController {
     // MARK: Measures
 
     var tileLength: Float { editor.activeSheet.map(editor.project.tileLength) ?? 1 }
+    /// The grid that new things land on, in tiles.
+    var grid: BuildGrid { BuildGrid(size: editor.gridLength / tileLength) }
     /// Snapping distance in space, or 0 when snapping is off. Everything that snaps while building asks here.
-    var snapStep: Float { settings.snapPixels > 0 && settings.snapsToTile ? tileLength : pixelStep }
+    var snapStep: Float { settings.snapPixels > 0 && settings.snapsToTile ? editor.gridLength : pixelStep }
     /// The same for work inside of a tile, where whole tiles would be too coarse.
     var pixelStep: Float { Float(settings.snapPixels) / Float(editor.project.pixelsPerUnit) }
-    /// The step for the size of new things: whole tiles, or else the snapping distance.
-    var placingStep: Float { settings.placesOnCells ? tileLength : snapStep }
+    /// The step for the size of new things: cells of the grid, or else the snapping distance.
+    var placingStep: Float { settings.placesOnCells ? editor.gridLength : snapStep }
 
     func pixels(_ distance: Float) -> String {
         let value = Double(distance) * Double(editor.project.pixelsPerUnit)

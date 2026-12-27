@@ -50,7 +50,8 @@ Tiles can move. Water flows, fire flickers and grass sways: the Motion button sh
 Choose a tile and draw the floor on the map, the way every map editor works. The card in the corner shows the level in 3D, and a tap on it changes places. All tools work on both sides.
 
 * Walls are drawn as a line, or all around a room, which gets its floor right away. A side and an upper side can have tiles of their own. Tiles that lie above each other on the sheet make a wall whose top and bottom stay in place, while the middle repeats.
-* Raise pulls ground up, or down for water: a single cell, an area, everything connected, or every cell with the same tile.
+* Raise pulls ground up, or down for water: a single cell, an area, everything connected, or every cell with the same tile. It gets walls, or with Slopes the ground around it goes up as well and stays in one piece, for hills and valleys.
+* Heights do not have to be whole numbers. A tap on one opens keys for any other, such as 0.5.
 * A tap on a wall makes a door or a window. In 3D, a drag on the wall decides how large the hole gets. A second tap closes it.
 * Ramps and stairs lead up to whatever is higher beside them, and get less steep the longer they are drawn.
 * Trees and other whole models come out of the library, or from the scene with the object brush. They stand in the cells, on whatever is there.
@@ -125,7 +126,7 @@ For tracing, a picture stands in the scene behind the model, seen exactly from t
 
 The map of a level never turns. One finger draws there, and two fingers move and zoom it.
 
-The grid for new tiles follows the view, or stays on the floor, the front or the side when you choose one. Plus and minus move it, and it stays where you put it. View in the bar at the top has Zoom to Fit for the whole model, and Reset Camera Focus, which lets the view turn around the middle of the world again.
+The grid for new tiles follows the view, or stays on the floor, the front or the side when you choose one. Plus and minus move it, and it stays where you put it. Grid Size, under View in the bar at the top, makes its cells smaller or larger than a tile, such as half of one. New things land on it and tiles keep their size. In a level, walls get as thin as that, and everything can be moved and raised by as little. View also has Zoom to Fit for the whole model, and Reset Camera Focus, which lets the view turn around the middle of the world again.
 
 A button that is greyed out says what is missing when you tap it.
 

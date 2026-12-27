@@ -106,11 +106,3 @@ nonisolated struct MapPiles {
         while pictures.last?.allSatisfy({ $0 == 0 }) == true { pictures.removeLast() }
     }
 }
-
-nonisolated extension SIMD2 where Scalar == Int {
-    /// Rounds down, also below zero.
-    func divided(by length: Int) -> SIMD2<Int> {
-        func part(_ value: Int) -> Int { value >= 0 ? value / length : -((length - 1 - value) / length) }
-        return SIMD2(part(x), part(y))
-    }
-}

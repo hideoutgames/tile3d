@@ -105,6 +105,7 @@ nonisolated extension LevelStack {
 
     /// What a ray meets while it is over one cell.
     private func hit(in cell: SIMD2<Int>, _ start: SIMD3<Float>, _ way: SIMD3<Float>, from: Float, to: Float, entered: LevelSide?) -> LevelHit? {
+        let parts = Float(LevelCell.parts), corner = SIMD2(start.x - Float(cell.x), start.z - Float(cell.y)), across = SIMD2(way.x, way.z)
         var column = Column(), best: LevelHit?
         func offer(_ part: LevelHit.Part, _ layer: Int, _ distance: Float) {
             guard distance >= from - 1e-4, distance <= to + 1e-4 else { return }
@@ -112,48 +113,60 @@ nonisolated extension LevelStack {
             guard distance <= (best?.distance ?? .infinity) + 1e-4 else { return }
             best = LevelHit(cell: cell, part: part, layer: layer, point: start + way * distance, distance: distance)
         }
-        func crossing(_ height: Float) -> Float? { abs(way.y) < 1e-7 ? nil : (height - start.y) / way.y }
+        /// How high the ray is, in parts of a step like everything here.
+        func height(_ time: Float) -> Float { (start.y + way.y * time) * parts }
+        /// Where the ray goes through something with these corners, from above or from below.
+        func crossing(_ corners: LevelRelief, fromAbove isAbove: Bool) -> Float? {
+            if corners.isLevel { return abs(way.y) > 1e-7 && (way.y < 0) == isAbove ? (Float(corners.corners.x) / parts - start.y) / way.y : nil }
+            // Bent ones are flat on both sides of their fold.
+            let isFirst = corners.foldsThroughFirst, slant = isFirst ? across.x + across.y : across.x - across.y, gap = isFirst ? 1 - corner.x - corner.y : corner.y - corner.x
+            func over(_ time: Float) -> Float { height(time) - corners.at(corner + across * time) }
+            var last = (time: from, over: over(from))
+            for time in [abs(slant) < 1e-7 ? from : min(max(gap / slant, from), to), to] {
+                let next = (time: time, over: over(time)), fall = last.over - next.over
+                if isAbove ? last.over >= -1 && next.over <= 0 : last.over < 0 && next.over >= 0 {
+                    return abs(fall) < 1e-6 ? last.time : last.time + (next.time - last.time) * min(max(last.over / fall, 0), 1)
+                }
+                last = next
+            }
+            return nil
+        }
+        let entry = corner + across * from, first = height(from)
         for (layer, map) in maps.enumerated() {
             let own = map[cell], base = column.add(own, elevation: map.elevation)
             guard own.exists, !hidden.contains(layer) else { continue }
-            let ground = base.height - own.depth
-            // The wall of a pit belongs to the ground beside it.
-            if entered != nil, way.y < 0, start.y + way.y * from < Float(ground) - 1e-3 { offer(.ground, layer, from) }
-            if own.floor != 0, own.solid & 1 == 0, own.solid != 0 || own.slope == nil {
-                if own.height == 0, let slope = base.slope {
-                    if let distance = hit(slope, on: Float(base.height), cell, start, way, from, to) { offer(.ground, layer, distance) }
-                } else if let distance = crossing(Float(ground)) {
-                    offer(.ground, layer, distance)
-                }
-            }
+            let start = own.start(on: base), top = own.top(on: base)
+            /// Everything but the upper side.
+            func corners(_ height: Int) -> LevelRelief { LevelRelief(start.corners &+ Int32(height * LevelCell.parts)) }
+            var ground = own.foot(on: base)
+            if own.height == 0, own.slope == nil, let slope = base.slope { ground = ground + slope.relief }
+            // The wall between lower ground and this cell belongs to this one.
+            if let entered, way.y < 0, first < ground.at(entry) - 1, let below = edge(of: layer, at: cell &+ entered.way, entry - SIMD2<Float>(entered.way), on: base.corners.at(entry)), first > below - 1 { offer(.ground, layer, from) }
+            if own.floor != 0, own.solid & 1 == 0, own.solid != 0 || own.slope == nil, let distance = crossing(ground, fromAbove: true) ?? crossing(ground, fromAbove: false) { offer(.ground, layer, distance) }
             for run in own.runs {
-                if let entered {
-                    // A wall that the ray comes to from the cell before.
-                    let step = Int((start.y + way.y * from - Float(base.height)).rounded(.down))
-                    if run.contains(step) { offer(.side(entered, step), layer, from) }
+                let isTop = run.upperBound == own.height, low = corners(run.lowerBound), high = isTop ? top : corners(run.upperBound)
+                // A wall that the ray comes to from the cell before. Its rows hang from the upper side, or from where that would be without a slope.
+                if let entered, first >= low.at(entry), first < high.at(entry) {
+                    let row = isTop ? own.rows - 1 - Int(((top.at(entry) - first) / parts).rounded(.down)) : Int(((first - corners(0).at(entry) + Float(own.cut)) / parts).rounded(.down))
+                    offer(.side(entered, max(row, 0)), layer, from)
                 }
-                if way.y < 0, run.upperBound < own.height || own.slope == nil, let distance = crossing(Float(base.height + run.upperBound)) { offer(.top, layer, distance) }
-                if way.y > 0, let distance = crossing(Float(base.height + run.lowerBound)), run.lowerBound > 0 { offer(.under, layer, distance) }
+                if !isTop || own.slope == nil, let distance = crossing(high, fromAbove: true) { offer(.top, layer, distance) }
+                if run.lowerBound > 0, let distance = crossing(low, fromAbove: false) { offer(.under, layer, distance) }
             }
+            // Stairs count as a ramp here, because nobody can tell the difference with a finger.
             if let slope = own.slope {
-                let level = Float(base.height + own.height)
-                if let distance = hit(slope, on: level, cell, start, way, from, to) { offer(own.solid == 0 ? .ground : .top, layer, distance) }
+                let ramp = top + slope.relief, foot = own.solid == 0 ? ground : top, part = own.solid == 0 ? LevelHit.Part.ground : .top
+                // Coming from the side below the slope means that the ray meets its wall.
+                if first <= ramp.at(entry), first > foot.at(entry) { offer(part, layer, from) } else if let distance = crossing(ramp, fromAbove: true) { offer(part, layer, distance) }
             }
         }
         return best
     }
 
-    /// Where a ray meets something that rises. Stairs count as a ramp here, because nobody can tell the difference with a finger.
-    private func hit(_ slope: LevelSlope, on level: Float, _ cell: SIMD2<Int>, _ start: SIMD3<Float>, _ way: SIMD3<Float>, _ from: Float, _ to: Float) -> Float? {
-        var ramp = slope
-        ramp.isStairs = false
-        func gap(_ time: Float) -> Float {
-            let point = start + way * time
-            return point.y - level - ramp.height(at: SIMD2(point.x - Float(cell.x), point.z - Float(cell.y)))
-        }
-        let first = gap(from), last = gap(to)
-        // Coming from the side below the slope means that the ray meets its wall.
-        if first <= 0 { return first > -1 && last < 0 ? from : nil }
-        return last <= 0 ? from + (to - from) * first / (first - last) : nil
+    /// How high the ground of a cell is where a ray leaves it, in parts of a step. Nil where the layer has nothing, and where the one below it has
+    /// another height, because then that one has the wall.
+    private func edge(of layer: Int, at cell: SIMD2<Int>, _ place: SIMD2<Float>, on height: Float) -> Float? {
+        let base = base(of: layer, at: cell), own = maps[layer][cell]
+        return own.exists && abs(base.corners.at(place) - height) < 1 ? own.foot(on: base).at(place) : nil
     }
 }

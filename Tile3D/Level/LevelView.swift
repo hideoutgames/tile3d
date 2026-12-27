@@ -160,7 +160,8 @@ struct LevelBar: View {
         GlassEffectContainer(spacing: SteadyBar.spacing) {
             SteadyBar {
                 HStack(spacing: 2) {
-                    WordSwitch(title: "Auto Collision", symbol: "cube.transparent", isOn: levels.hasCollision) { levels.hasCollision.toggle() }
+                    // Selected cells need the room.
+                    WordSwitch(title: "Auto Collision", symbol: "cube.transparent", isOn: levels.hasCollision, hidesWord: levels.tool == .select && !levels.selection.isEmpty) { levels.hasCollision.toggle() }
                     LevelMenu(editor: editor, levels: levels)
                 }
                 .needs(levels.layer == nil ? "No level yet" : nil)
@@ -174,8 +175,9 @@ struct LevelBar: View {
 
     @ViewBuilder private var options: some View {
         switch levels.tool {
-        case .wall: HeightStepper(title: "Wall Height", height: levels.wallHeight, range: 1...LevelCell.highest) { levels.wallHeight = $0 }
-        case .raise: HeightStepper(title: "Height", height: levels.raisedHeight, range: -LevelCell.deepest...LevelCell.highest) { levels.raisedHeight = $0 }
+        case .wall: HeightStepper(title: "Wall Height", height: levels.wallHeight, range: HeightStepper.walls, step: levels.heightStep) { levels.wallHeight = $0 }
+        case .raise:
+            HeightStepper(title: "Height", height: levels.raisedHeight, range: HeightStepper.all, step: levels.heightStep, slopes: $levels.raisesSlopes) { levels.raisedHeight = $0 }
         case .objects: StampBar(editor: editor, modeling: editor.modeling)
         case .collision: ShapeBar(levels: levels)
         case .select:
@@ -185,9 +187,7 @@ struct LevelBar: View {
             if levels.held != nil {
                 HStack(spacing: 2) { BarButton(title: "Turn", symbol: "rotate.right") { levels.turnModel() } }.glassBar()
             } else if !levels.selection.isEmpty {
-                HeightStepper(title: "Height", height: levels.selectedHeight, range: -LevelCell.deepest...LevelCell.highest) { height in
-                    levels.raiseSelection(by: height - (levels.selectedHeight ?? 0))
-                }
+                HeightStepper(title: "Height", height: levels.selectedHeight, range: HeightStepper.all, step: levels.heightStep, slopes: $levels.raisesSlopes, typing: levels.typeHeight, move: levels.raiseSelection) { levels.setHeightOfSelection($0) }
                 HStack(spacing: 2) {
                     BarButton(title: "Turn", symbol: "rotate.right") { levels.turnSelection() }
                     Menu {
@@ -216,7 +216,7 @@ private struct ShapeBar: View {
         if levels.heldShape == nil {
             GlassPicker(title: "Shape", items: LevelController.shapeKinds.map { ToolItem(value: $0, title: $0.title, symbol: $0.symbol) }, selection: $levels.shapeKind, usesSymbols: true)
         }
-        HeightStepper(title: "Height", height: Int(levels.heightOfShape.rounded()), range: 1...LevelCell.highest) { levels.heightOfShape = Float($0) }
+        HeightStepper(title: "Height", height: levels.heightOfShape, range: HeightStepper.walls, step: levels.heightStep, typing: { if levels.heldShape != nil { levels.typeHeight($0) } }) { levels.heightOfShape = $0 }
         if levels.heldShape != nil {
             HStack(spacing: 2) {
                 BarButton(title: "Turn", symbol: "rotate.right") { levels.turnShape() }
@@ -232,27 +232,35 @@ private struct ShapeBar: View {
     }
 }
 
-/// How high something is, in steps.
+/// How high something is, in steps. The buttons follow the grid, and any other number can be typed.
 private struct HeightStepper: View {
     let title: LocalizedStringResource
     /// Nil for cells of different heights, which can still go up and down together.
-    let height: Int?
-    let range: ClosedRange<Int>
-    let change: (Int) -> Void
+    let height: Float?
+    let range: ClosedRange<Float>
+    let step: Float
+    /// Whether the ground around it slopes up to that. Without this, it only has walls.
+    var slopes: Binding<Bool>?
+    /// Hears when somebody begins to type a height for something that is there already, and when that is done.
+    var typing: ((Bool) -> Void)?
+    /// Goes up or down from where everything is. Nil when that is the same as another height.
+    var move: ((Float) -> Void)?
+    let change: (Float) -> Void
+
+    static let walls = LevelController.lowestWall...Float(LevelCell.highest)
+    static let all = Float(-LevelCell.deepest)...Float(LevelCell.highest)
+
+    private func go(by way: Float) { if let move { move(way) } else { change(min(max((height ?? 0) + way, range.lowerBound), range.upperBound)) } }
 
     var body: some View {
         HStack(spacing: 0) {
-            BarButton(title: "Lower", symbol: "minus") { change((height ?? 0) - 1) }.disabled(height.map { $0 <= range.lowerBound } ?? false)
-            HStack(spacing: 5) {
-                Image(systemName: "arrow.up.and.down").foregroundStyle(.secondary)
-                Text(height.map { $0.formatted() } ?? "–").monospacedDigit().contentTransition(.numericText())
+            Image(systemName: "arrow.up.and.down").font(.callout.weight(.medium)).foregroundStyle(.secondary).padding(.leading, 12).accessibilityHidden(true)
+            BarButton(title: "Lower", symbol: "minus") { go(by: -step) }.disabled(height.map { $0 - step < range.lowerBound - 1e-4 } ?? false)
+            NumberField(title, written: height.map { Fraction.write(Double($0)) } ?? String(localized: "Mixed"), allowsFraction: true, allowsMinus: range.lowerBound < 0, box: CGSize(width: 68, height: 34), typing: typing) {
+                if let typed = Fraction.read($0).map(Float.init), range.contains(typed) { change(typed) }
             }
-            .font(.callout.weight(.medium))
-            .frame(minWidth: 48)
-            .accessibilityElement()
-            .accessibilityLabel(Text(title))
-            .accessibilityValue(height.map { $0.formatted() } ?? "")
-            BarButton(title: "Higher", symbol: "plus") { change((height ?? 0) + 1) }.disabled(height.map { $0 >= range.upperBound } ?? false)
+            BarButton(title: "Higher", symbol: "plus") { go(by: step) }.disabled(height.map { $0 + step > range.upperBound + 1e-4 } ?? false)
+            if let slopes { WordSwitch(title: "Slopes", symbol: "mountain.2", isOn: slopes.wrappedValue) { slopes.wrappedValue.toggle() }.buttonRepeatBehavior(.disabled) }
         }
         .buttonRepeatBehavior(.enabled)
         .glassBar()
@@ -293,13 +301,16 @@ struct LevelLayerItems: View {
                     Label("Layer Height", systemImage: "square.3.layers.3d")
                 }
                 .pickerStyle(.menu)
-                Picker(selection: Binding { map.step } set: { step in editor.setLevelStep(step, ofLayer: layer.id) }) {
-                    ForEach(LevelMap.steps(for: map.cell), id: \.self) { Text("\($0) px").tag($0) }
-                    if !LevelMap.steps(for: map.cell).contains(map.step) { Text("\(map.step) px").tag(map.step) }
-                } label: {
-                    Label("Step", systemImage: "stairs")
+                // Heights between two steps can be typed, so only levels that have other steps already need this.
+                if map.step != map.tile {
+                    Picker(selection: Binding { map.step } set: { step in editor.setLevelStep(step, ofLayer: layer.id) }) {
+                        ForEach(LevelMap.steps(for: map.tile), id: \.self) { Text("\($0) px").tag($0) }
+                        if !LevelMap.steps(for: map.tile).contains(map.step) { Text("\(map.step) px").tag(map.step) }
+                    } label: {
+                        Label("Step", systemImage: "stairs")
+                    }
+                    .pickerStyle(.menu)
                 }
-                .pickerStyle(.menu)
             }
             Section {
                 Toggle("Corner Shadows", systemImage: "circle.lefthalf.filled", isOn: Binding { map.hasShades } set: { isOn in update { $0.hasShades = isOn } })
@@ -313,8 +324,8 @@ struct LevelLayerItems: View {
 }
 
 nonisolated extension LevelMap {
-    /// Heights that a step can have: a quarter of a cell, half of it, all of it, and more.
-    static func steps(for cell: Int) -> [Int] { [cell / 4, cell / 2, cell, cell * 2].filter { $0 > 0 } }
+    /// Heights that a step can have: a quarter of a tile, half of it, all of it, and more.
+    static func steps(for tile: Int) -> [Int] { [tile / 4, tile / 2, tile, tile * 2].filter { $0 > 0 } }
 }
 
 extension Editor {

@@ -50,6 +50,14 @@ final class Editor {
     var keyboardEdge: CGFloat?
     /// Leaves nothing but the canvas on screen.
     var hidesTools = false
+    /// The side of a cell of the grid, in tiles. Every project has its own, see `setGridSize`.
+    var gridSize = 1.0 {
+        didSet {
+            guard gridSize != oldValue else { return }
+            levels.gridSizeChanged()
+            changed?()
+        }
+    }
 
     var activeLayerID: UUID? { didSet { if activeLayerID != oldValue { levels?.activeLayerChanged(isChosen: !isValidating) } } }
     /// Whether something else takes the place of what is gone, without anybody having chosen it.
@@ -372,7 +380,7 @@ final class Editor {
             isLit: !isMap && (settings.isLit || night > 0), night: night, colors: colors.at(night: night))
         frame.light.castsShadows = settings.showsShadows
         if isMap { levels.flatPictures.add(to: &frame.project) }
-        frame.tileLength = activeSheet.map(project.tileLength) ?? 1
+        frame.gridLength = gridLength
         frame.overlay.showsGrid = settings.showsGrid && !isPreview
         frame.showsVerticalGrid = settings.showsVerticalGrid
         if isPreview { pixels.decoratePreview(&frame, size: size) }

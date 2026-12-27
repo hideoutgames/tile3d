@@ -27,7 +27,9 @@ struct SnapButton: View {
 
     private var value: String {
         if settings.snapPixels == 0 { return String(localized: "Off") }
-        return settings.snapsToTile ? String(localized: "1 Tile") : String(localized: "\(settings.snapPixels) px")
+        guard settings.snapsToTile else { return String(localized: "\(settings.snapPixels) px") }
+        let size = editor.exactGridSize
+        return size == 1 ? String(localized: "1 Tile") : String(localized: "\(Fraction.write(size)) Tiles")
     }
 }
 
@@ -42,16 +44,16 @@ struct SnapPanel: View {
 
     private var tile: Int { editor.activeSheet?.tileSize ?? editor.project.pixelsPerUnit }
     private var isOn: Bool { settings.snapPixels > 0 }
-    private var pixels: Int { settings.snapsToTile ? tile : isOn ? settings.snapPixels : last }
+    private var pixels: Int { settings.snapsToTile ? editor.gridPixels : isOn ? settings.snapPixels : last }
 
     /// Steps that fit into a tile without a rest. For most tiles these are its halves.
     private var stops: [Int] { (1...tile).filter { tile % $0 == 0 } }
 
-    /// Choosing the size of a tile means the tile itself, so that the step follows when the sheet changes.
+    /// Choosing the size of a cell of the grid means the grid itself, so that the step follows when that or the sheet changes.
     private func set(_ value: Int) {
-        let value = min(max(value, 1), tile * 8)
-        settings.snapsToTile = value == tile
-        settings.snapPixels = value == tile ? max(settings.snapPixels, 1) : value
+        let value = min(max(value, 1), tile * 16), isGrid = value == editor.gridPixels
+        settings.snapsToTile = isGrid
+        settings.snapPixels = isGrid ? max(settings.snapPixels, 1) : value
     }
 
     var body: some View {
@@ -99,7 +101,7 @@ struct SnapPanel: View {
             }
             .frame(height: 31)
             .disabled(!isOn)
-            Toggle("Place on Whole Tiles", isOn: $settings.placesOnCells)
+            Toggle("Place on Grid", isOn: $settings.placesOnCells)
         }
         .padding(20)
         .frame(width: 330)

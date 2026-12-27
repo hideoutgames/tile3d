@@ -23,6 +23,7 @@ struct ViewOptions: View {
                 SwitchTile(title: "Depth", symbol: "perspective", isOn: Binding { !editor.camera.isOrthographic } set: { editor.camera.isOrthographic = !$0 })
             }
             VStack(spacing: 0) {
+                row { GridSizeControl(editor: editor) }
                 row { Toggle("Vertical Grid", isOn: $settings.showsVerticalGrid) }
                 row { Toggle("Shadows", isOn: $settings.showsShadows) }
                 row { Toggle("Night", isOn: editor.needsNight ? .constant(true) : $settings.showsNight).needs(editor.needsNight ? "Stays on while you edit lights" : nil) }
@@ -63,5 +64,25 @@ struct ViewOptions: View {
         .buttonStyle(.plain)
         .background(.quaternary.opacity(0.7), in: .capsule)
         .hoverEffect(.highlight)
+    }
+}
+
+/// How large the cells of the grid are, in tiles. The buttons go to the next size that fits, and any other number can be typed.
+private struct GridSizeControl: View {
+    let editor: Editor
+
+    var body: some View {
+        let size = editor.exactGridSize, smaller = editor.nextGridSize(isLarger: false), larger = editor.nextGridSize(isLarger: true)
+        HStack(spacing: 0) {
+            Text("Grid Size")
+            Spacer(minLength: 8)
+            Text("\(editor.gridPixels) px").font(.callout.monospacedDigit()).foregroundStyle(.secondary).padding(.trailing, 2)
+            BarButton(title: "Smaller", symbol: "minus") { if let smaller { editor.setGridSize(smaller) } }.disabled(smaller == nil)
+            NumberField("Grid Size", written: Fraction.write(size), allowsFraction: true, box: CGSize(width: 76, height: 34)) {
+                if let typed = Fraction.read($0) { editor.setGridSize(typed) }
+            }
+            BarButton(title: "Larger", symbol: "plus") { if let larger { editor.setGridSize(larger) } }.disabled(larger == nil)
+        }
+        .padding(.trailing, -8)
     }
 }

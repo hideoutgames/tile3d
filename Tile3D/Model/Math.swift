@@ -124,3 +124,13 @@ nonisolated extension Array {
         }
     }
 }
+
+nonisolated extension Int {
+    /// Rounds down, also below zero.
+    func divided(by length: Int) -> Int { self >= 0 ? self / length : -((length - 1 - self) / length) }
+}
+
+nonisolated extension SIMD2 where Scalar == Int {
+    /// Rounds down, also below zero.
+    func divided(by length: Int) -> SIMD2<Int> { SIMD2(x.divided(by: length), y.divided(by: length)) }
+}

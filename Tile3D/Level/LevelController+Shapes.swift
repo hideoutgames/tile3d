@@ -23,7 +23,7 @@ extension LevelController {
 
     struct CollisionStroke {
         enum Action {
-            /// From this cell to the one under the finger.
+            /// From this cell of the grid to the one under the finger.
             case draw(SIMD2<Int>)
             /// The place where the finger took hold of it.
             case move(SIMD3<Float>)
@@ -82,8 +82,7 @@ extension LevelController {
     /// How high the level is at a place, in steps.
     private func surface(at place: SIMD2<Float>) -> Float {
         let (stack, layer) = ground, cell = SIMD2<Int>(place.rounded(.down))
-        guard let top = stack.top(at: cell) else { return Float(stack.maps[layer].elevation ?? 0) }
-        return Float(top.height) + (top.slope?.height(at: place - SIMD2<Float>(cell)) ?? 0)
+        return stack.top(at: cell)?.height(at: place - SIMD2<Float>(cell)) ?? Float(stack.maps[layer].elevation ?? 0)
     }
 
     // MARK: Handles
@@ -147,7 +146,7 @@ extension LevelController {
         editor.beginChange(StepName(shapeKind.title, shapeKind.symbol))
         if shapeLayers.isEmpty { editor.change { _ = $0.addCollision(nil, to: object) } }
         guard let layer = shapeLayers.last else { return editor.cancelChange() }
-        let first = hit.front, base = surface(at: SIMD2<Float>(first) + 0.5), corner = SIMD3(Float(first.x), base, Float(first.y))
+        let first = hit.front.divided(by: span), low = SIMD2<Float>(first &* span), base = surface(at: low + Float(span) / 2), corner = SIMD3(low.x, base, low.y)
         stroke = .collision(CollisionStroke(action: .draw(first), layer: layer.id, others: layer.mesh, part: Mesh(), start: ShapeBox(low: corner, high: corner)))
         drawShape(to: first)
     }
@@ -156,25 +155,25 @@ extension LevelController {
         let stack = ground.stack
         switch stroke.action {
         case .draw(let first):
-            if let place = cell(touch, at: stroke.start.low.y, near: first) { drawShape(to: place) }
+            if let place = cell(touch, at: stroke.start.low.y, near: first &* span) { drawShape(to: place.divided(by: span)) }
         case .move(let grip):
             let normal = stack.fromGrid.transform(direction: .up).normalizedOrZero
             guard let distance = touch.ray.distance(toPlaneAt: stack.fromGrid.transform(point: grip), normal: normal) else { return }
-            var way = (stack.toGrid.transform(point: touch.ray.point(at: distance)) - grip).rounded(.toNearestOrAwayFromZero)
+            var way = ((stack.toGrid.transform(point: touch.ray.point(at: distance)) - grip) / Float(span)).rounded(.toNearestOrAwayFromZero) * Float(span)
             way.y = 0
             if stroke.stands { way.y = surface(at: SIMD2(stroke.start.middle.x + way.x, stroke.start.middle.z + way.z)) - stroke.start.low.y }
             show(ShapeBox(low: stroke.start.low + way, high: stroke.start.high + way))
-            dragLabel = "\(Int(way.x)), \(Int(way.z))"
+            dragLabel = "\(tiles(Int(way.x))), \(tiles(Int(way.z)))"
         case .pull(let handle, let start, let ray):
             let along = stack.fromGrid.transform(direction: handle.direction), direction = along.normalizedOrZero
             guard let from = ray.parameter(alongAxis: direction, through: start), let to = touch.ray.parameter(alongAxis: direction, through: start) else { return }
             var box = stroke.start
-            let way = (to - from) / max(simd_length(along), 1e-6), axis = handle.axis
-            // A side stops one cell before the one across from it.
+            let way = (to - from) / max(simd_length(along), 1e-6), axis = handle.axis, unit = axis == 1 ? heightStep : Float(span)
+            // A side stops one cell of the grid before the one across from it.
             if handle.isUpper {
-                box.high[axis] = max((box.high[axis] + way).rounded(), (box.low[axis] + 1).rounded(.down))
+                box.high[axis] = max(((box.high[axis] + way) / unit).rounded(), (box.low[axis] / unit + 1).rounded(.down)) * unit
             } else {
-                box.low[axis] = min((box.low[axis] - way).rounded(), (box.high[axis] - 1).rounded(.up))
+                box.low[axis] = min(((box.low[axis] - way) / unit).rounded(), (box.high[axis] / unit - 1).rounded(.up)) * unit
             }
             show(box)
             dragLabel = label(for: box)
@@ -186,8 +185,10 @@ extension LevelController {
         rememberShape()
     }
 
+    /// In tiles, and upward in steps.
     private func label(for box: ShapeBox) -> String {
-        (0..<3).map { Double(box.size[$0]).formatted(.number.precision(.fractionLength(0...2))) }.joined(separator: " × ")
+        let size = box.size / SIMD3(Float(tileCells), 1, Float(tileCells))
+        return (0..<3).map { Double(size[$0]).formatted(.number.precision(.fractionLength(0...2))) }.joined(separator: " × ")
     }
 
     // MARK: Showing
@@ -195,17 +196,19 @@ extension LevelController {
     /// Lays out a new shape from the first cell to another one.
     private func drawShape(to place: SIMD2<Int>) {
         guard case .collision(var stroke) = stroke, case .draw(let first) = stroke.action, let sheet = layer?.level?.paints.first.flatMap({ editor.project.sheet($0.sheet) }) ?? editor.activeSheet else { return }
-        let low = pointwiseMin(first, place), size = pointwiseMax(first, place) &- low &+ 1, way = place &- first
+        let low = pointwiseMin(first, place) &* span, size = (pointwiseMax(first, place) &+ 1) &* span &- low, way = place &- first
         let corner = SIMD3(Float(low.x), stroke.start.low.y, Float(low.y)), box = ShapeBox(low: corner, high: corner + SIMD3(Float(size.x), shapeHeight, Float(size.y)))
         guard box != stroke.box else { return }
         let turns = ModelingController.turns(of: shapeKind, along: SIMD3(way.x, 0, way.y), isDeep: abs(way.y) > abs(way.x))
         // Games know shapes and not tiles, so nothing is left of their seams.
-        var part = Solid(kind: shapeKind, origin: .zero, size: box.size, detail: shapeKind.standardDetail, turns: turns).mesh(brush: TileBrush(), sheet: sheet, tileLength: 1).withoutSeams()
-        part.transform(by: ground.stack.fromGrid * simd_float4x4(translation: box.low))
+        // It is made of whole tiles, whatever size the cells have.
+        let tile = SIMD3(Float(tileCells), 1, Float(tileCells))
+        var part = Solid(kind: shapeKind, origin: .zero, size: box.size / tile, detail: shapeKind.standardDetail, turns: turns).mesh(brush: TileBrush(), sheet: sheet, tileLength: 1).withoutSeams()
+        part.transform(by: ground.stack.fromGrid * simd_float4x4(translation: box.low) * simd_float4x4(scale: tile))
         stroke.box = box
         self.stroke = .collision(stroke)
         put(part, beside: stroke.others, in: stroke.layer)
-        dragLabel = "\(size.x) × \(size.y)"
+        dragLabel = "\(tiles(size.x)) × \(tiles(size.y))"
     }
 
     /// Shows the shape in hand somewhere else, or with other sides.
@@ -299,7 +302,7 @@ extension LevelController {
     /// A copy right beside the shape.
     func duplicateShape() {
         guard let heldShape, let (part, _, box) = inHand, let mesh = shapeLayers.first(where: { $0.id == heldShape.layer })?.mesh else { return }
-        let way = SIMD3<Float>(box.size.x.rounded(.up), 0, 0)
+        let way = SIMD3<Float>((box.size.x / Float(span)).rounded(.up) * Float(span), 0, 0)
         put(fitted(part, from: box, to: ShapeBox(low: box.low + way, high: box.high + way)), beside: mesh, in: heldShape.layer, .duplicate)
         rememberShape()
     }

@@ -60,7 +60,6 @@ extension RigController {
         }
         frame.plane = WorkPlane()
         frame.plane.orientation = .floor
-        frame.tileLength = editor.activeSheet.map(editor.project.tileLength) ?? 1
         frame.snapStep = snapStep
         frame.overlay.showsGrid = settings.showsGrid
         frame.edgeOpacity = settings.showsEdges ? 0.14 : 0

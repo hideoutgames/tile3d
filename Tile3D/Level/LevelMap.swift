@@ -7,6 +7,8 @@ import simd
 nonisolated struct LevelMap: Sendable {
     /// How many sheet pixels a cell has from side to side, how many a step has upward, and how many there are per unit in space.
     private(set) var cell: Int
+    /// The same for a whole tile. Somebody who builds on a finer grid makes the cells smaller, and everything else goes on in whole tiles.
+    private(set) var tile: Int
     var step: Int { didSet { changed() } }
     private(set) var density: Int
     /// How many steps above the middle of the scene it lies. Nil for one that lies on top of the layers below it.
@@ -38,11 +40,23 @@ nonisolated struct LevelMap: Sendable {
     /// How far a level reaches at most in each direction.
     static let limit = 2048
 
-    init(cell: Int = 16, step: Int? = nil, density: Int = 16) { (self.cell, self.step, self.density) = (max(cell, 1), max(step ?? cell, 1), max(density, 1)) }
+    init(cell: Int = 16, tile: Int? = nil, step: Int? = nil, density: Int = 16) {
+        (self.cell, self.tile, self.step, self.density) = (max(cell, 1), max(tile ?? cell, cell, 1), max(step ?? tile ?? cell, 1), max(density, 1))
+    }
+
+    /// The same grid without anything in it.
+    var empty: LevelMap {
+        var map = LevelMap(cell: cell, tile: tile, step: step, density: density)
+        (map.placement, map.elevation, map.isSolid, map.hasShades) = (placement, elevation, isSolid, hasShades)
+        return map
+    }
 
     /// In space.
     var cellLength: Float { Float(cell) / Float(density) }
     var stepLength: Float { Float(step) / Float(density) }
+    var tileLength: Float { Float(tile) / Float(density) }
+    /// How many cells a tile has from side to side.
+    var tileCells: Int { tile / cell }
 
     private mutating func changed() { revision = Revision() }
 
@@ -89,6 +103,14 @@ nonisolated struct LevelMap: Sendable {
             }
             if !chunk.isEmpty { chunks[key] = chunk }
         }
+    }
+
+    /// Fills a whole piece of the grid at once.
+    mutating func fill(_ key: SIMD2<Int>, with cells: [LevelCell]) {
+        var chunk = chunks[key] ?? Chunk()
+        (chunk.cells, chunk.revision) = (cells, Revision())
+        chunks[key] = chunk.isEmpty ? nil : chunk
+        changed()
     }
 
     /// What one side of a wall shows when it differs from the rest. 0 when it does not.
@@ -223,19 +245,21 @@ nonisolated struct LevelFace: Hashable, Sendable {
 // MARK: Storage
 
 nonisolated extension LevelMap: Codable {
-    private enum CodingKeys: String, CodingKey { case cell, step, density, elevation, isSolid, hasShades, placement, paints, chunks }
+    private enum CodingKeys: String, CodingKey { case cell, tile, step, density, elevation, isSolid, hasShades, placement, paints, chunks }
 
     private struct StoredChunk: Codable {
         var x: Int
         var z: Int
         var cells: Data
         var painted: Data?
+        /// What cells had no room for in the beginning. Older versions of the app do not know it.
+        var more: Data?
     }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
         self.init(
-            cell: try container.decode(Int.self, forKey: .cell), step: try container.decode(Int.self, forKey: .step), density: try container.decode(Int.self, forKey: .density))
+            cell: try container.decode(Int.self, forKey: .cell), tile: try container.decodeIfPresent(Int.self, forKey: .tile), step: try container.decode(Int.self, forKey: .step), density: try container.decode(Int.self, forKey: .density))
         elevation = try container.decodeIfPresent(Int.self, forKey: .elevation)
         isSolid = try container.decodeIfPresent(Bool.self, forKey: .isSolid) ?? true
         hasShades = try container.decodeIfPresent(Bool.self, forKey: .hasShades) ?? true
@@ -243,8 +267,7 @@ nonisolated extension LevelMap: Codable {
         paints = try container.decode([LevelPaint].self, forKey: .paints)
         for stored in try container.decode([StoredChunk].self, forKey: .chunks) {
             var chunk = Chunk()
-            let cells = [LevelCell](bytes: stored.cells)
-            guard cells.count == chunk.cells.count, stored.cells.count == cells.count * MemoryLayout<LevelCell>.stride else { throw CocoaError(.fileReadCorruptFile) }
+            guard let cells = LevelCell.unpack(stored.cells, stored.more, count: chunk.cells.count) else { throw CocoaError(.fileReadCorruptFile) }
             chunk.cells = cells
             let painted = [UInt32](bytes: stored.painted ?? Data())
             for index in stride(from: 0, to: painted.count - 1, by: 2) { chunk.painted[LevelFace(code: painted[index])] = UInt16(truncatingIfNeeded: painted[index + 1]) }
@@ -257,6 +280,7 @@ nonisolated extension LevelMap: Codable {
     func encode(to encoder: Encoder) throws {
         var container = encoder.container(keyedBy: CodingKeys.self)
         try container.encode(cell, forKey: .cell)
+        if tile != cell { try container.encode(tile, forKey: .tile) }
         try container.encode(step, forKey: .step)
         try container.encode(density, forKey: .density)
         try container.encodeIfPresent(elevation, forKey: .elevation)
@@ -268,7 +292,8 @@ nonisolated extension LevelMap: Codable {
         let keys = chunks.keys.sorted { ($0.y, $0.x) < ($1.y, $1.x) }
         try container.encode(keys.map { key in
             let chunk = chunks[key]!, painted = chunk.painted.sorted { $0.key.code < $1.key.code }.flatMap { [$0.key.code, UInt32($0.value)] }
-            return StoredChunk(x: key.x, z: key.y, cells: chunk.cells.bytes, painted: painted.isEmpty ? nil : painted.bytes)
+            let cells = LevelCell.pack(chunk.cells)
+            return StoredChunk(x: key.x, z: key.y, cells: cells.first, painted: painted.isEmpty ? nil : painted.bytes, more: cells.second)
         }, forKey: .chunks)
     }
 }

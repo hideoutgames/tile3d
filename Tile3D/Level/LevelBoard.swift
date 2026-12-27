@@ -11,13 +11,14 @@ nonisolated struct LevelBoard {
 
     /// The boards of a picture that has its foot in a cell, which begins at a height.
     static func boards(of paint: LevelPaint, on cell: LevelCell, at place: SIMD2<Int>, base: LevelStack.Base, in map: LevelMap) -> [LevelBoard] {
-        let width = Float(paint.columns), slope = cell.slope ?? (cell.height == 0 ? base.slope : nil)
-        let low = Float(base.height + cell.height) + (slope?.height(at: SIMD2(0.5, 0.5)) ?? 0), high = low + Float(paint.rows * map.cell) / Float(map.step)
-        let foot = SIMD2(Float(place.x), Float(place.y) + 0.5)
+        let width = Float(paint.columns), slope = cell.slope ?? (cell.height == 0 ? base.slope : nil), middle = SIMD2<Float>(repeating: 0.5)
+        let lift = base.shift.at(middle) + LevelRelief(cell.corners).at(middle)
+        let low = Float(base.height) + lift / Float(LevelCell.parts) + (slope?.height(at: middle) ?? 0), high = low + Float(paint.rows * map.cell) / Float(map.step)
+        let back = Float(cell.foot) / 2, foot = SIMD2(Float(place.x), Float(place.y + 1) - back)
         func board(_ start: SIMD2<Float>, _ end: SIMD2<Float>) -> LevelBoard { LevelBoard(start: start, end: end, low: low, high: high) }
         switch cell.stand {
         case .front: return [board(foot, foot + SIMD2(width, 0))]
-        case .side: return [board(SIMD2(foot.x + 0.5, foot.y + 0.5), SIMD2(foot.x + 0.5, foot.y + 0.5 - width))]
+        case .side: return [board(SIMD2(foot.x + back, foot.y + back), SIMD2(foot.x + back, foot.y + back - width))]
         case .cross:
             let middle = foot + SIMD2(width / 2, 0), reach = width / 2 * Float(0.5).squareRoot()
             return [board(middle - reach, middle + reach), board(middle + SIMD2(-reach, reach), middle + SIMD2(reach, -reach))]
@@ -54,7 +55,7 @@ nonisolated extension LevelStack {
                 let size = SIMD2(Float(paint.columns), Float(paint.rows))
                 if isMap {
                     guard way.y < -1e-6, (layer, place.y, place.x) > order else { continue }
-                    let distance = (Float(base.height + cell.height) - start.y) / way.y, point = start + way * distance
+                    let distance = (Float(Int(base.peak) + cell.peak + Int(cell.lift)) / Float(LevelCell.parts) - start.y) / way.y, point = start + way * distance
                     let spot = SIMD2(point.x - Float(place.x), point.z - Float(place.y + 1) + size.y)
                     guard all(spot .>= 0), all(spot .< size), isSolid(paint, spot) else { continue }
                     order = (layer, place.y, place.x)

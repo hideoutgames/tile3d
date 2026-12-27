@@ -183,7 +183,7 @@ final class ModelMirror {
         guard let a = drag.start.parameter(alongAxis: way, through: drag.handle), let b = touch.ray.parameter(alongAxis: way, through: drag.handle) else { return nil }
         let wanted = drag.place[drag.axis] + b - a, modeling = editor.modeling!, unit = touch.camera.unitsPerPoint(at: drag.handle, in: touch.size)
         // The middle of things often lies in the middle of a step.
-        let step = CanvasSettings.shared.placesOnCells ? halfTile : modeling.snapStep / 2
+        let step = CanvasSettings.shared.placesOnCells ? editor.gridLength / 2 : modeling.snapStep / 2
         var place = drag.place
         place[drag.axis] = step > 0 ? (wanted / step).rounded() * step : wanted
         if abs(wanted - drag.middle) < max(9 * unit, step / 2) { place[drag.axis] = drag.middle }
