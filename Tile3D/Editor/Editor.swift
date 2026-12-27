@@ -152,6 +152,9 @@ final class Editor {
     /// Starts a change that grows while a finger moves. Finish it with `endChange` or `cancelChange`.
     func beginChange(_ name: StepName? = nil) { (openChange, openName) = (openChange ?? document.project, openName ?? name) }
 
+    /// A change can turn out to be another one than it seemed to be in the beginning.
+    func renameChange(_ name: StepName) { if openChange != nil { openName = name } }
+
     func endChange() {
         guard let before = openChange else { return }
         let name = openName

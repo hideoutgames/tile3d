@@ -5,7 +5,7 @@ nonisolated final class RenderPipelines: Sendable {
     static let shared = RenderPipelines()
 
     /// Making them takes a while, above all after an update of the app. In the background, nobody has to wait for that.
-    @concurrent static func prepare() async { _ = shared }
+    @concurrent static func prepare() async { _ = (shared, CanvasDigits.shared) }
 
     static let sampleCount = 4
     static let colorFormat = MTLPixelFormat.bgra8Unorm
@@ -24,7 +24,7 @@ nonisolated final class RenderPipelines: Sendable {
     // Tiles without holes hide what is behind them before it costs anything, as long as they do not blend.
     let tiles, cutouts, fadedTiles, fadedCutouts, glass, ghost: MTLRenderPipelineState
     let setting, ground, grid, reference: MTLRenderPipelineState
-    let triangles, lines, points: MTLRenderPipelineState
+    let triangles, lines, points, digits: MTLRenderPipelineState
     let surface, surfaceCutouts, groundSurface, shadow, shadowCutouts, contact, contactCutouts: MTLRenderPipelineState
     let low, copies, occlusion, fineOcclusion, smooth, blur: MTLRenderPipelineState
     let shrink: MTLRenderPipelineState
@@ -91,6 +91,7 @@ nonisolated final class RenderPipelines: Sendable {
             triangles = try pipeline("solidVertex", "solidFragment")
             lines = try pipeline("lineVertex", "lineFragment")
             points = try pipeline("pointVertex", "pointFragment")
+            digits = try pipeline("digitVertex", "digitFragment")
             surface = try pipeline("surfaceVertex", "surfaceFragment", color: Self.distanceFormat, second: Self.facingFormat, samples: 1, blends: false)
             surfaceCutouts = try pipeline("cutoutVertex", "surfaceCutoutFragment", color: Self.distanceFormat, second: Self.facingFormat, samples: 1, blends: false)
             groundSurface = try pipeline("groundVertex", "groundSurfaceFragment", color: Self.distanceFormat, second: Self.facingFormat, samples: 1, blends: false)

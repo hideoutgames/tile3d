@@ -74,6 +74,12 @@ private nonisolated struct SettingUniforms {
     var grid: GridUniforms
 }
 
+private nonisolated struct DigitUniforms {
+    var size: SIMD2<Float>
+    var count: Float
+    var isRim: Int32
+}
+
 /// Draws scenes. Keeps what does not change from one image to the next.
 final class Renderer {
     static let sampleCount = RenderPipelines.sampleCount
@@ -99,6 +105,7 @@ final class Renderer {
     private var smallImage: MTLTexture?
     private let glow: SceneGlow
     private let lightShadows: LightShadows
+    private lazy var digits = CanvasDigits.shared.texture(on: device)
 
     private struct MeshKey: Equatable {
         var mesh: Revision
@@ -474,10 +481,14 @@ final class Renderer {
             scene.occlusion.glow.encodeHalo(pipelines.glow.halo, width: width, height: height, night: frame.night, on: encoder)
         }
 
+        var overlays: [[SceneOverlay]] = []
+        for overlay in frame.overlay.still + [frame.overlay] {
+            if overlay.isPart, !overlays.isEmpty { overlays[overlays.count - 1].append(overlay) } else { overlays.append([overlay]) }
+        }
         encoder.setDepthStencilState(pipelines.depthRead)
-        for overlay in frame.overlay.still + [frame.overlay] { draw(overlay.solids, overlay.lines, overlay.points, on: encoder) }
+        for parts in overlays { draw(parts, onTop: false, on: encoder) }
         encoder.setDepthStencilState(pipelines.depthOff)
-        for overlay in frame.overlay.still + [frame.overlay] { draw(overlay.topSolids, overlay.topLines, overlay.topPoints, on: encoder) }
+        for parts in overlays { draw(parts, onTop: true, on: encoder) }
     }
 
     private func drawSolid(_ part: Part, _ scene: Scene, lineScale: Float, on encoder: MTLRenderCommandEncoder) {
@@ -644,25 +655,37 @@ final class Renderer {
 
     // MARK: Helpers
 
-    private func draw(_ triangles: [SolidVertex], _ lines: [LineInstance], _ points: [PointInstance], on encoder: MTLRenderCommandEncoder) {
-        if let place = memory.store(triangles) {
-            encoder.setRenderPipelineState(pipelines.triangles)
-            encoder.setVertexBuffer(place.buffer, offset: place.offset, index: 0)
-            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: triangles.count)
-        }
-        if let place = memory.store(lines) {
-            encoder.setRenderPipelineState(pipelines.lines)
-            encoder.setVertexBuffer(place.buffer, offset: place.offset, index: 0)
-            // The rims come first, so that they never cover a line.
-            for var isRim in [1, 0] as [Int32] {
-                encoder.setVertexBytes(&isRim, length: 4, index: 2)
-                encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: lines.count)
+    /// Draws the parts of an overlay as one: everything of a kind, before the next kind begins.
+    private func draw(_ parts: [SceneOverlay], onTop: Bool, on encoder: MTLRenderCommandEncoder) {
+        typealias Stored = (place: FrameMemory.Place, count: Int)
+        func store<Element>(_ kind: (SceneOverlay) -> [Element]) -> [Stored] {
+            parts.compactMap { part in
+                let elements = kind(part)
+                return memory.store(elements).map { ($0, elements.count) }
             }
         }
-        if let place = memory.store(points) {
-            encoder.setRenderPipelineState(pipelines.points)
-            encoder.setVertexBuffer(place.buffer, offset: place.offset, index: 0)
-            encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6, instanceCount: points.count)
+        func draw(_ stored: [Stored], _ pipeline: MTLRenderPipelineState, areCorners: Bool = false) {
+            guard !stored.isEmpty else { return }
+            encoder.setRenderPipelineState(pipeline)
+            for (place, count) in stored {
+                encoder.setVertexBuffer(place.buffer, offset: place.offset, index: 0)
+                encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: areCorners ? count : 6, instanceCount: areCorners ? 1 : count)
+            }
+        }
+        draw(store { onTop ? $0.topSolids : $0.solids }, pipelines.triangles, areCorners: true)
+        // The rims come first, so that they never cover a line.
+        let lines = store { onTop ? $0.topLines : $0.lines }
+        for var isRim in [1, 0] as [Int32] {
+            encoder.setVertexBytes(&isRim, length: 4, index: 2)
+            draw(lines, pipelines.lines)
+        }
+        draw(store { onTop ? $0.topPoints : $0.points }, pipelines.points)
+        guard !onTop, case let numbers = store(\.digits), !numbers.isEmpty, let digits else { return }
+        encoder.setFragmentTexture(digits, index: 0)
+        for isRim in [1, 0] as [Int32] {
+            var uniforms = DigitUniforms(size: CanvasDigits.shared.size, count: Float(CanvasDigits.shared.count), isRim: isRim)
+            encoder.setVertexBytes(&uniforms, length: MemoryLayout<DigitUniforms>.stride, index: 2)
+            draw(numbers, pipelines.digits)
         }
     }
 

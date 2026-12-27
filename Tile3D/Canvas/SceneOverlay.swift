@@ -23,12 +23,29 @@ nonisolated struct SolidVertex {
     var color: SIMD4<Float>
 }
 
+/// One digit of a small number, which keeps its size however close the camera is.
+nonisolated struct DigitInstance {
+    /// Where the number belongs, and how far that reaches to the right and down. It stands along these two ways.
+    var corner: SIMD3<Float>
+    var right: SIMD3<Float>
+    var down: SIMD3<Float>
+    var color: SIMD4<Float>
+    /// The upper left corner of its picture, in points from where the number begins.
+    var place: SIMD2<Float>
+    /// How large the whole number is, and how large the place has to be at least before it shows, both in points.
+    var size: SIMD2<Float>
+    var least: SIMD2<Float>
+    /// See `CanvasDigits`.
+    var picture: Int32
+}
+
 /// Helper graphics drawn with the model: selections, handles and previews.
 nonisolated struct SceneOverlay {
     /// Hidden behind the model.
     var lines: [LineInstance] = []
     var points: [PointInstance] = []
     var solids: [SolidVertex] = []
+    var digits: [DigitInstance] = []
     /// Always on top.
     var topLines: [LineInstance] = []
     var topPoints: [PointInstance] = []
@@ -38,6 +55,8 @@ nonisolated struct SceneOverlay {
     var previewOpacity: Float = 0.7
     /// Large ones that rarely change. They stay apart, so that nobody has to copy thousands of lines for every image.
     var still: [SceneOverlay] = []
+    /// Whether it is only another part of the one before it. Lines go through both as if they were one.
+    var isPart = false
     var showsGrid = false
     /// Bone whose weights are shown as colors.
     var weightBone: Int?
@@ -63,6 +82,14 @@ nonisolated struct SceneOverlay {
         for index in 1..<points.count - 1 {
             let triangle = [points[0], points[index], points[index + 1]].map { SolidVertex(position: $0, color: color) }
             if onTop { topSolids += triangle } else { solids += triangle }
+        }
+    }
+
+    /// Puts a small number into the corner of something flat, which reaches from there to the right and down. It only shows where that has room for it
+    /// on the screen, and as many points as `least`.
+    mutating func number(_ line: CanvasDigits.Line, in corner: SIMD3<Float>, right: SIMD3<Float>, down: SIMD3<Float>, least: SIMD2<Float> = .zero, _ color: SIMD4<Float>) {
+        for digit in line.digits {
+            digits.append(DigitInstance(corner: corner, right: right, down: down, color: color, place: digit.place, size: line.size, least: least, picture: digit.picture))
         }
     }
 

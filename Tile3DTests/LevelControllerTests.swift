@@ -227,6 +227,34 @@ struct LevelControllerTests {
         #expect(cell(5, 5).height == -2)
     }
 
+    /// With a height below the ground, the same tool digs. Its name and the step in the history say so.
+    @Test func raiseDigsBelowTheGround() {
+        floor()
+        var lastStep: String? { editor.document.history.states[editor.document.history.position].name.map { String(localized: $0.title) } }
+        var names: [String] { RaiseScope.allCases.map { String(localized: LevelTool.raise($0).title(at: levels.raisedHeight)) } }
+        levels.tool = .raise(.area)
+        #expect(names == ["Raise", "Raise Area", "Raise Connected", "Raise Same Tile"])
+        drag(at(6.5, 6.5), at(7.5, 7.5))
+        #expect(cell(7, 7).height == 1 && lastStep == "Raise Area")
+        levels.raisedHeight = -1
+        #expect(names == ["Lower", "Lower Area", "Lower Connected", "Lower Same Tile"])
+        #expect(LevelTool.raise(.area).symbol(at: -1) != LevelTool.raise(.area).symbol && LevelTool.wall(.free).symbol(at: -1) == LevelTool.wall(.free).symbol)
+        drag(at(1.5, 1.5), at(3.5, 2.5))
+        #expect(cell(1, 1).height == -1 && cell(3, 2).height == -1 && cell(4, 1).height == 0 && lastStep == "Lower Area")
+        // Zero brings the ground back.
+        levels.raisedHeight = 0
+        drag(at(1.5, 1.5), at(3.5, 2.5))
+        #expect(cell(1, 1).height == 0 && cell(1, 1).isWhole && lastStep == "Raise Area")
+        // Seen from the side, where a finger ends decides.
+        showModel()
+        levels.tool = .raise(.cell)
+        levels.raisedHeight = 1
+        levels.beginStroke(touch(5.5, 5.5))
+        levels.moveStroke(touch(5.5, 5.5, y: -2))
+        levels.endStroke()
+        #expect(cell(5, 5).height == -2 && lastStep == "Lower" && levels.raisedHeight == -2)
+    }
+
     @Test func rampsLeadUpToWhatIsHigher() {
         floor()
         levels.tool = .raise(.area)

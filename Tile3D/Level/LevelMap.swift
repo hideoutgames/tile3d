@@ -58,6 +58,19 @@ nonisolated struct LevelMap: Sendable {
     /// How many cells a tile has from side to side.
     var tileCells: Int { tile / cell }
 
+    /// Finds the upper left cell of the tile that a cell shows a part of. Tiles can begin anywhere.
+    func tileCorners() -> (SIMD2<Int>) -> SIMD2<Int> {
+        let count = tileCells
+        guard count > 1 else { return { $0 } }
+        var known: [UInt16: SIMD2<Int>?] = [:]
+        return { place in
+            let cell = self[place], number = cell.solid != 0 && cell.top != 0 ? cell.top : cell.floor
+            let part = known[number] ?? paint(number)?.place(inTileOf: count)
+            known[number] = part
+            return part.map { place &- $0 } ?? place.divided(by: count) &* count
+        }
+    }
+
     private mutating func changed() { revision = Revision() }
 
     // MARK: Cells

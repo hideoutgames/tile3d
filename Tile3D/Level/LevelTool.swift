@@ -70,9 +70,6 @@ nonisolated enum LevelTool: Hashable, Codable {
         }
     }
 
-    /// What a step that was made with it is called.
-    var stepName: StepName { StepName(title, symbol) }
-
     var symbol: String {
         switch self {
         case .select: "cursorarrow"
@@ -99,6 +96,28 @@ nonisolated enum LevelTool: Hashable, Codable {
         case .clear: "trash"
         }
     }
+
+    /// Raise digs as well, with a height below the ground. Then everybody can see that.
+    func title(at height: Float) -> LocalizedStringResource {
+        guard case .raise(let scope) = self, height < 0 else { return title }
+        return switch scope {
+        case .cell: "Lower"
+        case .area: "Lower Area"
+        case .connected: "Lower Connected"
+        case .sameTile: "Lower Same Tile"
+        }
+    }
+
+    func symbol(at height: Float) -> String {
+        switch self {
+        case .raise(.cell) where height < 0: "arrow.down.to.line"
+        case .raise(.area) where height < 0: "arrow.down.square"
+        default: symbol
+        }
+    }
+
+    /// What a step that was made with it is called.
+    func stepName(at height: Float = 0) -> StepName { StepName(title(at: height), symbol(at: height)) }
 
     /// What the panel with the tiles chooses for.
     var target: LevelTarget? {

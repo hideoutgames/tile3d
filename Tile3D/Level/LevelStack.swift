@@ -125,6 +125,24 @@ nonisolated struct LevelStack: Sendable {
     /// The highest place of a column in steps, or nil where nothing is.
     func top(at place: SIMD2<Int>) -> Base? { maps.contains { $0[place].exists } ? column(at: place).base : nil }
 
+    /// The same for what can be seen. Others lie on hidden layers as if they were there.
+    func shownTop(at place: SIMD2<Int>) -> Base? {
+        var column = Column(), top: Base?
+        for (layer, map) in maps.enumerated() {
+            let cell = map[place]
+            _ = column.add(cell, elevation: map.elevation)
+            if cell.exists, !hidden.contains(layer) { top = column.base }
+        }
+        return top
+    }
+
+    /// Finds the upper left cell of the tile that can be seen at a place.
+    func shownTileCorners() -> (SIMD2<Int>) -> SIMD2<Int> {
+        guard tileCells > 1 else { return { $0 } }
+        let corners = maps.map { $0.tileCorners() }
+        return { place in maps.indices.last { maps[$0][place].exists && !hidden.contains($0) }.map { corners[$0](place) } ?? place }
+    }
+
     /// Where a layer ends at a place, whatever lies on it.
     func top(of layer: Int, at place: SIMD2<Int>) -> Base {
         var column = Column(base: base(of: layer, at: place))

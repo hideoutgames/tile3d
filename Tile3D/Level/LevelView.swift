@@ -41,7 +41,8 @@ struct LevelView: View {
     var body: some View {
         ZStack {
             ToolPalette(
-                groups: LevelTool.groups.map { $0.map { ToolItem(value: $0, title: $0.title, symbol: $0.symbol) } }, selection: $levels.tool, latest: $levels.latestTools)
+                groups: LevelTool.groups.map { $0.map { ToolItem(value: $0, title: $0.title(at: levels.raisedHeight), symbol: $0.symbol(at: levels.raisedHeight)) } },
+                selection: $levels.tool, latest: $levels.latestTools)
                 .offset(y: isNarrow ? -barSpace / 2 : 0)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
 

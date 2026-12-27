@@ -62,19 +62,6 @@ extension LevelController {
         return Int(((place - Float(tile) / 2) / Float(span) + 0.5).rounded(.down)) * span
     }
 
-    /// Finds the upper left cell of the tile that a cell shows a part of.
-    func tileCorners(in map: LevelMap) -> (SIMD2<Int>) -> SIMD2<Int> {
-        let count = map.tileCells
-        guard count > 1 else { return { $0 } }
-        var known: [UInt16: SIMD2<Int>] = [:]
-        return { place in
-            let cell = map[place], number = cell.solid != 0 && cell.top != 0 ? cell.top : cell.floor
-            let part = known[number] ?? map.paint(number)?.place(inTileOf: count) ?? .zero
-            known[number] = part
-            return place &- part
-        }
-    }
-
     /// How many tiles some cells are, as people read it.
     func tiles(_ cells: Int) -> String { Fraction.write(Double(cells) / Double(tileCells)) }
 

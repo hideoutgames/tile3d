@@ -62,7 +62,7 @@ extension LevelController {
         frame.edgeOpacity = CanvasSettings.shared.showsEdges ? (isMapInFront ? 0.1 : 0.12) : 0
         if isMapInFront {
             frame.isLit = false
-            frame.overlay.still += contour.overlays(of: saved.stack, frame.colors)
+            frame.overlay.still += contour.overlays(of: saved.stack, frame.colors, numbersIn: numberSight(saved.stack, frame.camera, size))
             drawGrid(stack, into: &frame, size: size)
         }
         if tool.isCollision { drawHeldShape(into: &frame, size: size) }
@@ -80,9 +80,8 @@ extension LevelController {
         guard CanvasSettings.shared.showsGrid, span != tileCells, let bounds = bounds(of: stack) else { return }
         // Lines closer to each other than this would only make everything gray.
         guard editor.gridLength / frame.camera.unitsPerPoint(at: frame.camera.target, in: size) > 7 else { return }
-        // Only what is on the screen.
-        guard let first = stack.cell(frame.camera.ray(through: .zero, in: size), at: 0), let last = stack.cell(frame.camera.ray(through: CGPoint(x: size.width, y: size.height), in: size), at: 0) else { return }
-        let low = pointwiseMax(bounds.low, first).divided(by: span), high = pointwiseMin(bounds.high, last).divided(by: span) &+ 1
+        guard let sight = sight(of: stack, frame.camera, size) else { return }
+        let low = pointwiseMax(bounds.low, sight.low).divided(by: span), high = pointwiseMin(bounds.high, sight.high).divided(by: span) &+ 1
         guard low.x < high.x, low.y < high.y else { return }
         let matrix = stack.fromGrid, color = frame.colors.label.opacity(0.2)
         func line(_ start: SIMD2<Int>, _ end: SIMD2<Int>) {
@@ -91,6 +90,26 @@ extension LevelController {
         }
         for x in low.x...high.x { line(SIMD2(x, low.y), SIMD2(x, high.y)) }
         for z in low.y...high.y { line(SIMD2(low.x, z), SIMD2(high.x, z)) }
+    }
+
+    /// From the first cell to the last one that is on the screen. Levels can be turned, so this takes all of its corners.
+    private func sight(of stack: LevelStack, _ camera: OrbitCamera, _ size: CGSize) -> (low: SIMD2<Int>, high: SIMD2<Int>)? {
+        let matrix = stack.toGrid, limit = SIMD2(repeating: Float(LevelMap.limit))
+        let places = [CGPoint.zero, CGPoint(x: size.width, y: 0), CGPoint(x: 0, y: size.height), CGPoint(x: size.width, y: size.height)].compactMap { corner -> SIMD2<Int>? in
+            let ray = camera.ray(through: corner, in: size), start = matrix.transform(point: ray.origin), way = matrix.transform(direction: ray.direction)
+            guard abs(way.y) > 1e-6 else { return nil }
+            let place = start - way * (start.y / way.y)
+            return SIMD2<Int>(simd_clamp(SIMD2(place.x, place.z), -limit, limit).rounded(.down))
+        }
+        return places.count < 4 ? nil : (places.reduce(places[0], pointwiseMin), places.reduce(places[0], pointwiseMax))
+    }
+
+    /// The pieces of the grid that are close enough to read a number in them.
+    private func numberSight(_ stack: LevelStack, _ camera: OrbitCamera, _ size: CGSize) -> (SIMD2<Int>) -> Bool {
+        guard stack.tileLength / camera.unitsPerPoint(at: camera.target, in: size) > CanvasDigits.shared.height, let sight = sight(of: stack, camera, size) else { return { _ in false } }
+        // A tile that begins in one piece may reach into the next.
+        let size = LevelMap.Chunk.size, low = (sight.low &- stack.tileCells).divided(by: size), high = sight.high.divided(by: size)
+        return { all($0 .>= low) && all($0 .<= high) }
     }
 
     /// From the first cell to the last one of all layers. Looking at every cell takes a moment, so it only happens after a change.

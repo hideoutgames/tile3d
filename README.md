@@ -50,8 +50,8 @@ Tiles can move. Water flows, fire flickers and grass sways: the Motion button sh
 Choose a tile and draw the floor on the map, the way every map editor works. The card in the corner shows the level in 3D, and a tap on it changes places. All tools work on both sides.
 
 * Walls are drawn as a line, or all around a room, which gets its floor right away. A side and an upper side can have tiles of their own. Tiles that lie above each other on the sheet make a wall whose top and bottom stay in place, while the middle repeats.
-* Raise pulls ground up, or down for water: a single cell, an area, everything connected, or every cell with the same tile. It gets walls, or with Slopes the ground around it goes up as well and stays in one piece, for hills and valleys.
-* Heights do not have to be whole numbers. A tap on one opens keys for any other, such as 0.5.
+* Raise pulls ground up: a single cell, an area, everything connected, or every cell with the same tile. It gets walls, or with Slopes the ground around it goes up as well and stays in one piece, for hills and valleys. With a height below zero, the same tool digs, such as for water.
+* Heights do not have to be whole numbers. A tap on one opens keys for any other, such as 0.5. On the map, a small number in its corner tells how high a tile is, wherever there is room for it.
 * A tap on a wall makes a door or a window. In 3D, a drag on the wall decides how large the hole gets. A second tap closes it.
 * Ramps and stairs lead up to whatever is higher beside them, and get less steep the longer they are drawn.
 * Trees and other whole models come out of the library, or from the scene with the object brush. They stand in the cells, on whatever is there.

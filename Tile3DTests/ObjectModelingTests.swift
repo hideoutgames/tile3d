@@ -357,6 +357,31 @@ import Testing
         #expect(project.activeObject.origin == SIMD3(4.5, 0, 0.5))
     }
 
+    /// With several objects in hand, all of them get the same origin. The menu gives each of them its own back.
+    @Test func originsOfAllObjectsMoveTogether() async throws {
+        _ = try await twoBoxes()
+        modeling.elementKind = .object
+        modeling.selectAll()
+        #expect(modeling.selection.objects.count == 2)
+        modeling.movesOrigin = true
+        let before = project.objects.map(\.origin), bounds = project.objects.map { $0.bounds!.min }, middle = screen(SIMD3(0.5, 0.5, 0.5))
+        try await drag(try grip(.slide), CGPoint(x: middle.x + 9, y: middle.y - 7))
+        #expect(project.objects.map(\.origin) == [SIMD3(0.5, 0.5, 0.5), SIMD3(0.5, 0.5, 0.5)] && project.objects.map { $0.bounds!.min } == bounds)
+        // That is one step, like everything.
+        editor.undo()
+        #expect(project.objects.map(\.origin) == before)
+        editor.redo()
+        modeling.moveOriginToBottom()
+        try await rest()
+        #expect(project.objects.map(\.origin) == project.objects.map { SIMD3(($0.bounds!.min.x + $0.bounds!.max.x) / 2, $0.bounds!.min.y, ($0.bounds!.min.z + $0.bounds!.max.z) / 2) })
+        modeling.moveOriginToMiddle()
+        try await rest()
+        #expect(project.objects.map(\.origin) == project.objects.map { ($0.bounds!.min + $0.bounds!.max) / 2 })
+        editor.undo()
+        editor.undo()
+        #expect(project.objects.map(\.origin) == [SIMD3(0.5, 0.5, 0.5), SIMD3(0.5, 0.5, 0.5)])
+    }
+
     /// Only the handles move an origin. A tap does what it does everywhere else.
     @Test func tapsNeverMoveAnOrigin() async throws {
         let (first, second) = try await twoBoxes()

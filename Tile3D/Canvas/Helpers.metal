@@ -107,6 +107,74 @@ fragment float4 lineFragment(LineVaryings in [[stage_in]]) {
     return float4(in.color.rgb, 1) * (in.color.a * coverage);
 }
 
+// MARK: Small numbers, sized in screen points
+
+struct DigitInstance {
+    float3 corner;
+    float3 right;
+    float3 down;
+    float4 color;
+    float2 place;
+    float2 size;
+    float2 least;
+    int picture;
+};
+
+struct DigitUniforms {
+    /// What the picture of a digit measures in points, and how many of them stand in a row.
+    float2 size;
+    float count;
+    int isRim;
+};
+
+struct DigitVaryings {
+    float4 position [[position]];
+    float4 color;
+    float2 place;
+    int isRim [[flat]];
+};
+
+vertex DigitVaryings digitVertex(uint id [[vertex_id]], uint instance [[instance_id]],
+                                 const device DigitInstance *digits [[buffer(0)]],
+                                 constant Uniforms &uniforms [[buffer(1)]],
+                                 constant DigitUniforms &pictures [[buffer(2)]]) {
+    constexpr float2 corners[6] = { {0, 0}, {1, 0}, {0, 1}, {1, 0}, {1, 1}, {0, 1} };
+    DigitInstance digit = digits[instance];
+    float4 at = uniforms.viewProjection * float4(digit.corner, 1);
+    float2 halfView = uniforms.viewport * 0.5;
+    float2 right = (uniforms.viewProjection * float4(digit.right, 0)).xy * halfView / at.w;
+    float2 down = (uniforms.viewProjection * float4(digit.down, 0)).xy * halfView / at.w;
+    float2 room = float2(length(right), length(down)) / uniforms.lineScale;
+    // Something thin needs as much room from the side as from above, so that all numbers around a corner come and go together.
+    float2 needed = float2(max(digit.size.x, digit.size.y), digit.size.y) + 5;
+    float2 fit = room / max(needed, digit.least);
+    float closeness = saturate((min(fit.x, fit.y) - 1) * 6);
+    if (at.w < 0.001 || closeness <= 0) {
+        DigitVaryings hidden = {};
+        hidden.position = float4(2, 2, 2, 1);
+        return hidden;
+    }
+    // It keeps clear of the lines around it, and stands in the middle of anything thin.
+    float2 inset = min((room - digit.size) * 0.5, float2(4.5, 5));
+    float2 place = inset + digit.place + corners[id] * pictures.size;
+    float2 pixel = right / room.x * place.x + down / room.y * place.y;
+    DigitVaryings out;
+    out.position = float4(at.xy + pixel / halfView * at.w, at.z - 0.006 * uniforms.depthUnit, at.w);
+    out.color = pictures.isRim != 0 ? rim(digit.color, 0.55) : digit.color;
+    out.color.a *= closeness;
+    out.place = float2((digit.picture + corners[id].x) / pictures.count, corners[id].y);
+    out.isRim = pictures.isRim;
+    return out;
+}
+
+fragment float4 digitFragment(DigitVaryings in [[stage_in]], texture2d<float> pictures [[texture(0)]]) {
+    constexpr sampler smooth(filter::linear, address::clamp_to_zero);
+    float2 found = pictures.sample(smooth, in.place).rg;
+    float coverage = in.isRim != 0 ? found.g : found.r;
+    if (coverage <= 0) discard_fragment();
+    return float4(in.color.rgb, 1) * (in.color.a * coverage);
+}
+
 // MARK: Round points, sized in screen points
 
 struct PointInstance {

@@ -218,7 +218,7 @@ extension LevelController {
             guard tool.worksOnNothing, layer != nil else { return editor.notice = Editor.Notice(text: "Draw some tiles first", symbol: LevelTool.tile(.free).symbol) }
         }
         guard layer != nil || tool.adds else { return }
-        editor.beginChange(tool.stepName)
+        editor.beginChange(tool.stepName(at: raisedHeight))
         if layer == nil { addLevel() }
         if tool.changesLayer { takeLayer(hit) }
         guard let layer, layer.isMovable, let map else {
@@ -476,7 +476,7 @@ extension LevelController {
             }
         }
         // Tiles stay where they are, only with another picture. Some may lie between the others.
-        let corner = tileCorners(in: map), first = corner(hit.cell), count = tileCells, pieces = pieces(for: brush, from: first, unit: count)
+        let corner = map.tileCorners(), first = corner(hit.cell), count = tileCells, pieces = pieces(for: brush, from: first, unit: count)
         apply(.tiles(brush), cells.map { place in
             let own = corner(place)
             return (place, pieces.part(first &+ (own &- first).divided(by: count) &* count &+ place &- own))
@@ -543,6 +543,7 @@ extension LevelController {
         guard label != dragLabel else { return }
         dragLabel = label
         if height != 0 { raisedHeight = height }
+        editor.renameChange(tool.stepName(at: height))
         change { map in
             map = pull.start
             let number = side.map { map.number(of: $0) } ?? 0, way = Self.parts(height - pull.height)

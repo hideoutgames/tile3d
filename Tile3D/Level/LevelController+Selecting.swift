@@ -298,7 +298,7 @@ extension LevelController {
         guard tool == .select, !selection.isEmpty, let brush = brush(floor), let first = selection.min(by: { ($0.y, $0.x) < ($1.y, $1.x) }) else { return }
         noteTile(floor)
         let places = selection, low = places.reduce(first, pointwiseMin), high = places.reduce(first, pointwiseMax)
-        change(LevelTool.tile(.free).stepName) { map in
+        change(LevelTool.tile(.free).stepName()) { map in
             for place in places {
                 guard let paint = brush.paint(SIMD2(place.x - low.x, high.y - place.y), at: place) else { continue }
                 let number = map.number(of: paint)
