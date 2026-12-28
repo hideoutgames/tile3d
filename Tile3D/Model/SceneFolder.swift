@@ -106,11 +106,11 @@ nonisolated extension Project {
     /// The folder that an object or a folder is in.
     func home(of id: UUID) -> UUID? { Self.home(of: id, in: sceneTree) ?? nil }
 
-    /// Moves an object or a folder above something else, or below everything in the same folder.
-    mutating func place(_ id: UUID, in folder: UUID?, above sibling: UUID?) {
-        let tree = sceneTree
-        guard sibling != id, let moved = item(id, in: tree), folder.map({ !moved.contains($0) }) ?? true else { return }
-        arrange(Self.inserting([moved], into: Self.removing([id], from: tree), folder: folder, above: sibling))
+    /// Moves objects and folders above something else, or below everything in the same folder.
+    mutating func place(_ ids: [UUID], in folder: UUID?, above sibling: UUID?) {
+        let tree = sceneTree, moved = ids.compactMap { item($0, in: tree) }
+        guard !moved.isEmpty, !ids.contains(where: { $0 == sibling }), folder.map({ folder in !moved.contains { $0.contains(folder) } }) ?? true else { return }
+        arrange(Self.inserting(moved, into: Self.removing(Set(ids), from: tree), folder: folder, above: sibling))
     }
 
     /// Makes a folder for some objects and folders where the first of them is, or an empty one above the object in hand. Returns its id.

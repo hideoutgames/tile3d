@@ -32,7 +32,7 @@ struct Transformation {
     /// Nothing goes farther from the middle of the world than this, and nothing gets larger, in units. Nobody would find it out there.
     static let reach: Float = 4096
     /// Ten times around.
-    private static let mostDegrees = 3600.0
+    static let mostDegrees = 3600.0
 
     let subject: Subject
     let handle: TransformGizmo.Handle

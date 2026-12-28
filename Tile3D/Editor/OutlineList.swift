@@ -46,17 +46,11 @@ struct OutlineList: UIViewRepresentable {
         }
 
         func makeView() -> UICollectionView {
-            var layout = UICollectionLayoutListConfiguration(appearance: .plain)
-            layout.showsSeparators = false
-            layout.backgroundColor = .clear
-            let view = UICollectionView(frame: .zero, collectionViewLayout: UICollectionViewCompositionalLayout.list(using: layout))
-            view.backgroundColor = .clear
+            let view = RowList()
             view.contentInset = UIEdgeInsets(top: 0, left: 0, bottom: 8, right: 0)
-            view.showsVerticalScrollIndicator = false
             view.delegate = self
             view.dragDelegate = self
             view.dropDelegate = self
-            view.dragInteractionEnabled = true
             view.accessibilityIdentifier = "layers"
 
             let cells = UICollectionView.CellRegistration<UICollectionViewListCell, Project.OutlineRow.Item> { [weak self] cell, _, item in
@@ -222,12 +216,12 @@ struct OutlineList: UIViewRepresentable {
             return editor.project.object(ofLayer: id)?.layers.first { $0.id == id }?.parent
         }
 
-        private func above(_ row: Int) -> Drop { .between(row, Place(home: home(of: row), sibling: rows[row].item.id, depth: rows[row].depth)) }
+        private func above(_ row: Int) -> Drop { .between(row, Place(home: home(of: row), sibling: rows[row].anchor, depth: rows[row].depth)) }
 
         /// Whatever goes below something also goes into the same folder, even when nothing else follows there.
         private func below(_ row: Int) -> Drop {
             // Everything deeper is left out, so the next row is either in the same folder or outside of it.
-            let end = extent(of: row).upperBound, sibling = end < rows.count && rows[end].depth == rows[row].depth ? rows[end].item.id : nil
+            let end = extent(of: row).upperBound, sibling = end < rows.count && rows[end].depth == rows[row].depth ? rows[end].anchor : nil
             return .between(end, Place(home: home(of: row), sibling: sibling, depth: rows[row].depth))
         }
 
@@ -304,19 +298,31 @@ struct OutlineList: UIViewRepresentable {
             view.bringSubviewToFront(mark)
         }
 
-        func collectionView(_ view: UICollectionView, dropSessionDidExit session: UIDropSession) { endDrop(in: view) }
+        func collectionView(_ view: UICollectionView, dropSessionDidExit session: UIDropSession) {
+            endDrop(in: view)
+            // Whoever wants to get farther up or down moves on past the edge.
+            let place = session.location(in: view)
+            guard view.bounds.minX - 40...view.bounds.maxX + 40 ~= place.x, place.y < view.bounds.minY + 20 || place.y > view.bounds.maxY - 20 else { return }
+            scroller.hold(at: place.y < view.bounds.midY ? 0 : view.bounds.height, in: view) { [weak self, weak view] in
+                // The finger may have gone elsewhere meanwhile, and nobody tells the list.
+                guard let self, let view else { return }
+                let place = session.location(in: view)
+                if !(view.bounds.minX - 60...view.bounds.maxX + 60 ~= place.x) || view.bounds.insetBy(dx: 0, dy: -160).minY > place.y || view.bounds.insetBy(dx: 0, dy: -160).maxY < place.y { scroller.rest() }
+            }
+        }
         func collectionView(_ view: UICollectionView, dropSessionDidEnd session: UIDropSession) { endDrop(in: view) }
 
         func collectionView(_ view: UICollectionView, performDropWith coordinator: UICollectionViewDropCoordinator) {
             guard let item = dragged(coordinator.session), let drop else { return }
+            let members = rows.first { $0.item == item }?.members ?? [item.id]
             show(nil, in: view)
             switch (item, drop) {
-            case (.folder(let id), .onto(let row)), (.object(let id), .onto(let row)):
+            case (.folder, .onto(let row)), (.object, .onto(let row)):
                 guard case .folder(let folder) = rows[row].item else { return }
                 list.setFolded(false, rows[row].item)
-                editor.place(id, inFolder: folder, above: editor.project.firstItem(inFolder: folder))
-            case (.folder(let id), .between(_, let place)), (.object(let id), .between(_, let place)):
-                if place.sibling != id { editor.place(id, inFolder: place.home, above: place.sibling) }
+                editor.place(members, inFolder: folder, above: editor.project.firstItem(inFolder: folder))
+            case (.folder, .between(_, let place)), (.object, .between(_, let place)):
+                if !members.contains(where: { $0 == place.sibling }) { editor.place(members, inFolder: place.home, above: place.sibling) }
             case (.part(let id, let number), .onto(let row)):
                 editor.movePart(number, of: id, to: rows[row].item)
             case (.part, .between): break
@@ -346,9 +352,9 @@ nonisolated enum OutlineZone {
     }
 }
 
-/// Scrolls a list while something is held right at its upper or lower edge.
+/// Scrolls a list while something is held at its upper or lower edge.
 ///
-/// The system would scroll far from the edge already, at once and fast. In a short list, rows run away from under the finger then.
+/// The system would scroll at once and fast. In a short list, rows run away from under the finger then.
 final class EdgeScroller: NSObject {
     private weak var view: UIScrollView?
     private var link: CADisplayLink?
@@ -358,10 +364,11 @@ final class EdgeScroller: NSObject {
 
     /// Points in a second for a finger at some height of a list.
     nonisolated static func speed(at y: CGFloat, height: CGFloat) -> CGFloat {
-        let reach: CGFloat = 20, end = height - y
+        // As high as a row, but there is always something in between where nothing moves.
+        let reach = min(44, height / 4), end = height - y
         guard min(y, end) < reach else { return 0 }
         let share = min(max(1 - min(y, end) / reach, 0), 1)
-        return (y < end ? -1 : 1) * (60 + 220 * share)
+        return (y < end ? -1 : 1) * (60 + 380 * share * share)
     }
 
     /// Keeps on scrolling until the finger goes somewhere else. `moved` hears of every step.
@@ -383,7 +390,7 @@ final class EdgeScroller: NSObject {
 
     @objc private func step(_ link: CADisplayLink) {
         // Whoever only passes by does not want to scroll.
-        guard let view, link.timestamp - start > 0.35 else { return }
+        guard let view, link.timestamp - start > 0.2 else { return }
         let least = -view.adjustedContentInset.top, most = max(view.contentSize.height + view.adjustedContentInset.bottom - view.bounds.height, least)
         let next = min(max(view.contentOffset.y + speed * (link.targetTimestamp - link.timestamp), least), most)
         guard next != view.contentOffset.y else { return }

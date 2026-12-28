@@ -144,6 +144,39 @@ struct TileLevelTests {
         #expect(looked > 10_000 && wrong * 500 < looked, "\(wrong) of \(looked)")
     }
 
+    /// What comes later is only on top of what is in the same plane. Something with a gap below it stays in front from any distance, such as the band
+    /// around a present whose lid was made after it.
+    @Test(arguments: [false, true]) func gapsStayFromFarAway(isOrthographic: Bool) throws {
+        for gap in [Float(0.15), 0.5, 2] {
+            for distance in [Float(4), 15, 50, 120, 250] {
+                // Both grow with the distance, so that they always look the same.
+                let size = distance * 0.12
+                var project = Pile(papers: [Pile.Paper(low: SIMD2(-size, -size), high: SIMD2(size, size))]).project()
+                project.updateObject(project.activeObjectID) { $0.transform(by: simd_float4x4(translation: SIMD3(0, gap / 16, 0))) }
+                for index in 1...3 {
+                    var lid = SceneObject(name: "\(index)", layers: [ModelLayer(name: "")])
+                    let wide = size * 1.5, deep = Float(index - 3)
+                    lid.layers[0].mesh.setFace([SIMD3(-wide, deep, wide), SIMD3(wide, deep, wide), SIMD3(wide, deep, -wide), SIMD3(-wide, deep, -wide)], uv: Look.tile(1, 0), sheet: project.sheets[0].id)
+                    project.add(lid)
+                }
+                for pitch in [Float(0.35), 0.8, 1.4] {
+                    var camera = OrbitCamera(target: .zero, yaw: 0.6, pitch: pitch, distance: distance)
+                    camera.isOrthographic = isOrthographic
+                    var frame = Look.frame(project, camera), hidden = 0
+                    frame.isLit = false
+                    let image = try Look.canvas(frame, width: 400, height: 300, scale: 1, detail: ImageDetail(isFine: false))
+                    for x in stride(from: Float(-0.85), through: 0.85, by: 0.1) {
+                        for z in stride(from: Float(-0.85), through: 0.85, by: 0.1) {
+                            let place = try #require(camera.project(SIMD3(x * size, gap / 16, z * size), in: CGSize(width: 400, height: 300)))
+                            if image[Int(place.x), Int(place.y)].r < 150 { hidden += 1 }
+                        }
+                    }
+                    #expect(hidden == 0, "gap \(gap), distance \(distance), pitch \(pitch)")
+                }
+            }
+        }
+    }
+
     /// A finger finds what shows, in the same layer and in others.
     @Test(arguments: [1, 3]) func fingersFindTheUpperTile(layers: Int) throws {
         var random = SeededGenerator(seed: UInt64(layers + 10)), looked = 0

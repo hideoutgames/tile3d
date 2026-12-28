@@ -219,37 +219,39 @@ struct OutlineCell: View {
     /// One of several parts of a layer. It has no name of its own, because nobody can say which one it is after the next change.
     private func partRow(_ layer: ModelLayer, _ number: Int) -> some View {
         let isActive = editor.isPartMarked(number, of: layer), name = layer.isCollision ? "Shape \(number + 1)" : "Part \(number + 1)" as LocalizedStringResource
-        return content(isVisible: layer.isVisible, isActive: isActive) {
-            PartPicture(editor: editor, layer: layer, number: number)
-        } name: {
-            Text(name).font(.callout).fontWeight(isActive ? .semibold : .regular).lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
-        } options: {
+        // Other modes always show all of them.
+        let canHide = editor.mode == .model || editor.mode == .pixel, isVisible = layer.isVisible && !(canHide && editor.isolation.hides(part: number, of: layer))
+        return content(isVisible: isVisible, isActive: isActive, picture: { PartPicture(editor: editor, layer: layer, number: number) }, name: {
+            Text(name).font(.callout).fontWeight(isActive ? .semibold : .regular).foregroundStyle(isVisible ? .primary : .secondary)
+                .lineLimit(1).frame(maxWidth: .infinity, alignment: .leading)
+        }, options: {
             if isActive { options("Part Options") { OutlinePartMenu(editor: editor, layer: layer, number: number) } }
-        }
+        }, toggle: canHide ? { editor.togglePart(number, of: layer) } : nil)
         .accessibilityLabel(Text(name))
         .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 
     private func objectRow(_ object: SceneObject) -> some View {
-        let isActive = object.id == editor.project.activeObjectID
-        return content(isVisible: object.isVisible, isActive: editor.isMarked(object.id)) {
+        let isActive = object.id == editor.project.activeObjectID, isVisible = object.isVisible || !row.together.isEmpty && editor.isAnyVisible(Set(row.together))
+        return content(isVisible: isVisible, isActive: editor.isMarked(object.id)) {
             OutlinePicture(layers: object.layers.filter(\.isShown), sheets: editor.project.sheets, isActive: isActive)
         } name: {
-            OutlineName(editor: editor, list: list, id: object.id, name: object.name, isStrong: true, isVisible: object.isVisible) { name in
+            OutlineName(editor: editor, list: list, id: object.id, name: object.name, isStrong: true, isVisible: isVisible) { name in
                 editor.updateObject(object.id, .rename) { $0.name = name }
             }
         } options: {
             if row.copies > 1, let group = object.link?.group { linkButton(group) }
             if isActive, list.renaming != object.id { options("Object Options") { OutlineObjectMenu(editor: editor, list: list, id: object.id) } }
         } toggle: {
-            editor.toggleObject(object.id)
+            editor.toggleObjects(Set(row.members))
         }
         .accessibilityLabel(object.name)
         .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 
     private func layerRow(_ layer: ModelLayer) -> some View {
-        let isActive = editor.isMarked(layer.id)
+        // With one of its parts in hand, the row of that part is marked instead, as long as it is there.
+        let isActive = editor.isMarked(layer.id) && (list.isFolded(row) || !editor.hasMarkedPart(layer))
         return content(isVisible: layer.isVisible, isActive: isActive) {
             if layer.isFolder {
                 FolderPicture()
@@ -294,7 +296,7 @@ struct OutlineCell: View {
             options()
             if let toggle {
                 button(isVisible ? "Hide" : "Show", isVisible ? "eye" : "eye.slash", size: .callout, width: 36) {
-                    if !isVisible { editor.isolation.show(row.item) }
+                    if !isVisible, !isPart { editor.isolation.show(row.item) }
                     toggle()
                 }
                     .foregroundStyle(isVisible ? .secondary : .tertiary)
@@ -315,6 +317,8 @@ struct OutlineCell: View {
         .contentShape(.rect)
         .accessibilityElement(children: .contain)
     }
+
+    private var isPart: Bool { if case .part = row.item { true } else { false } }
 
     /// A part of the row beside a button. The system also gives a button the fingers that come down close to it, and those are meant for the row.
     private func rowArea(width: CGFloat) -> some View {

@@ -16,6 +16,8 @@ nonisolated struct SceneObject: Identifiable, Sendable {
     var clips: [Clip] = []
     /// How the object has been moved since it was copied from another one. Nil for objects that are no copies.
     var sinceCopy: Movement?
+    /// How far the object was turned and scaled since it was made. Nil when it was not.
+    var stance: Stance?
     /// Set for objects that always look the same as others.
     var link: ObjectLink?
     /// The folder that the object is in.
@@ -56,6 +58,7 @@ nonisolated struct SceneObject: Identifiable, Sendable {
         skeleton.transform(by: matrix)
         for index in clips.indices { clips[index].transform(by: matrix) }
         sinceCopy = sinceCopy.map { Movement(matrix * $0.matrix) }
+        stance = stance.after(matrix)
         link = link.map { ObjectLink(group: $0.group, placement: Movement(matrix * $0.placement.matrix)) }
     }
 
@@ -69,7 +72,7 @@ nonisolated struct SceneObject: Identifiable, Sendable {
 }
 
 nonisolated extension SceneObject: Codable {
-    private enum CodingKeys: String, CodingKey { case id, name, isVisible, origin, layers, skeleton, clips, sinceCopy, link, folder }
+    private enum CodingKeys: String, CodingKey { case id, name, isVisible, origin, layers, skeleton, clips, sinceCopy, stance, link, folder }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -81,6 +84,7 @@ nonisolated extension SceneObject: Codable {
         skeleton = try container.decodeIfPresent(Skeleton.self, forKey: .skeleton) ?? Skeleton()
         clips = try container.decodeIfPresent([Clip].self, forKey: .clips) ?? []
         sinceCopy = try container.decodeIfPresent(Movement.self, forKey: .sinceCopy)
+        stance = try container.decodeIfPresent(Stance.self, forKey: .stance)
         link = try container.decodeIfPresent(ObjectLink.self, forKey: .link)
         folder = try container.decodeIfPresent(UUID.self, forKey: .folder)
     }
@@ -111,7 +115,7 @@ nonisolated extension Mesh {
     }
 }
 
-private nonisolated extension SIMD3 where Scalar == Float {
+nonisolated extension SIMD3 where Scalar == Float {
     /// Takes away the tiny errors that turning by a right angle leaves behind, so that things stay on the grid.
     var settled: SIMD3<Float> {
         let near = (self * 1024).rounded(.toNearestOrAwayFromZero) / 1024

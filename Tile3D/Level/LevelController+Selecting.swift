@@ -399,7 +399,7 @@ extension LevelController {
         let cell = editor.gridLength, width = max((piece.size.x / cell - 0.01).rounded(.up), 1) * cell
         editor.beginChange(.duplicate)
         defer { editor.endChange() }
-        guard let copy = editor.duplicateObjects([object.id]).first, let made = editor.project.objects.first(where: { $0.id == copy }), let piece = self.piece(of: made) else { return }
+        guard let copy = editor.duplicateObjects([object.id], linked: true).first, let made = editor.project.objects.first(where: { $0.id == copy }), let piece = self.piece(of: made) else { return }
         let foot = SIMD3((piece.low.x + piece.high.x) / 2 + width, piece.low.y, (piece.low.z + piece.high.z) / 2)
         editor.transformObjects([copy], by: simd_float4x4(translation: offset(of: piece, to: foot, ignoring: [copy])))
         hold(copy)

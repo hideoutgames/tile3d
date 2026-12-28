@@ -23,9 +23,11 @@ When points move, their tiles either stretch the texture or show more or less of
 
 Selected tiles show their place on the sheet, which can be dragged and stretched there. Corners moves every corner on its own. Unfold lays the tiles side by side like a box of paper that is folded open, so that one picture runs around the edges between them. A sheet that is too small for that grows, and every tile takes its picture along, so the model looks the same and each of them can be painted on its own.
 
-Handles move, rotate and scale the selection. All of them can be there at once, or only those for one of the three. On a keyboard, Q, W, E and R switch between them.
+Handles move, rotate and scale the selection. All of them can be there at once, or only those for one of the three. On a keyboard, Q, W, E and R switch between them. The button 123 opens the numbers behind that, for where the selection is, how far it is turned and how large it is. Each of them can be typed, and the link beside the size keeps its proportions. Objects and layers remember how far they were turned and scaled, so 0° always brings them back.
 
-Isolate hides everything but the selection, which makes it easy to work on places that something else covers. Show All at the top of the canvas, or Escape on a keyboard, brings everything back. It is only a way of looking, so nothing of it is saved or exported, and Pixel keeps it for painting on the model.
+Points and edges that the model covers shine through, and a finger reaches them as well, unless Select Through is off. Without a point, the ones around it are joined, so deleting one leaves no hole behind.
+
+Isolate hides everything but the selection, which makes it easy to work on places that something else covers. Show All at the top of the canvas, or Escape on a keyboard, brings everything back. It is only a way of looking, so nothing of it is saved or exported, and Pixel keeps it for painting on the model. The eye of a single part in the list of the scene works the same way.
 
 Merge Overlapping makes one part out of several that touch. It joins points that lie on top of each other and removes tiles that are there twice or hidden between two parts. How far apart the points may be can be changed right after it.
 
@@ -85,11 +87,11 @@ A new project starts with a cube in the middle. It comes with a palette of plain
 
 For trying out skeletons and motions, Add Test Models in the settings makes a project with plain figures, animals, a bird, a snake and a crate. All of them have a skeleton already, and New Skeleton in Rig fits another one.
 
-The list of the scene shows folders, objects, the layers of each object, and the parts of a layer that stand on their own. Folders keep objects or layers together, and Focus moves the camera to anything in the list, without coming closer. On the canvas, every tap on the same thing goes one level deeper: the object, the layer, the part.
+The list of the scene shows folders, objects, the layers of each object, and the parts of a layer that stand on their own. Folders keep objects or layers together, and Focus moves the camera to anything in the list, without coming closer. On the canvas, every tap on the same thing goes one level deeper: the object, the layer, the part. With Points, Edges or Faces, a tap on a part takes only those of this part in hand, in the list as well as on the canvas. Whatever is built goes into the layer in hand, also on top of something else.
 
 Copy, Paste, Duplicate and Delete are always side by side in the bar, for single tiles, layers, objects, the cells of a level and pixels. Copies can go into other projects and bring the pictures along that they need.
 
-Linked copies always look the same: change one tree, and all of them change. The object brush paints with whole objects, from the scene or the library, and turns and scales every copy a little, which makes a forest out of one tree.
+Linked copies always look the same: change one tree, and all of them change. Duplicate makes them out of whole objects, and Independent Copy makes one that goes its own way. In the list they share one row, which moves and hides all of them, and a tap on its number shows each one. The object brush paints with whole objects, from the scene or the library, and turns and scales every copy a little, which makes a forest out of one tree.
 
 A collision is a layer of an object that games bump into and that no picture ever shows. The app makes one that follows the model with a few simple shapes, or you begin with an empty one. Every shape in it can be moved, cut and pulled like anything else, new ones come from the same tools, and each layer has an outline in its own color. Exported models bring them along, named the way Godot and Unreal Engine expect it.
 

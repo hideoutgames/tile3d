@@ -33,10 +33,14 @@ extension Editor {
 
     func updateObject(_ id: UUID, _ name: StepName? = nil, _ body: (inout SceneObject) -> Void) { change(name) { $0.updateObject(id, body) } }
 
-    func toggleObject(_ id: UUID) {
-        updateObject(id, .show) { $0.isVisible.toggle() }
-        if id == project.activeObjectID { modeling.layersChanged() }
+    /// Shows or hides objects. Together they can be seen for as long as one of them can, like a folder.
+    func toggleObjects(_ ids: Set<UUID>) {
+        let isVisible = !isAnyVisible(ids)
+        change(.show) { project in for index in project.objects.indices where ids.contains(project.objects[index].id) { project.objects[index].isVisible = isVisible } }
+        if ids.contains(project.activeObjectID) { modeling.layersChanged() }
     }
+
+    func isAnyVisible(_ ids: Set<UUID>) -> Bool { project.objects.contains { $0.isVisible && ids.contains($0.id) } }
 
     /// Moves, turns or scales whole objects in one undoable step.
     func transformObjects(_ ids: Set<UUID>, by matrix: simd_float4x4, _ name: StepName = .move) {
@@ -45,17 +49,19 @@ extension Editor {
     }
 
     /// Makes copies and returns their ids. A copy that was moved since it was made passes its movement on to the next copy,
-    /// so that petals go around a flower and steps go up a stair. Linked copies follow every change of the others from then on.
+    /// so that petals go around a flower and steps go up a stair. Linked copies follow every change of the others from then on, and any other
+    /// copy goes its own way, also when the one it is made from is linked.
     @discardableResult
     func duplicateObjects(_ ids: Set<UUID>, linked: Bool = false) -> Set<UUID> {
         var copies: Set<UUID> = []
-        change(linked ? StepName("Linked Copy", "link") : .duplicate) { project in
+        change(linked ? .duplicate : StepName("Independent Copy", "square.on.square.dashed")) { project in
             for object in project.objects where ids.contains(object.id) {
                 if linked { project.prepareLink(of: object.id) }
                 guard let index = project.objectIndex(object.id) else { continue }
                 var copy = project.objects[index].copied(named: project.freeObjectName(like: object.name))
                 let movement = CanvasSettings.shared.repeatsMovement ? object.sinceCopy?.matrix : nil
                 copy.sinceCopy = SceneObject.Movement(.identity)
+                if !linked { copy.unlink() }
                 if let movement, movement != .identity { copy.transform(by: movement) }
                 project.add(copy, after: object.id)
                 copies.insert(copy.id)

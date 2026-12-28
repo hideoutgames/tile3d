@@ -50,6 +50,8 @@ struct MeshUniforms {
     float steps;
     /// Where this layer comes among all others, from 0 to 1.
     float order;
+    /// How far the last layer may come toward the viewer for that, in space.
+    float reach;
     /// Whether smooth tiles have edges as well.
     int showsSmoothEdges;
     /// How far away the picture is that a moving tile shows, in pixels of the sheet.
@@ -127,7 +129,9 @@ static float4 drawn(float3 at, float3 before, float3 after, float level, float4x
 
     // Tiles that show their back make way, by more than any of the others can come forward.
     float step = depthStep + slopeStep * (abs(slope.x) + abs(slope.y)), most = corner.w > 0 ? 0.01 * depthUnit / corner.w : INFINITY;
-    float closer = min(level * step, most) + mesh.order * orderStep - (toward > 0 ? 0 : min(mesh.steps * step, most) + orderStep);
+    // From far away, the same step in depth is a long way in space. Later layers must never get in front of what is really above them.
+    float rate = view.spread.y > 0 ? depthRate / max(corner.w * corner.w, 1e-6) : depthRate, ahead = min(orderStep, mesh.reach * rate);
+    float closer = min(level * step, most) + mesh.order * ahead - (toward > 0 ? 0 : min(mesh.steps * step, most) + ahead);
     // On its way outward the corner stays in the plane of its tile.
     float3 change = float3(moved / (view.size * 0.5), dot(slope, float2(moved.x, -moved.y)) - closer);
     return corner + float4(change * corner.w - float3(0, 0, mesh.depthBias * depthUnit), 0);

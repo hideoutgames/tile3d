@@ -25,7 +25,8 @@ extension Editor {
             if mode == .level, let shape = levels.heldShape, let layer = project.object(ofLayer: shape.layer)?.layers.first(where: { $0.id == shape.layer }),
                let part = parts(of: layer).firstIndex(where: { $0.first.map(shape.faces.contains) ?? false }) { return .part(layer.id, part) }
             guard let layer = activeLayer else { return nil }
-            if mode == .model, modeling.takesParts, let face = modeling.selection.faces.min(), let part = parts(of: layer).firstIndex(where: { $0.contains(face) }) { return .part(layer.id, part) }
+            if mode == .model, let face = modeling.takesParts ? modeling.selection.faces.min() : modeling.scope.heldLayer == layer.id ? modeling.seenLayer?.faces.min() : nil,
+               let part = parts(of: layer).firstIndex(where: { $0.contains(face) }) { return .part(layer.id, part) }
             return .layer(layer.id)
         }
         return modeling.selection.layers.first.map { .layer($0) } ?? (modeling.selection.objects.contains(project.activeObjectID) ? .object(project.activeObjectID) : nil)
@@ -45,10 +46,35 @@ extension Editor {
         return parts
     }
 
+    /// Hides a part, or shows it again. That only changes what people see while they work, because parts have no name that could be saved.
+    func togglePart(_ number: Int, of layer: ModelLayer) {
+        if !layer.isVisible { return toggleLayer(layer.id) }
+        guard !isolation.hides(part: number, of: layer) else { return isolation.show(.part(layer.id, number)) }
+        let isHeld = modeling.scope.heldLayer == layer.id && isPartMarked(number, of: layer)
+        isolation.hide(part: number, of: layer.id)
+        // What nobody sees is not in hand any more, and something with a hidden part cannot be taken as a whole.
+        if isHeld { modeling.scope.end() }
+        if modeling.selection.layers.contains(layer.id) || modeling.selection.objects.contains(where: { $0 == project.object(ofLayer: layer.id)?.id }) {
+            modeling.clearSelection()
+        } else if layer.id == activeLayer?.id {
+            modeling.selection = modeling.seen(modeling.selection)
+        }
+    }
+
+    /// Whether a part of a layer is in hand, and not all of it.
+    func hasMarkedPart(_ layer: ModelLayer) -> Bool {
+        guard mode == .model, layer.id == activeLayer?.id else { return false }
+        return modeling.takesParts && !modeling.selection.faces.isEmpty || modeling.scope.heldLayer == layer.id
+    }
+
     func isPartMarked(_ number: Int, of layer: ModelLayer) -> Bool {
         if mode == .level {
             guard let shape = levels.heldShape, shape.layer == layer.id, case let parts = parts(of: layer), parts.indices.contains(number) else { return false }
             return parts[number].first.map(shape.faces.contains) ?? false
+        }
+        if mode == .model, modeling.scope.heldLayer == layer.id, case let parts = parts(of: layer), parts.indices.contains(number) {
+            let outside = modeling.scope.hiddenTiles(of: layer.id, layer.mesh)
+            return parts[number].first.map { outside.indices.contains($0) && !outside[$0] } ?? false
         }
         guard mode == .model, modeling.takesParts, layer.id == activeLayer?.id, case let parts = parts(of: layer), parts.indices.contains(number) else { return false }
         // They are only taken as a whole, but hidden tiles stay out of it.
@@ -59,6 +85,8 @@ extension Editor {
     /// Goes on with a part that was chosen in the list. Only Model can take it as a whole, and Level the shapes of a collision.
     func selectPart(_ number: Int, of id: UUID) {
         guard let layer = project.object(ofLayer: id)?.layers.first(where: { $0.id == id }), case let parts = parts(of: layer), parts.indices.contains(number) else { return }
+        // With points, edges or tiles in hand, it goes on with those of this part.
+        if mode == .model, layer.isEditable, !layer.isCollision, modeling.tool == .select, modeling.elementKind != .object { return modeling.hold(Set(parts[number]), of: id) }
         // Where nothing can be changed, only the layer is taken in hand.
         guard mode != .model || !layer.isMovable else { return modeling.select(parts: Set(parts[number]), of: id) }
         activateLayer(id)
@@ -121,7 +149,8 @@ extension Editor {
     func moveLayerToNewObject(_ id: UUID) {
         guard let layer = project.layerIndex(id).map({ project.layers[$0] }) else { return }
         change(.newObject) { project in
-            let object = SceneObject(name: project.freeObjectName(like: layer.name), origin: layer.foot ?? .zero, layers: [])
+            var object = SceneObject(name: project.freeObjectName(like: layer.name), origin: layer.foot ?? .zero, layers: [])
+            object.stance = layer.stance
             project.add(object)
             project.moveLayer(id, toObject: object.id, under: nil, above: nil)
         }

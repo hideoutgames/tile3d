@@ -10,6 +10,7 @@ nonisolated extension ModelLayer {
         pivot = pivot.map(matrix.transform(point:))
         folder = folder.map { LayerFolder(middle: $0.middle.map(matrix.transform(point:))) }
         mesh.transform(by: matrix)
+        stance = stance.after(matrix)
         moveLevel(by: matrix)
     }
 

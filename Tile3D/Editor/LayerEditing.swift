@@ -10,6 +10,7 @@ extension Editor {
         if object.id != project.activeObject.id { activate(object.id) }
         if id != activeLayer?.id { modeling.clearSelection() }
         activeLayerID = id
+        modeling.scope.end()
         if activeLayer?.isCollision == true, mode != .level { CanvasSettings.shared.showsCollisions = true }
         if mode == .animate { animation.select(.layer(id)) }
     }

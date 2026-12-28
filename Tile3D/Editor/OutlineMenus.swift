@@ -12,7 +12,7 @@ struct OutlineObjectMenu: View {
     var body: some View {
         FocusButton(editor: editor, item: .object(id))
         Button("Rename", systemImage: "pencil") { list.renaming = id }
-        Button("Duplicate", systemImage: "plus.square.on.square") { editor.duplicateObject(id) }
+        Button("Duplicate", systemImage: "plus.square.on.square") { editor.duplicateObject(id, linked: true) }
         LinkMenu(editor: editor, objects: [id])
         SheetChoice(editor: editor, layers: editor.project.layerIDs(ofObjects: chosen))
         Button("Group in Folder", systemImage: "folder.badge.plus") {
@@ -39,16 +39,16 @@ struct OutlineObjectMenu: View {
     }
 }
 
-/// Making linked copies, and what can be done with those that are there.
+/// Making copies that go their own way, unlike those of Duplicate, and what can be done with linked ones.
 struct LinkMenu: View {
     let editor: Editor
     let objects: Set<UUID>
 
     var body: some View {
-        Button { editor.modeling.select(objects: editor.duplicateObjects(objects, linked: true)) } label: {
-            Text("Linked Copy")
-            Text("Changes together with the original")
-            Image(systemName: "link.badge.plus")
+        Button { editor.modeling.select(objects: editor.duplicateObjects(objects)) } label: {
+            Text("Independent Copy")
+            Text("Does not change with the original")
+            Image(systemName: "square.on.square.dashed")
         }
         if objects.contains(where: editor.hasLinkedCopies) {
             Section {

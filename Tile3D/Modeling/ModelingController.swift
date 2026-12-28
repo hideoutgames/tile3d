@@ -17,7 +17,10 @@ final class ModelingController: CanvasController {
             if tool.isShape { shape = tool }
             preview = nil
             draft = nil
-            if tool != .select { clearSelection() }
+            if tool != .select {
+                scope.end()
+                clearSelection()
+            }
         }
     }
     /// The shape that was used last, which is what the palette goes back to.
@@ -35,20 +38,35 @@ final class ModelingController: CanvasController {
         didSet {
             guard elementKind != oldValue else { return }
             movesOrigin = false
+            // Whoever goes on with the points of a part wants those of this part.
+            let part = oldValue == .object && !editsCollision ? selection.faces : []
+            if elementKind == .object { scope.end() }
             convertSelection(from: oldValue)
+            if !part.isEmpty, let layer = editor.activeLayer, layer.isEditable { scope.hold(part, of: layer) }
         }
     }
+    /// The part of the layer in hand that points, edges and tiles are taken from, when it is not the whole layer. Everything else can still be seen.
+    @ObservationIgnored private(set) var scope: Isolation!
     var selection = ModelSelection() {
         didSet {
             selectionVersion &+= 1
             if lastTransformation != nil { lastTransformation = nil }
             if lastMerge != nil { lastMerge = nil }
+            // Otherwise the numbers would come back with the next selection, without anybody asking.
+            if showsNumbers, selection.isEmpty { showsNumbers = false }
             // What is selected in the middle of a drag is of no use later.
             if !isDrawing { remember() }
         }
     }
-    /// Dragging a box also reaches what is hidden behind the model.
-    var selectsThrough = false
+    /// Whether fingers reach what is hidden behind the model. Points and edges shine through then, and boxes take them as well. For tiles, only a box
+    /// can do that, and it has a switch of its own, because a box around a face would take the back of the model along.
+    var selectsThrough: Bool {
+        get { takesLines ? reachesHiddenLines : reachesHiddenTiles }
+        set { if takesLines { reachesHiddenLines = newValue } else { reachesHiddenTiles = newValue } }
+    }
+    private var takesLines: Bool { elementKind == .point || elementKind == .edge }
+    var reachesHiddenTiles = false
+    var reachesHiddenLines = true { didSet { selectionVersion &+= 1 } }
     /// Which handles a selection gets.
     var handleMode = TransformGizmo.Mode.all
     /// How the last copy of some tiles was moved, so that the next one can go on the same way.
@@ -57,6 +75,10 @@ final class ModelingController: CanvasController {
     var lastTransformation: Transformation?
     /// The same for joining what overlaps.
     var lastMerge: OverlapMerge?
+    /// The panel with the numbers of the selection is open.
+    var showsNumbers = false
+    /// What somebody types there, see `numbers`.
+    var typedNumbers: TypedNumbers?
     /// The next tap starts a new selection, because something was done with this one.
     @ObservationIgnored var isSelectionUsed = false
     /// Whether the box that is being drawn takes parts of a layer, and not whole objects.
@@ -154,6 +176,7 @@ final class ModelingController: CanvasController {
 
     init(editor: Editor) {
         self.editor = editor
+        scope = Isolation(editor: editor)
         knownObject = editor.project.activeObjectID
     }
 
@@ -187,6 +210,7 @@ final class ModelingController: CanvasController {
 
     func finish() {
         cancelStroke()
+        scope.end()
         preview = nil
         draft = nil
         plannedStamp = nil
@@ -399,10 +423,10 @@ final class ModelingController: CanvasController {
             goInside(hit)
         }
         let duplicate = UIAction(title: String(localized: "Duplicate"), image: UIImage(systemName: "plus.square.on.square")) { [weak self] _ in self?.duplicateSelection() }
-        let linked = UIAction(title: String(localized: "Linked Copy"), image: UIImage(systemName: "link")) { [weak self] _ in self?.duplicateWhole(linked: true) }
+        let alone = UIAction(title: String(localized: "Independent Copy"), image: UIImage(systemName: "square.on.square.dashed")) { [weak self] _ in self?.duplicateWhole() }
         let copy = UIAction(title: String(localized: "Copy"), image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in self?.copySelection() }
         let delete = UIAction(title: String(localized: "Delete"), image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in self?.deleteSelection() }
-        return UIMenu(children: [copy, duplicate] + (selection.objects.isEmpty ? [] : [linked]) + [delete])
+        return UIMenu(children: [copy, duplicate] + (selection.objects.isEmpty ? [] : [alone]) + [delete])
     }
 }
 
@@ -449,6 +473,8 @@ struct ModelingCache {
     var objectShape: ObjectShape?
     var parts: (version: Int, revision: Revision, contours: [Contour])?
     var selectionOverlay: (key: TwinKey, dark: Bool, overlay: SceneOverlay)?
+    /// What is left of a layer when something is hidden and only a part of it counts.
+    var narrowed: (revision: Revision, isHidden: [Bool], seen: SeenMesh)?
     /// What mirrors the selection.
     var twins: (key: TwinKey, selection: ModelSelection)?
     var symmetry: (revision: Revision, mirror: Mirror, isSymmetric: Bool)?

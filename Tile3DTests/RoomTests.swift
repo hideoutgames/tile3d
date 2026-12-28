@@ -92,9 +92,23 @@ import Testing
 
     /// Lists only scroll right at their edges while something is dragged, and faster the closer it is.
     @Test func listsScrollAtTheirEdges() {
-        let speeds = [-5, 0, 10, 19, 21, 200, 379, 381, 400].map { EdgeScroller.speed(at: $0, height: 400) }
+        let speeds = [-5, 0, 20, 43, 45, 200, 355, 357, 400].map { EdgeScroller.speed(at: $0, height: 400) }
         #expect(speeds.prefix(4).allSatisfy { $0 < 0 } && speeds[4...6] == [0, 0, 0] && speeds[7] > 0 && speeds[8] > speeds[7])
         #expect(speeds[0] == speeds[1] && speeds[1] < speeds[2] && speeds[2] < speeds[3])
+        // In a low list, there is still room in the middle where a row can be dropped in peace.
+        #expect(EdgeScroller.speed(at: 60, height: 120) == 0 && EdgeScroller.speed(at: 31, height: 120) == 0 && EdgeScroller.speed(at: 10, height: 120) < 0)
+    }
+
+    /// A finger that rests for a moment before it scrolls does not pick up a row.
+    @Test func rowsWaitBeforeTheyAreLifted() {
+        let editor = Editor(document: ProjectDocument(project: Humanoid.project()))
+        let lists = [
+            OutlineList.Coordinator(editor: editor, list: OutlineState(editor.project)).makeView(),
+            BoneTree.Coordinator(rigging: editor.rigging) { _ in }.makeView()
+        ]
+        for list in lists {
+            #expect(list.dragInteractionEnabled && list.interactions.compactMap { $0 as? UIDragInteraction }.map(\.liftBehavior) == [.extended])
+        }
     }
 
     /// Folders are there to take things in, so most of their row does that.

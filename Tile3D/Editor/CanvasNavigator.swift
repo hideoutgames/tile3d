@@ -60,9 +60,7 @@ nonisolated enum CompassPlace {
 /// Three axes that turn with the camera. Tapping one looks along it, dragging turns the view, and two taps show everything.
 private struct Compass: View {
     let editor: Editor
-    private let size = CompassPlace.size - 12
-    /// How much of the current drag has already turned the camera.
-    @State private var turned = CGSize.zero
+    private static let size = CompassPlace.size - 12, radius = size / 2 - 13
 
     private struct Tip: Identifiable {
         let id: Int
@@ -83,8 +81,7 @@ private struct Compass: View {
     ]
 
     var body: some View {
-        let camera = editor.camera
-        let radius = size / 2 - 13
+        let camera = editor.camera, size = Self.size, radius = Self.radius
         ZStack {
             ForEach(Self.tips.sorted { dot($0.direction, camera.back) < dot($1.direction, camera.back) }) { tip in
                 let x = CGFloat(dot(tip.direction, camera.right)) * radius
@@ -112,17 +109,20 @@ private struct Compass: View {
         }
         .frame(width: size, height: size)
         .padding(6)
-        .contentShape(.circle)
-        // A drag that starts on a tip turns the view instead of tapping the tip.
-        .highPriorityGesture(
-            DragGesture(minimumDistance: 4)
-                .onChanged { value in
-                    editor.camera.orbit(by: CGPoint(x: (value.translation.width - turned.width) * 2, y: (value.translation.height - turned.height) * 2))
-                    turned = value.translation
-                }
-                .onEnded { _ in turned = .zero })
-        .onTapGesture(count: 2) { editor.focus() }
+        // Fingers go to the canvas, which gives back the taps.
+        .allowsHitTesting(false)
+        .overlay { CompassTouches(tap: tap) { editor.focus() } }
         .accessibilityAction(named: "Zoom to Fit") { editor.focus() }
+    }
+
+    /// Looks along the tip under a finger, or the one in front when there are several.
+    private func tap(at point: CGPoint) {
+        let camera = editor.camera, middle = CompassPlace.size / 2
+        let tips = Self.tips.filter { tip in
+            let place = CGPoint(x: middle + CGFloat(dot(tip.direction, camera.right)) * Self.radius, y: middle - CGFloat(dot(tip.direction, camera.up)) * Self.radius)
+            return hypot(place.x - point.x, place.y - point.y) < (tip.isPositive ? 15 : 12)
+        }
+        if let tip = tips.max(by: { dot($0.direction, camera.back) < dot($1.direction, camera.back) }) { look(along: tip.direction) }
     }
 
     private func look(along direction: SIMD3<Float>) {
@@ -138,6 +138,58 @@ private struct Compass: View {
             }
         }
     }
+}
+
+/// Takes the fingers on the compass and hands them to the canvas below. A finger there can be one of several that zoom or move the view, and the
+/// others may be beside the compass.
+private struct CompassTouches: UIViewRepresentable {
+    let tap: (CGPoint) -> Void
+    let tapTwice: () -> Void
+
+    func makeUIView(context: Context) -> CompassTouchView { CompassTouchView() }
+    func updateUIView(_ view: CompassTouchView, context: Context) { (view.tap, view.tapTwice) = (tap, tapTwice) }
+}
+
+final class CompassTouchView: UIView {
+    var tap: (CGPoint) -> Void = { _ in }
+    var tapTwice: () -> Void = {}
+    private weak var canvas: SceneCanvasView?
+    private var isLookingBelow = false
+    private var lastTap = Date.distantPast
+
+    override init(frame: CGRect) {
+        super.init(frame: frame)
+        isMultipleTouchEnabled = true
+    }
+
+    required init?(coder: NSCoder) { fatalError("Not used") }
+
+    override func point(inside point: CGPoint, with event: UIEvent?) -> Bool {
+        !isLookingBelow && hypot(point.x - bounds.midX, point.y - bounds.midY) < bounds.width / 2
+    }
+
+    /// A finger has come and gone. The second time in a row, everything is shown.
+    func wasTapped(at point: CGPoint) {
+        if lastTap.timeIntervalSinceNow > -0.35 {
+            lastTap = .distantPast
+            return tapTwice()
+        }
+        lastTap = .now
+        tap(point)
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
+        if let window, let touch = touches.first {
+            isLookingBelow = true
+            canvas = window.hitTest(touch.location(in: window), with: event) as? SceneCanvasView ?? canvas
+            isLookingBelow = false
+        }
+        canvas?.touchesBegan(touches, with: event)
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) { canvas?.touchesMoved(touches, with: event) }
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { canvas?.touchesEnded(touches, with: event) }
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { canvas?.touchesCancelled(touches, with: event) }
 }
 
 /// Moves the camera across the ground for as long as it is held.

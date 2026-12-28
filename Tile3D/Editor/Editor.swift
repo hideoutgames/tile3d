@@ -63,7 +63,13 @@ final class Editor {
         }
     }
 
-    var activeLayerID: UUID? { didSet { if activeLayerID != oldValue { levels?.activeLayerChanged(isChosen: !isValidating) } } }
+    var activeLayerID: UUID? {
+        didSet {
+            guard activeLayerID != oldValue else { return }
+            modeling?.scope.end()
+            levels?.activeLayerChanged(isChosen: !isValidating)
+        }
+    }
     /// Whether something else takes the place of what is gone, without anybody having chosen it.
     @ObservationIgnored private var isValidating = false
     var activeSheetID: UUID?
@@ -150,6 +156,7 @@ final class Editor {
         if openChange == nil, next.hasLayerFolders { next.settleFolders() }
         document.project = next
         isolation.follow()
+        modeling.scope.follow()
         if openChange == nil { registerUndo(before, name) }
     }
 
@@ -242,8 +249,9 @@ final class Editor {
     }
 
     var notice: Notice?
-    /// While somebody types, shortcuts like the one for Copy belong to the text field.
-    var isTyping = false
+    /// While somebody types, shortcuts like the one for Copy belong to the text or the number.
+    var isTyping: Bool { typesText || NumberKeys.shared.areOpen }
+    var typesText = false
     /// Takes over a name that somebody is typing in a list. It is a step of its own, so it has to be there before any step is taken back.
     @ObservationIgnored var finishTyping: (() -> Void)?
 
@@ -321,6 +329,7 @@ final class Editor {
         isValidating = true
         defer { isValidating = false }
         isolation.validate()
+        modeling.scope.follow()
         if project.layerIndex(activeLayerID) == nil { activeLayerID = project.topLayer?.id }
         if project.sheetIndex(activeSheetID) == nil { activeSheetID = project.sheets.first?.id }
         modeling.validate()
@@ -581,6 +590,8 @@ final class CanvasSettings {
 
     /// Whether a tile whose points are moved shows more or less of its picture, instead of stretching it.
     var clipsTexture = CanvasSettings.stored("modeling.clipsTexture", false) { didSet { store("modeling.clipsTexture", clipsTexture) } }
+    /// Whether all sides keep their proportions when somebody types how large one of them is.
+    var linksScale = CanvasSettings.stored("modeling.linksScale", false) { didSet { store("modeling.linksScale", linksScale) } }
     /// A duplicate is moved the way the object before it was moved.
     var repeatsMovement = CanvasSettings.stored("objects.repeatsMovement", true) { didSet { store("objects.repeatsMovement", repeatsMovement) } }
     /// Panels that stay open next to the work.

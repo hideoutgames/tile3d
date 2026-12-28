@@ -18,8 +18,15 @@ extension ModelingController {
         if selectsObjects { return deleteWhole() }
         guard !selection.isEmpty, canChange(), let layer = editor.activeLayer else { return }
         // Tiles that nobody can see stay, although they may share a point.
-        let tiles = touchedTiles.subtracting(hiddenTiles(of: layer.mesh, layer: layer.id))
-        editor.changeMesh(.delete) { $0.removeFaces(tiles) }
+        let tiles = touchedTiles.subtracting(hiddenTiles(of: layer.mesh, layer: layer.id)), all = everywhere, mirror = mirror
+        editor.changeMesh(.delete) { mesh in
+            guard all.faces.isEmpty else { return mesh.removeFaces(tiles) }
+            // Without a point, those around it are joined. The same goes for edges that nothing but themselves needs, such as a cut that goes all around.
+            let points = all.points.isEmpty ? mesh.points(onlyOn: all.edges, among: tiles) : all.points
+            let rest = all.points.isEmpty ? tiles.filter { face in mesh.faces[face].edges.contains { all.edges.contains($0) && !points.contains($0.a) && !points.contains($0.b) } } : []
+            guard !rest.isEmpty else { return mesh.dissolve(points, among: tiles, mirror: mirror) }
+            mesh.removeFaces(tiles)
+        }
         clearSelection()
     }
 
@@ -33,9 +40,9 @@ extension ModelingController {
         return result
     }
 
-    /// Leaves a copy in the same place, ready to be dragged away. The next copies can go on the way that one was moved.
+    /// Leaves a copy in the same place, ready to be dragged away. The next copies can go on the way that one was moved. Copies of objects are linked.
     func duplicateSelection() {
-        if selectsObjects { return duplicateWhole() }
+        if selectsObjects { return duplicateWhole(linked: true) }
         guard let mesh = editor.activeLayer?.mesh, !selection.faces.isEmpty, canChange() else { return }
         var copy = mesh.extracting(selection.faces)
         let first = mesh.faces.count, move = settings.repeatsMovement ? repeatableMove ?? .identity : .identity

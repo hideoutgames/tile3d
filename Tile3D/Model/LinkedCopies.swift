@@ -46,6 +46,7 @@ nonisolated extension SceneObject {
                 // Turning thousands of points takes time, and these are where they belong already.
                 next.layers[index].mesh = twin.mesh
                 next.layers[index].moveLevel(by: way)
+                next.layers[index].stance = layer.stance.after(way)
                 next.layers[index].pivot = layer.pivot.map(way.transform(point:)) ?? (isAnimated ? twin.pivot : nil)
             } else {
                 next.layers[index].transform(by: way, isAnimated: isAnimated)
@@ -55,7 +56,7 @@ nonisolated extension SceneObject {
         next.rename(layers: ids)
         if other.skeleton == past.skeleton { next.skeleton = skeleton } else { next.skeleton.transform(by: way) }
         if other.clips == past.clips { next.clips = clips } else { for index in next.clips.indices { next.clips[index].transform(by: way) } }
-        (next.id, next.name, next.isVisible, next.sinceCopy, next.link, next.folder) = (id, name, isVisible, sinceCopy, link, folder)
+        (next.id, next.name, next.isVisible, next.sinceCopy, next.stance, next.link, next.folder) = (id, name, isVisible, sinceCopy, stance, link, folder)
         self = next
     }
 

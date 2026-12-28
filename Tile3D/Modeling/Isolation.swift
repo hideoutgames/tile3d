@@ -63,6 +63,34 @@ final class Isolation {
 
     func toggle() { if isOn { end() } else { begin() } }
 
+    /// Hides a part of a layer that stands on its own, on top of what is hidden already.
+    func hide(part number: Int, of id: UUID) {
+        guard let layer = editor.project.object(ofLayer: id)?.layers.first(where: { $0.id == id }), case let pieces = editor.parts(of: layer), pieces.indices.contains(number) else { return }
+        follow()
+        var isHidden = isOn ? tiles(of: id, layer.mesh)?.isHidden ?? [] : []
+        if isHidden.isEmpty { isHidden = layer.mesh.faces.map { _ in false } }
+        for tile in pieces[number] { isHidden[tile] = true }
+        known = History()
+        hide(isHidden, of: layer)
+        (isOn, version) = (true, version + 1)
+    }
+
+    /// Whether nothing can be seen of a part, although its layer is there.
+    func hides(part number: Int, of layer: ModelLayer) -> Bool {
+        guard version >= 0, case let isHidden = hiddenTiles(of: layer.id, layer.mesh), !isHidden.isEmpty, case let pieces = editor.parts(of: layer), pieces.indices.contains(number) else { return false }
+        return pieces[number].allSatisfy { isHidden.indices.contains($0) && isHidden[$0] }
+    }
+
+    /// Lets only some tiles of a layer count, see `ModelingController.scope`.
+    func hold(_ tiles: Set<Int>, of layer: ModelLayer) {
+        end()
+        hide(layer.mesh.faces.indices.map { !tiles.contains($0) }, of: layer)
+        (isOn, version) = (!parts.isEmpty, version + 1)
+    }
+
+    /// The layer of which only some tiles count.
+    var heldLayer: UUID? { version >= 0 && isActive ? parts.keys.first : nil }
+
     /// Hides everything that is not selected.
     func begin() {
         guard !isOn, canBegin else { return }

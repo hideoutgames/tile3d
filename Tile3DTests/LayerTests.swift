@@ -133,9 +133,9 @@ struct LayerTreeTests {
 
     @Test func objectsChangePlaces() {
         var (project, ids) = scene()
-        project.place(ids["Wardrobe"]!, in: nil, above: ids["Person"])
+        project.place([ids["Wardrobe"]!], in: nil, above: ids["Person"])
         #expect(project.objects.map(\.name) == ["Wardrobe", "Person"])
-        project.place(ids["Wardrobe"]!, in: nil, above: nil)
+        project.place([ids["Wardrobe"]!], in: nil, above: nil)
         #expect(project.objects.map(\.name) == ["Person", "Wardrobe"])
     }
 

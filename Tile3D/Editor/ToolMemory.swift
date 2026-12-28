@@ -18,6 +18,8 @@ struct ToolMemory: Codable, Equatable {
         /// Only older versions of the app go on with this. Every project opens with whole objects.
         var elementKind: ElementKind
         var selectsThrough: Bool
+        /// The same for points and edges. Nil when they are reached, and in files from before there was a choice.
+        var reachesHiddenLines: Bool?
         var shadeStrength: Float
         var shadeColor: RGBA
         var stamp: ObjectStamp?
@@ -130,7 +132,7 @@ extension ModelingController {
         get {
             ToolMemory.Modeling(
                 latest: latestTools, shape: shape, solids: solidOptions, direction: drawingPlane.direction == .surface ? .automatic : drawingPlane.direction,
-                brush: brush, recentTiles: recentTiles, elementKind: elementKind, selectsThrough: selectsThrough, shadeStrength: shadeStrength, shadeColor: shadeColor, stamp: freeStamp,
+                brush: brush, recentTiles: recentTiles, elementKind: elementKind, selectsThrough: reachesHiddenTiles, reachesHiddenLines: reachesHiddenLines ? nil : false, shadeStrength: shadeStrength, shadeColor: shadeColor, stamp: freeStamp,
                 handles: handleMode, grids: drawingPlane.places)
         }
         set {
@@ -142,7 +144,7 @@ extension ModelingController {
             if newValue.direction != .automatic { choose(newValue.direction) }
             if let sheet = editor.activeSheet, newValue.brush.area.maxX <= sheet.columns, newValue.brush.area.maxY <= sheet.rows { brush = newValue.brush }
             recentTiles = newValue.recentTiles.filter { editor.project.sheet($0.sheet) != nil }
-            selectsThrough = newValue.selectsThrough
+            (reachesHiddenTiles, reachesHiddenLines) = (newValue.selectsThrough, newValue.reachesHiddenLines ?? true)
             (shadeStrength, shadeColor) = (newValue.shadeStrength, newValue.shadeColor)
             freeStamp = newValue.stamp ?? ObjectStamp()
             handleMode = newValue.handles ?? .all

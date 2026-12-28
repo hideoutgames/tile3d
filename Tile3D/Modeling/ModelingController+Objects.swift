@@ -302,7 +302,7 @@ extension ModelingController {
     }
 
     /// Moves the origin of objects, and of layers the point that they turn around.
-    private func setOrigin(_ place: (BoundingBox?) -> SIMD3<Float>?) {
+    func setOrigin(_ place: (BoundingBox?) -> SIMD3<Float>?) {
         let objects = chosenObjects.compactMap { object in place(object.bounds).map { (object.id, $0) } }.filter { id, place in chosenObjects.contains { $0.id == id && $0.origin != place } }
         let layers = chosenLayers.compactMap { layer in place(layer.mesh.bounds).map { (layer.id, $0) } }.filter { id, place in chosenLayers.contains { $0.id == id && $0.pivot != place } }
         guard !objects.isEmpty || !layers.isEmpty else { return }

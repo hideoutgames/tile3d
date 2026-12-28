@@ -38,24 +38,12 @@ private struct AmountField: View {
     let amount: Transformation.Amount
     /// How far one tap goes.
     var step = 1.0
-    /// A handle that was only tapped is waiting for a number. Digits of a real keyboard go there at once. The keyboard on
-    /// the screen would hide the model, so that one only comes when someone taps the number.
+    /// A handle that was only tapped is waiting for a number. Digits of a real keyboard go there at once.
     let waitsForKeys: Bool
     /// Hears of every number, and tells what has become of it, because not everything has room.
     let set: (Double) -> Double
-    @State private var text = ""
-    @State private var selection: TextSelection?
-    /// Whether real keys began this number. The next ones go on with it instead of replacing it.
-    @State private var isTypedAhead = false
-    @FocusState private var focus: Focus?
-
-    private enum Focus { case keys, text }
-
-    private var isFocused: Bool { focus == .text }
-
-    private var written: String { written(amount.value) }
-    private func written(_ value: Double) -> String { value.formatted(.number.precision(.fractionLength(0...2)).grouping(.never)) }
-    private var typed: Double? { Double(text.replacing(",", with: ".").replacing("\u{2212}", with: "-")) }
+    @State private var entry: NumberEntry?
+    @FocusState private var isWaiting: Bool
 
     private var unit: String {
         switch amount.unit {
@@ -68,53 +56,40 @@ private struct AmountField: View {
     var body: some View {
         HStack(spacing: 0) {
             BarButton(title: "Less", symbol: "minus") { _ = set(amount.value - step) }
-            HStack(alignment: .firstTextBaseline, spacing: amount.unit == .degrees ? 0 : 3) {
-                if let axis = amount.axis {
-                    Text(["X", "Y", "Z"][axis])
-                        .fontWeight(.semibold)
-                        .foregroundStyle([Color.red, .green, .blue][axis])
-                        .padding(.trailing, 3)
+            NumberField("Amount", written: Fraction.write(amount.value), allowsFraction: true, allowsMinus: true, entry: $entry, type: type) { number in
+                HStack(alignment: .firstTextBaseline, spacing: amount.unit == .degrees ? 0 : 3) {
+                    if let axis = amount.axis {
+                        Text(["X", "Y", "Z"][axis])
+                            .fontWeight(.semibold)
+                            .foregroundStyle([Color.red, .green, .blue][axis])
+                            .padding(.trailing, 3)
+                    }
+                    number
+                    Text(unit).foregroundStyle(.secondary)
                 }
-                TextField("Amount", text: $text, selection: $selection)
-                    .focused($focus, equals: .text)
-                    .keyboardType(.numbersAndPunctuation)
-                    .submitLabel(.done)
-                    .multilineTextAlignment(.trailing)
-                    .monospacedDigit()
-                    .frame(width: CGFloat(max(text.count, 1)) * 10 + 6)
-                Text(unit).foregroundStyle(.secondary)
+                .font(.callout.weight(.medium))
+                .padding(.horizontal, 7)
+                .frame(minWidth: 44, minHeight: 40)
             }
-            .font(.callout.weight(.medium))
-            .padding(.horizontal, 4)
-            .contentShape(.rect)
-            .onTapGesture { focus = .text }
             BarButton(title: "More", symbol: "plus") { _ = set(amount.value + step) }
         }
         // A stack offers the same room to everything in it, and longer numbers would lose their unit.
         .fixedSize()
         .buttonRepeatBehavior(.enabled)
-        .onChange(of: amount, initial: true) { if !isFocused || typed != amount.value { text = written } }
-        .onChange(of: text) { if isFocused, let typed, case let result = set(typed), result != typed { text = written(result) } }
-        .onChange(of: focus) {
-            if isFocused {
-                // What was there is replaced by the first digit.
-                selection = TextSelection(range: (isTypedAhead ? text.endIndex : text.startIndex)..<text.endIndex)
-            } else if !isTypedAhead {
-                text = written
-            }
-            if isFocused { isTypedAhead = false }
-        }
         .focusable(waitsForKeys)
-        .focused($focus, equals: .keys)
+        .focused($isWaiting)
         .focusEffectDisabled()
-        .onKeyPress(characters: CharacterSet(charactersIn: "0123456789-")) { press in
-            guard !isFocused else { return .ignored }
-            text = isTypedAhead ? text + press.characters : press.characters
-            isTypedAhead = true
-            if let typed { _ = set(typed) }
-            focus = .text
+        .onKeyPress(phases: [.down, .repeat]) { pressed in
+            // The keys on the screen need a moment to open. Until then, everything but a number belongs to the rest of the app.
+            guard let key = NumberEntry.Key(pressed), key != .done, entry != nil || key.beginsNumber else { return .ignored }
+            var next = entry ?? NumberEntry(text: Fraction.write(amount.value))
+            next.type(key)
+            entry = next
+            type(next.text)
             return .handled
         }
-        .task { if waitsForKeys { focus = .keys } }
+        .task { if waitsForKeys { isWaiting = true } }
     }
+
+    private func type(_ text: String) { if let typed = Fraction.read(text) { _ = set(typed) } }
 }

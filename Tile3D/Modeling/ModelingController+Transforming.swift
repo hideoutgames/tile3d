@@ -99,11 +99,24 @@ extension ModelingController {
         case .objects, .layers: objectMove = transformation.matrix
         case .points(let move):
             let change = transformation.change, center = transformation.center
-            var mesh = move.moved { change.apply(to: $0, around: center, axes: [.right, .up, .forward]) }
-            if transformation.earlier == .identity, let mirror { mesh.append(mesh.extracting(selection.faces).missing(across: mirror, bones: bones)) }
-            editor.changeMesh { $0 = mesh }
+            show(move, isNewCopy: transformation.earlier == .identity) { change.apply(to: $0, around: center, axes: [.right, .up, .forward]) }
         case .pull(let pull): apply(pull, by: transformation.change.translation)
         }
+    }
+
+    /// Shows points at another place. A copy that has not been moved yet gets its twin on the other side of the mirror now.
+    func show(_ move: PointMove, isNewCopy: Bool, _ change: (SIMD3<Float>) -> SIMD3<Float>) {
+        var mesh = move.moved(change)
+        if isNewCopy, let mirror { mesh.append(mesh.extracting(selection.faces).missing(across: mirror, bones: bones)) }
+        editor.changeMesh { $0 = mesh }
+    }
+
+    /// Points stay at their new place. The way is nil when they were not only moved.
+    func settle(_ move: PointMove, by way: SIMD3<Float>?) {
+        // Whoever moves the whole model moves its mirror as well.
+        if move.points.count == move.mesh.vertices.count { editor.mirror.follow(way) }
+        weldSelection()
+        isSelectionUsed = true
     }
 
     /// Makes a change that is shown a step of its own.
@@ -118,12 +131,8 @@ extension ModelingController {
         case .points, .pull:
             guard transformation.isApplied else { return editor.cancelChange() }
             if case .points(let move) = transformation.subject {
-                if move.points.count == move.mesh.vertices.count {
-                    // Whoever moves the whole model moves its mirror as well.
-                    let isMove = transformation.change == Gizmo.Change(translation: transformation.change.translation)
-                    editor.mirror.follow(isMove ? transformation.change.translation : nil)
-                }
-                weldSelection()
+                let isMove = transformation.change == Gizmo.Change(translation: transformation.change.translation)
+                settle(move, by: isMove ? transformation.change.translation : nil)
             }
             isSelectionUsed = true
             if let earlier = transformation.earlier { repeatableMove = transformation.matrix * earlier }

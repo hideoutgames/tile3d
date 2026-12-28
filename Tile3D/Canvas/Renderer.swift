@@ -35,6 +35,7 @@ private nonisolated struct MeshUniforms {
     var hasLevels: Int32 = 0
     var steps: Float = 1
     var order: Float = 0
+    var reach: Float = 0
     var showsSmoothEdges: Int32 = 0
     var shift = SIMD2<Float>.zero
 }
@@ -250,7 +251,8 @@ final class Renderer {
                 guard let mesh = found else { continue }
                 var uniforms = MeshUniforms(transform: body.moves[layer.id] ?? .identity, weightJoint: Int32(weightJoint ?? -1))
                 uniforms.hasJoints = mesh.hasJoints ? 1 : 0
-                uniforms.order = Float(layers.count) / Float(count)
+                // Tiles that are closer than this are in the same plane, see `TileLevels`.
+                (uniforms.order, uniforms.reach) = (Float(layers.count) / Float(count), 1 / Float(max(project.pixelsPerUnit, 1) * 25))
                 numbers.append(layers.count - 1)
                 if let focused = frame.focusedLayer, focused != layer.id { uniforms.opacity = 0.35 }
                 if frame.edgeOpacity > 0 { (uniforms.edgeColor, uniforms.showsSmoothEdges) = (frame.colors.label.opacity(frame.edgeOpacity), frame.showsSmoothEdges ? 1 : 0) }

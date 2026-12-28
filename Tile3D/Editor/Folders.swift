@@ -75,14 +75,10 @@ extension Editor {
     /// A folder can be seen for as long as anything in it can.
     func isFolderVisible(_ id: UUID) -> Bool {
         let inside = Set(project.objects(inFolder: id))
-        return inside.isEmpty || project.objects.contains { inside.contains($0.id) && $0.isVisible }
+        return inside.isEmpty || isAnyVisible(inside)
     }
 
-    func toggleFolder(_ id: UUID) {
-        let inside = Set(project.objects(inFolder: id)), isVisible = !isFolderVisible(id)
-        change(.show) { project in for index in project.objects.indices where inside.contains(project.objects[index].id) { project.objects[index].isVisible = isVisible } }
-        if inside.contains(project.activeObjectID) { modeling.layersChanged() }
-    }
+    func toggleFolder(_ id: UUID) { toggleObjects(Set(project.objects(inFolder: id))) }
 
     func dissolveFolder(_ id: UUID) { change(.ungroup) { $0.dissolveFolder(id) } }
 
@@ -113,6 +109,6 @@ extension Editor {
         validate()
     }
 
-    /// Moves an object or a folder in the list.
-    func place(_ id: UUID, inFolder folder: UUID?, above sibling: UUID?) { change(.reorder) { $0.place(id, in: folder, above: sibling) } }
+    /// Moves objects or folders in the list.
+    func place(_ ids: [UUID], inFolder folder: UUID?, above sibling: UUID?) { change(.reorder) { $0.place(ids, in: folder, above: sibling) } }
 }

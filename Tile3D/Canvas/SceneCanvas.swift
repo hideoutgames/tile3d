@@ -264,6 +264,9 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
 
     private func canvasTouch(at point: CGPoint) -> CanvasTouch { CanvasTouch(location: point, size: bounds.size, camera: camera) }
 
+    /// The compass, when a finger came down there. On its own, it only turns the view.
+    private func compass(of touch: UITouch) -> CompassTouchView? { touch.view as? CompassTouchView }
+
     override func touchesBegan(_ new: Set<UITouch>, with event: UIEvent?) {
         stopGlide()
         let isDrawingWithPencil = touches.active.contains { $0.type == .pencil }
@@ -286,7 +289,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
             touches.last = touches.start
             touches.lastTime = first.timestamp
             touches.action = .waiting
-            if first.type != .pencil, !isPreview, canRest(first) { startHoldTimer(first) }
+            if first.type != .pencil, !isPreview, compass(of: first) == nil, canRest(first) { startHoldTimer(first) }
         case 2:
             let isGathering = turnsWithTwoFingers && first.type != .pencil && (event?.timestamp ?? 0) - touches.startTime < Self.gatherTime
             guard touches.action != .stroke || touches.isHolding && !touches.hasMoved || isGathering else { return }
@@ -322,7 +325,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
             var start = canvasTouch(first)
             start.location = touches.start
             let isTurning = event?.buttonMask.contains(.secondary) ?? false
-            if let controller, !isTurning, first.type == .pencil || drawsWithFinger || controller.canGrab(start) {
+            if let controller, !isTurning, compass(of: first) == nil, first.type == .pencil || drawsWithFinger || controller.canGrab(start) {
                 touches.action = .stroke
                 controller.beginStroke(start)
                 controller.moveStroke(canvasTouch(first))
@@ -332,7 +335,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
             }
         case .orbit:
             let location = first.location(in: self)
-            let delta = CGPoint(x: location.x - touches.last.x, y: location.y - touches.last.y)
+            let speed: CGFloat = compass(of: first) == nil ? 1 : 2, delta = CGPoint(x: (location.x - touches.last.x) * speed, y: (location.y - touches.last.y) * speed)
             turn(by: delta)
             let elapsed = max(first.timestamp - touches.lastTime, 0.001)
             let current = CGPoint(x: delta.x / elapsed, y: delta.y / elapsed)
@@ -386,6 +389,10 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
         let wasTap = !touches.hasMoved && elapsed < 0.35
         switch (touches.action, touches.mostFingers) {
         case (.waiting, 1):
+            if let compass = compass(of: first) {
+                compass.wasTapped(at: first.location(in: compass))
+                break
+            }
             var touch = canvasTouch(first)
             touch.location = touches.start
             if isPreview || !(editor.references.putAway() || editor.lights.takes(touch)) { controller?.tap(touch) } else { controller?.hover(nil) }

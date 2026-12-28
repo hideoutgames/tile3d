@@ -83,6 +83,8 @@ private struct BarRoom {
     var showsIsolate: Bool { width >= 840 }
     /// More ways to select, and pulling out, which one of the handles does as well.
     var showsSelecting: Bool { width >= 796 }
+    /// Words need the room of one more button in the smallest windows that have them.
+    var showsNumbers: Bool { width >= (showsWords ? 1022 : 882) }
 }
 
 private extension ContainerValues {
@@ -297,6 +299,7 @@ private struct SelectionBar: View {
         if !modeling.selection.isEmpty {
             HStack(spacing: 2) {
                 if room.showsSelecting, canExtrude { BarButton(title: "Extrude", symbol: "arrow.up.square") { modeling.extrude() } }
+                if room.showsNumbers, modeling.numbers != nil { NumbersButton(modeling: modeling) }
                 switch modeling.elementKind {
                 case .face: EmptyView()
                 case .object:
@@ -309,7 +312,7 @@ private struct SelectionBar: View {
                     if modeling.selection.points.count > 1 { BarTextButton("Merge") { modeling.mergeSelection() } }
                 }
                 if room.showsIsolate { IsolateButton(isolation: editor.isolation) }
-                if modeling.takesWhole { objectMenu } else { moreMenu }
+                Group { if modeling.takesWhole { objectMenu } else { moreMenu } }.showsNumbers(of: modeling, isHere: !room.showsNumbers)
             }
             .glassBar()
         }
@@ -318,7 +321,7 @@ private struct SelectionBar: View {
     private var canExtrude: Bool { modeling.gizmo?.pulls.isEmpty == false }
 
     private var selectMenu: some View {
-        Menu { waysToSelect } label: { BarSymbol(symbol: "square.dashed", isOn: modeling.selectsThrough && modeling.elementKind != .object) }
+        Menu { waysToSelect } label: { BarSymbol(symbol: "square.dashed", isOn: modeling.selectsThrough && modeling.elementKind == .face) }
             .menuOrder(.fixed)
             .buttonStyle(.plain)
             .accessibilityLabel("Extend Selection")
@@ -353,6 +356,9 @@ private struct SelectionBar: View {
             if !room.showsSelecting {
                 Menu("Extend Selection", systemImage: "square.dashed") { waysToSelect }
                 if canExtrude { Button("Extrude", systemImage: "arrow.up.square") { modeling.extrude() } }
+            }
+            if !room.showsNumbers, modeling.numbers != nil {
+                Button { modeling.showsNumbers = true } label: { Label { Text(NumbersButton.title) } icon: { Image(systemName: NumbersButton.symbol) } }
             }
             if !room.showsIsolate {
                 Toggle(isOn: Binding { editor.isolation.isOn } set: { _ in editor.isolation.toggle() }) { MenuItemLabel(title: "Isolate", symbol: "eye.square", needs: editor.isolation.needs) }

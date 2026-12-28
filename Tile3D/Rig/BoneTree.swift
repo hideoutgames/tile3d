@@ -81,18 +81,12 @@ struct BoneTree: UIViewRepresentable {
         }
 
         func makeView() -> UICollectionView {
-            var layout = UICollectionLayoutListConfiguration(appearance: .plain)
-            layout.showsSeparators = false
-            layout.backgroundColor = .clear
-            let view = UICollectionView(frame: .zero, collectionViewLayout: UICollectionViewCompositionalLayout.list(using: layout))
-            view.backgroundColor = .clear
+            let view = RowList()
             view.contentInset.bottom = BoneTree.end
             view.contentInsetAdjustmentBehavior = .never
-            view.showsVerticalScrollIndicator = false
             view.delegate = self
             view.dragDelegate = self
             view.dropDelegate = self
-            view.dragInteractionEnabled = true
             view.accessibilityIdentifier = "bones"
             let cells = UICollectionView.CellRegistration<UICollectionViewListCell, Int> { [weak self] cell, _, id in
                 cell.backgroundConfiguration = .clear()

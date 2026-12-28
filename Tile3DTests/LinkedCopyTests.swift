@@ -187,15 +187,54 @@ import Testing
         #expect(rows().allSatisfy { $0.copies == 1 } && !editor.hasLinkedCopies(first))
     }
 
+    /// What happens to a row that they share happens to all of them.
+    @Test func aSharedRowMovesAndHidesAllOfThem() throws {
+        editor.addObject()
+        let other = editor.project.activeObjectID, folded = Set(editor.project.objects.map(\.id))
+        // The row stands for one of the others, but it is where the first one is. New copies come right below the one they are made from.
+        editor.activate(second)
+        let all: [UUID] = [first, third, second]
+        var rows = editor.project.outline(folded: folded), row = try #require(rows.first { $0.copies == 3 })
+        #expect(row.item == .object(second) && row.members == all && row.anchor == first)
+        #expect(rows.first { $0.item == .object(other) }?.members == [other])
+        for (sibling, order) in [(UUID?.none, [other] + all), (other, all + [other])] {
+            editor.inOneStep { editor.place(row.members, inFolder: nil, above: sibling) }
+            #expect(editor.project.objects.map(\.id) == order)
+        }
+        // Above one of themselves is where they are already.
+        editor.inOneStep { editor.place(row.members, inFolder: nil, above: second) }
+        #expect(editor.project.objects.map(\.id) == all + [other])
+
+        func visible() -> [Bool] { [first, second, third, other].map { object($0).isVisible } }
+        editor.inOneStep { editor.toggleObjects([second]) }
+        // One of them can still be seen, so the next tap hides the rest.
+        #expect(editor.isAnyVisible(Set(row.members)))
+        editor.inOneStep { editor.toggleObjects(Set(row.members)) }
+        #expect(visible() == [false, false, false, true] && !editor.isAnyVisible(Set(row.members)))
+        editor.inOneStep { editor.toggleObjects(Set(row.members)) }
+        #expect(visible() == [true, true, true, true])
+
+        // With a row for each of them, every row stands for itself again.
+        rows = editor.project.outline(folded: folded, openLinks: [try #require(object(first).link?.group)])
+        row = try #require(rows.first { $0.copies == 3 })
+        #expect(rows.count == 4 && rows.allSatisfy { $0.members == [$0.item.id] } && row.item == .object(first))
+    }
+
     @Test func duplicatesGoOnTheSameWay() {
         CanvasSettings.shared.repeatsMovement = true
         let fourth = editor.duplicateObjects([second], linked: true).first!
         editor.transformObjects([fourth], by: simd_float4x4(translation: SIMD3(2, 0, 0)))
-        let fifth = editor.duplicateObjects([fourth]).first!
+        let fifth = editor.duplicateObjects([fourth], linked: true).first!
         #expect(editor.project.linkedCopies(of: first).count == 5)
         #expect(simd_distance(object(fifth).origin, object(second).origin + SIMD3(4, 0, 0)) < 1e-4)
         edit(fifth) { $0.layers[0].mesh.updateVertices([1]) { $1.position.y += 0.5 } }
         expectSame("a change in a copy of a copy")
+        // Somebody may want one that does not follow the others, and it goes on the same way.
+        let alone = editor.duplicateObjects([fifth]).first!, old = object(alone).layers[0].mesh.revision
+        #expect(object(alone).link == nil && object(alone).layers.allSatisfy { $0.twin == nil } && editor.project.linkedCopies(of: first).count == 5)
+        #expect(simd_distance(object(alone).origin, object(fifth).origin + SIMD3(2, 0, 0)) < 1e-4)
+        edit(first) { $0.layers[0].mesh.updateVertices([1]) { $1.position.y += 0.5 } }
+        #expect(object(alone).layers[0].mesh.revision == old)
     }
 
     /// A forest has to follow a finger.

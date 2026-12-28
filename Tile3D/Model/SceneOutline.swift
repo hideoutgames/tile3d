@@ -29,6 +29,13 @@ nonisolated extension Project {
         var copies = 1
         /// How many parts the layer has.
         var parts = 1
+        /// The linked copies that have no row but this one, in their order. Whatever happens to the row happens to all of them.
+        var together: [UUID] = []
+
+        /// Where the row is in the scene. Several copies are where the first of them is.
+        var anchor: UUID { together.first ?? item.id }
+        /// Everything that moves along with the row.
+        var members: [UUID] { together.isEmpty ? [item.id] : together }
     }
 
     /// Every row that is not inside of something folded. Linked copies share one row in each folder, which shows the one in hand, until
@@ -40,15 +47,15 @@ nonisolated extension Project {
         var shown: Set<Place> = []
 
         func rows(of object: SceneObject, _ depth: Int) -> [OutlineRow] {
-            var object = object, copies = 1
+            var object = object, copies = 1, together: [UUID] = []
             if let group = object.link?.group, case let place = Place(folder: object.folder, group: group), let all = links[place], all.count > 1 {
                 // The number stands on the first one, where everything can be folded again.
                 let isFirst = shown.insert(place).inserted
                 guard isFirst || openLinks.contains(group) else { return [] }
                 if isFirst { copies = all.count }
-                if !openLinks.contains(group) { object = all.first { $0.id == activeObjectID } ?? object }
+                if !openLinks.contains(group) { (object, together) = (all.first { $0.id == activeObjectID } ?? object, all.map(\.id)) }
             }
-            let head = OutlineRow(item: .object(object.id), object: object.id, depth: depth, hasChildren: !object.layers.isEmpty, copies: copies)
+            let head = OutlineRow(item: .object(object.id), object: object.id, depth: depth, hasChildren: !object.layers.isEmpty, copies: copies, together: together)
             guard !folded.contains(object.id) else { return [head] }
             let view = focusing(on: object.id)
             return [head] + view.layerTree.flatMap { row -> [OutlineRow] in

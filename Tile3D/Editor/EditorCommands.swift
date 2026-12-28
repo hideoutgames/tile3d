@@ -32,9 +32,10 @@ struct EditorCommands: Commands {
                 Button("Duplicate", systemImage: "plus.square.on.square") { editor?.duplicateSelection() }
                     .keyboardShortcut("d")
                     .disabled(editor?.mode != .model && editor?.mode != .level || isTyping)
-                Button("Delete", systemImage: "trash") { editor?.deleteSelection() }
+                // The menu may still be the one from before the keys of a number opened.
+                Button("Delete", systemImage: "trash") { if !isTyping { editor?.deleteSelection() } }
                     .keyboardShortcut(.delete, modifiers: [])
-                    .disabled(editor?.mode != .model && editor?.mode != .pixel && editor?.mode != .level)
+                    .disabled(editor?.mode != .model && editor?.mode != .pixel && editor?.mode != .level || isTyping)
                 Toggle("Mirror", systemImage: Symbols.flipHorizontally, isOn: Binding { editor?.isMirrored ?? false } set: { editor?.isMirrored = $0 })
                     .keyboardShortcut("m", modifiers: [.command, .shift])
                     .disabled(editor?.mode != .model && editor?.mode != .pixel)

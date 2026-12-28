@@ -520,7 +520,8 @@ import UIKit
         modeling.elementKind = .point
         modeling.selection = ModelSelection(points: [mesh.vertex(at: SIMD3(4, 2, 4))!])
         editor.inOneStep { modeling.deleteSelection() }
-        #expect(mesh.faces.count == 63 && shown == ["Block": 15])
+        // Only the tile in sight loses its corner.
+        #expect(mesh.faces.count == 64 && mesh.faces.count { $0.count == 3 } == 1 && shown == ["Block": 16])
     }
 
     /// One side is copied to the other, but only as far as it can be seen.

@@ -78,9 +78,18 @@ extension ModelingController {
         for edge in selection.edges where edge.b < mesh.vertices.count {
             overlay.line(mesh.position(edge.a), mesh.position(edge.b), color, width: 4, onTop: true)
         }
-        guard elementKind == .point, let seen = seenLayer else { return }
+        guard let seen = seenLayer else { return }
+        // What a finger reaches behind the model shines through. In a huge mesh there would be nothing else to see.
+        let shinesThrough = selectsThrough && mesh.vertices.count < 20_000
+        if elementKind == .edge, shinesThrough {
+            for edge in cache.edges(of: seen) { overlay.line(mesh.position(edge.a), mesh.position(edge.b), colors.label.opacity(0.14), width: 1.5, onTop: true) }
+        }
+        guard elementKind == .point else { return }
         for index in mesh.vertices.indices where seen.contains(point: index) {
             let isSelected = selection.points.contains(index)
+            if !isSelected, shinesThrough {
+                overlay.point(mesh.position(index), .white.opacity(0.4), size: 10, border: colors.label.opacity(0.25), borderWidth: 1.5, onTop: true)
+            }
             overlay.point(
                 mesh.position(index), isSelected ? color : .white, size: isSelected ? 14 : 10,
                 border: isSelected ? .white : colors.label.opacity(0.55), borderWidth: isSelected ? 2 : 1.5, onTop: isSelected)

@@ -47,12 +47,30 @@ extension ModelingController {
         return false
     }
 
-    /// What can be seen of the layer in hand.
-    var seenLayer: SeenMesh? { editor.activeLayer.map { editor.isolation.seen($0) } }
+    /// What can be seen of the layer in hand, or the part of it that somebody has chosen.
+    var seenLayer: SeenMesh? {
+        guard let layer = editor.activeLayer else { return nil }
+        guard scope.heldLayer == layer.id else { return editor.isolation.seen(layer) }
+        let outside = scope.hiddenTiles(of: layer.id, layer.mesh), hidden = editor.isolation.hiddenTiles(of: layer.id, layer.mesh)
+        guard hidden.count == outside.count, hidden.contains(true) else { return scope.seen(layer) }
+        let all = zip(outside, hidden).map { $0 || $1 }
+        if let known = cache.narrowed, known.revision == layer.mesh.revision, known.isHidden == all { return known.seen }
+        let seen = SeenMesh(layer.mesh, hiding: all)
+        cache.narrowed = (layer.mesh.revision, all, seen)
+        return seen
+    }
+
+    /// Lets points, edges and tiles only come from one part of a layer.
+    func hold(_ tiles: Set<Int>, of layer: UUID) {
+        editor.activateLayer(layer)
+        clearSelection()
+        guard let layer = editor.activeLayer, layer.isEditable else { return }
+        if tiles.count < layer.mesh.faces.count { scope.hold(tiles, of: layer) }
+    }
 
     /// Leaves out everything that is hidden right now.
     func seen(_ selection: ModelSelection) -> ModelSelection {
-        guard editor.isolation.isActive, let seen = seenLayer, seen.isPart else { return selection }
+        guard editor.isolation.isActive || scope.isActive, let seen = seenLayer, seen.isPart else { return selection }
         var result = selection
         result.faces = selection.faces.filter(seen.contains(face:))
         result.points = selection.points.filter(seen.contains(point:))
@@ -163,6 +181,13 @@ extension ModelingController {
         if let hit, hit.layer != editor.activeLayer?.id {
             next = ModelSelection()
             editor.activeLayerID = hit.layer
+        } else if let hit, scope.isActive, seenLayer?.contains(face: hit.face) == false, elementKind == .face || !isNearSelectable(touch, blockedAt: hit.distance) {
+            // Another part that is touched is in hand from then on, like another layer would be.
+            hold(hit.seen.connected(to: hit.face), of: hit.layer)
+            next = ModelSelection()
+        } else if hit == nil, scope.isActive, selection.isEmpty {
+            // Beside everything, there is no part that could be meant.
+            scope.end()
         }
         switch elementKind {
         case .face:
@@ -208,10 +233,11 @@ extension ModelingController {
         return isSecond
     }
 
-    /// Things behind the model only count when nothing in front is close.
+    /// Things behind the model give way to those in front that are about as close, and a finger has to be right on them.
     private func score(_ gap: CGFloat, _ place: SIMD3<Float>, _ touch: CanvasTouch, blockedAt blocked: Float?) -> CGFloat {
         let depth = dot(place - touch.ray.origin, touch.ray.direction)
-        return gap + (depth > (blocked ?? .infinity) + tileLength * 0.3 ? 100 : 0)
+        guard depth > (blocked ?? .infinity) + tileLength * 0.3 else { return gap }
+        return selectsThrough && gap < 16 ? gap * 1.5 + 12 : .infinity
     }
 
     private func nearestPoint(_ touch: CanvasTouch, blockedAt blocked: Float?) -> Int? {
@@ -300,6 +326,7 @@ extension ModelingController {
     func select(faces: Set<Int>) {
         tool = .select
         elementKind = .face
+        scope.end()
         repeatableMove = nil
         isSelectionUsed = false
         selection = ModelSelection(faces: faces)

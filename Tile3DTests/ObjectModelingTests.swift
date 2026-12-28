@@ -439,11 +439,14 @@ import Testing
         try await tap(SIMD3(0.5, 1, 0.5))
         #expect(project.activeObjectID == second)
         #expect(modeling.draft?.solid.origin == SIMD3(0, 1, 0))
-        // Tiles take the place of others, so they belong to the object that these are in.
+        // Tiles on the sides of another object belong to the one in hand as well, however many there are.
         modeling.tool = .tile
-        try await tap(SIMD3(0.6, 0.5, 1))
-        #expect(project.activeObjectID == first)
-        #expect(project.activeObject.layers[0].mesh.faces.count == 6)
+        let count = project.activeObject.layers[0].mesh.faces.count, old = project.objects.first { $0.id == first }!.layers[0].mesh.revision
+        for (number, place) in [SIMD3<Float>(0.6, 0.5, 1), SIMD3(1, 0.5, 0.4)].enumerated() {
+            try await tap(place)
+            #expect(project.activeObjectID == second && project.activeObject.layers[0].mesh.faces.count == count + number + 1)
+        }
+        #expect(project.objects.first { $0.id == first }!.layers[0].mesh.revision == old)
     }
 
     @Test func tilesBecomeAnObjectOfTheirOwn() async throws {

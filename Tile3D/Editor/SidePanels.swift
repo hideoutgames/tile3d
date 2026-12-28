@@ -61,7 +61,7 @@ struct SidePanels: View {
                         .offset(x: place.minX, y: place.minY)
                         // The panel that somebody types into may have to cover the others.
                         .zIndex(typing == kind ? 1 : 0)
-                        .transition(.scale(scale: 0.94, anchor: .topTrailing).combined(with: .opacity))
+                        .transition(PanelTransition())
                 }
             }
         }
@@ -110,12 +110,23 @@ struct SidePanels: View {
         case .layers:
             let rows = editor.mode == .pixel ? editor.pixels.sheet?.layers.count ?? 1 : sceneRows
             let ideal = editor.mode == .pixel ? CGFloat(rows) * 44 + 108 : CGFloat(rows) * 44 + 54 + SceneExtras.height(for: SceneExtras.count(in: editor))
-            return PanelLayout.Height(least: 170, ideal: min(max(ideal, 170), 420))
+            // With many rows it takes what the others leave.
+            return PanelLayout.Height(least: 170, ideal: min(max(ideal, 170), 640))
         case .library:
             return PanelLayout.Height(least: 230, ideal: min(max(LibraryView.height(for: Shelf.objects.items.count), 230), 460))
         case .history:
             return PanelLayout.Height(least: 210, ideal: min(max(HistoryPanel.height(for: editor), 210), 420))
         }
+    }
+}
+
+/// A panel comes and goes in place. While it goes, fingers reach what is below it already.
+private struct PanelTransition: Transition {
+    func body(content: Content, phase: TransitionPhase) -> some View {
+        content
+            .scaleEffect(phase.isIdentity ? 1 : 0.94, anchor: .topTrailing)
+            .opacity(phase.isIdentity ? 1 : 0)
+            .allowsHitTesting(phase != .didDisappear)
     }
 }
 

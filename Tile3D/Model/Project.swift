@@ -192,6 +192,9 @@ nonisolated struct ModelLayer: Codable, Identifiable, Sendable {
     /// How the layer has been moved since it was copied from another one. Nil for layers that are no copies.
     var sinceCopy: SceneObject.Movement?
 
+    /// How far the layer was turned and scaled since it was made. Nil when it was not.
+    var stance: Stance?
+
     /// The same for this layer in all linked copies of its object.
     var twin: UUID?
 

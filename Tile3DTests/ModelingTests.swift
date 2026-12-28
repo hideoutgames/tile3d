@@ -603,7 +603,7 @@ import UIKit
         buildBox(1, 1, 1)
         let object = editor.project.activeObjectID, before = mesh.revision
         modeling.select(faces: [0])
-        inOneStep { editor.toggleObject(object) }
+        inOneStep { editor.toggleObjects([object]) }
         #expect(modeling.selection.isEmpty)
         for tool in [ModelTool.select, .paint, .erase, .cut(.loop), .shade(.shadow)] {
             modeling.tool = tool
@@ -615,7 +615,7 @@ import UIKit
         modeling.selectAll()
         #expect(note == "This object is hidden" && modeling.selection.isEmpty)
         #expect(modeling.shownPoints == 0)
-        inOneStep { editor.toggleObject(object) }
+        inOneStep { editor.toggleObjects([object]) }
         tap(SIMD3(0.4, 0.4, 1))
         #expect(modeling.selection.faces.count == 1)
         // The eye of another object leaves the selection alone.
@@ -623,7 +623,7 @@ import UIKit
         let other = editor.project.activeObjectID
         editor.activate(object)
         modeling.select(faces: [0])
-        inOneStep { editor.toggleObject(other) }
+        inOneStep { editor.toggleObjects([other]) }
         #expect(modeling.selection.faces == [0])
     }
 
