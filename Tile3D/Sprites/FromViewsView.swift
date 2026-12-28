@@ -33,7 +33,7 @@ struct FromViewsView: View {
                             CarvingRoom(model: draft.model, side: draft.side, pixelsPerUnit: editor.project.pixelsPerUnit)
                                 .clipShape(.rect(cornerRadius: 22))
                                 .frame(height: isLow ? 200 : nil)
-                            if draft.single != nil { DepthControls(draft: draft, isNarrow: isNarrow).transition(.opacity) }
+                            if !draft.model.views.isEmpty { DepthControls(draft: draft, isNarrow: isNarrow).transition(.opacity) }
                         }
                         // Beside the preview, the tiles take all the room that is left.
                         pictures(width: width, tiles: isWide ? size.height - 220 : isLow ? 140 : size.height * (draft.single == nil ? 0.34 : 0.26))
@@ -122,14 +122,14 @@ struct FromViewsView: View {
     private func use(_ load: @escaping () async -> Data?) {
         let side = draft.side
         Task {
-            guard let image = await ViewsDraft.picture(in: await load()) else { return failed = true }
-            draft.choose(image, for: side)
+            guard let picture = await LoosePicture.read(await load()) else { return failed = true }
+            draft.choose(picture, for: side)
         }
     }
 
     /// The tiles that the marked side shows. Nothing is outlined without any.
     private func chosenTiles(of sheet: Sheet) -> PixelRect {
-        guard case .tiles(let source, let area) = draft.sources[draft.side], source.id == sheet.id else { return PixelRect(x: 0, y: 0, width: 0, height: 0) }
+        guard case .tiles(let source, let area) = draft.tiles[draft.side], source.id == sheet.id else { return PixelRect(x: 0, y: 0, width: 0, height: 0) }
         return sheet.tiles(touching: area)
     }
 }
@@ -139,7 +139,7 @@ private struct RoomSizing: PresentationSizing {
     func proposedSize(for root: PresentationSizingRoot, context: PresentationSizingContext) -> ProposedViewSize { ProposedViewSize(width: 1000, height: 1000) }
 }
 
-/// How a body gets its depth that has only one picture.
+/// How a body gets its depth that has only one picture. With more of them, it only can be smooth or not.
 private struct DepthControls: View {
     @Bindable var draft: ViewsDraft
     let isNarrow: Bool
@@ -147,10 +147,14 @@ private struct DepthControls: View {
     var body: some View {
         let layout = isNarrow ? AnyLayout(VStackLayout(spacing: 12)) : AnyLayout(HStackLayout(alignment: .top, spacing: 32))
         VStack(spacing: 14) {
-            Picker("Shape", selection: $draft.depth.kind) { ForEach(BodyDepth.Kind.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented)
-            layout {
-                sliders
-                switches
+            if draft.single == nil {
+                Toggle("Smooth", isOn: $draft.depth.isSmooth)
+            } else {
+                Picker("Shape", selection: $draft.depth.kind) { ForEach(BodyDepth.Kind.allCases, id: \.self) { Text($0.title).tag($0) } }.pickerStyle(.segmented)
+                layout {
+                    sliders
+                    switches
+                }
             }
         }
         .font(.callout)
@@ -170,6 +174,9 @@ private struct DepthControls: View {
     private var sliders: some View {
         let size = draft.single ?? PixelSize(width: 16, height: 16), depth = draft.depth.depth ?? draft.model.depth ?? 1, reach = max(Int(draft.depth.reach(ofDepth: depth)), 1)
         return VStack(spacing: 12) {
+            if let pixels = draft.pixels, let choices = draft.pixelChoices {
+                AmountSlider(title: "Pixels", value: Binding { pixels } set: { draft.draw(with: $0) }, range: choices.lowerBound...min(max(pixels, 128), choices.upperBound), most: choices.upperBound)
+            }
             AmountSlider(title: "Depth", value: Binding { depth } set: { draft.depth.depth = $0 }, range: 1...max(size.width, size.height, 8), most: BodyDepth.deepest)
             AmountSlider(title: "Relief", value: $draft.depth.relief, range: 0...reach)
             if draft.depth.kind == .extrude {

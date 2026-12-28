@@ -118,7 +118,8 @@ nonisolated struct TileGrid: Codable, Equatable, Sendable {
 nonisolated extension PixelImage {
     /// Brings enlarged pixel art back to its real size, where one pixel is one pixel again.
     var withoutEnlargement: PixelImage {
-        guard let scale = (2...16).reversed().first(where: isEnlarged) else { return self }
+        let square = plainSquare, side = min(square.width, square.height), limit = min(width, height) / 8
+        guard side > 1, limit > 1, let scale = (2...min(side, limit)).reversed().first(where: { square.width % $0 == 0 && square.height % $0 == 0 }) else { return self }
         return reduced(by: scale)
     }
 

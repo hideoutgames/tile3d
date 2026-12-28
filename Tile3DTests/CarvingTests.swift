@@ -74,14 +74,35 @@ extension Dice {
                 if side != .front { views[side]?.isTurned = dice.roll(2) == 0 }
             }
             guard let body = CarvedBody(views) else { continue }
-            let mesh = body.mesh(pixelsPerUnit: 1)
-            #expect(mesh.isClosed && mesh.strayCorners == 0, "round \(round)")
-            #expect(abs(mesh.volume - Float(body.count)) < 0.01, "round \(round)")
-            // Nobody sees a clear pixel, and no picture is squeezed into a part of one.
-            for face in mesh.faces {
-                let area = face.pixelArea, bounds = face.uvBounds, image = sheets.values.first { $0.id == face.sheet }!.composite
-                #expect((area.y..<area.maxY).allSatisfy { y in (area.x..<area.maxX).allSatisfy { image[$0, y].a > 0 } })
-                #expect(min(bounds.max.x - bounds.min.x, bounds.max.y - bounds.min.y) > 0.99)
+            for isSmooth in [false, true] {
+                let mesh = body.mesh(pixelsPerUnit: 1, isSmooth: isSmooth)
+                #expect(mesh.isClosed && mesh.strayCorners == 0, "round \(round) \(isSmooth)")
+                // Slopes take away about as much as they add.
+                if isSmooth { #expect(body.isEmpty || mesh.volume > 0, "round \(round)") } else { #expect(abs(mesh.volume - Float(body.count)) < 0.01, "round \(round)") }
+                // Nobody sees a clear pixel, and no picture is squeezed into a part of one.
+                for face in mesh.faces {
+                    let area = face.pixelArea, bounds = face.uvBounds, image = sheets.values.first { $0.id == face.sheet }!.composite
+                    #expect((area.y..<area.maxY).allSatisfy { y in (area.x..<area.maxX).allSatisfy { image[$0, y].a > 0 } })
+                    #expect(min(bounds.max.x - bounds.min.x, bounds.max.y - bounds.min.y) > 0.99)
+                }
+            }
+        }
+    }
+
+    /// Stairs in one of the pictures become a slope, and whoever looks at it sees the picture from there.
+    @Test func stairsBecomeSlopes() throws {
+        // A pyramid without its tip. Each side has a color of its own.
+        func side(_ color: Character) -> PixelImage { SpriteSample.image((0..<6).map { row in (0..<14).map { abs(2 * $0 - 13) <= 2 * row + 3 ? String(color) : "." }.joined() }) }
+        let model = CarvedModel([.front: .picture(side("R")), .side: .picture(side("L"))], turned: [:], pixelsPerUnit: 1), body = try #require(model.body), mesh = model.mesh
+        #expect(mesh.isClosed && mesh.strayCorners == 0 && mesh.faces.count < body.mesh(pixelsPerUnit: 1).faces.count * 6)
+        let red = try #require(model.views[.front]).sheet, colors = try #require(model.sheets.first { $0.id == red }).composite
+        // The lowest step ends at the floor and goes straight up.
+        for height: Float in [1.7, 2.7, 3.7, 4.7] {
+            for (origin, way, isRed) in [(SIMD3<Float>(0.4, height, 50), SIMD3<Float>(0, 0, -1), true), (SIMD3(-0.4, height, -50), SIMD3(0, 0, 1), true), (SIMD3(50, height, 0.4), SIMD3(-1, 0, 0), false), (SIMD3(-50, height, -0.4), SIMD3(1, 0, 0), false)] {
+                let hit = try #require(mesh.hit(Ray(origin: origin, direction: way))), normal = mesh.normal(of: hit.face), area = mesh.faces[hit.face].pixelArea
+                // Half as steep as a wall, all the way up.
+                #expect(normal.y > 0.6 && normal.y < 0.8 && dot(normal, way) < -0.6, "\(height) \(way) \(normal)")
+                #expect((colors[area.x, area.y].r > colors[area.x, area.y].g) == isRed, "\(height) \(way)")
             }
         }
     }
@@ -229,8 +250,10 @@ extension Dice {
     @Test func largeBodiesTakeAMoment() throws {
         var image = PixelImage(width: 128, height: 128)
         for y in 0..<128 { for x in 0..<128 where hypot(Float(x) - 63.5, Float(y) - 63.5) < 64 { image[x, y] = .white } }
-        let start = ContinuousClock.now, model = CarvedModel([.front: .picture(image), .side: .picture(image), .top: .picture(image)], turned: [:], pixelsPerUnit: 16), time = ContinuousClock.now - start
-        print("CARVE 128 pixels in every direction take \(time) and have \(model.mesh.faces.count) faces")
-        #expect(model.mesh.isClosed && time < .seconds(4))
+        for isSmooth in [false, true] {
+            let start = ContinuousClock.now, model = CarvedModel([.front: .picture(image), .side: .picture(image), .top: .picture(image)], turned: [:], depth: BodyDepth(isSmooth: isSmooth), pixelsPerUnit: 16), time = ContinuousClock.now - start
+            print("CARVE 128 pixels in every direction take \(time) with \(isSmooth ? "slopes" : "steps") and have \(model.mesh.faces.count) faces")
+            #expect(model.mesh.isClosed && time < .seconds(4))
+        }
     }
 }

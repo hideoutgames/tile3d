@@ -53,7 +53,8 @@ import Testing
             for face in mesh.faces {
                 let area = face.pixelArea, uv = face.uvBounds
                 #expect((area.y..<area.maxY).allSatisfy { y in (area.x..<area.maxX).allSatisfy { sheet.composite[$0, y].a > 0 } }, comment)
-                #expect(min(uv.max.x - uv.min.x, uv.max.y - uv.min.y) > 0.99, comment)
+                // Where two pixels only touch at a corner, each of them has two corners there.
+                #expect(min(uv.max.x - uv.min.x, uv.max.y - uv.min.y) > (options.isSmooth ? 0.24 : 0.99), comment)
             }
         }
     }
@@ -103,7 +104,8 @@ import Testing
             let volumes = [BodyDepth(kind: .inflate, depth: 40, isSmooth: isSmooth), BodyDepth(kind: .revolve, isSmooth: isSmooth)].map { Self.model(Self.disc(40), $0).mesh.volume / ball }
             #expect(volumes.allSatisfy { abs($0 - 1) < 0.07 }, "\(volumes)")
             let half = Self.model(Self.disc(40), BodyDepth(kind: .inflate, depth: 20, isFlatBehind: true, isSmooth: isSmooth)).mesh.volume / ball
-            #expect(abs(half - 0.5) < 0.03, "\(half)")
+            // Facets lie inside of what is round.
+            #expect(abs(half - 0.5) < (isSmooth ? 0.05 : 0.03), "\(half)")
         }
     }
 
@@ -156,14 +158,14 @@ import Testing
             let mesh = Self.model(picture, options).mesh
             return [0.8, 2.8, 4.8].flatMap { x in [1, -1].map { side in 50 - (mesh.hit(Ray(origin: SIMD3(x - 3, 1.5, side * 50), direction: SIMD3(0, 0, -side)))?.distance ?? 0) } }
         }
-        #expect(heights(BodyDepth(kind: .extrude, depth: 8, relief: 2)) == [2, 2, 3, 3, 4, 4])
-        #expect(heights(BodyDepth(kind: .extrude, depth: 8, relief: 2, isFlatBehind: true)) == [2, 4, 3, 4, 4, 4])
-        #expect(heights(BodyDepth(kind: .extrude, depth: 8)) == [4, 4, 4, 4, 4, 4])
+        #expect(heights(BodyDepth(kind: .extrude, depth: 8, relief: 2, isSmooth: false)) == [2, 2, 3, 3, 4, 4])
+        #expect(heights(BodyDepth(kind: .extrude, depth: 8, relief: 2, isFlatBehind: true, isSmooth: false)) == [2, 4, 3, 4, 4, 4])
+        #expect(heights(BodyDepth(kind: .extrude, depth: 8, isSmooth: false)) == [4, 4, 4, 4, 4, 4])
         // Nothing lies further behind than the body is deep, and something of it is always left.
-        #expect(heights(BodyDepth(kind: .extrude, depth: 8, relief: 4)) == heights(BodyDepth(kind: .extrude, depth: 8, relief: 50)))
-        #expect(heights(BodyDepth(kind: .extrude, depth: 2, relief: 99)).min()! >= 0 && Self.model(picture, BodyDepth(kind: .extrude, depth: 2, relief: 99)).mesh.isClosed)
+        #expect(heights(BodyDepth(kind: .extrude, depth: 8, relief: 4, isSmooth: false)) == heights(BodyDepth(kind: .extrude, depth: 8, relief: 50, isSmooth: false)))
+        #expect(heights(BodyDepth(kind: .extrude, depth: 2, relief: 99, isSmooth: false)).min()! >= 0 && Self.model(picture, BodyDepth(kind: .extrude, depth: 2, relief: 99, isSmooth: false)).mesh.isClosed)
         // One color has no dark pixels.
-        #expect(Self.model(PixelImage(width: 4, height: 4, fill: RGBA(r: 20, g: 20, b: 20, a: 255)), BodyDepth(kind: .extrude, depth: 6, relief: 3)).mesh.volume == 96)
+        #expect(Self.model(PixelImage(width: 4, height: 4, fill: RGBA(r: 20, g: 20, b: 20, a: 255)), BodyDepth(kind: .extrude, depth: 6, relief: 3, isSmooth: false)).mesh.volume == 96)
     }
 
     /// Something round has no sides that fall in another way than those across from them.
@@ -186,7 +188,7 @@ import Testing
         (picture[0, 0], picture[1, 1]) = (RGBA(r: 0, g: 0, b: 0, a: 255), .clear)
         for side in ViewSide.allCases {
             for (depth, relief) in [(8, 5), (8, 7), (12, 5), (3, 1)] {
-                let mesh = Self.model(picture, BodyDepth(kind: .extrude, depth: depth, relief: relief, isFlatBehind: true), from: side).mesh
+                let mesh = Self.model(picture, BodyDepth(kind: .extrude, depth: depth, relief: relief, isFlatBehind: true, isSmooth: false), from: side).mesh
                 #expect(mesh.isClosed && mesh.strayCorners == 0 && abs(mesh.volume - Float(3 * depth - relief)) < 0.01, "\(side) \(depth) \(relief)")
             }
         }
@@ -290,6 +292,13 @@ import Testing
         old["bodyDepth"] = nil
         other.toolMemory = try JSONDecoder().decode(ToolMemory.self, from: JSONSerialization.data(withJSONObject: old))
         #expect(other.bodyDepth == BodyDepth())
+        // Steps were the rule for a while, so files from then say nothing about what somebody wants.
+        old["bodyDepth"] = ["kind": "extrude", "bevel": 0, "roundness": 40, "relief": 0, "isFlatBehind": true, "isSmooth": false]
+        other.toolMemory = try JSONDecoder().decode(ToolMemory.self, from: JSONSerialization.data(withJSONObject: old))
+        #expect(other.bodyDepth == BodyDepth(kind: .extrude, roundness: 40, isFlatBehind: true, isSmooth: true))
+        editor.bodyDepth.isSmooth = false
+        other.toolMemory = try JSONDecoder().decode(ToolMemory.self, from: JSONEncoder().encode(editor.toolMemory))
+        #expect(!other.bodyDepth.isSmooth)
     }
 
     @Test func largePicturesTakeAMoment() {

@@ -41,6 +41,55 @@ nonisolated struct Silhouette: Sendable {
         return result
     }
 
+    /// New numbers for the cells of a grid whose corners are somewhere in space. Cells get the same one when a picture can lie on all of them together
+    /// without being bent, or when they are in the same block and nothing goes on beyond it. All others beside each other have different ones. Only cells of
+    /// the same kind belong together, and 0 is clear.
+    static func joining(_ kinds: [Int], columns: Int, blocks: [[Int]] = [], corner: (Int) -> SIMD3<Float>) -> [UInt8] {
+        let ways = kinds.indices.map { cell -> (across: SIMD3<Float>, down: SIMD3<Float>)? in
+            guard kinds[cell] > 0 else { return nil }
+            let first = cell / columns * (columns + 1) + cell % columns, start = corner(first), across = corner(first + 1) - start, down = corner(first + columns + 1) - start
+            return simd_distance(start + across + down, corner(first + columns + 2)) < 1e-3 ? (across, down) : nil
+        }
+        var groups = Array(kinds.indices)
+        func root(_ cell: Int) -> Int {
+            var cell = cell
+            while groups[cell] != cell {
+                groups[cell] = groups[groups[cell]]
+                cell = groups[cell]
+            }
+            return cell
+        }
+        for cell in kinds.indices {
+            for other in [cell % columns + 1 < columns ? cell + 1 : nil, cell + columns < kinds.count ? cell + columns : nil] {
+                guard let other, kinds[cell] == kinds[other], let one = ways[cell], let next = ways[other], simd_distance(one.across, next.across) < 1e-3, simd_distance(one.down, next.down) < 1e-3 else { continue }
+                groups[root(cell)] = root(other)
+            }
+        }
+        if !blocks.isEmpty {
+            let sizes = kinds.indices.reduce(into: [Int: Int]()) { $0[root($1), default: 0] += 1 }
+            for block in blocks where Set(block.map(root)).reduce(0, { $0 + sizes[$1]! }) == block.count {
+                for cell in block { groups[root(cell)] = root(block[0]) }
+            }
+        }
+        // Each group takes the first number that none of its neighbors has.
+        var neighbors: [Int: Set<Int>] = [:], numbers: [Int: UInt8] = [:]
+        for cell in kinds.indices where kinds[cell] > 0 {
+            for other in [cell % columns + 1 < columns ? cell + 1 : nil, cell + columns < kinds.count ? cell + columns : nil] {
+                guard let other, kinds[other] > 0, case let (one, next) = (root(cell), root(other)), one != next else { continue }
+                neighbors[one, default: []].insert(next)
+                neighbors[next, default: []].insert(one)
+            }
+        }
+        return kinds.indices.map { cell in
+            guard kinds[cell] > 0 else { return 0 }
+            let group = root(cell)
+            if let known = numbers[group] { return known }
+            let taken = Set((neighbors[group] ?? []).compactMap { numbers[$0] }), number = (1...UInt8.max).first { !taken.contains($0) } ?? .max
+            numbers[group] = number
+            return number
+        }
+    }
+
     /// The pieces as tiles that lie flat in space.
     func flat(of sheet: UUID, on plane: PicturePlane) -> Mesh {
         Mesh(vertices: points.map { Vertex(position: plane($0)) }, faces: pieces.map { piece in

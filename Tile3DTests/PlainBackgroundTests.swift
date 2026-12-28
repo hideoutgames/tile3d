@@ -53,7 +53,7 @@ extension PixelImage {
         + ViewSample.allCases.flatMap { sample in sample.images.map { ("\(sample) \($0)", $1) } }
 
     private static func model(_ image: PixelImage, isCutOut: Bool? = nil) -> CarvedModel {
-        CarvedModel([.front: .picture(image)], turned: [:], cutOut: isCutOut.map { [.front: $0] } ?? [:], pixelsPerUnit: 1)
+        CarvedModel([.front: .picture(image)], turned: [:], cutOut: isCutOut.map { [.front: $0] } ?? [:], depth: BodyDepth(isSmooth: false), pixelsPerUnit: 1)
     }
 
     private static func isSame(_ a: CarvedModel, _ b: CarvedModel) -> Bool {
@@ -160,7 +160,7 @@ extension PixelImage {
         for paper in [RGBA.white, RGBA(r: 255, g: 0, b: 255, a: 255)] {
             let (sheet, tiles) = Self.sheet(on: paper), pixels = sheet.composite.pixels
             for (tile, area) in tiles {
-                let model = CarvedModel([.front: .tiles(sheet, area)], turned: [:], pixelsPerUnit: 1), picture = sheet.composite.cropped(to: area).cutOut(of: paper), clear = Self.model(picture)
+                let model = CarvedModel([.front: .tiles(sheet, area)], turned: [:], depth: BodyDepth(isSmooth: false), pixelsPerUnit: 1), picture = sheet.composite.cropped(to: area).cutOut(of: paper), clear = Self.model(picture)
                 #expect(model.backgrounds == [.front: true] && Self.isSame(model, clear) && model.mesh.isClosed, "\(tile)")
                 #expect(model.sheets.map(\.id) == [sheet.id] && model.sheets[0].composite.pixels == pixels, "\(tile)")
                 #expect(model.picture(of: .front)?.pixels == clear.picture(of: .front)?.pixels, "\(tile)")
@@ -184,7 +184,7 @@ extension PixelImage {
         ground.stamp(SpriteTile.mushroom.image.on(.white), x: 32, y: 16)
         let source = ViewSource.tiles(Sheet(name: "", image: ground, tileSize: 16), PixelRect(x: 32, y: 16, width: 16, height: 16)), clear = Self.model(SpriteTile.mushroom.image.on(.white).cutOut(of: .white))
         #expect(CarvedModel([.front: source], turned: [:], pixelsPerUnit: 1).backgrounds == [.front: false])
-        #expect(Self.isSame(CarvedModel([.front: source], turned: [:], cutOut: [.front: true], pixelsPerUnit: 1), clear))
+        #expect(Self.isSame(CarvedModel([.front: source], turned: [:], cutOut: [.front: true], depth: BodyDepth(isSmooth: false), pixelsPerUnit: 1), clear))
     }
 
     /// An outline is thin and darker than what it goes around. Paper can be thin as well, but it is bright.
@@ -212,7 +212,7 @@ extension PixelImage {
 
     /// A guess can be wrong, so the picture has a switch for it. It is only for this picture.
     @Test func somebodyCanKeepThePaper() async throws {
-        let editor = Editor(document: ProjectDocument(project: .tileSet())), draft = ViewsDraft(pixelsPerUnit: 16), picture = SpriteTile.mushroom.image.on(.white, margin: 4), clear = Self.model(picture.cutOut(of: .white))
+        let editor = Editor(document: ProjectDocument(project: .tileSet())), draft = ViewsDraft(pixelsPerUnit: 16, depth: BodyDepth(isSmooth: false)), picture = SpriteTile.mushroom.image.on(.white, margin: 4), clear = Self.model(picture.cutOut(of: .white))
         draft.choose(picture)
         try await wait { draft.model.backgrounds == [.front: true] }
         #expect(draft.single == clear.views[.front].map { PixelSize(width: $0.area.width, height: $0.area.height) } && draft.model.depth == clear.depth)

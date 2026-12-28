@@ -236,22 +236,74 @@ nonisolated struct CarvedBody: Sendable {
         }
     }
 
+    /// How far a corner of the grid moves, so that a view has no stairs left.
+    private func move(at point: SIMD3<Int>, for side: ViewSide, _ outline: SoftOutline) -> SIMD3<Float> {
+        let view = views[side]!, place = pixel(side, at: SIMD3<Float>(point)) - SIMD2(Float(view.area.x), Float(view.area.y)), column = Int(place.x), row = Int(place.y), crossing = row * (view.area.width + 1) + column
+        // Two bodies that touch along an edge stay two.
+        guard column >= 0, row >= 0, column <= view.area.width, row <= view.area.height, outline.others[crossing] == nil else { return .zero }
+        let move = outline.moves[crossing], turn: Float = view.isTurned ? -1 : 1
+        return switch side {
+        case .front: SIMD3(move.x, move.y, 0)
+        case .side: SIMD3(0, move.y, move.x * turn)
+        case .top: SIMD3(move.x * turn, 0, move.y * turn)
+        }
+    }
+
     /// The surface in few large pieces, around the middle of the world and with the lowest row on the floor. Every side shows the view that looks at it.
-    func mesh(pixelsPerUnit: Int) -> Mesh {
+    /// When it is smooth, there are slopes where the outline of a view has stairs.
+    func mesh(pixelsPerUnit: Int, isSmooth: Bool = false) -> Mesh {
+        let outlines = isSmooth ? views.mapValues { SoftOutline($0.parts.map { $0 > 0 }, width: $0.area.width) } : [:]
+        func wish(_ point: SIMD3<Int>) -> SIMD3<Float> {
+            ViewSide.allCases.reduce(into: SIMD3<Float>.zero) { result, side in
+                guard let outline = outlines[side] else { return }
+                let move = self.move(at: point, for: side, outline)
+                result.replace(with: move, where: simd_abs(move) .> simd_abs(result))
+            }
+        }
+        func move(_ point: SIMD3<Int>) -> SIMD3<Float> {
+            var move = wish(point)
+            for axis in 0..<3 where move[axis] != 0 {
+                // Two views know nothing of each other, and must not leave nothing between two corners.
+                var next = point
+                next[axis] += move[axis] > 0 ? 1 : -1
+                let other = wish(next)[axis], sum = abs(move[axis]) + abs(other)
+                if other * move[axis] < 0, sum > 0.75 { move[axis] *= 0.75 / sum }
+            }
+            return move
+        }
+        /// The view that a cell of a side shows. A slope can be seen from the front or from the side, and shows what is there.
+        func shown(on layer: Layer, column: Int, row: Int) -> (side: ViewSide, isStraight: Bool) {
+            guard let front = outlines[.front], let side = outlines[.side], layer.side == .bottom || layer.side == .top && views[.top] == nil else { return view(of: layer.side) }
+            let corners = [layer.point(column, row), layer.point(column + 1, row), layer.point(column, row + 1), layer.point(column + 1, row + 1)]
+            let isSeenFromFront = corners.contains { self.move(at: $0, for: .side, side) != .zero }, isSeenFromSide = corners.contains { self.move(at: $0, for: .front, front) != .zero }
+            return isSeenFromFront || isSeenFromSide ? (isSeenFromFront ? .front : .side, false) : view(of: layer.side)
+        }
+        var layers = layers
+        if isSmooth {
+            for index in layers.indices {
+                let layer = layers[index], columns = layer.area.width
+                let kinds = layer.parts.indices.map { layer.parts[$0] > 0 ? Int(layer.parts[$0]) + 256 * shown(on: layer, column: $0 % columns, row: $0 / columns).side.rawValue : 0 }
+                layers[index].parts = Silhouette.joining(kinds, columns: columns) { crossing in
+                    let point = layer.point(crossing % (columns + 1), crossing / (columns + 1))
+                    return SIMD3<Float>(point) + move(point)
+                }
+            }
+        }
         // A corner of one side has to be a corner of all others that meet there, or an engine may show a gap.
-        let layers = layers, turns = layers.map { Silhouette.turns(of: $0.parts, columns: $0.area.width) }
+        let turns = layers.map { Silhouette.turns(of: $0.parts, columns: $0.area.width) }
         var known = [Bool](repeating: false, count: (size.x + 1) * (size.y + 1) * (size.z + 1))
         func number(_ point: SIMD3<Int>) -> Int { (point.z * (size.y + 1) + point.y) * (size.x + 1) + point.x }
         for (layer, turns) in zip(layers, turns) { for turn in turns { known[number(layer.point(turn % (layer.area.width + 1), turn / (layer.area.width + 1)))] = true } }
 
         var numbers: [SIMD3<Int>: Int] = [:], points: [SIMD3<Int>] = [], faces: [Face] = [], sides: [BlockSide] = []
         for layer in layers {
-            let columns = layer.area.width, (view, isStraight) = view(of: layer.side), axis = layer.side.axis
+            let columns = layer.area.width, axis = layer.side.axis
             let shape = Silhouette(parts: layer.parts, x: (0...columns).map(Float.init), y: (0...layer.area.height).map(Float.init)) {
                 known[number(layer.point($0 % (columns + 1), $0 / (columns + 1)))]
             }
             let places = shape.points.map { layer.point(Int($0.x), Int($0.y)) }
             for piece in shape.pieces {
+                let (view, isStraight) = isSmooth ? shown(on: layer, column: Int(piece.map { shape.points[$0].x }.min()!), row: Int(piece.map { shape.points[$0].y }.min()!)) : view(of: layer.side)
                 let depths = piece.map { Float(places[$0][view.axis]) }, low = depths.min()!, high = depths.max()!
                 var face = Face(piece.map { corner in
                     var place = SIMD3<Float>(places[corner])
@@ -267,8 +319,15 @@ nonisolated struct CarvedBody: Sendable {
                 sides.append(layer.side)
             }
         }
-        let positions = points.map { SIMD3(Float($0.x - size.x / 2), Float(size.y - $0.y), Float($0.z - size.z / 2)) }
-        return Mesh(separating: faces, looking: sides.map(\.direction), at: positions, scale: 1 / Float(pixelsPerUnit))
+        let middle = SIMD3(size.x / 2, size.y, size.z / 2), positions = points.map { SIMD3(Float($0.x - middle.x), Float(middle.y - $0.y), Float($0.z - middle.z)) }, scale = 1 / Float(pixelsPerUnit)
+        var mesh = Mesh(separating: faces, looking: sides.map(\.direction), at: positions, scale: scale)
+        guard isSmooth else { return mesh }
+        mesh.updateVertices(mesh.vertices.indices) { _, vertex in
+            let place = SIMD3<Int>((vertex.position / scale).rounded(.toNearestOrAwayFromZero)), move = move(SIMD3(place.x + middle.x, middle.y - place.y, place.z + middle.z))
+            vertex.position += SIMD3(move.x, -move.y, move.z) * scale
+        }
+        mesh.divideFromTheMiddle()
+        return mesh
     }
 }
 

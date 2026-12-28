@@ -10,6 +10,35 @@ nonisolated enum ViewSource: Sendable {
     case picture(PixelImage)
 }
 
+/// A picture from elsewhere, which can have any size.
+nonisolated struct LoosePicture: Sendable {
+    /// The way it was drawn, or with as many pixels as suit a body when it was not drawn with any.
+    let image: PixelImage
+    /// The way it came, for somebody who wants another number of pixels. Nil when it is pixel art, and as large as it was drawn.
+    private let original: PixelImage?
+
+    /// Whatever is larger in pixels has nothing to do with pixel art any more.
+    static let largest = 256
+    /// How many pixels the longer side of a photo gets.
+    private static let forPhotos = 48
+
+    init(_ picture: PixelImage) {
+        let real = picture.withRealPixels
+        image = real.width < picture.width || real.hasHardPixels || max(real.width, real.height) <= 128 ? real.pixelated(to: Self.largest) : real.pixelated(to: Self.forPhotos)
+        original = image.width < picture.width || max(picture.width, picture.height) > 16 && !picture.hasHardPixels ? picture.halved(below: 8 * Self.largest) : nil
+    }
+
+    /// Unpacks a picture in the background, because a photo takes a while.
+    @concurrent static func read(_ data: Data?) async -> LoosePicture? { data.flatMap(PixelImage.init(data:)).map(LoosePicture.init) }
+
+    /// How many pixels the longer side can have. Nil when there is nothing to choose.
+    var choices: ClosedRange<Int>? { original.map { 8...max(min(max($0.width, $0.height), Self.largest), 8) } }
+    /// How many it has as long as nobody says so.
+    var count: Int { max(image.width, image.height) }
+
+    func image(with count: Int?) -> PixelImage { count == nil || count == self.count ? image : original?.pixelated(to: count!) ?? image }
+}
+
 /// Everything that comes out of pictures from several sides.
 nonisolated struct CarvedModel: Sendable {
     let revision = Revision()
@@ -56,7 +85,7 @@ nonisolated struct CarvedModel: Sendable {
             let field = DepthField(view.parts.map { $0 > 0 }, width: view.area.width, brightness: options.relief > 0 ? Self.brightness(of: view, on: sheet) : [], options: options)
             depth = field.depth
             if options.isSmooth {
-                mesh = field.mesh(of: view, from: side, pixelsPerUnit: pixelsPerUnit)
+                mesh = field.mesh(of: view, from: side, pixelsPerUnit: pixelsPerUnit, outline: SoftOutline(view.parts.map { $0 > 0 }, width: view.area.width))
             } else {
                 let body = CarvedBody(view, from: side, field)
                 self.body = body
@@ -68,7 +97,7 @@ nonisolated struct CarvedModel: Sendable {
         }
         body = CarvedBody(views)
         guard let body else { return }
-        mesh = body.mesh(pixelsPerUnit: pixelsPerUnit)
+        mesh = body.mesh(pixelsPerUnit: pixelsPerUnit, isSmooth: options.isSmooth)
         for side in views.keys { missing[side] = body.missing(from: side) }
     }
 
@@ -100,8 +129,12 @@ nonisolated struct CarvedModel: Sendable {
         return gap(second.reversed()) < gap(second) * 0.9
     }
 
-    @concurrent static func made(of sources: [ViewSide: ViewSource], turned: [ViewSide: Bool], cutOut: [ViewSide: Bool], depth: BodyDepth, pixelsPerUnit: Int) async -> CarvedModel {
-        CarvedModel(sources, turned: turned, cutOut: cutOut, depth: depth, pixelsPerUnit: pixelsPerUnit)
+    /// `counts` has the pixels on the longer side of some pictures, for those that somebody wants to have more or fewer.
+    @concurrent static func made(
+        of tiles: [ViewSide: ViewSource], and pictures: [ViewSide: LoosePicture], counts: [ViewSide: Int], turned: [ViewSide: Bool], cutOut: [ViewSide: Bool], depth: BodyDepth, pixelsPerUnit: Int
+    ) async -> CarvedModel {
+        let loose = Dictionary(uniqueKeysWithValues: pictures.map { ($0, ViewSource.picture($1.image(with: counts[$0]))) })
+        return CarvedModel(tiles.merging(loose) { $1 }, turned: turned, cutOut: cutOut, depth: depth, pixelsPerUnit: pixelsPerUnit)
     }
 
     /// What a view shows. Whatever the body does not have of it is red, unless it is only the background.
@@ -149,49 +182,74 @@ nonisolated struct CarvedModel: Sendable {
 final class ViewsDraft {
     /// The side that the next picture is for.
     var side = ViewSide.front
-    private(set) var sources: [ViewSide: ViewSource] = [:]
+    private(set) var tiles: [ViewSide: ViewSource] = [:]
+    private var pictures: [ViewSide: LoosePicture] = [:]
     /// What comes out of them. It takes a moment to follow.
     private(set) var model = CarvedModel()
     /// How a single picture gets its depth.
-    var depth: BodyDepth { didSet { if depth != oldValue { update() } } }
+    var depth: BodyDepth {
+        didSet {
+            guard depth != oldValue else { return }
+            chosen = (depth, pixels)
+            update()
+        }
+    }
     private var turned: [ViewSide: Bool] = [:]
     private var cutOut: [ViewSide: Bool] = [:]
+    private var counts: [ViewSide: Int] = [:]
+    /// What somebody has said about the depth, and how many pixels there were.
+    @ObservationIgnored private var chosen: (depth: BodyDepth, pixels: Int?)
     @ObservationIgnored private let pixelsPerUnit: Int
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var isBehind = false
 
-    /// Whatever is larger in pixels has nothing to do with pixel art anymore.
-    private nonisolated static let largest = 256
-
-    init(pixelsPerUnit: Int, depth: BodyDepth = BodyDepth()) { (self.pixelsPerUnit, self.depth) = (pixelsPerUnit, depth) }
+    init(pixelsPerUnit: Int, depth: BodyDepth = BodyDepth()) { (self.pixelsPerUnit, self.depth, chosen) = (pixelsPerUnit, depth, (depth, nil)) }
 
     /// The size of the only picture that shows anything. As long as there is no other one, its depth has to come from somebody.
     var single: PixelSize? { model.views.count == 1 ? model.views.values.first.map { PixelSize(width: $0.area.width, height: $0.area.height) } : nil }
 
-    /// Unpacks a picture in the background, because a photo takes a while.
-    @concurrent static func picture(in data: Data?) async -> PixelImage? { data.flatMap(PixelImage.init(data:)).map(fitting) }
+    /// Unpacks a picture that somebody works with as it is, with its real pixels when it was enlarged.
+    @concurrent static func picture(in data: Data?) async -> PixelImage? { data.flatMap(PixelImage.init(data:)).map { $0.withRealPixels.reduced(to: LoosePicture.largest) } }
 
-    private nonisolated static func fitting(_ image: PixelImage) -> PixelImage { image.withoutEnlargement.reduced(to: largest) }
+    /// How many pixels the longer side of the only picture has. Nil when there is nothing to choose.
+    var pixels: Int? {
+        guard tiles.isEmpty, pictures.count == 1, let (side, picture) = pictures.first, picture.choices != nil else { return nil }
+        return counts[side] ?? picture.count
+    }
+
+    var pixelChoices: ClosedRange<Int>? { pictures.count == 1 ? pictures.values.first?.choices : nil }
+
+    /// Draws the only picture with more or fewer pixels. Its depth stays the same, compared to its size.
+    func draw(with count: Int) {
+        guard let side = pictures.keys.first, let before = pixels, count != before else { return }
+        counts[side] = count
+        let known = chosen
+        depth = known.depth.scaled(by: Double(count) / Double(known.pixels ?? before))
+        chosen = (known.depth, known.pixels ?? before)
+        update()
+    }
 
     /// Without a side, the picture is for the marked one.
-    func choose(_ image: PixelImage, for side: ViewSide? = nil) {
+    func choose(_ picture: LoosePicture, for side: ViewSide? = nil) {
         let own = side ?? self.side
-        sources[own] = .picture(Self.fitting(image))
+        (pictures[own], tiles[own]) = (picture, nil)
         changed(own)
         if own == self.side { goOn() }
     }
 
+    func choose(_ image: PixelImage, for side: ViewSide? = nil) { choose(LoosePicture(image), for: side) }
+
     func choose(tiles: PixelRect, of sheet: Sheet) {
-        let area = sheet.area(ofTiles: tiles)
-        sources[side] = .tiles(sheet, PixelRect(x: area.x, y: area.y, width: min(area.width, Self.largest), height: min(area.height, Self.largest)))
+        let area = sheet.area(ofTiles: tiles), largest = LoosePicture.largest
+        (self.tiles[side], pictures[side]) = (.tiles(sheet, PixelRect(x: area.x, y: area.y, width: min(area.width, largest), height: min(area.height, largest))), nil)
         changed(side)
     }
 
     /// The next side that has nothing yet gets its turn.
-    func goOn() { if let next = ViewSide.allCases.first(where: { sources[$0] == nil }) { side = next } }
+    func goOn() { if let next = ViewSide.allCases.first(where: { tiles[$0] == nil && pictures[$0] == nil }) { side = next } }
 
     func remove(_ side: ViewSide) {
-        sources[side] = nil
+        (tiles[side], pictures[side]) = (nil, nil)
         self.side = side
         changed(side)
     }
@@ -210,7 +268,7 @@ final class ViewsDraft {
 
     private func changed(_ side: ViewSide) {
         // Nobody has said anything about the new picture yet.
-        (turned[side], cutOut[side]) = (nil, nil)
+        (turned[side], cutOut[side], counts[side], chosen) = (nil, nil, nil, (depth, nil))
         update()
     }
 
@@ -221,7 +279,7 @@ final class ViewsDraft {
         task = Task {
             while isBehind {
                 isBehind = false
-                model = await CarvedModel.made(of: sources, turned: turned, cutOut: cutOut, depth: depth, pixelsPerUnit: pixelsPerUnit)
+                model = await CarvedModel.made(of: tiles, and: pictures, counts: counts, turned: turned, cutOut: cutOut, depth: depth, pixelsPerUnit: pixelsPerUnit)
             }
             task = nil
         }

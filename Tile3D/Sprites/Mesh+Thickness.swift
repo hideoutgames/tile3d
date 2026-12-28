@@ -82,15 +82,31 @@ nonisolated extension Mesh {
         edit { vertices, faces in
             for index in faces.indices where faces[index].count == 4 {
                 let face = faces[index], heights = (0..<4).map { vertices[face[$0]].position.z }, first = abs(heights[0] - heights[2]), second = abs(heights[1] - heights[3])
-                // The first corner and the third one are where a tile is divided.
                 guard abs(heights[0] + heights[2] - heights[1] - heights[3]) > 1e-4, second < first || second == first && abs(heights[1] + heights[3]) > abs(heights[0] + heights[2]) else { continue }
-                faces[index] = Face((0..<4).map { FaceCorner(vertex: face[($0 + 1) % 4], uv: face.uv(at: ($0 + 1) % 4), tint: face.tint(at: ($0 + 1) % 4)) }, from: face)
+                faces[index].divideTheOtherWay()
+            }
+        }
+    }
+
+    /// Tiles with three corners in one line are divided from the one in the middle, or nothing would be left of one half.
+    mutating func divideFromTheMiddle() {
+        edit { vertices, faces in
+            for index in faces.indices where faces[index].count == 4 {
+                let places = (0..<4).map { vertices[faces[index][$0]].position }
+                func size(_ corner: Int) -> Float { simd_length(cross(places[(corner + 1) % 4] - places[corner], places[(corner + 2) % 4] - places[corner])) }
+                if min(size(0), size(2)) < min(size(1), size(3)) / 4 { faces[index].divideTheOtherWay() }
             }
         }
     }
 }
 
 nonisolated extension Face {
+    /// The first corner and the third one are where a tile is divided, so all of them go on by one.
+    fileprivate mutating func divideTheOtherWay() {
+        let old = self
+        self = Face((0..<4).map { FaceCorner(vertex: old[($0 + 1) % 4], uv: old.uv(at: ($0 + 1) % 4), tint: old.tint(at: ($0 + 1) % 4)) }, from: old)
+    }
+
     /// The way on the sheet from a side of the tile across the pixels that lie along it.
     func pixel(besideSideAt corner: Int) -> SIMD2<Float> {
         let start = uv(at: corner), way = uv(at: (corner + 1) % count) - start, middle = (0..<count).reduce(SIMD2<Float>.zero) { $0 + uv(at: $1) } / Float(count) - start

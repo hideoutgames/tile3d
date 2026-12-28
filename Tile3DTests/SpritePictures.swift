@@ -54,18 +54,18 @@ struct SpritePictures {
     /// Things that were only drawn from two or three sides.
     @Test func carved() throws {
         for sample in ViewSample.allCases {
-            let model = sample.model
-            var project = Project(sprite: model.mesh, on: model.sheets, pixelsPerUnit: 16)
-            project.layers[0].name = "Body"
-            try Body.save("views-\(sample)", Self.views(project, side: 360, edges: 0.25), columns: 3)
+            for isSmooth in [false, true] {
+                let model = CarvedModel(sample.sources, turned: [:], depth: BodyDepth(isSmooth: isSmooth), pixelsPerUnit: 16)
+                try Body.save("views-\(sample)\(isSmooth ? "-smooth" : "")", Self.views(Project(sprite: model.mesh, on: model.sheets, pixelsPerUnit: 16), side: 360, edges: 0.25), columns: 3)
+            }
         }
     }
 
     /// Things that were only drawn from one side, in every shape with steps and with slopes.
     @Test func inDepth() throws {
         let looks = BodyDepth.Kind.allCases.flatMap { kind in [false, true].map { BodyDepth(kind: kind, isSmooth: $0) } }
-            + [BodyDepth(kind: .extrude, depth: 6, bevel: 2), BodyDepth(kind: .extrude, depth: 6, bevel: 2, isSmooth: true), BodyDepth(roundness: 50), BodyDepth(roundness: 50, isSmooth: true)]
-            + [BodyDepth(relief: 3), BodyDepth(relief: 3, isSmooth: true), BodyDepth(isFlatBehind: true), BodyDepth(isFlatBehind: true, isSmooth: true)]
+            + [BodyDepth(kind: .extrude, depth: 6, bevel: 2, isSmooth: false), BodyDepth(kind: .extrude, depth: 6, bevel: 2, isSmooth: true), BodyDepth(roundness: 50, isSmooth: false), BodyDepth(roundness: 50, isSmooth: true)]
+            + [BodyDepth(relief: 3, isSmooth: false), BodyDepth(relief: 3, isSmooth: true), BodyDepth(isFlatBehind: true, isSmooth: false), BodyDepth(isFlatBehind: true, isSmooth: true)]
         for tile in [SpriteTile.mushroom, .fish, .sign, .sunflower, .door] {
             try Body.save("views-depth-\(tile)", looks.map { look in
                 let model = CarvedModel([.front: .picture(tile.image)], turned: [:], depth: look, pixelsPerUnit: 16)
@@ -76,9 +76,9 @@ struct SpritePictures {
 
     /// Things on white paper, as pixels and as photos of them.
     @Test func onPaper() throws {
-        let looks = [BodyDepth(), BodyDepth(isSmooth: true), BodyDepth(kind: .extrude)]
+        let looks = [BodyDepth(isSmooth: false), BodyDepth(), BodyDepth(kind: .extrude)]
         for tile in [SpriteTile.mushroom, .sunflower, .roundBush, .sign] {
-            let pictures = [tile.image.on(.white, margin: 3), try tile.image.photo(size: 64, quality: 0.8), try tile.image.photo(size: 200, quality: 0.6)]
+            let pictures = [tile.image.on(.white, margin: 3), try tile.image.photo(size: 64, quality: 0.8), try tile.image.photo(size: 200, quality: 0.6)].map { LoosePicture($0).image }
             try Body.save("views-paper-\(tile)", pictures.flatMap { picture in
                 looks.map { look in
                     let model = CarvedModel([.front: .picture(picture)], turned: [:], cutOut: [.front: true], depth: look, pixelsPerUnit: 16)
@@ -104,6 +104,11 @@ struct SpritePictures {
             while paper.model.backgrounds.count < 3 { try await Task.sleep(for: .milliseconds(10)) }
             paper.switchBackground(.side)
             try await ViewPicture.save("views-sheet-\(name)-paper", size: size, style: style, FromViewsView(editor: editor, draft: paper))
+            // A photo of a sprite, which could have more pixels.
+            let photo = ViewsDraft(pixelsPerUnit: 16)
+            photo.choose(try SpriteTile.sunflower.image.photo(size: 600, quality: 0.8))
+            while photo.single == nil { try await Task.sleep(for: .milliseconds(10)) }
+            try await ViewPicture.save("views-sheet-\(name)-photo", size: size, style: style, FromViewsView(editor: editor, draft: photo))
         }
         for sample in ViewSample.allCases {
             for (name, size) in [("wide", CGSize(width: 596, height: 248)), ("narrow", CGSize(width: 343, height: 150))] {

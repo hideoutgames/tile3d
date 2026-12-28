@@ -52,6 +52,13 @@ struct TileGridTests {
         #expect(image.withoutEnlargement.width == image.width)
     }
 
+    /// Some pictures are made a lot larger, so that somebody sees their pixels.
+    @Test(arguments: [5, 16, 20, 24, 37, 64]) func undoesAnyEnlarging(scale: Int) {
+        for tile in [SpriteTile.mushroom, .door, .fire] { #expect(enlarged(tile.image, scale).withoutEnlargement.pixels == tile.image.pixels, "\(tile)") }
+        // Something of one color could have any size. A tile is left of it.
+        #expect(PixelImage(width: 64 * scale, height: 64 * scale, fill: .white).withoutEnlargement.width >= 8)
+    }
+
     @Test func survivesOddPictures() {
         #expect(TileGrid(recognizing: PixelImage(width: 1, height: 1)).tileSize == 4)
         #expect(TileGrid(recognizing: PixelImage(width: 64, height: 64)).tileSize == 16)
