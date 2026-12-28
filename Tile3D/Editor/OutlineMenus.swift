@@ -20,6 +20,7 @@ struct OutlineObjectMenu: View {
             if editor.selectsRows { editor.modeling.select(objects: copies) }
         }
         Section { LinkItems(editor: editor, objects: chosen) }
+        ModifierItem(editor: editor) { editor.modeling.select(objects: chosen) }
         SheetChoice(editor: editor, layers: editor.project.layerIDs(ofObjects: chosen))
         Button("Group in Folder", systemImage: "folder.badge.plus") {
             let folder = editor.addFolder(with: chosen)
@@ -141,6 +142,7 @@ struct OutlineLayerMenu: View {
                 Button("Select Contents", systemImage: "checkmark.square") { editor.selectContents(ofLayer: id) }
             }
             Button("Duplicate", systemImage: "plus.square.on.square", action: duplicate)
+            if layer.canBeModified { ModifierItem(editor: editor) { editor.modeling.select(layers: chosen) } }
             SheetChoice(editor: editor, layers: chosen)
             Button("Group in Folder", systemImage: "folder.badge.plus") { list.renaming = editor.addLayerFolder(with: chosen) }
             if layer.isCollision {
@@ -166,6 +168,25 @@ struct OutlineLayerMenu: View {
                     Button(chosen.count > 1 ? "Delete \(chosen.count) Layers" : "Delete", systemImage: "trash", role: .destructive) {
                         if chosen.count > 1 { editor.deleteLayers(chosen) } else { editor.deleteLayer(id) }
                     }
+                }
+            }
+        }
+    }
+}
+
+/// Selects something and opens its modifiers. They show next to the model, so that people see what they do.
+struct ModifierItem: View {
+    let editor: Editor
+    let select: () -> Void
+
+    var body: some View {
+        if editor.selectsRows {
+            Button("Modifiers", systemImage: "wrench.adjustable") {
+                select()
+                // The bar has to be there first.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(350))
+                    editor.modeling.showsModifiers = true
                 }
             }
         }

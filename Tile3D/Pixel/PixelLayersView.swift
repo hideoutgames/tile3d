@@ -41,8 +41,8 @@ struct PixelLayersView: View {
             Text("Opacity").font(.callout).fixedSize().accessibilityHidden(true)
             Slider(value: Binding { layer.opacity } set: { value in update(layer.id, StepName("Opacity", "circle.lefthalf.filled")) { $0.opacity = value } }, in: 0...1) {
                 Text("Opacity")
-            } onEditingChanged: { editing in
-                if editing { editor.beginChange(StepName("Opacity", "circle.lefthalf.filled")) } else { editor.endChange() }
+            } onEditingChanged: {
+                wholePull($0) { if $0 { editor.beginChange(StepName("Opacity", "circle.lefthalf.filled")) } else { editor.endChange() } }
             }
             Text(Double(layer.opacity), format: .percent.precision(.fractionLength(0)))
                 .font(.footnote.monospacedDigit())

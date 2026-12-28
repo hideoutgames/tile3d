@@ -122,7 +122,7 @@ extension ModelingController {
             return nil
         }
         var mesh = Mesh()
-        for layer in object.layers where layer.isShown { mesh.append(layer.mesh) }
+        for layer in object.layers where layer.isShown { mesh.append(layer.finished(pixel: editor.project.pixelLength).mesh) }
         return (mesh, sheets)
     }
 

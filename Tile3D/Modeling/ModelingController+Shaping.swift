@@ -193,7 +193,8 @@ extension ModelingController {
         let faces = everywhere.faces
         let name = editsCollision ? editor.project.freeLayerName(like: String(localized: "Collision")) : String(localized: "Layer \(editor.project.layers.count + 1)")
         var layer = ModelLayer(name: name)
-        (layer.collision, layer.ignoresBones) = (editor.project.layers[index].collision, editor.project.layers[index].ignoresBones)
+        let old = editor.project.layers[index]
+        (layer.collision, layer.ignoresBones, layer.modifiers) = (old.collision, old.ignoresBones, old.modifiers)
         layer.mesh = mesh.extracting(faces)
         editor.change(StepName("Move to New Layer", "square.3.layers.3d.top.filled")) { project in
             project.layers[index].mesh.removeFaces(faces)

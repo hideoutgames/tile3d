@@ -92,6 +92,7 @@ private nonisolated extension ModelLayer {
     func looksLike(_ other: ModelLayer) -> Bool {
         id == other.id && name == other.name && isVisible == other.isVisible && isLocked == other.isLocked && mesh.revision == other.mesh.revision
             && pivot == other.pivot && parent == other.parent && ignoresBones == other.ignoresBones && collision == other.collision && folder == other.folder
+            && modifiers == other.modifiers
     }
 }
 

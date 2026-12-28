@@ -160,7 +160,8 @@ nonisolated struct ExportScene: Sendable {
     /// Only for sheets where any light moves.
     private let lights: [UUID: SheetLight]
 
-    init(_ project: Project, options: ExportOptions, rotation: ExportCurve.RotationStyle) throws {
+    init(_ original: Project, options: ExportOptions, rotation: ExportCurve.RotationStyle) throws {
+        let project = original.finished()
         movesTiles = options.includesAnimations
         let movesLights = options.includesAnimations && !options.isUnlit
         lights = Dictionary(uniqueKeysWithValues: project.sheets.compactMap { sheet in movesLights && sheet.hasMovingLight ? SheetLight(sheet).map { (sheet.id, $0) } : nil })

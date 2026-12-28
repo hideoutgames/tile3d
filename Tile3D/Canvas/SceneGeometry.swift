@@ -212,11 +212,13 @@ private struct MeshWriter {
         guard let corners else { return }
 
         let low = SIMD2(simd_reduce_min(x), simd_reduce_min(y)), high = SIMD2(simd_reduce_max(x), simd_reduce_max(y))
+        // The shader looks at the side that ends at each corner first, and the third side of a triangle runs back to where it began.
+        let hidden = face.innerSides == 0 ? 0 : (face.innerSides << 1 | face.innerSides >> (isTriangle ? 2 : 3) & 1) & (isTriangle ? 0b0111 : 0b1111)
         for corner in 0..<4 {
             let source = isTriangle && corner == 3 ? 8 : corner * 4
             corners[first + corner] = CornerData(
                 uv: (x[corner], y[corner]), area: (low.x, low.y, high.x, high.y),
-                tint: SIMD4(face.tints[source], face.tints[source + 1], face.tints[source + 2], UInt8(isTriangle ? corner + 4 : corner)))
+                tint: SIMD4(face.tints[source], face.tints[source + 1], face.tints[source + 2], UInt8(isTriangle ? corner + 4 : corner) | hidden << 3))
         }
         // Neighbors usually share a sheet, so the last answer is tried first.
         if sheet < 0 || sheets[sheet].id != face.sheet {

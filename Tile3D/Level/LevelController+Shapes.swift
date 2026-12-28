@@ -239,11 +239,11 @@ extension LevelController {
         guard let (part, _, box) = inHand else { return }
         let color = frame.colors.selection, halo = frame.colors.halo
         for face in part.faces.indices { frame.overlay.fill(part.positions(of: face), color.opacity(0.18), onTop: isMapInFront) }
-        let lines = Contour(part).lines(frame.camera, moved: .identity)
-        for (start, end) in lines { frame.overlay.line(start, end, halo.opacity(0.7), width: 6) }
-        for (start, end) in lines {
-            frame.overlay.line(start, end, color, width: 3.5)
-            frame.overlay.line(start, end, color.opacity(isMapInFront ? 1 : 0.3), width: isMapInFront ? 3 : 2, onTop: true)
+        let paths = Contour(part).paths(frame.camera, moved: .identity)
+        for path in paths { frame.overlay.path(path, halo.opacity(0.7), width: 6) }
+        for path in paths {
+            frame.overlay.path(path, color, width: 3.5)
+            frame.overlay.path(path, color.opacity(isMapInFront ? 1 : 0.3), width: isMapInFront ? 3 : 2, onTop: true)
         }
         var active: SolidHandle?
         if case .collision(let stroke) = stroke {

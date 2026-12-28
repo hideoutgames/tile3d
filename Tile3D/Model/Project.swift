@@ -202,6 +202,9 @@ nonisolated struct ModelLayer: Codable, Identifiable, Sendable {
     /// The same for this layer in all linked copies of its object.
     var twin: UUID?
 
+    /// What happens to the tiles before anybody sees them. Nil when nothing does.
+    var modifiers: Modifiers?
+
     /// Set for shapes that only exist for a game, and never in a picture.
     var collision: Collision?
 

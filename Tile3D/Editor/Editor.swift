@@ -403,10 +403,21 @@ final class Editor {
     }
 
     /// Without a time of day, it is the one that people want to see.
+    /// Whether a layer shows without what its modifiers do to its shape. Nobody could hit a point or a pixel that is somewhere else than it seems,
+    /// and with some tiles hidden, nobody knows what the others would look like.
+    private func isBare(_ layer: UUID) -> Bool {
+        switch mode {
+        case .model: !selectsWhole && modeling.tool != .stamp && layer == activeLayer?.id || !isolation.showsAll(ofLayer: layer)
+        case .pixel: pixels.paintsOnModel || !isolation.showsAll(ofLayer: layer)
+        case .rig: true
+        case .level, .animate, .export: false
+        }
+    }
+
     func sceneFrame(camera: OrbitCamera, colors: CanvasColors, size: CGSize, isPreview: Bool, isMap: Bool = false, night: Float? = nil) -> SceneFrame {
         let settings = CanvasSettings.shared, night = night ?? (isNight ? 1 : 0)
         var frame = SceneFrame(
-            project: isolation.visible(mode == .pixel ? pixels.shownProject : project), camera: camera, plane: mode == .model ? modeling.plane : WorkPlane(),
+            project: isolation.visible(mode == .pixel ? pixels.shownProject : project).finished(keepingShapeOf: isBare), camera: camera, plane: mode == .model ? modeling.plane : WorkPlane(),
             isLit: !isMap && (settings.isLit || night > 0), night: night, colors: colors.at(night: night))
         frame.light.castsShadows = settings.showsShadows
         if isMap { levels.flatPictures.add(to: &frame.project) }

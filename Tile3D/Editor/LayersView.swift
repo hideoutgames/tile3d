@@ -232,7 +232,7 @@ struct OutlineCell: View {
     private func objectRow(_ object: SceneObject) -> some View {
         let isActive = object.id == editor.project.activeObjectID, isVisible = object.isVisible || !row.together.isEmpty && editor.isAnyVisible(Set(row.together))
         return content(isVisible: isVisible, isActive: editor.isMarked(row)) {
-            OutlinePicture(layers: object.layers.filter(\.isShown), sheets: editor.project.sheets, isActive: isActive)
+            OutlinePicture(layers: object.layers.filter(\.isShown).map { $0.finished(pixel: editor.project.pixelLength) }, sheets: editor.project.sheets, isActive: isActive)
         } name: {
             OutlineName(editor: editor, list: list, id: object.id, name: object.name, isStrong: true, isVisible: isVisible) { name in
                 editor.updateObject(object.id, .rename) { $0.name = name }
@@ -260,7 +260,7 @@ struct OutlineCell: View {
                     .frame(width: 32, height: 32)
                     .background(Color(uiColor: collision.hue.uiColor).opacity(0.14), in: .rect(cornerRadius: 9))
             } else {
-                OutlinePicture(layers: [layer], sheets: editor.project.sheets)
+                OutlinePicture(layers: [layer.finished(pixel: editor.project.pixelLength)], sheets: editor.project.sheets)
             }
         } name: {
             OutlineName(editor: editor, list: list, id: layer.id, name: layer.name, isStrong: isActive, isVisible: layer.isVisible) { name in

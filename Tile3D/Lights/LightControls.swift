@@ -56,14 +56,14 @@ private struct LightBar: View {
             ColorWell("Color", color: Binding { light.color } set: { lights.recolor(light.id, $0) }).padding(.leading, 8)
             HStack(spacing: 8) {
                 Image(systemName: "sun.min").font(.callout).foregroundStyle(.secondary).accessibilityHidden(true)
-                Slider(value: share(\.reach, in: RenderLight.reaches), in: 0...1) { Text("Brightness") } onEditingChanged: { edit($0) }.frame(width: isNarrow ? 90 : 150)
+                Slider(value: share(\.reach, in: RenderLight.reaches), in: 0...1) { Text("Brightness") } onEditingChanged: { wholePull($0, edit) }.frame(width: isNarrow ? 90 : 150)
                 Image(systemName: "sun.max").font(.callout).foregroundStyle(.secondary).accessibilityHidden(true)
             }
             .padding(.horizontal, 12)
             BarButton(title: "Spotlight", symbol: "flashlight.on.fill", isOn: light.cone != nil) { lights.setCone(light.id, light.cone == nil) }
             if light.cone != nil {
                 HStack(spacing: 8) {
-                    Slider(value: Binding { light.cone ?? 60 } set: { cone in lights.update(light.id) { $0.cone = cone } }, in: RenderLight.cones) { Text("Width") } onEditingChanged: { edit($0) }
+                    Slider(value: Binding { light.cone ?? 60 } set: { cone in lights.update(light.id) { $0.cone = cone } }, in: RenderLight.cones) { Text("Width") } onEditingChanged: { wholePull($0, edit) }
                         .frame(width: isNarrow ? 60 : 100)
                 }
                 .padding(.horizontal, 10)

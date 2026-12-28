@@ -64,6 +64,8 @@ nonisolated struct Face: Sendable, Equatable {
     var bone: Int32 = -1
     /// Whether it goes over into the smooth tiles around it, instead of having edges that catch the light.
     var isSmooth = false
+    /// Sides that only divide a tile for its modifiers, one bit for each. The canvas draws no line there. Tiles that are saved have none.
+    var innerSides: UInt8 = 0
     /// Texture coordinates in sheet pixels, with the origin at the top left.
     var uv: SIMD8<Float>
     var sheet: UUID

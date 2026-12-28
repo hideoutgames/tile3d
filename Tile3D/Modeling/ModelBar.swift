@@ -86,6 +86,7 @@ private struct BarRoom {
     /// Words need the room of one more button in the smallest windows that have them.
     var showsNumbers: Bool { width >= (showsWords ? 1022 : 882) }
     var showsLinks: Bool { width >= (showsWords ? 1070 : 930) }
+    var showsModifiers: Bool { width >= (showsWords ? 1118 : 978) }
 }
 
 private extension ContainerValues {
@@ -304,6 +305,7 @@ private struct SelectionBar: View {
                 switch modeling.elementKind {
                 case .face: EmptyView()
                 case .object:
+                    if room.showsModifiers, !modeling.takesParts { ModifierButton(modeling: modeling) }
                     if room.showsLinks, !editor.project.linkedCopies(of: linkable).isEmpty { LinkButton(editor: editor, objects: linkable) }
                     if !modeling.takesParts { BarButton(title: "Move Origin", symbol: "scope", isOn: modeling.movesOrigin) { modeling.movesOrigin.toggle() } }
                 case .edge:
@@ -314,7 +316,9 @@ private struct SelectionBar: View {
                     if modeling.selection.points.count > 1 { BarTextButton("Merge") { modeling.mergeSelection() } }
                 }
                 if room.showsIsolate { IsolateButton(isolation: editor.isolation) }
-                Group { if modeling.takesWhole { objectMenu } else { moreMenu } }.showsNumbers(of: modeling, isHere: !room.showsNumbers)
+                Group { if modeling.takesWhole { objectMenu } else { moreMenu } }
+                    .showsNumbers(of: modeling, isHere: !room.showsNumbers)
+                    .showsModifiers(of: modeling, isHere: !room.showsModifiers)
             }
             .glassBar()
         }
@@ -376,6 +380,9 @@ private struct SelectionBar: View {
             hiddenButtons
             if !modeling.selection.objects.isEmpty { UnlinkedCopyButton { modeling.duplicateWhole() } }
             if !room.showsLinks { Section { LinkItems(editor: editor, objects: linkable) } }
+            if !room.showsModifiers {
+                Button { modeling.showsModifiers = true } label: { Label { Text(ModifierButton.title) } icon: { Image(systemName: ModifierButton.symbol) } }
+            }
             Button("Group in Folder", systemImage: "folder.badge.plus") {
                 if modeling.selection.layers.isEmpty { editor.addFolder(with: modeling.selection.objects) } else { editor.addLayerFolder(with: modeling.selection.layers) }
             }

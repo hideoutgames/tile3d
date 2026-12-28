@@ -425,7 +425,7 @@ extension Renderer {
     }
 
     private static func thumbnailFrame(of project: Project, _ camera: OrbitCamera) -> SceneFrame {
-        var frame = SceneFrame(project: project, camera: camera, plane: WorkPlane(), colors: CanvasColors(.current))
+        var frame = SceneFrame(project: project.finished(), camera: camera, plane: WorkPlane(), colors: CanvasColors(.current))
         for object in project.objects where !object.clips.isEmpty {
             if object.id == project.activeObjectID { frame.apply(start(of: object)) } else { frame.objectPoses[object.id] = start(of: object) }
         }

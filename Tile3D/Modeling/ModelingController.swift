@@ -59,6 +59,7 @@ final class ModelingController: CanvasController {
             if lastMerge != nil { lastMerge = nil }
             // Otherwise the numbers would come back with the next selection, without anybody asking.
             if showsNumbers, selection.isEmpty { showsNumbers = false }
+            if showsModifiers, modifiedLayers.isEmpty { showsModifiers = false }
             // What is selected in the middle of a drag is of no use later.
             if !isDrawing { remember() }
         }
@@ -82,6 +83,7 @@ final class ModelingController: CanvasController {
     var lastMerge: OverlapMerge?
     /// The panel with the numbers of the selection is open.
     var showsNumbers = false
+    var showsModifiers = false
     /// What somebody types there, see `numbers`.
     var typedNumbers: TypedNumbers?
     /// The next tap starts a new selection, because something was done with this one.

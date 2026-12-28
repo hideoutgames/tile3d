@@ -24,8 +24,35 @@ nonisolated struct Contour: Sendable {
         }
     }
 
+    /// The outline as ways that go on for as long as they can. One that ends where it began is closed.
+    ///
+    /// See through lines have no dots where they meet when they are drawn as one way.
+    func paths(_ camera: OrbitCamera, moved matrix: simd_float4x4) -> [[SIMD3<Float>]] {
+        let lines = lines(camera, moved: matrix)
+        guard lines.count < 4000 else { return lines.map { [$0.0, $0.1] } }
+        var meeting: [SIMD3<Float>: [Int]] = [:], isDone = [Bool](repeating: false, count: lines.count)
+        for (index, line) in lines.enumerated() { for point in [line.0, line.1] { meeting[point, default: []].append(index) } }
+        func follow(_ path: inout [SIMD3<Float>]) {
+            while let last = path.last, let next = meeting[last]?.first(where: { !isDone[$0] }) {
+                isDone[next] = true
+                path.append(lines[next].0 == last ? lines[next].1 : lines[next].0)
+            }
+        }
+        return lines.indices.compactMap { index in
+            guard !isDone[index] else { return nil }
+            isDone[index] = true
+            var path = [lines[index].0, lines[index].1]
+            follow(&path)
+            if path.first != path.last {
+                path.reverse()
+                follow(&path)
+            }
+            return path
+        }
+    }
+
     /// The outline of the mesh after it was moved by a matrix.
-    func lines(_ camera: OrbitCamera, moved matrix: simd_float4x4) -> [(SIMD3<Float>, SIMD3<Float>)] {
+    private func lines(_ camera: OrbitCamera, moved matrix: simd_float4x4) -> [(SIMD3<Float>, SIMD3<Float>)] {
         // Looks from where the viewer would be if the mesh had stayed. That is right for any matrix.
         let back = matrix.inverse, viewer = back.transform(point: camera.position), direction = back.transform(direction: camera.back)
         let isMoved = matrix != .identity

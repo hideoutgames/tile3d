@@ -425,7 +425,7 @@ private struct PartBar: View {
     private func amount(_ title: LocalizedStringResource, _ value: Int, _ range: ClosedRange<Int>, _ most: Int, _ set: @escaping (Int) -> Void) -> some View {
         HStack(spacing: 10) {
             Text(title).fixedSize()
-            Slider(value: Binding { Double(min(value, range.upperBound)) } set: { set(Int($0.rounded())) }, in: Double(range.lowerBound)...Double(max(range.upperBound, range.lowerBound + 1))) { Text(title) } onEditingChanged: { $0 ? draft.beginChange() : draft.endChange() }
+            Slider(value: Binding { Double(min(value, range.upperBound)) } set: { set(Int($0.rounded())) }, in: Double(range.lowerBound)...Double(max(range.upperBound, range.lowerBound + 1))) { Text(title) } onEditingChanged: { wholePull($0) { $0 ? draft.beginChange() : draft.endChange() } }
                 .frame(width: 130)
                 .sensoryFeedback(.selection, trigger: value)
             NumberField(title, written: String(value), box: CGSize(width: 48, height: 34), typing: { $0 ? draft.beginChange() : draft.endChange() }) { if let typed = Int($0) { set(min(max(typed, range.lowerBound), most)) } }

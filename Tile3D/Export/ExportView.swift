@@ -157,7 +157,7 @@ private struct ModelOptions: View {
             .pickerStyle(.segmented)
             .frame(width: 130)
         }
-        let objects = export.exportedObjects
+        let objects = export.exportedObjects, pixel = export.project.pixelLength
         if objects.contains(where: \.hasRig) {
             OptionRow("Rig") { Toggle("Rig", isOn: $export.model.includesRig) }
         }
@@ -174,7 +174,7 @@ private struct ModelOptions: View {
         OptionRow("Clean Edges") { Toggle("Clean Edges", isOn: $export.hasCleanEdges) }
         OptionRow("Trim Clear Areas") { Toggle("Trim Clear Areas", isOn: $export.trimsClearAreas) }
         OptionRow("Scale") { ScaleField(scale: $export.model.scale) }
-        OptionRow("Triangles", isLast: true) { TriangleCount(layers: objects.flatMap(\.layers).filter(\.isShown), sheets: export.project.sheets, isTrimmed: export.trimsClearAreas) }
+        OptionRow("Triangles", isLast: true) { TriangleCount(layers: objects.flatMap(\.layers).filter(\.isShown).map { $0.finished(pixel: pixel) }, sheets: export.project.sheets, isTrimmed: export.trimsClearAreas) }
     }
 }
 

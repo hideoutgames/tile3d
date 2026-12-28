@@ -491,7 +491,9 @@ struct RenderTests {
         editor.export.place(area, in: size)
         try await Task.sleep(for: .milliseconds(450))
         #expect(editor.export.isFitted)
+        // Somebody turns the model and comes closer.
         editor.camera.yaw += 1
+        editor.camera.distance *= 0.8
         let composed = editor.camera
         editor.export.kind = .model
         try await Task.sleep(for: .milliseconds(450))
@@ -499,7 +501,7 @@ struct RenderTests {
         editor.export.kind = .picture
         editor.export.place(area, in: size)
         try await Task.sleep(for: .milliseconds(450))
-        #expect(editor.camera == composed)
+        #expect(!editor.export.isFitted && PictureCamera(editor.camera, area: area, in: size).isClose(to: PictureCamera(composed, area: area, in: size)))
     }
 
     @Test(arguments: SpriteView.allCases) func spriteViewsAreFound(view: SpriteView) async throws {

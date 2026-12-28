@@ -188,25 +188,6 @@ private struct DepthControls: View {
     }
 }
 
-/// A number that can be dragged or typed.
-private struct AmountSlider: View {
-    let title: LocalizedStringResource
-    @Binding var value: Int
-    let range: ClosedRange<Int>
-    /// Numbers that are typed can go beyond the end of the slider. Nil when they can not.
-    var most: Int?
-
-    var body: some View {
-        let limit = most ?? range.upperBound, shown = min(value, limit)
-        HStack(spacing: 12) {
-            Text(title).frame(width: 82, alignment: .leading)
-            Slider(value: Binding { Double(min(shown, range.upperBound)) } set: { value = Int($0.rounded()) }, in: Double(range.lowerBound)...Double(range.upperBound)) { Text(title) }
-                .sensoryFeedback(.selection, trigger: shown)
-            NumberField(title, written: String(shown), box: CGSize(width: 54, height: 34)) { if let typed = Int($0) { value = min(max(typed, range.lowerBound), limit) } }
-        }
-    }
-}
-
 extension BodyDepth.Kind {
     var title: LocalizedStringResource {
         switch self {

@@ -249,7 +249,7 @@ private final class MotionPreviews {
     }
 
     private static func picture(_ project: Project, _ camera: OrbitCamera, _ turn: Float, _ pose: (TrackTarget) -> Pose) -> Image? {
-        var frame = SceneFrame(project: project, camera: camera, plane: WorkPlane(), colors: CanvasColors(.current))
+        var frame = SceneFrame(project: project.finished(), camera: camera, plane: WorkPlane(), colors: CanvasColors(.current))
         frame.apply(pose)
         frame.light.yaw += turn
         return Renderer.pictures?.picture(of: frame, width: Int(size.width), height: Int(size.height)).map { Image(decorative: $0.cgImage, scale: 2) }

@@ -221,7 +221,7 @@ vertex MeshVaryings meshVertex(uint id [[vertex_id]],
                                const device Corner *corners [[buffer(5)]],
                                const device uchar *levels [[buffer(6)]]) {
     Corner corner = corners[id];
-    uint first = id & ~3u, number = id & 3, count = corner.tint.a < 4 ? 4 : 3, next = (number + 1) % count, last = (number + count - 1) % count;
+    uint first = id & ~3u, number = id & 3, count = (corner.tint.a & 4) == 0 ? 4 : 3, next = (number + 1) % count, last = (number + count - 1) % count;
     float4 curve = ::curve(id, mesh, points, joints, influences);
     float3 at, before, after, normal;
     if (mesh.hasJoints != 0) {
@@ -253,7 +253,9 @@ vertex MeshVaryings meshVertex(uint id [[vertex_id]],
     // Corners go around from the lower left. The third side of a triangle runs back to where it began.
     constexpr float2 grid[4] = { {0, 0}, {1, 0}, {1, 1}, {0, 1} };
     float2 share = grid[corner.tint.a & 3];
-    out.sides = corner.tint.a < 4 ? float4(share, 1 - share) : float4(share.x - share.y, share.y, 1 - share.x, 1);
+    out.sides = (corner.tint.a & 4) == 0 ? float4(share, 1 - share) : float4(share.x - share.y, share.y, 1 - share.x, 1);
+    // Sides that only divide a tile for its modifiers are never close.
+    out.sides = select(out.sides, float4(1), (uint4(corner.tint.a) >> uint4(3, 4, 5, 6) & 1) != 0);
     out.weight = 0;
     if (mesh.weightJoint >= 0 && mesh.hasJoints != 0) {
         Influences in = influences[id];
@@ -557,7 +559,7 @@ vertex GlowVaryings glowVertex(uint id [[vertex_id]],
                                const device Corner *corners [[buffer(5)]],
                                const device uchar *levels [[buffer(6)]]) {
     Corner corner = corners[id];
-    uint first = id & ~3u, number = id & 3, count = corner.tint.a < 4 ? 4 : 3;
+    uint first = id & ~3u, number = id & 3, count = (corner.tint.a & 4) == 0 ? 4 : 3;
     float3 at = place(id, mesh, points, joints, influences);
     float3 before = place(first + (number + count - 1) % count, mesh, points, joints, influences), after = place(first + (number + 1) % count, mesh, points, joints, influences);
     float level = mesh.hasLevels != 0 ? levels[id >> 2] : 0;

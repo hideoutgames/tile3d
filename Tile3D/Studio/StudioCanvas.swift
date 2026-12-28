@@ -127,12 +127,12 @@ final class StudioCanvasView: MTKView, MTKViewDelegate, UIGestureRecognizerDeleg
         if growth < 1 { for layer in frame.project.layers { frame.layerTransforms[layer.id] = flattening } }
         guard let selection else { return frame }
         let color = StudioDraft.hue(selection).components(traitCollection), halo = SIMD4<Float>(1, 1, 1, 0.75)
-        let lines = contours.filter { $0.part == selection }.flatMap { $0.contour.lines(camera, moved: growth < 1 ? flattening : .identity) }
-        for (start, end) in lines { frame.overlay.line(start, end, halo, width: 6) }
-        for (start, end) in lines {
-            frame.overlay.line(start, end, color, width: 3.5)
+        let paths = contours.filter { $0.part == selection }.flatMap { $0.contour.paths(camera, moved: growth < 1 ? flattening : .identity) }
+        for path in paths { frame.overlay.path(path, halo, width: 6) }
+        for path in paths {
+            frame.overlay.path(path, color, width: 3.5)
             // Hidden parts shine through a little.
-            frame.overlay.line(start, end, color.opacity(0.35), width: 2, onTop: true)
+            frame.overlay.path(path, color.opacity(0.35), width: 2, onTop: true)
         }
         if arrival == nil, let handle { handle.draw(into: &frame.overlay, camera: camera, size: bounds.size, color: color, isActive: drag != nil) }
         return frame

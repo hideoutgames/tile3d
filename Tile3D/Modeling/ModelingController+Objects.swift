@@ -10,11 +10,11 @@ struct ObjectShape {
     let bounds: BoundingBox?
     let contours: [Contour]
 
-    init(key: [Revision], layers: [ModelLayer]) {
-        let points = layers.flatMap { $0.mesh.vertices.map(\.position) }
+    init(key: [Revision], meshes: [Mesh]) {
+        let points = meshes.flatMap { $0.vertices.map(\.position) }
         (self.key, self.points) = (key, points)
         bounds = points.first.map { (points.reduce($0, simd_min), points.reduce($0, simd_max)) }
-        contours = layers.map { Contour($0.mesh) }
+        contours = meshes.map(Contour.init)
     }
 }
 
@@ -211,10 +211,13 @@ extension ModelingController {
         let moved = movedLayers
         // Only what can be seen gets an outline. Hiding a layer changes the key as well.
         let project = editor.visibleProject, chosen = project.objects.filter { selection.objects.contains($0.id) }
-        let layers = moved.isEmpty ? chosen.flatMap { $0.layers.filter(\.isShown) } : project.layers.filter { moved.contains($0.id) }
-        let key = layers.map(\.mesh.revision)
+        // The outline goes around what everybody sees.
+        let meshes = (moved.isEmpty ? chosen.flatMap { $0.layers.filter(\.isShown) } : project.layers.filter { moved.contains($0.id) }).map {
+            editor.isolation.showsAll(ofLayer: $0.id) ? $0.shape(pixel: project.pixelLength) : $0.mesh
+        }
+        let key = meshes.map(\.revision)
         if let known = cache.objectShape, known.key == key { return known }
-        let shape = ObjectShape(key: key, layers: layers)
+        let shape = ObjectShape(key: key, meshes: meshes)
         cache.objectShape = shape
         return shape
     }

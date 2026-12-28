@@ -12,8 +12,8 @@ struct GlowSlider: View {
                 Image(systemName: "lightbulb.min")
             } maximumValueLabel: {
                 Image(systemName: "lightbulb.max")
-            } onEditingChanged: { isEditing in
-                if isEditing { pixels.beginDimming() } else { pixels.endDimming() }
+            } onEditingChanged: {
+                wholePull($0) { if $0 { pixels.beginDimming() } else { pixels.endDimming() } }
             }
             .foregroundStyle(.secondary)
             .frame(width: 220)

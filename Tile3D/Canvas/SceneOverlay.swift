@@ -67,6 +67,12 @@ nonisolated struct SceneOverlay {
         add(LineInstance(start: a, end: b, color: color, width: width, continues: last?.end == a && last?.color == color ? 1 : 0), onTop: onTop)
     }
 
+    /// A way through all points, which is closed when it ends where it began.
+    mutating func path(_ points: [SIMD3<Float>], _ color: SIMD4<Float>, width: Float = 2, onTop: Bool = false) {
+        if points.count > 3, points.first == points.last { return outline(Array(points.dropLast()), color, width: width, onTop: onTop) }
+        for (start, end) in zip(points, points.dropFirst()) { line(start, end, color, width: width, onTop: onTop) }
+    }
+
     mutating func outline(_ points: [SIMD3<Float>], _ color: SIMD4<Float>, width: Float = 2, onTop: Bool = false) {
         for index in points.indices {
             add(LineInstance(start: points[index], end: points[(index + 1) % points.count], color: color, width: width, continues: 1), onTop: onTop)

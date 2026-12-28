@@ -67,8 +67,8 @@ private struct SpeedPanel: View {
                 Image(systemName: "tortoise.fill").foregroundStyle(.secondary)
             } maximumValueLabel: {
                 Image(systemName: "hare.fill").foregroundStyle(.secondary)
-            } onEditingChanged: { isEditing in
-                if isEditing { begin() } else { animation.endSpeedDrag() }
+            } onEditingChanged: {
+                wholePull($0) { if $0 { begin() } else { animation.endSpeedDrag() } }
             }
             .accessibilityValue(SpeedScale.title(clip.speed))
         }

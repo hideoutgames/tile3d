@@ -160,7 +160,7 @@ final class ExportController: CanvasController {
     @ObservationIgnored private let stillScene = StillScene()
 
     /// What a picture draws. It looks the same as the project, and takes much less time with many objects.
-    private func scene(_ project: Project, _ plan: RenderPlan) -> Project { stillScene.joined(project, moving: Set(plan.clips.keys)) }
+    private func scene(_ project: Project, _ plan: RenderPlan) -> Project { stillScene.joined(project.finished(), moving: Set(plan.clips.keys)) }
 
     var plan: RenderPlan {
         let project = project
@@ -200,7 +200,7 @@ final class ExportController: CanvasController {
     func tap(_ touch: CanvasTouch) {
         let plan = plan
         guard tab == .render, !isWorking, plan.blur > 0, pictureArea.contains(touch.location) else { return }
-        var frame = SceneFrame(project: project, camera: touch.camera, plane: WorkPlane(), colors: CanvasColors(.current))
+        var frame = SceneFrame(project: project.finished(), camera: touch.camera, plane: WorkPlane(), colors: CanvasColors(.current))
         plan.apply(plan.shot(step), to: &frame)
         focus = frame.place(at: touch.location, in: touch.size)
         showFocus()
@@ -231,7 +231,7 @@ final class ExportController: CanvasController {
     }
 
     func decorate(_ frame: inout SceneFrame, size: CGSize) {
-        frame.project = project
+        frame.project = project.finished()
         guard tab == .render else { return }
         frame.overlay = SceneOverlay()
         let plan = plan
