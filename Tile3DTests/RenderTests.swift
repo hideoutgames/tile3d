@@ -362,6 +362,23 @@ struct RenderTests {
         #expect(CGImageSourceCreateImageAtIndex(source, 0, nil)?.width == 240)
     }
 
+    /// Without the turntable, a model that has no animation stands still for as long as somebody chose.
+    @Test func theTurntableCanBeSwitchedOff() async throws {
+        let editor = makeEditor(Look.cube()), export = editor.export!
+        export.kind = .video
+        (export.render.videoFormat, export.render.videoSide, export.render.turnSeconds) = (.mp4, 720, 2)
+        #expect(export.isTurning && export.plan.count == 60 && export.plan.shot(15).turn > 1)
+        export.isTurning = false
+        #expect(!export.isTurning && export.plan.isStill && export.plan.count == 60 && (0..<60).allSatisfy { export.plan.shot($0).turn == 0 })
+        let asset = AVURLAsset(url: try await self.export(editor, .video))
+        #expect(try await asset.load(.duration).seconds == 2)
+        // A GIF of it only needs one picture.
+        export.render.videoFormat = .gif
+        #expect(export.plan.count == 1)
+        export.isTurning = true
+        #expect(export.plan.count == 50)
+    }
+
     @Test func videoKeepsColorsAndLength() async throws {
         let editor = makeEditor(Look.cube())
         editor.export.render.videoSide = 720

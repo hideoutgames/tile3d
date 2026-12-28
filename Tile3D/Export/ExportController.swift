@@ -73,7 +73,17 @@ final class ExportController: CanvasController {
     private var isMoving = false { didSet { startTime = .now } }
     /// The moment of the animation that a picture shows.
     var clipFrame = 0.0
-    var turnsClip = false { didSet { if turnsClip != oldValue, isFitted, tab == .render { fitPicture() } } }
+    /// Whether a video turns the model, once for models that move and once for those that stand still.
+    private var turnsClip = false
+    private var turnsStill = true
+    var isTurning: Bool {
+        get { plan.isTurning }
+        set {
+            guard newValue != isTurning else { return }
+            if plan.isMoving { turnsClip = newValue } else { turnsStill = newValue }
+            if isFitted, tab == .render { fitPicture() }
+        }
+    }
 
     /// There is nothing to edit, so fingers only move the view.
     var editsOnlyWhereGrabbed: Bool { true }
@@ -151,7 +161,8 @@ final class ExportController: CanvasController {
     var plan: RenderPlan {
         let project = project
         var plan = RenderPlan(
-            kind: kind, settings: render, leader: project.activeObjectID, clipFrame: clipFrame, tiles: tileFinder.tiles(of: project), turnsClip: turnsClip)
+            kind: kind, settings: render, leader: project.activeObjectID, clipFrame: clipFrame, tiles: tileFinder.tiles(of: project), turnsClip: turnsClip,
+            turnsStill: turnsStill)
         if plan.blur > 0 { plan.focus = focus.map { PictureFocus(place: $0) } ?? focusFinder.focus(of: project) }
         guard isMoving else { return plan }
         for object in movingObjects { plan.clips[object.id] = editor.animation.clip(of: object) }

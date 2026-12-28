@@ -16,6 +16,8 @@ struct RenderPlan {
     var tiles = ShownTiles()
     /// Turns the model while the clip plays.
     var turnsClip = false
+    /// Turns a model that stands still. Nothing else would happen in a video of it, so that has to be switched off.
+    var turnsStill = true
     /// What stays sharp in a blurred picture. Nil for the middle of the model.
     var focus: PictureFocus?
 
@@ -26,8 +28,10 @@ struct RenderPlan {
     var isMoving: Bool { clip != nil || !tiles.isEmpty }
     /// Seconds until whoever decides about time starts over. Without a clip, these are the slowest tiles.
     private var pace: Double { clip?.duration ?? tiles.shown.map(\.duration).max() ?? 1 }
-    /// Whether a video goes around the model for as long as somebody chose.
-    private var isTurntable: Bool { clip == nil && (tiles.isEmpty || turnsClip) }
+    /// Whether a video takes as long as somebody chose, because nothing in it has a length of its own.
+    private var hasChosenLength: Bool { clip == nil && (tiles.isEmpty || turnsClip) }
+    /// Whether every shot looks the same.
+    var isStill: Bool { !isMoving && !isTurning }
 
     // MARK: Shots
 
@@ -53,7 +57,8 @@ struct RenderPlan {
     var count: Int {
         switch kind {
         case .model, .sheets, .picture: 1
-        case .video: isTurntable ? Int(Double(settings.turnSeconds) * framesPerSecond) : round * rounds
+        // A GIF shows its last picture for as long as people look at it.
+        case .video: isStill && settings.videoFormat == .gif ? 1 : hasChosenLength ? Int(Double(settings.turnSeconds) * framesPerSecond) : round * rounds
         case .sprites: spriteFrames * settings.directions
         }
     }
@@ -100,7 +105,7 @@ struct RenderPlan {
 
     /// Where everyone is after some of the steps that whole rounds of the leading clip are divided into.
     private func shot(at step: Int, of count: Int, rounds: Int, turn: Float) -> Shot {
-        let length = isTurntable && kind == .video ? Double(settings.turnSeconds) : Double(rounds) * pace
+        let length = hasChosenLength && kind == .video ? Double(settings.turnSeconds) : Double(rounds) * pace
         return Shot(
             frames: clips.mapValues { Double(step * Self.rounds(of: $0.duration, in: length) % count) / Double(count) * Double($0.frameCount) },
             pictures: tiles.pictures { $0.frame(atStep: step * Self.rounds(of: $0.duration, in: length) * $0.count / count) }, turn: turn)
@@ -124,7 +129,7 @@ struct RenderPlan {
     var isTurning: Bool {
         switch kind {
         case .model, .sheets, .picture: false
-        case .video: !isMoving || turnsClip
+        case .video: isMoving ? turnsClip : turnsStill
         case .sprites: true
         }
     }

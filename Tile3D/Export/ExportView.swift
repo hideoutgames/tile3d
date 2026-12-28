@@ -518,14 +518,11 @@ private struct RenderOptions: View {
         animationRow
         if plan.clip != nil { Divider() }
         OptionRow("Turntable") {
-            if plan.isTurning {
-                Picker("Length", selection: $export.render.turnSeconds) {
-                    ForEach(RenderSettings.turnLengths, id: \.self) { Text(Duration.seconds($0), format: .units(allowed: [.seconds], width: .narrow)).tag($0) }
-                }
-                .fixedSize()
-            }
-            if plan.isMoving { Toggle("Turntable", isOn: $export.turnsClip.animation(.snappy(duration: 0.2))) }
+            if plan.isTurning { lengthPicker }
+            Toggle("Turntable", isOn: $export.isTurning.animation(.snappy(duration: 0.2)))
         }
+        // Only the turn and the animation have a length of their own.
+        if plan.isStill, export.render.videoFormat == .mp4 { OptionRow("Length") { lengthPicker } }
         OptionRow("Format") {
             Picker("Format", selection: $export.render.videoFormat.animation(.snappy(duration: 0.2))) {
                 ForEach(VideoFormat.allCases) { Text($0.title).tag($0) }
@@ -541,6 +538,13 @@ private struct RenderOptions: View {
                 sizePicker(RenderSettings.gifSides, selection: $export.render.gifSide) { export.render.shape.size(longSide: $0) }
             }
         }
+    }
+
+    private var lengthPicker: some View {
+        Picker("Length", selection: $export.render.turnSeconds) {
+            ForEach(RenderSettings.turnLengths, id: \.self) { Text(Duration.seconds($0), format: .units(allowed: [.seconds], width: .narrow)).tag($0) }
+        }
+        .fixedSize()
     }
 
     @ViewBuilder private var spriteRows: some View {
