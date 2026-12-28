@@ -2,6 +2,7 @@ import CoreGraphics
 import Foundation
 import simd
 import Testing
+import UIKit
 @testable import Tile3D
 
 /// Points and edges behind the model shine through, and a finger reaches them.
@@ -79,6 +80,27 @@ import Testing
         editor.toolMemory = memory
         modeling.elementKind = .point
         #expect(!modeling.selectsThrough)
+    }
+
+    /// The canvas shows points or edges as soon as somebody chooses them, also when nothing is selected.
+    @Test func theCanvasFollowsTheKind() {
+        func shown() -> (points: Int, lines: Int) {
+            var frame = SceneFrame(project: editor.project, camera: editor.camera, plane: WorkPlane(), colors: CanvasColors(UITraitCollection()))
+            modeling.decorate(&frame, size: Self.size)
+            return (frame.overlay.points.count + frame.overlay.topPoints.count, frame.overlay.topLines.count)
+        }
+        modeling.elementKind = .point
+        #expect(shown().points == 52)
+        modeling.elementKind = .edge
+        #expect(shown().points == 0 && shown().lines == 48)
+        modeling.elementKind = .face
+        #expect(shown().points == 0 && shown().lines == 0)
+        modeling.elementKind = .point
+        modeling.selectsThrough = false
+        #expect(shown().points == 26)
+        modeling.selectsThrough = true
+        modeling.tool = .cut(.point)
+        #expect(shown().points == 26)
     }
 
     @Test func aBoxTakesThemAlong() {

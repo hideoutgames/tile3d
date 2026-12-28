@@ -20,7 +20,10 @@ final class ModelingController: CanvasController {
             if tool != .select {
                 scope.end()
                 clearSelection()
+            } else if oldValue == .cut(.point) {
+                selectAddedPoints()
             }
+            addedPoints = nil
         }
     }
     /// The shape that was used last, which is what the palette goes back to.
@@ -38,6 +41,8 @@ final class ModelingController: CanvasController {
         didSet {
             guard elementKind != oldValue else { return }
             movesOrigin = false
+            // Even with nothing selected, there is something else to see now.
+            selectionVersion &+= 1
             // Whoever goes on with the points of a part wants those of this part.
             let part = oldValue == .object && !editsCollision ? selection.faces : []
             if elementKind == .object { scope.end() }
@@ -86,6 +91,8 @@ final class ModelingController: CanvasController {
     @ObservationIgnored var selectionVersion = 0
     @ObservationIgnored var knownSelections = History<ModelSelection>()
     @ObservationIgnored var lastTap: (element: AnyHashable, time: Date)?
+    /// Points that the tool for that has added since it was taken in hand.
+    @ObservationIgnored var addedPoints: (revision: Revision, points: Set<Int>)?
 
     // Whole objects
     /// How far the selected objects have been dragged. They only really move when the finger lifts.
@@ -172,6 +179,8 @@ final class ModelingController: CanvasController {
         case stamp(Mesh, [Sheet])
         /// Where a cut would begin, and what it looks like on every side of the mirror.
         case cut(UUID, Mesh.CutStart, [Mesh.Cut])
+        /// A point, with everything that would come with it: the same point on every side of the mirror, and new edges.
+        case point(UUID, Mesh.NewPoint, [SIMD3<Float>], [(SIMD3<Float>, SIMD3<Float>)])
     }
 
     init(editor: Editor) {

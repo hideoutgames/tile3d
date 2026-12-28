@@ -25,7 +25,7 @@ Selected tiles show their place on the sheet, which can be dragged and stretched
 
 Handles move, rotate and scale the selection. All of them can be there at once, or only those for one of the three. On a keyboard, Q, W, E and R switch between them. The button 123 opens the numbers behind that, for where the selection is, how far it is turned and how large it is. Each of them can be typed, and the link beside the size keeps its proportions. Objects and layers remember how far they were turned and scaled, so 0° always brings them back.
 
-Points and edges that the model covers shine through, and a finger reaches them as well, unless Select Through is off. Without a point, the ones around it are joined, so deleting one leaves no hole behind.
+Points and edges that the model covers shine through, and a finger reaches them as well, unless Select Through is off. Without a point, the ones around it are joined, so deleting one leaves no hole behind. Add Point, next to the two ways to cut, puts a new one on a side of a tile or somewhere inside of it, right between two pixels. The new points are in hand as soon as Select is back.
 
 Isolate hides everything but the selection, which makes it easy to work on places that something else covers. Show All at the top of the canvas, or Escape on a keyboard, brings everything back. It is only a way of looking, so nothing of it is saved or exported, and Pixel keeps it for painting on the model. The eye of a single part in the list of the scene works the same way.
 

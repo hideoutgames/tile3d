@@ -22,6 +22,11 @@ extension ModelingController {
         if tool == .select, let layer = editor.activeLayer, layer.isEditable, obstacle == nil {
             if elementKind == .point || elementKind == .edge { frame.edgeOpacity = 0.4 }
             if takesParts { drawParts(of: layer.mesh, into: &frame) } else if !takesWhole { addSelection(of: layer.mesh, to: &frame) }
+        } else if tool == .cut(.point), let layer = editor.activeLayer, layer.isEditable, obstacle == nil {
+            // Whoever adds points has to see where there are some.
+            frame.edgeOpacity = 0.4
+            let new = addedPoints.flatMap { $0.revision == layer.mesh.revision ? $0.points : nil } ?? []
+            drawPoints(of: editor.isolation.seen(layer), layer.mesh, selected: new, shinesThrough: false, frame.colors, into: &frame.overlay)
         }
         if selectsObjects { drawObjects(into: &frame) } else { editor.mirror.draw(into: &frame, size: size, isBusy: isDrawing) }
         drawPreview(into: &frame)
@@ -84,14 +89,17 @@ extension ModelingController {
         if elementKind == .edge, shinesThrough {
             for edge in cache.edges(of: seen) { overlay.line(mesh.position(edge.a), mesh.position(edge.b), colors.label.opacity(0.14), width: 1.5, onTop: true) }
         }
-        guard elementKind == .point else { return }
+        if elementKind == .point { drawPoints(of: seen, mesh, selected: selection.points, shinesThrough: shinesThrough, colors, into: &overlay) }
+    }
+
+    private func drawPoints(of seen: SeenMesh, _ mesh: Mesh, selected: Set<Int>, shinesThrough: Bool, _ colors: CanvasColors, into overlay: inout SceneOverlay) {
         for index in mesh.vertices.indices where seen.contains(point: index) {
-            let isSelected = selection.points.contains(index)
+            let isSelected = selected.contains(index)
             if !isSelected, shinesThrough {
                 overlay.point(mesh.position(index), .white.opacity(0.4), size: 10, border: colors.label.opacity(0.25), borderWidth: 1.5, onTop: true)
             }
             overlay.point(
-                mesh.position(index), isSelected ? color : .white, size: isSelected ? 14 : 10,
+                mesh.position(index), isSelected ? colors.selection : .white, size: isSelected ? 14 : 10,
                 border: isSelected ? .white : colors.label.opacity(0.55), borderWidth: isSelected ? 2 : 1.5, onTop: isSelected)
         }
     }
@@ -196,13 +204,20 @@ extension ModelingController {
             frame.overlay.outline(mesh.positions(of: face), color, width: 3)
         case .cut(let layer, _, let cuts):
             guard let mesh = editor.project.layerIndex(layer).map({ editor.project.layers[$0].mesh }) else { return }
-            let line = cuts.flatMap { cut in cut.path.map { (cut.position(on: $0.0, in: mesh), cut.position(on: $0.1, in: mesh)) } }
-            for (a, b) in line { frame.overlay.line(a, b, frame.colors.halo, width: 6) }
-            for (a, b) in line {
-                frame.overlay.line(a, b, frame.colors.selection, width: 3)
-                frame.overlay.line(a, b, frame.colors.selection.opacity(0.3), width: 1.5, onTop: true)
-            }
+            drawCut(cuts.flatMap { cut in cut.path.map { (cut.position(on: $0.0, in: mesh), cut.position(on: $0.1, in: mesh)) } }, width: 3, into: &frame)
+        case .point(_, _, let points, let edges):
+            drawCut(edges, width: 1.5, into: &frame)
+            for point in points { frame.overlay.point(point, .white, size: 13, border: frame.colors.selection, borderWidth: 3) }
         case nil: break
+        }
+    }
+
+    /// Edges that are not there yet.
+    private func drawCut(_ edges: [(SIMD3<Float>, SIMD3<Float>)], width: Float, into frame: inout SceneFrame) {
+        for (a, b) in edges { frame.overlay.line(a, b, frame.colors.halo, width: width * 2) }
+        for (a, b) in edges {
+            frame.overlay.line(a, b, frame.colors.selection, width: width)
+            frame.overlay.line(a, b, frame.colors.selection.opacity(0.3), width: width / 2, onTop: true)
         }
     }
 

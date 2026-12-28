@@ -59,45 +59,52 @@ nonisolated extension Face {
 
 nonisolated extension Mesh {
     /// Quads and triangles that together fill an outline, without any new corners. Prefers pieces without sharp corners.
-    /// Outlines that mirror each other are divided the same way.
+    /// Outlines that mirror each other are divided the same way, and so are both halves of one that is on both sides of the mirror.
     static func pieces(of outline: [FaceCorner], sheet: UUID, mirror: Mirror? = nil, position: (Int) -> SIMD3<Float>) -> [Face] {
         guard outline.count > 3 else { return outline.count == 3 ? [Face(outline, sheet: sheet)] : [] }
         let points = outline.map { position($0.vertex) }
         let normal = points.indices.reduce(SIMD3<Float>.zero) { $0 + cross(points[$1] - points[0], points[($1 + 1) % points.count] - points[0]) }
         let axes = surfaceAxes(normal: normal.normalizedOrZero)
         let flat = points.map { SIMD2(dot($0 - points[0], axes.right), dot($0 - points[0], axes.up)) }
+        return pieces(of: points, flat, mirror: mirror).map { Face($0.map { outline[$0] }, sheet: sheet) }
+    }
+
+    /// The same by the numbers of the corners. `flat` are the corners in the plane of the outline.
+    private static func pieces(of points: [SIMD3<Float>], _ flat: [SIMD2<Float>], mirror: Mirror?) -> [[Int]] {
+        guard points.count > 3 else { return points.count == 3 ? [[0, 1, 2]] : [] }
         let isConvex = flat.indices.allSatisfy { turn(flat[$0], flat[($0 + 1) % flat.count], flat[($0 + 2) % flat.count]) > -1e-5 }
-        guard isConvex else { return quads(from: triangles(of: flat), of: flat).map { Face($0.map { outline[$0] }, sheet: sheet) } }
-        if outline.count == 4 {
-            // A corner in the middle of a side has to be where the two triangles meet.
-            let isFlat = quality(of: [0, 1, 2, 3], flat) < 1e-3
-            return [Face(isFlat ? Array(outline[1...] + outline[..<1]) : outline, sheet: sheet)]
+        guard isConvex else { return quads(from: triangles(of: flat), of: flat) }
+        // A corner in the middle of a side has to be where the two triangles meet.
+        if points.count == 4 { return [quality(of: [0, 1, 2, 3], flat) < 1e-3 ? [1, 2, 3, 0] : [0, 1, 2, 3]] }
+
+        /// Seen in a mirror, quads begin at another corner, so neither of their diagonals may count for more there.
+        func evenQuality(_ piece: [Int]) -> Float {
+            piece.count < 4 ? quality(of: piece, flat) : min(quality(of: piece, flat), quality(of: Array(piece[1...] + piece[..<1]), flat))
         }
+        if let mirror, let both = symmetricPieces(of: points, across: mirror, quality: evenQuality, rest: { half in
+            pieces(of: half.map { points[$0] }, half.map { flat[$0] }, mirror: mirror).map { $0.map { half[$0] } }
+        }) { return both }
 
         // Strips across the outline, starting at the corner where they turn out best.
-        var best: (pieces: [[Int]], score: Float) = ([], -1), starts = Array(outline.indices)
+        var best: (pieces: [[Int]], score: Float) = ([], -1), starts = Array(points.indices)
         if let mirror {
             // Strips begin at the side between a corner and the one before it.
             let ranks = starts.map { mirror.rank((points[$0] + points[($0 + points.count - 1) % points.count]) / 2) }
             starts.sort { ranks[$0] == ranks[$1] ? $0 < $1 : Mirror.precedes(ranks[$0], ranks[$1]) }
         }
         for start in starts {
-            let ring = outline.indices.map { (start + $0) % outline.count }
+            let ring = points.indices.map { (start + $0) % points.count }
             var pieces: [[Int]] = [], low = 0, high = ring.count - 1
             while high - low >= 2 {
                 pieces.append(high - low == 2 ? [ring[low], ring[low + 1], ring[high]] : [ring[low], ring[low + 1], ring[high - 1], ring[high]])
                 low += 1
                 high -= 1
             }
-            // Seen in a mirror, quads begin at another corner, so neither of their diagonals may count for more there.
-            let score = pieces.map { piece in
-                mirror == nil || piece.count < 4 ? quality(of: piece, flat) : min(quality(of: piece, flat), quality(of: Array(piece[1...] + piece[..<1]), flat))
-            }.min() ?? 0
+            let score = pieces.map { mirror == nil ? quality(of: $0, flat) : evenQuality($0) }.min() ?? 0
             if score > best.score * 1.05 + 1e-4 { best = (pieces, score) }
         }
         // With many corners along one side, some strip always lies on that side and shows nothing.
-        guard best.score > 1e-3 else { return quads(from: triangles(of: flat), of: flat).map { Face($0.map { outline[$0] }, sheet: sheet) } }
-        return best.pieces.map { Face($0.map { outline[$0] }, sheet: sheet) }
+        return best.score > 1e-3 ? best.pieces : quads(from: triangles(of: flat), of: flat)
     }
 
     /// Positive when a path turns left at its second point.

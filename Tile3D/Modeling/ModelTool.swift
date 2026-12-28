@@ -14,6 +14,8 @@ enum CutScope: String, CaseIterable, Codable {
     /// All around the model.
     case loop
     case tile
+    /// Only a corner more, for the tiles at that place.
+    case point
 }
 
 enum ShadeStyle: String, CaseIterable, Codable {
@@ -77,6 +79,7 @@ enum ModelTool: Hashable, Codable {
         case .solid(let kind): kind.title
         case .cut(.loop): "Cut Around"
         case .cut(.tile): "Cut Tile"
+        case .cut(.point): "Add Point"
         case .fill(.tile): "Paint"
         case .fill(.area): "Paint Area"
         case .fill(.connected): "Paint Connected"
@@ -105,6 +108,7 @@ enum ModelTool: Hashable, Codable {
         case .solid(let kind): kind.symbol
         case .cut(.loop): "scissors"
         case .cut(.tile): "square.split.2x1"
+        case .cut(.point): "dot.squareshape"
         case .fill(.tile): "paintbrush"
         case .fill(.area): "paint.bucket.classic"
         case .fill(.connected): "point.3.connected.trianglepath.dotted"

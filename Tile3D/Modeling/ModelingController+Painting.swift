@@ -125,6 +125,9 @@ extension ModelingController {
             dragLabel = nil
             return
         }
+        // A step of a whole tile has no room inside of a tile, so cuts fall back to pixels.
+        let step = settings.snapsToTile ? min(settings.snapPixels, 1) : settings.snapPixels
+        if scope == .point { return planPoint(hit, reach: 14 * touch.camera.unitsPerPoint(at: hit.point, in: touch.size), pixels: step) }
         let face = hit.mesh.faces[hit.face]
         var best: (corner: Int, share: Float, gap: Float)?
         for corner in 0..<face.count {
@@ -134,8 +137,6 @@ extension ModelingController {
             if gap < best?.gap ?? .infinity { best = (corner, share, gap) }
         }
         guard let best else { return }
-        // A step of a whole tile has no room inside of a tile, so cuts fall back to pixels.
-        let step = settings.snapsToTile ? min(settings.snapPixels, 1) : settings.snapPixels
         let place = hit.mesh.pixelPlace(face: hit.face, corner: best.corner, share: best.share, pixels: step)
         guard place.share > 0.001, place.share < 0.999 else { return }
         let edges = cuttableEdges(of: hit.mesh, layer: hit.layer), a = hit.mesh.position(face[best.corner]), b = hit.mesh.position(face[(best.corner + 1) % face.count])
@@ -144,17 +145,53 @@ extension ModelingController {
         let cut = hit.mesh.cut(face: hit.face, corner: best.corner, at: place.share, isLoop: start.isLoop, edges: edges)
         let others = (mirror?.reflections ?? []).compactMap { hit.mesh.cut(from: start.reflected($0), edges: edges) }
         preview = .cut(hit.layer, start, [cut] + others)
+        label(place.before, place.after)
+    }
+
+    /// Plans a single point: on a side of the tile when the finger is close to one, or else inside of it.
+    private func planPoint(_ hit: Hit, reach: Float, pixels: Int) {
+        guard let (point, side) = hit.mesh.newPoint(on: hit.face, at: hit.point, reach: reach, pixels: pixels) else { return }
+        // Moving within the same pixel changes nothing.
+        if case .point(hit.layer, point, _, _) = preview {} else {
+            var mesh = hit.mesh
+            let new = mesh.addPoint(point, across: mirror)
+            preview = .point(hit.layer, point, new.map(mesh.position), mesh.uniqueEdges.filter { new.contains($0.a) || new.contains($0.b) }.map { (mesh.position($0.a), mesh.position($0.b)) })
+        }
+        if let side { label(side.before, side.after) } else { dragLabel = nil }
+    }
+
+    private func label(_ before: Float, _ after: Float) {
         guard case .cut = stroke else { return }
-        let parts = [place.before, place.after].map { Double($0).formatted(.number.precision(.fractionLength(0...1))) }
+        let parts = [before, after].map { Double($0).formatted(.number.precision(.fractionLength(0...1))) }
         dragLabel = "\(parts[0]) + \(parts[1]) px"
     }
 
     func applyCut() {
+        if case .point(let layer, let point, _, _) = preview { return addPoint(point, to: layer) }
         guard case .cut(let layer, let start, _) = preview, let index = editor.project.layerIndex(layer) else { return }
         editor.activeLayerID = layer
         let mirror = mirror
         editor.change(tool.stepName) { $0.layers[index].mesh.cut(from: start, across: mirror) { cuttableEdges(of: $0, layer: layer) } }
         preview = nil
+    }
+
+    private func addPoint(_ point: Mesh.NewPoint, to layer: UUID) {
+        preview = nil
+        guard let index = editor.project.layerIndex(layer) else { return }
+        editor.activeLayerID = layer
+        let mirror = mirror, before = editor.project.layers[index].mesh.revision
+        var new: Set<Int> = []
+        editor.change(tool.stepName) { new = $0.layers[index].mesh.addPoint(point, across: mirror) }
+        // Points keep their numbers when others come after them.
+        if let addedPoints, addedPoints.revision == before { new.formUnion(addedPoints.points) }
+        addedPoints = (editor.project.layers[index].mesh.revision, new)
+    }
+
+    /// Nobody adds a point just to have it, so the new ones are in hand as soon as something can be done with them.
+    func selectAddedPoints() {
+        guard let addedPoints, addedPoints.revision == editor.activeLayer?.mesh.revision, canChange() else { return }
+        elementKind = .point
+        selection = ModelSelection(points: addedPoints.points)
     }
 
     /// The edges that a cut can go through. It ends where the next tile is hidden.

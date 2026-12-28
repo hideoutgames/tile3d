@@ -41,9 +41,10 @@ extension ModelingController {
                     .map { OverlapMerge.Part(layer: $0.id, tiles: editor.isolation.seen($0, of: object.id).faces) }
             }
         }
-        guard let layer = editor.activeLayer, layer.isEditable, let seen = seenLayer else { return [] }
+        guard let layer = editor.activeLayer, layer.isEditable else { return [] }
         if takesParts { return [OverlapMerge.Part(layer: layer.id, tiles: everywhere.faces)] }
-        return [OverlapMerge.Part(layer: layer.id, tiles: seen.faces, points: everywhere.vertices(in: layer.mesh))]
+        // This joins parts, so it also reaches those that are not in hand.
+        return [OverlapMerge.Part(layer: layer.id, tiles: editor.isolation.seen(layer).faces, points: everywhere.vertices(in: layer.mesh))]
     }
 
     private func apply(_ merge: OverlapMerge) {
