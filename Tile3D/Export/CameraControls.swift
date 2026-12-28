@@ -24,10 +24,10 @@ struct CameraControls: View {
                     .opacity(camera.grip == nil ? 1 : 0)
                     .allowsHitTesting(camera.grip == nil)
                     .transition(.opacity)
-                let picture = pictureSize(in: layout.area), place = layout.free(CGRect(origin: layout.area.origin, size: picture)).offsetBy(dx: -origin.x, dy: -origin.y)
+                let place = camera.previewFrame.offsetBy(dx: -origin.x, dy: -origin.y)
                 Button { camera.lookThrough() } label: {
                     // The picture itself takes no touches.
-                    CameraPicture(editor: editor).frame(width: picture.width, height: picture.height).overlay { Color.clear.contentShape(.rect) }
+                    CameraPicture(editor: editor).frame(width: place.width, height: place.height).overlay { Color.clear.contentShape(.rect) }
                 }
                     .buttonStyle(.plain)
                     .clipShape(.rect(cornerRadius: 20))
@@ -45,13 +45,6 @@ struct CameraControls: View {
         .animation(.easeOut(duration: 0.15), value: camera.grip == nil)
         .onChange(of: choices) { _ = camera.putAway() }
         .onChange(of: camera.canShow) { if !camera.canShow { _ = camera.putAway() } }
-    }
-
-    /// In the shape that pictures have, and small enough to leave the model in sight.
-    private func pictureSize(in area: CGRect) -> CGSize {
-        let most = CGSize(width: min(area.width * 0.45, 300), height: min(area.height * 0.3, 210)), aspect = editor.export.plan.aspect
-        let width = max(min(most.width, most.height * aspect), 60)
-        return CGSize(width: width, height: width / aspect)
     }
 }
 

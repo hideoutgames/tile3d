@@ -100,13 +100,21 @@ final class CameraController: CanvasController {
         isHeld = true
         let camera = camera
         guard !isInSight(camera) else { return }
-        editor.withCameraAnimation { view in
-            if abs(remainder(view.yaw - camera.yaw, 2 * .pi)) < 0.5 { view.yaw = camera.yaw - 0.7 }
-            view.pitch = min(max(view.pitch, 0.2), 1)
-            view.target = (camera.place + camera.target) / 2
-            view.distance = max(camera.distance, 1)
-            for _ in 0..<16 where !isInSight(camera, view) { view.distance = min(view.distance * 1.12, OrbitCamera.distanceRange.upperBound) }
-        }
+        // The view only turns when everything would be small otherwise.
+        let same = overview(of: camera, from: editor.settledCamera.yaw), turned = overview(of: camera, from: camera.yaw - 0.7)
+        let next = isInSight(camera, same) && same.distance < turned.distance * 1.3 ? same : turned
+        editor.withCameraAnimation { $0 = next }
+    }
+
+    /// As close as possible to the camera and everything in its picture.
+    private func overview(of camera: PictureCamera, from yaw: Float) -> OrbitCamera {
+        var view = editor.settledCamera
+        view.yaw = yaw
+        view.pitch = min(max(view.pitch, 0.2), 1)
+        view.target = (camera.place + camera.target) / 2
+        view.distance = max(camera.distance, 1)
+        for _ in 0..<16 where !isInSight(camera, view) { view.distance = min(view.distance * 1.12, OrbitCamera.distanceRange.upperBound) }
+        return view
     }
 
     /// Whether it was in hand until now.
@@ -115,6 +123,13 @@ final class CameraController: CanvasController {
         cancelStroke()
         isHeld = false
         return true
+    }
+
+    /// Where the small picture is: in the shape that pictures have, and small enough to leave the model in sight.
+    var previewFrame: CGRect {
+        let layout = editor.references.layout, area = layout.area, aspect = editor.export.plan.aspect
+        let width = max(min(area.width * 0.45, 300, min(area.height * 0.3, 210) * aspect), 60)
+        return layout.free(CGRect(origin: area.origin, size: CGSize(width: width, height: width / aspect)))
     }
 
     private func isInSight(_ camera: PictureCamera, _ view: OrbitCamera? = nil) -> Bool {
@@ -126,6 +141,8 @@ final class CameraController: CanvasController {
         guard dot((view.position - camera.place).normalizedOrZero, (camera.place - camera.target).normalizedOrZero) < 0.9 else { return false }
         // Its arrows need some room as well.
         guard let place = view.project(camera.place, in: size), area.insetBy(dx: 75, dy: 75).contains(place) else { return false }
+        let picture = previewFrame
+        guard !CGRect(x: picture.minX - 75, y: picture.minY, width: picture.width + 150, height: picture.height + 105).contains(place) else { return false }
         return corners(of: camera, at: camera.distance).allSatisfy { view.project($0, in: size).map(area.contains) ?? false }
     }
 

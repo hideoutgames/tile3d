@@ -186,6 +186,23 @@ import UIKit
         #expect(SceneExtras.count(in: editor) == 0 && camera.adjusted == nil)
     }
 
+    /// Wherever somebody stands, all of the camera can be reached and is large enough to work with.
+    @Test(arguments: 0..<12) func nothingCoversTheArrows(turn: Int) throws {
+        let editor = editor(), camera = editor.pictureCamera!
+        editor.references.layout.area = CGRect(x: 82, y: 94, width: 830, height: 720)
+        editor.panels = [CGRect(x: 922, y: 94, width: 272, height: 600)]
+        camera.adjust()
+        _ = camera.putAway()
+        editor.camera.yaw = try #require(editor.project.camera).yaw + Float(turn) / 12 * 2 * .pi
+        editor.camera.distance = 6
+        camera.adjust()
+        let mark = try #require(editor.project.camera), view = editor.settledCamera
+        let place = try #require(view.project(mark.place, in: Self.size)), target = try #require(view.project(mark.target, in: Self.size))
+        let preview = camera.previewFrame
+        #expect(preview.width > 100 && !preview.insetBy(dx: -70, dy: 0).union(preview.offsetBy(dx: 0, dy: 100)).contains(place))
+        #expect(CGRect(x: 160, y: 170, width: 700, height: 580).contains(place) && hypot(place.x - target.x, place.y - target.y) > 120, "\(place) \(target)")
+    }
+
     @Test func itCanBeDraggedAndAimed() async throws {
         let editor = editor(), camera = editor.pictureCamera!
         camera.adjust()
