@@ -21,21 +21,27 @@ nonisolated struct CarvedModel: Sendable {
     /// How deep it is at most, in pixels, when that is not known from any picture. Nil with more than one view.
     private(set) var depth: Int?
     private(set) var mesh = Mesh()
+    /// The sides whose picture is plain around the thing, and whether that is left out.
+    private(set) var backgrounds: [ViewSide: Bool] = [:]
     /// The pixels of each view that did not get into the body.
     private var missing: [ViewSide: PixelMask] = [:]
 
     init() {}
 
-    /// `turned` tells which pictures show front and back the other way around, as far as anybody has said so. A single picture gets its depth from the
-    /// options.
-    init(_ sources: [ViewSide: ViewSource], turned: [ViewSide: Bool], depth options: BodyDepth = BodyDepth(), pixelsPerUnit: Int) {
+    /// `turned` tells which pictures show front and back the other way around, and `cutOut` which ones lose a plain background, as far as anybody has said
+    /// so. A single picture gets its depth from the options.
+    init(_ sources: [ViewSide: ViewSource], turned: [ViewSide: Bool], cutOut: [ViewSide: Bool] = [:], depth options: BodyDepth = BodyDepth(), pixelsPerUnit: Int) {
         var pictures: [(side: ViewSide, image: PixelImage)] = []
         for side in ViewSide.allCases {
+            let background = sources[side]?.background
+            if let background { backgrounds[side] = cutOut[side] ?? background.isLikely }
+            let isCutOut = backgrounds[side] == true
             switch sources[side] {
             case .tiles(let sheet, let area):
-                views[side] = ThingView(area, of: sheet)
+                // The sheet stays as it is, because the project may show the same tiles elsewhere.
+                views[side] = ThingView(area, of: sheet, only: isCutOut ? background?.thing(in: area) : nil)
                 if !sheets.contains(where: { $0.id == sheet.id }) { sheets.append(sheet) }
-            case .picture(let image): pictures.append((side, image))
+            case .picture(let image): pictures.append((side, isCutOut ? background?.cut(from: image) ?? image : image))
             case nil: break
             }
         }
@@ -77,7 +83,8 @@ nonisolated struct CarvedModel: Sendable {
     private func ridge(_ side: ViewSide) -> [SIMD3<Float>?]? {
         guard let view = views[side], let image = sheets.first(where: { $0.id == view.sheet })?.composite.cropped(to: view.area) else { return nil }
         let colors = (0..<(side == .side ? image.width : image.height)).map { place -> SIMD3<Float>? in
-            let line = side == .side ? (0..<image.height).map { image[place, $0] } : (0..<image.width).map { image[$0, place] }, solid = line.filter { $0.a >= 128 }
+            let line = side == .side ? (0..<image.height).map { $0 * image.width + place } : (0..<image.width).map { place * image.width + $0 }
+            let solid = line.filter { view.parts[$0] > 0 }.map { image.pixels[$0] }
             // From the side, only the highest pixel can be seen from above as well.
             let seen = side == .side ? Array(solid.prefix(1)) : solid
             return seen.isEmpty ? nil : seen.reduce(.zero) { $0 + $1.vector.xyz } / Float(seen.count)
@@ -93,16 +100,17 @@ nonisolated struct CarvedModel: Sendable {
         return gap(second.reversed()) < gap(second) * 0.9
     }
 
-    @concurrent static func made(of sources: [ViewSide: ViewSource], turned: [ViewSide: Bool], depth: BodyDepth, pixelsPerUnit: Int) async -> CarvedModel {
-        CarvedModel(sources, turned: turned, depth: depth, pixelsPerUnit: pixelsPerUnit)
+    @concurrent static func made(of sources: [ViewSide: ViewSource], turned: [ViewSide: Bool], cutOut: [ViewSide: Bool], depth: BodyDepth, pixelsPerUnit: Int) async -> CarvedModel {
+        CarvedModel(sources, turned: turned, cutOut: cutOut, depth: depth, pixelsPerUnit: pixelsPerUnit)
     }
 
-    /// What a view shows. Whatever the body does not have of it is red.
+    /// What a view shows. Whatever the body does not have of it is red, unless it is only the background.
     func picture(of side: ViewSide, opacity: UInt8 = 255) -> PixelImage? {
         guard let view = views[side], let sheet = sheets.first(where: { $0.id == view.sheet }) else { return nil }
         var image = sheet.composite.cropped(to: view.area)
-        let missing = missing[side]
+        let missing = missing[side], isCutOut = backgrounds[side] == true
         image.edit { pixels in
+            if isCutOut { for index in pixels.indices where view.parts[index] == 0 { pixels[index] = .clear } }
             for index in pixels.indices where pixels[index].a > 0 {
                 if missing?.contains(view.area.x + index % view.area.width, view.area.y + index / view.area.width) == true {
                     pixels[index] = pixels[index].mixed(with: RGBA(r: 255, g: 40, b: 50, a: 255), 0.75)
@@ -147,6 +155,7 @@ final class ViewsDraft {
     /// How a single picture gets its depth.
     var depth: BodyDepth { didSet { if depth != oldValue { update() } } }
     private var turned: [ViewSide: Bool] = [:]
+    private var cutOut: [ViewSide: Bool] = [:]
     @ObservationIgnored private let pixelsPerUnit: Int
     @ObservationIgnored private var task: Task<Void, Never>?
     @ObservationIgnored private var isBehind = false
@@ -193,9 +202,15 @@ final class ViewsDraft {
         update()
     }
 
+    /// Leaves out what is plain around a thing, or brings it back.
+    func switchBackground(_ side: ViewSide) {
+        cutOut[side] = !(cutOut[side] ?? model.backgrounds[side] ?? false)
+        update()
+    }
+
     private func changed(_ side: ViewSide) {
         // Nobody has said anything about the new picture yet.
-        turned[side] = nil
+        (turned[side], cutOut[side]) = (nil, nil)
         update()
     }
 
@@ -206,7 +221,7 @@ final class ViewsDraft {
         task = Task {
             while isBehind {
                 isBehind = false
-                model = await CarvedModel.made(of: sources, turned: turned, depth: depth, pixelsPerUnit: pixelsPerUnit)
+                model = await CarvedModel.made(of: sources, turned: turned, cutOut: cutOut, depth: depth, pixelsPerUnit: pixelsPerUnit)
             }
             task = nil
         }

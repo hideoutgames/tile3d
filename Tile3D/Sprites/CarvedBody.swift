@@ -21,9 +21,9 @@ nonisolated struct ThingView: Equatable, Sendable {
     /// Set when front and back have to trade places. Without it, somebody seen from the side looks to the right, and from above down.
     var isTurned = false
 
-    /// Nil when nothing is there.
-    init?(_ area: PixelRect, of sheet: Sheet) {
-        let area = area.intersection(sheet.bounds), parts = area.isEmpty ? [] : sheet.solidParts(of: area)
+    /// Nil when nothing is there. Without a mask, every solid pixel counts.
+    init?(_ area: PixelRect, of sheet: Sheet, only mask: PixelMask? = nil) {
+        let area = area.intersection(sheet.bounds), parts = area.isEmpty ? [] : sheet.solidParts(of: area, only: mask)
         let filled = parts.indices.filter { parts[$0] > 0 }.map { PixelPoint(x: area.x + $0 % area.width, y: area.y + $0 / area.width) }
         guard let first = filled.first else { return nil }
         let low = filled.reduce(first) { PixelPoint(x: min($0.x, $1.x), y: min($0.y, $1.y)) }, high = filled.reduce(first) { PixelPoint(x: max($0.x, $1.x), y: max($0.y, $1.y)) }

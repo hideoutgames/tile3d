@@ -216,13 +216,14 @@ private struct ViewSlot: View {
     let side: ViewSide
 
     private static let shape = RoundedRectangle(cornerRadius: 18)
+    private static let paint = Color(uiColor: .secondarySystemGroupedBackground)
 
     var body: some View {
-        let isNext = draft.side == side, picture = draft.model.picture(of: side)
+        let isNext = draft.side == side, picture = draft.model.picture(of: side), isCutOut = draft.model.backgrounds[side]
         Button { draft.side = side } label: {
             VStack(spacing: 6) {
                 ZStack {
-                    Self.shape.fill(Color(uiColor: .secondarySystemGroupedBackground))
+                    Self.shape.fill(Self.paint)
                     if let picture {
                         Image(decorative: picture.cgImage, scale: 1).interpolation(.none).resizable().scaledToFit().padding(12)
                     } else {
@@ -242,7 +243,16 @@ private struct ViewSlot: View {
         .hoverEffect(.highlight)
         .accessibilityLabel(Text(side.title))
         .accessibilityAddTraits(isNext ? .isSelected : [])
-        .overlay(alignment: .topTrailing) { if picture != nil { knob("Remove", "xmark") { draft.remove(side) } } }
+        .overlay(alignment: .topTrailing) {
+            if picture != nil {
+                VStack(spacing: 8) {
+                    knob("Remove", "xmark") { draft.remove(side) }
+                    if let isCutOut {
+                        knob(isCutOut ? "Keep Background" : "Remove Background", isCutOut ? "circle.rectangle.filled.pattern.diagonalline" : "circle.rectangle.dashed") { draft.switchBackground(side) }
+                    }
+                }
+            }
+        }
         .overlay(alignment: .topLeading) { if picture != nil, side != .front { knob("Turn Around", side == .side ? Symbols.flipHorizontally : "arrow.trianglehead.2.clockwise.rotate.90") { draft.turn(side) } } }
     }
 
@@ -251,6 +261,9 @@ private struct ViewSlot: View {
             Image(systemName: symbol)
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
+                .frame(width: 24, height: 24)
+                // In a narrow window, it covers a part of the picture, which can have any color.
+                .background(Self.paint.opacity(0.85), in: .circle)
                 .frame(width: 44, height: 44)
                 .contentShape(.rect)
         }

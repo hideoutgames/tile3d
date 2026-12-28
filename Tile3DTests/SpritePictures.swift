@@ -74,6 +74,20 @@ struct SpritePictures {
         }
     }
 
+    /// Things on white paper, as pixels and as photos of them.
+    @Test func onPaper() throws {
+        let looks = [BodyDepth(), BodyDepth(isSmooth: true), BodyDepth(kind: .extrude)]
+        for tile in [SpriteTile.mushroom, .sunflower, .roundBush, .sign] {
+            let pictures = [tile.image.on(.white, margin: 3), try tile.image.photo(size: 64, quality: 0.8), try tile.image.photo(size: 200, quality: 0.6)]
+            try Body.save("views-paper-\(tile)", pictures.flatMap { picture in
+                looks.map { look in
+                    let model = CarvedModel([.front: .picture(picture)], turned: [:], cutOut: [.front: true], depth: look, pixelsPerUnit: 16)
+                    return Self.views(Project(sprite: model.mesh, on: model.sheets, pixelsPerUnit: 16), side: 400, edges: picture.width > 64 ? 0 : 0.2, turns: [(0.7, 0.3)])[0]
+                }
+            }, columns: 3)
+        }
+    }
+
     @Test func fromViews() async throws {
         let editor = Self.editor(.tileSet())
         for (name, size, style) in [
@@ -84,6 +98,12 @@ struct SpritePictures {
             let draft = ViewsDraft(pixelsPerUnit: 16)
             draft.choose(SpriteTile.mushroom.image)
             try await ViewPicture.save("views-sheet-\(name)-one", size: size, style: style, FromViewsView(editor: editor, draft: draft))
+            // On paper, which somebody wants to keep in one of the pictures.
+            let paper = ViewsDraft(pixelsPerUnit: 16)
+            for (side, tile) in zip(ViewSide.allCases, [SpriteTile.mushroom, .bush, .roundBush]) { paper.choose(tile.image.on(.white, margin: 2), for: side) }
+            while paper.model.backgrounds.count < 3 { try await Task.sleep(for: .milliseconds(10)) }
+            paper.switchBackground(.side)
+            try await ViewPicture.save("views-sheet-\(name)-paper", size: size, style: style, FromViewsView(editor: editor, draft: paper))
         }
         for sample in ViewSample.allCases {
             for (name, size) in [("wide", CGSize(width: 596, height: 248)), ("narrow", CGSize(width: 343, height: 150))] {

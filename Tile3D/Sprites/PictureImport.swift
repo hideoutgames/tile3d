@@ -57,7 +57,7 @@ nonisolated extension PixelImage {
     }
 
     /// Whether at least half of some pixels are in one piece.
-    private func hangsTogether(_ isSolid: [Bool]) -> Bool {
+    func hangsTogether(_ isSolid: [Bool]) -> Bool {
         var open = isSolid, largest = 0, all = 0
         for start in open.indices where open[start] {
             var piece = [start], next = 0
