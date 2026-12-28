@@ -124,7 +124,9 @@ final class CameraController: CanvasController {
         let area = CGRect(x: 90, y: 96, width: max(cover, size.width / 2) - 130, height: size.height - 180)
         // Right behind the camera nobody could tell which way it looks.
         guard dot((view.position - camera.place).normalizedOrZero, (camera.place - camera.target).normalizedOrZero) < 0.9 else { return false }
-        return ([camera.place] + corners(of: camera, at: camera.distance)).allSatisfy { view.project($0, in: size).map(area.contains) ?? false }
+        // Its arrows need some room as well.
+        guard let place = view.project(camera.place, in: size), area.insetBy(dx: 75, dy: 75).contains(place) else { return false }
+        return corners(of: camera, at: camera.distance).allSatisfy { view.project($0, in: size).map(area.contains) ?? false }
     }
 
     // MARK: Touches
