@@ -1045,7 +1045,7 @@ struct AnimationControllerTests {
         func id(_ name: String) -> UUID { editor.project.layers.first { $0.name == name }!.id }
         let turn = simd_quatf(angle: -.pi / 2, axis: .right)
         step(editor) {
-            editor.moveLayer(id("Forearm.L"), under: id("Upper Arm.L"), above: nil)
+            editor.moveLayers([id("Forearm.L")], under: id("Upper Arm.L"), above: nil)
             animation.changeClip { $0.setPose(Pose(rotation: turn), of: .layer(id("Upper Arm.L")), at: 0) }
         }
         animation.select(.layer(id("Forearm.L")))

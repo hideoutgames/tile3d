@@ -110,5 +110,11 @@ extension Editor {
     }
 
     /// Moves objects or folders in the list.
-    func place(_ ids: [UUID], inFolder folder: UUID?, above sibling: UUID?) { change(.reorder) { $0.place(ids, in: folder, above: sibling) } }
+    func place(_ ids: [UUID], inFolder folder: UUID?, above sibling: UUID?) {
+        var next = project
+        next.place(ids, in: folder, above: sibling)
+        // Somebody may have dropped them right where they were.
+        guard next.folders != project.folders || !zip(next.objects, project.objects).allSatisfy({ $0.id == $1.id && $0.folder == $1.folder }) else { return }
+        change(.reorder) { $0.place(ids, in: folder, above: sibling) }
+    }
 }

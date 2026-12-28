@@ -233,7 +233,7 @@ struct OutlineCell: View {
 
     private func objectRow(_ object: SceneObject) -> some View {
         let isActive = object.id == editor.project.activeObjectID, isVisible = object.isVisible || !row.together.isEmpty && editor.isAnyVisible(Set(row.together))
-        return content(isVisible: isVisible, isActive: editor.isMarked(object.id)) {
+        return content(isVisible: isVisible, isActive: editor.isMarked(row)) {
             OutlinePicture(layers: object.layers.filter(\.isShown), sheets: editor.project.sheets, isActive: isActive)
         } name: {
             OutlineName(editor: editor, list: list, id: object.id, name: object.name, isStrong: true, isVisible: isVisible) { name in
@@ -316,6 +316,7 @@ struct OutlineCell: View {
         .padding(.horizontal, 6)
         .contentShape(.rect)
         .accessibilityElement(children: .contain)
+        .accessibilityActions { if editor.selectsRows { Button(isActive ? "Remove from Selection" : "Add to Selection") { editor.toggleRow(row) } } }
     }
 
     private var isPart: Bool { if case .part = row.item { true } else { false } }

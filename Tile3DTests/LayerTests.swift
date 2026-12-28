@@ -150,7 +150,7 @@ struct LayerTreeTests {
         #expect(editor.project.activeObjectID == ids["Wardrobe"] && editor.activeLayer?.id == ids["Hat"])
         editor.toggleLayer(ids["Arm"]!)
         #expect(editor.project.allLayers.filter { !$0.isVisible }.map(\.name).sorted() == ["Arm", "Hand"])
-        editor.moveLayer(ids["Hand"]!, toObject: ids["Wardrobe"]!, under: ids["Hat"], above: nil)
+        editor.moveLayers([ids["Hand"]!], toObject: ids["Wardrobe"]!, under: ids["Hat"], above: nil)
         #expect(rows(editor.project) == ["Person", "-Body", "--Arm", "Wardrobe", "-Hat", "--Hand"])
         #expect(editor.activeLayer?.id == ids["Hand"] && editor.activeLayer?.pivot != nil)
     }
@@ -222,7 +222,7 @@ struct LayerEditingTests {
     @Test func droppingALayerOntoAnotherGivesItAJoint() throws {
         let editor = Editor(document: ProjectDocument(project: Humanoid.project(isRigged: false)))
         func id(_ name: String) -> UUID { editor.project.layers.first { $0.name == name }!.id }
-        editor.moveLayer(id("Forearm.L"), under: id("Upper Arm.L"), above: nil)
+        editor.moveLayers([id("Forearm.L")], under: id("Upper Arm.L"), above: nil)
         let hand = editor.project.layers[editor.project.layerIndex(id("Forearm.L"))!]
         #expect(hand.parent == id("Upper Arm.L"))
         #expect(simd_distance(try #require(hand.pivot), SIMD3(0.75, 2, 0)) < 1e-4)

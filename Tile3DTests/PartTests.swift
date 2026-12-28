@@ -141,13 +141,13 @@ import Testing
 
     @Test func partsMoveIntoOtherLayers() {
         let editor = editor(), crates = editor.project.layers[0].id, post = editor.project.layers[1].id, first = editor.project.activeObjectID
-        editor.inOneStep { editor.movePart(1, of: crates, to: .layer(post)) }
+        editor.inOneStep { editor.moveParts([1], of: crates, to: .layer(post)) }
         #expect(editor.parts(of: editor.project.layers[0]).count == 2 && editor.parts(of: editor.project.layers[1]).count == 2)
         #expect(editor.activeLayer?.id == post && editor.modeling.takesParts && editor.modeling.selectionBounds?.min.x == 3)
         editor.undo()
         #expect(editor.parts(of: editor.project.layers[0]).count == 3)
         let other = editor.project.objects[1].id
-        editor.inOneStep { editor.movePart(0, of: crates, to: .object(other)) }
+        editor.inOneStep { editor.moveParts([0], of: crates, to: .object(other)) }
         #expect(editor.project.activeObjectID == other && editor.project.layers.count == 2 && editor.activeLayer?.mesh.bounds?.min == .zero)
         #expect(editor.project.objects.first { $0.id == first }!.layers[0].mesh.pieces.count == 2)
     }

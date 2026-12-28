@@ -29,7 +29,10 @@ extension Editor {
                let part = parts(of: layer).firstIndex(where: { $0.contains(face) }) { return .part(layer.id, part) }
             return .layer(layer.id)
         }
-        return modeling.selection.layers.first.map { .layer($0) } ?? (modeling.selection.objects.contains(project.activeObjectID) ? .object(project.activeObjectID) : nil)
+        // Of several, that is the one in hand, or the list would go to another one with every row that joins them.
+        let layers = modeling.selection.layers
+        if !layers.isEmpty { return .layer(activeLayer.flatMap { layers.contains($0.id) ? $0.id : nil } ?? project.layers.last { layers.contains($0.id) }?.id ?? layers.first!) }
+        return modeling.selection.objects.contains(project.activeObjectID) ? .object(project.activeObjectID) : nil
     }
 
     // MARK: Parts
@@ -94,17 +97,17 @@ extension Editor {
         if mode == .model { _ = modeling.canChange() }
     }
 
-    /// Moves a part into another layer, or into a new layer of a folder or an object.
-    func movePart(_ number: Int, of id: UUID, to target: Project.OutlineRow.Item) {
-        guard let layer = project.object(ofLayer: id)?.layers.first(where: { $0.id == id }), case let parts = parts(of: layer), parts.indices.contains(number) else { return }
-        let mesh = layer.mesh.extracting(parts[number]), home = project.object(ofLayer: id)?.id
+    /// Moves parts of a layer into another one, or into a new layer of a folder or an object.
+    func moveParts(_ numbers: [Int], of id: UUID, to target: Project.OutlineRow.Item) {
+        guard let layer = project.object(ofLayer: id)?.layers.first(where: { $0.id == id }), case let parts = parts(of: layer), numbers.allSatisfy(parts.indices.contains) else { return }
+        let tiles = Set(numbers.flatMap { parts[$0] }), mesh = layer.mesh.extracting(tiles), home = project.object(ofLayer: id)?.id
         var place: (layer: UUID, first: Int)?
         change(.reorder) { project in
             guard let home, let goal = project.object(ofLayer: target.id) ?? project.objects.first(where: { $0.id == target.id }) else { return }
             var part = mesh
             // Bones belong to an object.
             if goal.id != home { part.removeWeights() }
-            project.within(home) { project in if let index = project.layerIndex(id) { project.layers[index].mesh.removeFaces(Set(parts[number])) } }
+            project.within(home) { project in if let index = project.layerIndex(id) { project.layers[index].mesh.removeFaces(tiles) } }
             project.within(goal.id) { project in
                 if let index = project.layerIndex(target.id), !project.layers[index].isFolder {
                     place = (target.id, project.layers[index].mesh.faces.count)

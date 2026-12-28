@@ -84,22 +84,28 @@ extension Editor {
         validate()
     }
 
-    /// Moves a layer in the list, into another object, or lets it follow another layer.
-    func moveLayer(_ id: UUID, toObject target: UUID? = nil, under parent: UUID?, above sibling: UUID?) {
-        guard let source = project.object(ofLayer: id), let old = source.layers.first(where: { $0.id == id }) else { return }
-        let isInFolder = project.allLayers.first { $0.id == parent }?.isFolder == true
-        let target = target ?? source.id, isNew = parent != nil && parent != old.parent && !isInFolder
+    /// Moves layers of an object in the list, into another object, or lets them follow another layer. They keep their order.
+    func moveLayers(_ ids: [UUID], toObject target: UUID? = nil, under parent: UUID?, above sibling: UUID?) {
+        guard let first = ids.first, let source = project.object(ofLayer: first) else { return }
+        let isInFolder = project.allLayers.first { $0.id == parent }?.isFolder == true, target = target ?? source.id
+        let ids = project.focusing(on: source.id).layerTree.map(\.id).filter(ids.contains)
+        // When that is one of those that move, they go above the next one that stays.
+        let siblings = project.focusing(on: target).layerTree.map(\.layer).filter { $0.parent == parent }.map(\.id), start = siblings.firstIndex { $0 == sibling }
+        let sibling = start.map { siblings[$0...].first { !ids.contains($0) } } ?? sibling
         change(.reorder) { project in
-            project.moveLayer(id, toObject: target, under: parent, above: sibling)
-            // A hand turns where it meets the arm, not in its own middle.
-            guard isNew, let parent else { return }
-            project.within(target) { project in
-                guard let index = project.layerIndex(id), project.layers[index].pivot == nil else { return }
-                project.layers[index].pivot = project.naturalPivot(ofLayer: id, on: parent)
+            for id in ids {
+                let old = source.layers.first { $0.id == id }?.parent
+                project.moveLayer(id, toObject: target, under: parent, above: sibling)
+                // A hand turns where it meets the arm, not in its own middle.
+                guard let parent, parent != old, !isInFolder else { continue }
+                project.within(target) { project in
+                    guard let index = project.layerIndex(id), project.layers[index].pivot == nil else { return }
+                    project.layers[index].pivot = project.naturalPivot(ofLayer: id, on: parent)
+                }
             }
         }
         modeling.layersChanged()
-        if target != source.id { activateLayer(id) }
+        if target != source.id { if ids.count > 1, mode == .model { modeling.select(layers: Set(ids)) } else { activateLayer(first) } }
         validate()
         rigging.updateWeights(onlyMissing: true)
     }

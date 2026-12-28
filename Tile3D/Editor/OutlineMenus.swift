@@ -7,13 +7,17 @@ struct OutlineObjectMenu: View {
     let id: UUID
 
     /// The object, together with all others when it is one of those that are selected.
-    private var chosen: Set<UUID> { editor.modeling.selection.objects.contains(id) ? editor.modeling.selection.objects : [id] }
+    private var chosen: Set<UUID> { editor.selectsRows && editor.modeling.selection.objects.contains(id) ? editor.modeling.selection.objects : [id] }
 
     var body: some View {
+        let chosen = chosen
         FocusButton(editor: editor, item: .object(id))
         Button("Rename", systemImage: "pencil") { list.renaming = id }
-        Button("Duplicate", systemImage: "plus.square.on.square") { editor.duplicateObject(id, linked: true) }
-        LinkMenu(editor: editor, objects: [id])
+        Button("Duplicate", systemImage: "plus.square.on.square") {
+            let copies = editor.duplicateObjects(chosen, linked: true)
+            if copies.count > 1 { editor.modeling.select(objects: copies) }
+        }
+        LinkMenu(editor: editor, objects: chosen)
         SheetChoice(editor: editor, layers: editor.project.layerIDs(ofObjects: chosen))
         Button("Group in Folder", systemImage: "folder.badge.plus") {
             let folder = editor.addFolder(with: chosen)
@@ -28,14 +32,14 @@ struct OutlineObjectMenu: View {
             Button("Add Empty Collision", systemImage: "square.dashed") { editor.addCollision(nil, to: id) }
         }
         Section {
-            Button("Copy", systemImage: "document.on.document") { editor.copyObject(id) }
+            Button("Copy", systemImage: "document.on.document") { editor.copyObjects(chosen) }
             if list.canPaste { Button("Paste", systemImage: "document.on.clipboard") { editor.pasteObjects() } }
         }
         Button("Save to Library", systemImage: "shippingbox") { editor.saveToLibrary(id) }
         if editor.mode == .model, !editor.project.activeObject.isEmpty {
             Button("Paint with It", systemImage: "tree") { editor.modeling.paint(with: .object(id)) }
         }
-        Section { Button("Delete", systemImage: "trash", role: .destructive) { editor.deleteObject(id) } }
+        Section { Button(chosen.count > 1 ? "Delete \(chosen.count) Objects" : "Delete", systemImage: "trash", role: .destructive) { editor.deleteObjects(chosen) } }
     }
 }
 
@@ -68,7 +72,7 @@ struct OutlineLayerMenu: View {
     let id: UUID
 
     /// The layer, together with all others when it is one of those that are selected.
-    private var chosen: Set<UUID> { editor.modeling.selection.layers.contains(id) ? editor.modeling.selection.layers : [id] }
+    private var chosen: Set<UUID> { editor.selectsRows && editor.modeling.selection.layers.contains(id) ? editor.modeling.selection.layers : [id] }
 
     var body: some View {
         let project = editor.project
@@ -96,14 +100,18 @@ struct OutlineLayerMenu: View {
         Button(layer.isLocked ? "Unlock" : "Lock", systemImage: layer.isLocked ? "lock.open" : "lock") { editor.toggleLock(ofLayer: id) }
     }
 
+    private func duplicate() {
+        if chosen.count > 1 { editor.modeling.select(layers: editor.duplicateLayers(chosen)) } else { editor.duplicateLayer(id) }
+    }
+
     @ViewBuilder private func layer(_ layer: ModelLayer) -> some View {
-        let project = editor.project
+        let project = editor.project, chosen = chosen
         Group {
             Button("Rename", systemImage: "pencil") { list.renaming = id }
             if !layer.mesh.isEmpty, !layer.isMade {
                 Button("Select Contents", systemImage: "checkmark.square") { editor.selectContents(ofLayer: id) }
             }
-            Button("Duplicate", systemImage: "plus.square.on.square") { editor.duplicateLayer(id) }
+            Button("Duplicate", systemImage: "plus.square.on.square", action: duplicate)
             SheetChoice(editor: editor, layers: chosen)
             Button("Group in Folder", systemImage: "folder.badge.plus") { list.renaming = editor.addLayerFolder(with: chosen) }
             if layer.isCollision {
@@ -117,7 +125,7 @@ struct OutlineLayerMenu: View {
                     Toggle("Follow Bones", systemImage: "figure.stand", isOn: Binding { layer.ignoresBones != true } set: { editor.setIgnoresBones(!$0, ofLayer: id) })
                 }
                 if let parent = project.layerIndex(layer.parent).map({ project.layers[$0] }) {
-                    Button("Detach from \(parent.name)", systemImage: "arrow.up.left") { editor.moveLayer(id, under: parent.parent, above: parent.id) }
+                    Button("Detach from \(parent.name)", systemImage: "arrow.up.left") { editor.moveLayers([id], under: parent.parent, above: parent.id) }
                 }
                 if let target = project.mergeTarget(ofLayer: id), let below = project.layerIndex(target) {
                     Button("Merge into \(project.layers[below].name)", systemImage: "arrow.down.to.line") { editor.mergeLayer(id, into: target) }
@@ -125,7 +133,11 @@ struct OutlineLayerMenu: View {
                 if layer.isEditable, !layer.mesh.isEmpty { MergeOverlappingButton { editor.mergeOverlapping(in: .layer(id)) } }
             }
             if project.layers.count > 1 {
-                Section { Button("Delete", systemImage: "trash", role: .destructive) { editor.deleteLayer(id) } }
+                Section {
+                    Button(chosen.count > 1 ? "Delete \(chosen.count) Layers" : "Delete", systemImage: "trash", role: .destructive) {
+                        if chosen.count > 1 { editor.deleteLayers(chosen) } else { editor.deleteLayer(id) }
+                    }
+                }
             }
         }
     }
@@ -185,10 +197,10 @@ struct OutlinePartMenu: View {
         }
     }
 
-    /// Does something with the part, which is in hand from then on.
+    /// Does something with the part, which is in hand from then on. Others that are selected as well come along.
     private func take(_ action: (ModelingController) -> Void) {
         editor.mode = .model
-        editor.selectPart(number, of: layer.id)
+        if !editor.modeling.takesParts || !editor.isPartMarked(number, of: layer) { editor.selectPart(number, of: layer.id) }
         action(editor.modeling)
     }
 }

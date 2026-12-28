@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// The rows with everything a finger can do to them: tapping, scrolling, and dropping one between or onto others.
+/// The rows with everything fingers can do to them: tapping, scrolling, selecting several, and dropping them between or onto others.
 struct OutlineList: UIViewRepresentable {
     let editor: Editor
     let list: OutlineState
@@ -12,7 +12,7 @@ struct OutlineList: UIViewRepresentable {
     func makeUIView(context: Context) -> UICollectionView { context.coordinator.makeView() }
     func updateUIView(_ view: UICollectionView, context: Context) { context.coordinator.show(rows, active: active, in: view) }
 
-    final class Coordinator: NSObject, UICollectionViewDelegate, UICollectionViewDragDelegate, UICollectionViewDropDelegate {
+    final class Coordinator: NSObject, UICollectionViewDelegate, UICollectionViewDragDelegate, UICollectionViewDropDelegate, UIGestureRecognizerDelegate {
         private let editor: Editor
         private let list: OutlineState
         private var rows: [Project.OutlineRow] = []
@@ -39,6 +39,9 @@ struct OutlineList: UIViewRepresentable {
         }
         private var drop: Drop?
         private let scroller = EdgeScroller()
+        /// The row that a finger pulls to the side, and whether it has gone far enough.
+        private var pulled: (item: Project.OutlineRow.Item, isDone: Bool)?
+        private var haptics: UISelectionFeedbackGenerator?
 
         init(editor: Editor, list: OutlineState) {
             (self.editor, self.list) = (editor, list)
@@ -64,6 +67,7 @@ struct OutlineList: UIViewRepresentable {
             mark.isHidden = true
             mark.isUserInteractionEnabled = false
             view.addSubview(mark)
+            addSelecting(to: view)
             return view
         }
 
@@ -152,26 +156,92 @@ struct OutlineList: UIViewRepresentable {
             list.folder = nil
         }
 
+        // MARK: Selecting several
+
+        /// A row that is pulled to the side joins the selection or leaves it, and a tap with two fingers takes everything up to there.
+        private func addSelecting(to view: UICollectionView) {
+            let swipe = UIPanGestureRecognizer(target: self, action: #selector(pull)), tap = UITapGestureRecognizer(target: self, action: #selector(tapWithTwo))
+            swipe.maximumNumberOfTouches = 1
+            swipe.allowedTouchTypes = [UITouch.TouchType.direct, .pencil].map { $0.rawValue as NSNumber }
+            swipe.delegate = self
+            tap.numberOfTouchesRequired = 2
+            for recognizer in [swipe, tap] { view.addGestureRecognizer(recognizer) }
+            // The list only scrolls up and down, and it is clear right away which of the two a finger does.
+            view.panGestureRecognizer.require(toFail: swipe)
+            haptics = UISelectionFeedbackGenerator(view: view)
+        }
+
+        func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+            guard let swipe = recognizer as? UIPanGestureRecognizer, let view = swipe.view as? UICollectionView, editor.selectsRows, list.renaming == nil else { return false }
+            let way = swipe.velocity(in: view), place = swipe.location(in: view), start = swipe.translation(in: view)
+            guard abs(way.x) > abs(way.y) * 1.5, let path = view.indexPathForItem(at: CGPoint(x: place.x - start.x, y: place.y - start.y)) else { return false }
+            pulled = (rows[path.item].item, false)
+            haptics?.prepare()
+            return true
+        }
+
+        @objc private func pull(_ swipe: UIPanGestureRecognizer) {
+            guard let view = swipe.view as? UICollectionView, let (item, isDone) = pulled, let index = rows.firstIndex(where: { $0.item == item }) else { return }
+            let way = swipe.translation(in: view).x, content = view.cellForItem(at: IndexPath(item: index, section: 0))?.contentView
+            switch swipe.state {
+            case .began, .changed:
+                // The row gives way less and less, because there is nowhere to go.
+                content?.transform = CGAffineTransform(translationX: way / (1 + abs(way) / 44), y: 0)
+                guard !isDone, abs(way) > 22 else { return }
+                pulled?.isDone = true
+                toggle(rows[index])
+            default:
+                // A quick flick may be over before it gets that far.
+                if swipe.state == .ended, !isDone, abs(swipe.velocity(in: view).x) > 250 { toggle(rows[index]) }
+                pulled = nil
+                UIView.animate(springDuration: 0.3, bounce: 0.2, options: .allowUserInteraction) { content?.transform = .identity }
+            }
+        }
+
+        private func toggle(_ row: Project.OutlineRow) {
+            haptics?.selectionChanged()
+            take(row.item) { editor.toggleRow(row) }
+        }
+
+        @objc private func tapWithTwo(_ tap: UITapGestureRecognizer) {
+            guard let view = tap.view as? UICollectionView, editor.selectsRows, let index = view.indexPathForItem(at: tap.location(in: view))?.item else { return }
+            haptics?.selectionChanged()
+            take(rows[index].item) { editor.selectRows(to: index, in: rows) }
+        }
+
+        /// Whatever is hidden shows itself when somebody wants it, and no folder is the one in hand any more.
+        private func take(_ item: Project.OutlineRow.Item, _ action: () -> Void) {
+            lastTap = nil
+            editor.isolation.show(item)
+            action()
+            Task { [list] in list.folder = nil }
+        }
+
         // MARK: Dragging
 
         func collectionView(_ view: UICollectionView, itemsForBeginning session: UIDragSession, at path: IndexPath) -> [UIDragItem] {
             guard list.renaming == nil else { return [] }
             if case .part(let id, _) = rows[path.item].item, editor.project.object(ofLayer: id)?.layers.first(where: { $0.id == id })?.isEditable != true { return [] }
-            let item = UIDragItem(itemProvider: NSItemProvider())
-            item.localObject = rows[path.item].item
-            return [item]
+            // The system shows how many there are.
+            return editor.companions(of: rows[path.item], in: rows).map { row in
+                let item = UIDragItem(itemProvider: NSItemProvider())
+                item.localObject = row
+                return item
+            }
         }
 
         func collectionView(_ view: UICollectionView, dragPreviewParametersForItemAt path: IndexPath) -> UIDragPreviewParameters? {
             let parameters = UIDragPreviewParameters()
-            parameters.backgroundColor = .clear
+            // Several lie on top of each other, and nobody could read them if they were clear.
+            parameters.backgroundColor = rows.indices.contains(path.item) && editor.companions(of: rows[path.item], in: rows).count > 1 ? .secondarySystemGroupedBackground : .clear
             if let cell = view.cellForItem(at: path) { parameters.visiblePath = UIBezierPath(roundedRect: cell.bounds.insetBy(dx: 6, dy: 1), cornerRadius: 14) }
             return parameters
         }
 
-        private func dragged(_ session: UIDropSession) -> Project.OutlineRow.Item? { session.localDragSession?.items.first?.localObject as? Project.OutlineRow.Item }
+        /// Everything that is on its way. The one under the finger comes first.
+        private func dragged(_ session: UIDropSession) -> [Project.OutlineRow.Item] { session.localDragSession?.items.compactMap { $0.localObject as? Project.OutlineRow.Item } ?? [] }
 
-        func collectionView(_ view: UICollectionView, canHandle session: UIDropSession) -> Bool { dragged(session) != nil }
+        func collectionView(_ view: UICollectionView, canHandle session: UIDropSession) -> Bool { !dragged(session).isEmpty }
 
         func collectionView(_ view: UICollectionView, dropSessionDidEnter session: UIDropSession) { view.isScrollEnabled = false }
 
@@ -182,12 +252,11 @@ struct OutlineList: UIViewRepresentable {
         }
 
         private func follow(_ session: UIDropSession, in view: UICollectionView) {
-            let next = dragged(session).flatMap { item in
-                switch item {
-                case .folder(let id), .object(let id): place(at: session.location(in: view), forObject: id)
-                case .layer(let id): place(at: session.location(in: view), forLayer: id)
-                case .part(let id, _): place(at: session.location(in: view), forPartOf: id)
-                }
+            let items = dragged(session), next: Drop? = switch items.first {
+            case .folder, .object: place(at: session.location(in: view), forObjects: items)
+            case .layer: place(at: session.location(in: view), forLayers: items.map(\.id))
+            case .part(let id, _): place(at: session.location(in: view), forPartsOf: id)
+            case nil: nil
             }
             show(next, in: view)
         }
@@ -227,9 +296,10 @@ struct OutlineList: UIViewRepresentable {
 
         /// The middle of a row takes the layer in. Close to its edges the layer goes above or below it.
         /// Folders are there to take things in, so only little is left of their edges.
-        private func place(at point: CGPoint, forLayer id: UUID) -> Drop? {
-            guard !rows.isEmpty, let object = editor.project.object(ofLayer: id)?.id else { return nil }
-            let family = editor.project.focusing(on: object).followers(ofLayer: id).union([id]), (row, share) = position(of: point)
+        private func place(at point: CGPoint, forLayers ids: [UUID]) -> Drop? {
+            guard !rows.isEmpty, let object = ids.first.flatMap(editor.project.object(ofLayer:))?.id else { return nil }
+            let project = editor.project.focusing(on: object), family = ids.reduce(into: Set(ids)) { $0.formUnion(project.followers(ofLayer: $1)) }
+            let id = ids.count == 1 ? ids[0] : nil, (row, share) = position(of: point)
             switch rows[row].item {
             case .folder: return nil
             // Between the parts of a layer there is no place for another layer.
@@ -251,7 +321,7 @@ struct OutlineList: UIViewRepresentable {
         }
 
         /// Parts only go into other layers, or into a new one of an object.
-        private func place(at point: CGPoint, forPartOf id: UUID) -> Drop? {
+        private func place(at point: CGPoint, forPartsOf id: UUID) -> Drop? {
             guard !rows.isEmpty else { return nil }
             var row = position(of: point).row
             if case .part(let owner, _) = rows[row].item { row = rows.firstIndex { $0.item == .layer(owner) } ?? row }
@@ -266,14 +336,17 @@ struct OutlineList: UIViewRepresentable {
         }
 
         /// Objects and folders go between others, or into a folder.
-        private func place(at point: CGPoint, forObject id: UUID) -> Drop? {
+        private func place(at point: CGPoint, forObjects items: [Project.OutlineRow.Item]) -> Drop? {
             guard !rows.isEmpty else { return nil }
             // Below everything is outside of all folders.
             if point.y / OutlineCell.height > CGFloat(rows.count) { return .between(rows.count, Place(depth: 0)) }
             var (row, share) = position(of: point)
             if let object = rows[row].object { row = rows.firstIndex { $0.item == .object(object) } ?? row }
-            // A folder cannot go into itself.
-            if let own = rows.firstIndex(where: { $0.item.id == id }), extent(of: own).contains(row) { return nil }
+            // A folder cannot go into itself, and a single object is there already.
+            for item in items {
+                if case .object = item, items.count > 1 { continue }
+                if let own = rows.firstIndex(where: { $0.item == item }), extent(of: own).contains(row) { return nil }
+            }
             let extent = extent(of: row)
             if case .folder = rows[row].item {
                 switch OutlineZone(share: share, isFolder: true) {
@@ -313,31 +386,33 @@ struct OutlineList: UIViewRepresentable {
         func collectionView(_ view: UICollectionView, dropSessionDidEnd session: UIDropSession) { endDrop(in: view) }
 
         func collectionView(_ view: UICollectionView, performDropWith coordinator: UICollectionViewDropCoordinator) {
-            guard let item = dragged(coordinator.session), let drop else { return }
-            let members = rows.first { $0.item == item }?.members ?? [item.id]
+            let items = dragged(coordinator.session)
+            guard let first = items.first, let drop else { return }
+            // Copies that share a row all go along with it.
+            let members = items.flatMap { item in rows.first { $0.item == item }?.members ?? [item.id] }
             show(nil, in: view)
-            switch (item, drop) {
+            switch (first, drop) {
             case (.folder, .onto(let row)), (.object, .onto(let row)):
                 guard case .folder(let folder) = rows[row].item else { return }
                 list.setFolded(false, rows[row].item)
                 editor.place(members, inFolder: folder, above: editor.project.firstItem(inFolder: folder))
             case (.folder, .between(_, let place)), (.object, .between(_, let place)):
-                if !members.contains(where: { $0 == place.sibling }) { editor.place(members, inFolder: place.home, above: place.sibling) }
-            case (.part(let id, let number), .onto(let row)):
-                editor.movePart(number, of: id, to: rows[row].item)
+                editor.place(members, inFolder: place.home, above: place.sibling)
+            case (.part(let id, _), .onto(let row)):
+                editor.moveParts(items.compactMap { if case .part(_, let number) = $0 { number } else { nil } }, of: id, to: rows[row].item)
             case (.part, .between): break
-            case (.layer(let id), .onto(let row)):
+            case (.layer, .onto(let row)):
                 let target = rows[row]
                 guard let object = target.object else { return }
                 let tree = editor.project.focusing(on: object).layerTree, isObject = target.item == .object(object)
                 // An object unfolds by itself, because it is the one in hand from now on.
                 if !isObject { list.setFolded(false, target.item) }
                 let parent: UUID? = isObject ? nil : target.item.id
-                editor.moveLayer(id, toObject: object, under: parent, above: tree.first { $0.layer.parent == parent && $0.id != id }?.id)
+                editor.moveLayers(members, toObject: object, under: parent, above: tree.first { $0.layer.parent == parent && !members.contains($0.id) }?.id)
             case (.layer(let id), .between(let gap, let place)):
                 // At the end of an object, the row above is a part of it.
-                guard place.sibling != id, let object = editor.project.object(ofLayer: place.sibling ?? id)?.id, let above = rows[max(gap - 1, 0)].object else { return }
-                editor.moveLayer(id, toObject: place.sibling == nil ? above : object, under: place.home, above: place.sibling)
+                guard members != [place.sibling], let object = editor.project.object(ofLayer: place.sibling ?? id)?.id, let above = rows[max(gap - 1, 0)].object else { return }
+                editor.moveLayers(members, toObject: place.sibling == nil ? above : object, under: place.home, above: place.sibling)
             }
         }
     }

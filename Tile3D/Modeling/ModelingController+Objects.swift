@@ -118,7 +118,9 @@ extension ModelingController {
 
     /// Selects layers of one object as a whole, whatever tool was active before.
     func select(layers: Set<UUID>) {
-        guard let first = layers.first, let object = editor.project.object(ofLayer: first) else { return }
+        // The one in hand stays in hand when it is one of them.
+        guard let object = layers.first.flatMap(editor.project.object(ofLayer:)),
+              let first = layers.first(where: { $0 == editor.activeLayer?.id }) ?? object.layers.last(where: { layers.contains($0.id) })?.id else { return }
         if selection.isEmpty { movesOrigin = false }
         for id in layers { editor.isolation.show(.layer(id)) }
         tool = .select
@@ -128,7 +130,7 @@ extension ModelingController {
         if editsCollision { settings.showsCollisions = true }
         guard selection.layers != layers else { return }
         selection = ModelSelection(layers: layers)
-        guard let name = object.layers.first(where: { $0.id == first })?.name else { return }
+        guard layers.count == 1, let name = object.layers.first(where: { $0.id == first })?.name else { return }
         editor.notice = Editor.Notice(text: LocalizedStringResource(stringLiteral: name), symbol: "square.3.layers.3d")
     }
 
