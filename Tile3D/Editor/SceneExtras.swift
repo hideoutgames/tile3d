@@ -42,13 +42,13 @@ struct SceneExtras: View {
 
     private var cameraRow: some View {
         let isShown = camera.isVisible
-        return row(isSelected: camera.isHeld, isShown: isShown, select: { camera.adjust() }, toggle: { camera.toggle() }) {
+        return row(isSelected: camera.isHeld, isShown: isShown || editor.mode != .model, select: { camera.adjust() }, toggle: editor.mode == .model ? { camera.toggle() } : nil) {
             Image(systemName: "camera.fill").font(.system(size: 14, weight: .medium)).foregroundStyle(.secondary)
         } name: {
             Text("Camera")
                 .font(.callout)
                 .fontWeight(camera.isHeld ? .semibold : .regular)
-                .foregroundStyle(isShown || camera.isHeld ? .primary : .secondary)
+                .foregroundStyle(isShown || camera.isHeld || editor.mode != .model ? .primary : .secondary)
                 .frame(maxWidth: .infinity, alignment: .leading)
         } menu: {
             CameraMenu(camera: camera)
@@ -90,7 +90,7 @@ struct SceneExtras: View {
     }
 
     private func row(
-        isSelected: Bool, isShown: Bool, select: @escaping () -> Void, toggle: @escaping () -> Void, @ViewBuilder picture: () -> some View, @ViewBuilder name: () -> some View,
+        isSelected: Bool, isShown: Bool, select: @escaping () -> Void, toggle: (() -> Void)?, @ViewBuilder picture: () -> some View, @ViewBuilder name: () -> some View,
         @ViewBuilder menu: () -> some View
     ) -> some View {
         HStack(spacing: 0) {
@@ -115,15 +115,17 @@ struct SceneExtras: View {
                 .menuOrder(.fixed)
                 .accessibilityLabel("Options")
             }
-            Button(action: toggle) {
-                Image(systemName: isShown ? "eye" : "eye.slash")
-                    .font(.callout)
-                    .contentTransition(.symbolEffect(.replace))
-                    .foregroundStyle(isShown ? .secondary : .tertiary)
-                    .frame(width: 36, height: Self.height)
-                    .contentShape(.rect)
+            if let toggle {
+                Button(action: toggle) {
+                    Image(systemName: isShown ? "eye" : "eye.slash")
+                        .font(.callout)
+                        .contentTransition(.symbolEffect(.replace))
+                        .foregroundStyle(isShown ? .secondary : .tertiary)
+                        .frame(width: 36, height: Self.height)
+                        .contentShape(.rect)
+                }
+                .accessibilityLabel(isShown ? "Hide" : "Show")
             }
-            .accessibilityLabel(isShown ? "Hide" : "Show")
         }
         .buttonStyle(.plain)
         .padding(.trailing, 4)

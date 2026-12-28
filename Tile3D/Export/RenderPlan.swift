@@ -228,7 +228,7 @@ struct RenderPlan {
     // MARK: Size
 
     /// Width divided by height.
-    var aspect: CGFloat { kind == .sprites ? 1 : settings.shape.aspect }
+    var aspect: CGFloat { settings.aspect(of: kind) }
 
     private var wantedSize: PixelSize {
         switch kind {

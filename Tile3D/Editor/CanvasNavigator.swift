@@ -1,7 +1,7 @@
 import SwiftUI
 import simd
 
-/// The view compass, and a joystick when it is turned on.
+/// The view compass, and a joystick when it is turned on. Export always has one beside the compass, because people move the camera there.
 struct CanvasNavigator: View {
     let editor: Editor
     /// The panel of the current mode, on screen.
@@ -17,34 +17,42 @@ struct CanvasNavigator: View {
         return CompassPlace.place(in: area, beside: panel).map { area.maxX - $0.maxX }
     }
 
+    private var movesPicture: Bool { editor.mode == .export && editor.export.isFraming }
+
     var body: some View {
         ZStack {
             Group {
                 if let shift {
-                    Compass(editor: editor)
-                        .coversCanvas()
-                        .padding(.trailing, max(editor.canvasController?.trailingInset ?? 0, shift))
-                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                        .transition(.opacity)
+                    HStack(spacing: CompassPlace.gap) {
+                        if movesPicture, CompassPlace.hasRoomForJoystick(in: frame) { joystick(CompassPlace.size) }
+                        Compass(editor: editor)
+                    }
+                    .coversCanvas()
+                    .padding(.trailing, max(editor.canvasController?.trailingInset ?? 0, shift))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                    .transition(.opacity)
                 }
             }
             .animation(.snappy(duration: 0.25), value: shift)
-            if CanvasSettings.shared.showsJoystick {
-                Joystick(isActive: Bindable(editor).movesOrbitPoint) { editor.camera.travel($0) }
+            if CanvasSettings.shared.showsJoystick, !movesPicture {
+                joystick(112)
                     .coversCanvas()
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
             }
         }
+        .animation(.snappy(duration: 0.25), value: movesPicture)
         .padding(.bottom, bottomInset)
         .animation(.snappy(duration: 0.25), value: editor.pixels.offer == nil)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
     }
+
+    private func joystick(_ size: CGFloat) -> some View { Joystick(isActive: Bindable(editor).movesOrbitPoint, size: size) { editor.camera.travel($0) }.transition(.opacity) }
 }
 
 /// Where the view compass is: in the corner, or beside a panel that reaches down to it.
 nonisolated enum CompassPlace {
     static let size: CGFloat = 88
-    private static let gap: CGFloat = 8
+    static let gap: CGFloat = 8
     /// What the tools take up at the leading edge.
     private static let tools: CGFloat = 58
 
@@ -54,6 +62,14 @@ nonisolated enum CompassPlace {
         guard let panel, !panel.isEmpty, panel.insetBy(dx: -gap, dy: -gap).intersects(corner) else { return corner }
         let place = corner.offsetBy(dx: panel.minX - gap - area.maxX, dy: 0)
         return place.minX >= area.minX + tools + gap ? place : nil
+    }
+
+    /// In a narrow window, the joystick beside it would only make the picture smaller. Two fingers move that as well.
+    static func hasRoomForJoystick(in area: CGRect) -> Bool { area.width >= 600 }
+
+    /// The compass together with the joystick, which only Export has beside it.
+    static func withJoystick(in area: CGRect, beside panel: CGRect?) -> CGRect? {
+        place(in: area, beside: panel).map { hasRoomForJoystick(in: area) ? $0.union($0.offsetBy(dx: -gap - size, dy: 0)) : $0 }
     }
 }
 
@@ -195,16 +211,23 @@ final class CompassTouchView: UIView {
 /// Moves the camera across the ground for as long as it is held.
 private struct Joystick: View {
     @Binding var isActive: Bool
+    let size: CGFloat
     let move: (SIMD2<Float>) -> Void
     @State private var offset = CGSize.zero
-    private let radius: CGFloat = 36
+    private var radius: CGFloat { size * 0.32 }
 
     var body: some View {
         Circle()
             .fill(.primary.opacity(isActive ? 0.55 : 0.35))
-            .frame(width: 44, height: 44)
+            .frame(width: size * 0.4, height: size * 0.4)
             .offset(offset)
-            .frame(width: 112, height: 112)
+            .frame(width: size, height: size)
+            .background {
+                // Without these, nobody could tell what it does.
+                ForEach(0..<4) { side in
+                    Image(systemName: "chevron.compact.up").font(.system(size: size * 0.13, weight: .semibold)).foregroundStyle(.tertiary).offset(y: size * -0.41).rotationEffect(.degrees(Double(side) * 90))
+                }
+            }
             .glassEffect(.regular, in: .circle)
             .contentShape(.circle)
             .gesture(

@@ -36,6 +36,8 @@ final class ExportController: CanvasController {
         didSet {
             guard kind != oldValue else { return }
             startTime = .now
+            // Whoever chooses what to make wants to see that, and not the camera from outside.
+            _ = editor.pictureCamera.putAway()
             if tab == .model {
                 leaveFrame()
                 editor.moveAside()
@@ -45,6 +47,8 @@ final class ExportController: CanvasController {
         }
     }
     var tab: ExportTab { kind == .model || kind == .sheets ? .model : .render }
+    /// Whether the canvas looks through the camera. It does not while somebody has that in hand and moves it from outside.
+    var isFraming: Bool { tab == .render && !editor.pictureCamera.isHeld }
 
     var destination = ExportController.stored("export.destination", ModelDestination.blender) { didSet { store("export.destination", destination) } }
     private var modelSettings = ExportController.stored("export.models", [ModelDestination: ModelSettings]()) {
@@ -85,8 +89,11 @@ final class ExportController: CanvasController {
         }
     }
 
-    /// There is nothing to edit, so fingers only move the view.
+    /// There is nothing to edit, so fingers only move the view, and two of them do everything but turn it.
     var editsOnlyWhereGrabbed: Bool { true }
+    var slidesWithTwoFingers: Bool { true }
+    /// Whoever moves a picture wants the model higher or lower in it, and not farther away on the floor.
+    var slidesUpright: Bool { isFraming }
 
     // MARK: Objects
 
@@ -232,7 +239,7 @@ final class ExportController: CanvasController {
 
     func decorate(_ frame: inout SceneFrame, size: CGSize) {
         frame.project = project.finished()
-        guard tab == .render else { return }
+        guard isFraming else { return }
         frame.overlay = SceneOverlay()
         let plan = plan
         frame.project = scene(frame.project, plan)
@@ -297,7 +304,7 @@ final class ExportController: CanvasController {
 
     /// Called when the frame on the canvas gets a new place or shape. On its way out it may still do so, which means nothing anymore.
     func place(_ area: CGRect, in size: CGSize) {
-        guard editor.mode == .export, tab == .render, area != pictureArea || size != canvasSize else { return }
+        guard editor.mode == .export, isFraming, area != pictureArea || size != canvasSize else { return }
         let isFirst = modelingCamera == nil, wasFitted = isFitted
         if !isFirst { rememberCamera() }
         (pictureArea, canvasSize) = (area, size)
@@ -307,15 +314,15 @@ final class ExportController: CanvasController {
             fittedCamera = nil
             return editor.withCameraAnimation { $0 = camera.view(in: area, of: size) }
         }
-        let known = isFirst ? editor.project.camera : nil
-        fitPicture { view in if let known { (view.yaw, view.pitch, view.isOrthographic) = (known.yaw, known.pitch, known.isOrthographic) } }
+        let known = editor.project.camera ?? .first
+        fitPicture { view in if isFirst { (view.yaw, view.pitch, view.isOrthographic) = (known.yaw, known.pitch, known.isOrthographic) } }
     }
 
     /// Keeps the view with the project, for the next time and for the camera in the scene.
     private func rememberCamera() {
         guard modelingCamera != nil, pictureArea.width > 1 else { return }
         var camera = PictureCamera(editor.settledCamera, area: pictureArea, in: canvasSize)
-        (camera.isFitted, camera.isVisible) = (isFitted, editor.project.camera?.isVisible ?? false)
+        (camera.isFitted, camera.isVisible) = (isFitted, editor.pictureCamera.isVisible)
         editor.remember(camera)
     }
 
@@ -325,7 +332,8 @@ final class ExportController: CanvasController {
         if !Task.isCancelled, tab == .render { rememberCamera() }
     }
 
-    private func leaveFrame() {
+    /// Goes back to the view of the scene.
+    func leaveFrame() {
         guard let camera = modelingCamera else { return }
         rememberCamera()
         modelingCamera = nil
@@ -341,16 +349,11 @@ final class ExportController: CanvasController {
 
     /// Puts the whole model in the middle of the picture, with room for everything it does.
     func fitPicture(from turn: (inout OrbitCamera) -> Void = { _ in }) {
-        let project = project, plan = plan
-        guard let bounds = project.sceneBounds, pictureArea.width > 1 else { return }
-        let middle = (bounds.min + bounds.max) / 2
-        var points = project.outerPoints(at: plan.moments)
-        if plan.isTurning { points = (0..<16).flatMap { step in points.map { middle + ($0 - middle).turned(by: Float(step) / 16 * 2 * .pi) } } }
-        editor.withCameraAnimation { camera in
-            turn(&camera)
-            camera.wideness = 1
-            camera.compose(points, around: middle, in: roomyArea, of: canvasSize)
-            fittedCamera = camera
+        guard pictureArea.width > 1, project.sceneBounds != nil else { return }
+        editor.withCameraAnimation { view in
+            turn(&view)
+            view = fitted(PictureCamera(view, area: pictureArea, in: canvasSize)).view(in: pictureArea, of: canvasSize)
+            fittedCamera = view
         }
         fitEnd = .now + 0.35
     }
@@ -359,24 +362,44 @@ final class ExportController: CanvasController {
 
     /// Where pictures are taken from, also before anybody has looked at one. As long as nobody has chosen how close it is, it follows the model.
     var camera: PictureCamera {
-        let known = editor.project.camera, view = editor.settledCamera
-        if let known, !known.isFitted { return known }
-        return fitted(known ?? PictureCamera(target: view.target, yaw: view.yaw, pitch: view.pitch, distance: view.distance, isOrthographic: view.isOrthographic))
+        let known = editor.project.camera ?? .first
+        return known.isFitted ? fitted(known) : known
     }
 
-    @ObservationIgnored private var knownFit: (key: [AnyHashable], camera: PictureCamera)?
+    /// The width of a picture divided by its height.
+    var aspect: CGFloat { render.aspect(of: kind) }
+
+    /// Everything that decides how much room the model needs. The canvas shows the camera in every image, so this has to be quick. While a finger
+    /// changes something, that is no step yet, and the camera stands still until it is one.
+    private struct FitKey: Equatable {
+        var step: Int, subject: ExportSubject, kind: ExportKind
+        var looks: [Bool]
+        var clips: [UUID?]
+        var frame: Double
+        var direction: SIMD2<Float>
+        var aspect: CGFloat
+    }
+
+    @ObservationIgnored private var knownFit: (key: FitKey, camera: PictureCamera)?
+    @ObservationIgnored private let outerPoints = OuterPointFinder()
 
     /// The same camera at a distance from which everything can be seen.
     func fitted(_ camera: PictureCamera) -> PictureCamera {
-        let project = project, plan = picturePlan
-        let key: [AnyHashable] = project.objects.flatMap { [$0.id, $0.isVisible] + $0.layers.flatMap { [$0.mesh.revision, $0.isShown] as [AnyHashable] } } + [camera.yaw, camera.pitch, camera.isOrthographic, plan.aspect, plan.clipFrame, plan.clips.count]
+        let key = FitKey(
+            step: editor.changeCount, subject: chosenSubject, kind: tab == .render ? kind : .picture, looks: [isMoving, turnsClip, turnsStill, render.isLit, render.isNight, camera.isOrthographic],
+            clips: isMoving ? editor.project.objects.map { editor.animation.clip(of: $0)?.id } : [], frame: isMoving && kind == .picture ? clipFrame : 0,
+            direction: SIMD2(camera.yaw, camera.pitch), aspect: aspect)
         var result = camera
         if let knownFit, knownFit.key == key {
-            (result.target, result.distance, result.isFitted) = (knownFit.camera.target, knownFit.camera.distance, true)
+            (result.target, result.distance, result.width, result.isFitted) = (knownFit.camera.target, knownFit.camera.distance, knownFit.camera.width, true)
             return result
         }
+        let project = project, plan = picturePlan
         guard let bounds = project.sceneBounds else { return camera }
-        result.fit(project.outerPoints(at: plan.moments), around: (bounds.min + bounds.max) / 2, aspect: plan.aspect)
+        let middle = (bounds.min + bounds.max) / 2
+        var points = outerPoints.points(of: project, at: plan.moments)
+        if plan.isTurning { points = (0..<16).flatMap { step in points.map { middle + ($0 - middle).turned(by: Float(step) / 16 * 2 * .pi) } } }
+        result.fit(points, around: middle, aspect: aspect)
         knownFit = (key, result)
         return result
     }
@@ -482,8 +505,11 @@ final class ExportController: CanvasController {
         let id = UUID(), sheets = exportedSheets, files = files(named: name), name = files[0].name, project = project, model = model, plan = plan
         var options = model.options
         options.collisions = includesCollisions ? destination.collisionNaming : nil
-        var scene = SceneFrame(project: tab == .render ? self.scene(project, plan) : project, camera: editor.camera, plane: WorkPlane(), colors: CanvasColors(.current))
-        scene.window = SceneWindow(area: pictureArea, in: canvasSize)
+        // From outside, nobody sees the picture on the canvas.
+        let isOutside = tab == .render && !isFraming, size = isOutside ? CGSize(width: aspect * 1000, height: 1000) : canvasSize, area = isOutside ? CGRect(origin: .zero, size: size) : pictureArea
+        var scene = SceneFrame(
+            project: tab == .render ? self.scene(project, plan) : project, camera: isOutside ? camera.view(in: area, of: size) : editor.camera, plane: WorkPlane(), colors: CanvasColors(.current))
+        scene.window = SceneWindow(area: area, in: size)
         scene.night = plan.isNight ? 1 : 0
         // The files of the last time make room for the new ones.
         (job, goesToPlace, sharedFile) = (id, place != nil, nil)

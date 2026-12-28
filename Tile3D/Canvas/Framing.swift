@@ -1,4 +1,5 @@
 import CoreGraphics
+import Foundation
 import simd
 
 nonisolated extension SIMD3 where Scalar == Float {
@@ -53,18 +54,12 @@ nonisolated extension Project {
     func outerPoints(_ poses: [(TrackTarget) -> Pose]) -> [SIMD3<Float>] { outerPoints(at: poses.map { pose in { _ in pose } }) }
 
     /// A few points that tell how much room everything visible needs at some moments, seen from any side.
-    func outerPoints(at moments: [ObjectPose]) -> [SIMD3<Float>] {
+    func outerPoints(at moments: [ObjectPose]) -> [SIMD3<Float>] { outerPoints(at: moments) { $0.mesh.outerVertices } }
+
+    fileprivate func outerPoints(at moments: [ObjectPose], of outerVertices: (ModelLayer) -> [Vertex]) -> [SIMD3<Float>] {
         var result = Outermost<SIMD3<Float>>()
         for object in objects where object.isVisible {
-            // Everything that follows the same bone keeps its shape, so only its own outermost points matter.
-            let parts = object.layers.filter(\.isShown).map { layer in
-                var groups: [Int32: Outermost<Vertex>] = [:]
-                for vertex in layer.mesh.vertices {
-                    let slot = (0..<4).max { vertex.weights[$0] < vertex.weights[$1] }!
-                    groups[vertex.isWeighted ? vertex.bones[slot] : -1, default: Outermost()].add(vertex.position, vertex)
-                }
-                return (layer: layer.id, vertices: groups.values.flatMap(\.values))
-            }
+            let parts = object.layers.filter(\.isShown).map { (layer: $0.id, vertices: outerVertices($0)) }
             let alone = alone(object), skeleton = object.skeleton
             for moment in moments {
                 let pose = moment(object), bones = skeleton.skinMatrices { pose(.bone($0)) }, moves = alone.layerMatrices { pose(.layer($0)) }
@@ -83,6 +78,35 @@ nonisolated extension Project {
             }
         }
         return result.values
+    }
+}
+
+private nonisolated extension Mesh {
+    /// Everything that follows the same bone keeps its shape, so only its own outermost points matter.
+    var outerVertices: [Vertex] {
+        var groups: [Int32: Outermost<Vertex>] = [:]
+        for vertex in vertices {
+            let slot = (0..<4).max { vertex.weights[$0] < vertex.weights[$1] }!
+            groups[vertex.isWeighted ? vertex.bones[slot] : -1, default: Outermost()].add(vertex.position, vertex)
+        }
+        return groups.values.flatMap(\.values)
+    }
+}
+
+/// Looks for the outermost points of a mesh only once, so that a scene of many objects takes no longer than what has changed in it.
+final class OuterPointFinder {
+    private var known: [UUID: (mesh: Revision, vertices: [Vertex])] = [:]
+
+    func points(of project: Project, at moments: [Project.ObjectPose]) -> [SIMD3<Float>] {
+        var used: Set<UUID> = []
+        defer { known = known.filter { used.contains($0.key) } }
+        return project.outerPoints(at: moments) { layer in
+            used.insert(layer.id)
+            if let old = known[layer.id], old.mesh == layer.mesh.revision { return old.vertices }
+            let vertices = layer.mesh.outerVertices
+            known[layer.id] = (layer.mesh.revision, vertices)
+            return vertices
+        }
     }
 }
 

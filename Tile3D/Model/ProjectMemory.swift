@@ -78,7 +78,7 @@ nonisolated struct ProjectMemory: Sendable {
     /// The past state again, with everything that did not change taken from the present.
     func restored(from present: Project) -> Project {
         var result = project
-        if movesCamera { result.camera?.isVisible = present.camera?.isVisible ?? false } else { result.camera = present.camera }
+        if movesCamera { result.camera?.isVisible = present.camera?.isVisible ?? true } else { result.camera = present.camera }
         let shapes = present.meshesByLayer
         for object in result.objects.indices {
             for layer in result.objects[object].layers.indices {

@@ -31,6 +31,10 @@ protocol CanvasController: AnyObject {
     var dragLabel: String? { get }
     /// Whether two fingers turn the view as well as zoom, because one finger is busy with the model.
     var turnsWithTwoFingers: Bool { get }
+    /// Whether two fingers move the view as well as zoom, because there is nothing else to do.
+    var slidesWithTwoFingers: Bool { get }
+    /// Whether the view moves up and down with the fingers. Otherwise it moves along the floor.
+    var slidesUpright: Bool { get }
     /// Height of a panel along the bottom that the view compass has to stay clear of.
     var bottomInset: CGFloat { get }
     /// Width of whatever sits in the bottom trailing corner, where the view compass would be otherwise.
@@ -46,6 +50,8 @@ protocol CanvasController: AnyObject {
 extension CanvasController {
     var dragLabel: String? { nil }
     var turnsWithTwoFingers: Bool { false }
+    var slidesWithTwoFingers: Bool { false }
+    var slidesUpright: Bool { false }
     var bottomInset: CGFloat { 0 }
     var trailingInset: CGFloat { 0 }
     var editsOnlyWhereGrabbed: Bool { false }
@@ -227,8 +233,8 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
         return isCurrent ? super.hitTest(point, with: event) : nil
     }
 
-    /// `turn` is what two fingers do while one finger draws: they turn and zoom at once.
-    private enum Action { case idle, waiting, orbit, zoom, turn, pan, stroke }
+    /// `turn` is what two fingers do while one finger draws: they turn and zoom at once. With `slide`, they move the view and zoom.
+    private enum Action { case idle, waiting, orbit, zoom, turn, slide, pan, stroke }
 
     private struct TouchTracker {
         var action = Action.idle
@@ -301,7 +307,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
             }
             touches.holdTimer?.cancel()
             controller?.hover(nil)
-            touches.action = turnsWithTwoFingers ? .turn : .zoom
+            touches.action = turnsWithTwoFingers ? .turn : controller?.slidesWithTwoFingers == true ? .slide : .zoom
             touches.lastSpread = spread
             touches.last = middle
         case 3:
@@ -351,12 +357,12 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
                 if touches.lastSpread > 1 { camera.zoom(by: Float(newSpread / touches.lastSpread)) }
                 touches.lastSpread = newSpread
             }
-        case .turn:
+        case .turn, .slide:
             let location = middle, newSpread = spread
             let delta = CGPoint(x: location.x - touches.last.x, y: location.y - touches.last.y)
             guard touches.hasMoved || hypot(delta.x, delta.y) > 6 || abs(newSpread - touches.lastSpread) > 10 else { return }
             touches.hasMoved = true
-            turn(by: delta)
+            if touches.action == .turn { turn(by: delta) } else { slide(by: delta) }
             if touches.lastSpread > 1 { zoom(by: Float(newSpread / touches.lastSpread), around: location) }
             touches.last = location
             touches.lastSpread = newSpread
@@ -366,7 +372,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
             if touches.hasMoved || hypot(delta.x, delta.y) > 6 {
                 touches.hasMoved = true
                 editor.movesOrbitPoint = !isPreview && !isMap
-                camera.pan(by: delta, in: bounds.size)
+                slide(by: delta)
                 touches.last = location
             }
         case .stroke:
@@ -384,7 +390,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
         if !isPreview { editor.canvasFingers = touches.active.count }
         guard touches.active.isEmpty, let first else {
             // Lifting one of several fingers ends the gesture calmly instead of turning it into another one.
-            if [.zoom, .turn, .pan].contains(touches.action), touches.active.count < 2 { touches.action = .idle }
+            if [.zoom, .turn, .slide, .pan].contains(touches.action), touches.active.count < 2 { touches.action = .idle }
             return
         }
         let elapsed = first.timestamp - touches.startTime
@@ -456,13 +462,13 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
         camera.orbit(by: CGPoint(x: delta.x * speed, y: delta.y * speed))
     }
 
-    /// On a map, the place between the fingers stays there.
+    private func slide(by delta: CGPoint) {
+        if controller?.slidesUpright == true { camera.slide(by: delta, in: bounds.size) } else { camera.pan(by: delta, in: bounds.size) }
+    }
+
+    /// On a map and in Export, the place between the fingers stays there. Whoever turns the view as well keeps the middle.
     private func zoom(by factor: Float, around point: CGPoint) {
-        guard isMap else { return camera.zoom(by: factor) }
-        let old = camera.ray(through: point, in: bounds.size)
-        camera.zoom(by: factor)
-        let way = old.origin - camera.ray(through: point, in: bounds.size).origin
-        camera.target += way - camera.back * dot(way, camera.back)
+        if isMap || controller?.slidesWithTwoFingers == true { camera.zoom(by: factor, around: point, in: bounds.size) } else { camera.zoom(by: factor) }
     }
 
     private var middle: CGPoint {
@@ -539,7 +545,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
     }
 
     @objc private func scroll(_ recognizer: UIPanGestureRecognizer) {
-        camera.pan(by: recognizer.translation(in: self), in: bounds.size)
+        slide(by: recognizer.translation(in: self))
         recognizer.setTranslation(.zero, in: self)
     }
 

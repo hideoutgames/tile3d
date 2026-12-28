@@ -190,6 +190,9 @@ nonisolated struct RenderSettings: Codable, Equatable, Sendable {
     }
 
     var shape = PictureShape.square
+    /// Width divided by height. Sprites are always square.
+    func aspect(of kind: ExportKind) -> CGFloat { kind == .sprites ? 1 : shape.aspect }
+
     var pictureSide = 2048
     var videoSide = 1080
     var gifSide = 480

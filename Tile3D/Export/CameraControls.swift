@@ -44,6 +44,7 @@ struct CameraControls: View {
         .animation(.snappy(duration: 0.25), value: camera.adjusted == nil)
         .animation(.easeOut(duration: 0.15), value: camera.grip == nil)
         .onChange(of: choices) { _ = camera.putAway() }
+        .onChange(of: editor.references.layout.covers) { camera.panelsMoved() }
         .onChange(of: camera.canShow) { if !camera.canShow { _ = camera.putAway() } }
     }
 }

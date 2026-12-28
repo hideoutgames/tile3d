@@ -131,7 +131,27 @@ import UIKit
         #expect(try JSONDecoder().decode(Project.self, from: JSONSerialization.data(withJSONObject: object)).camera == nil)
         object["camera"] = ["target": [0, 1, 0], "yaw": 1, "pitch": 9, "distance": 1e9, "width": 0]
         let camera = try #require(JSONDecoder().decode(Project.self, from: JSONSerialization.data(withJSONObject: object)).camera)
-        #expect(camera.pitch < .pi / 2 && camera.distance == OrbitCamera.distanceRange.upperBound && camera.width == PictureCamera.usualWidth && camera.isFitted && !camera.isVisible)
+        #expect(camera.pitch < .pi / 2 && camera.distance == OrbitCamera.distanceRange.upperBound && camera.width == PictureCamera.usualWidth && camera.isFitted && camera.isVisible)
+    }
+
+    /// Projects from before say of nearly every camera that it is hidden, and where nobody has turned it, it stands right in front of the canvas.
+    @Test func oldCamerasGetTheNewStart() throws {
+        func read(_ camera: [String: Any]) throws -> PictureCamera { try JSONDecoder().decode(PictureCamera.self, from: JSONSerialization.data(withJSONObject: camera)) }
+        var old: [String: Any] = ["target": [0, 1, 0], "yaw": 0.6, "pitch": 0.5, "distance": 7.4, "width": 0.525, "isOrthographic": false, "isFitted": true, "isVisible": false]
+        var camera = try read(old)
+        #expect(camera.isVisible && camera.isFitted && camera.yaw == PictureCamera.first.yaw && camera.pitch == PictureCamera.first.pitch)
+        // Somebody has turned this one, and somebody else has placed the next one.
+        old["yaw"] = 1.2
+        camera = try read(old)
+        #expect(camera.isVisible && camera.yaw == 1.2 && camera.pitch == 0.5)
+        (old["yaw"], old["isFitted"]) = (0.6, false)
+        camera = try read(old)
+        #expect(camera.yaw == 0.6 && camera.distance == 7.4 && camera.width == 0.525)
+        // Whoever hides it now does not want to see it the next time either.
+        camera.isVisible = false
+        #expect(try JSONDecoder().decode(PictureCamera.self, from: JSONEncoder().encode(camera)) == camera)
+        camera.isVisible = true
+        #expect(try JSONDecoder().decode(PictureCamera.self, from: JSONEncoder().encode(camera)) == camera)
     }
 
     // MARK: Undo
@@ -166,24 +186,68 @@ import UIKit
 
     // MARK: In the scene
 
-    @Test func itIsAlwaysThereAndHiddenAtFirst() {
-        let editor = editor(), camera = editor.pictureCamera!
-        #expect(SceneExtras.count(in: editor) == 1 && !camera.isVisible && camera.adjusted == nil)
-        var frame = editor.sceneFrame(camera: editor.camera, colors: CanvasColors(.current), size: Self.size, isPreview: false)
-        let without = frame.overlay.topLines.count
+    /// The marks that the canvas shows, apart from the camera in hand.
+    private func surfaces(_ editor: Editor, _ view: OrbitCamera? = nil) -> [SolidVertex] {
+        editor.sceneFrame(camera: view ?? editor.camera, colors: CanvasColors(.current), size: Self.size, isPreview: false).overlay.solids
+    }
+
+    /// A new project shows it right beside the cube. It takes a good picture from there, and is not in front of anything.
+    @Test func everyProjectStartsWithItBesideTheCube() throws {
+        let editor = editor(Project.starter().withFirstCube()), camera = editor.pictureCamera!
+        editor.references.layout.area = CGRect(x: 82, y: 94, width: 830, height: 720)
+        editor.panels = [CGRect(x: 922, y: 94, width: 272, height: 193)]
+        #expect(editor.project.camera == nil && camera.isVisible && !surfaces(editor).isEmpty)
+        let shown = editor.export.camera, corners = [-1, 1].flatMap { x in [0, 2].flatMap { y in [-1, 1].map { SIMD3(Float(x), Float(y), Float($0)) } } }
+        #expect(simd_distance(shown.place, SIMD3(0, 1, 0)) < 4.5)
+        let mark = try #require(editor.camera.project(shown.place, in: Self.size)), points = corners.map { editor.camera.project($0, in: Self.size)! }
+        let left = points.map(\.x).min()!
+        #expect(mark.x < left - 30 && mark.x > left - 90 && mark.y > 300 && mark.y < 600, "\(mark), the cube begins at \(left)")
+        // All of the cube is in the picture, and three of its sides are.
+        let square = CGSize(width: 100, height: 100), view = shown.view(in: CGRect(origin: .zero, size: square), of: square)
+        for corner in corners { #expect(CGRect(x: 8, y: 8, width: 84, height: 84).contains(try #require(view.project(corner, in: square)))) }
+        #expect(shown.place.x > 1.05 && shown.place.y > 2.4 && shown.place.z > 1.2)
+
+        // A tap takes it in hand, and nothing has to move for that.
+        let before = editor.camera
+        #expect(!camera.takes(CanvasTouch(location: CGPoint(x: mark.x - 60, y: mark.y), size: Self.size, camera: editor.camera)))
+        #expect(camera.takes(CanvasTouch(location: mark, size: Self.size, camera: editor.camera)))
+        #expect(camera.adjusted != nil && editor.settledCamera == before)
+    }
+
+    @Test func itIsThereUntilSomebodyHidesIt() {
+        let editor = editor(), camera = editor.pictureCamera!, touch = { CanvasTouch(location: editor.camera.project(editor.export.camera.place, in: Self.size)!, size: Self.size, camera: editor.camera) }
+        #expect(SceneExtras.count(in: editor) == 1 && camera.isVisible && camera.adjusted == nil && !surfaces(editor).isEmpty)
         camera.toggle()
-        frame = editor.sceneFrame(camera: editor.camera, colors: CanvasColors(.current), size: Self.size, isPreview: false)
-        #expect(camera.isVisible && frame.overlay.topLines.count > without && !editor.canUndo)
-        camera.toggle()
-        #expect(!camera.isVisible)
-        // Delete does nothing to it, and nothing to the model meanwhile.
+        #expect(!camera.isVisible && surfaces(editor).isEmpty && !camera.takes(touch()) && !editor.canUndo)
+        // It can be taken in hand all the same, and Delete does nothing to it, and nothing to the model meanwhile.
         editor.modeling.select(objects: [editor.project.activeObjectID])
         camera.adjust()
         editor.deleteSelection()
-        #expect(camera.adjusted != nil && !editor.project.activeObject.isEmpty)
-        // People look through it in Export, so there it is no thing.
+        #expect(camera.adjusted != nil && !editor.project.activeObject.isEmpty && !camera.isVisible)
+        _ = camera.putAway()
+        camera.toggle()
+        #expect(camera.isVisible && !surfaces(editor).isEmpty)
+        // Its mark only shows where models are built, but its row is in Export as well.
         editor.mode = .export
-        #expect(SceneExtras.count(in: editor) == 0 && camera.adjusted == nil)
+        #expect(SceneExtras.count(in: editor) == 1 && surfaces(editor).isEmpty && !camera.takes(touch()))
+    }
+
+    /// Like any other thing, it can be behind the model, and nobody wants to hit it there.
+    @Test func theModelCoversIt() throws {
+        let editor = editor(Project.starter().withFirstCube()), camera = editor.pictureCamera!, place = editor.export.camera.place
+        func takes(from yaw: Float, _ pitch: Float = 0.3) -> Bool {
+            let view = OrbitCamera(target: SIMD3(0, 1, 0), yaw: yaw, pitch: pitch, distance: 12)
+            return camera.takes(CanvasTouch(location: view.project(place, in: Self.size)!, size: Self.size, camera: view))
+        }
+        let first = PictureCamera.first
+        #expect(!takes(from: first.yaw + .pi, -first.pitch))
+        #expect(takes(from: first.yaw + .pi / 2) && camera.putAway())
+        // In front of the model, there is less of it to see.
+        func strength(_ view: OrbitCamera) -> Float { surfaces(editor, view).map(\.color.w).max() ?? 0 }
+        var behind = OrbitCamera(target: SIMD3(0, 1, 0), yaw: first.yaw, pitch: first.pitch, distance: 12)
+        #expect(strength(behind) < 0.4)
+        behind.yaw += 0.6
+        #expect(strength(behind) > 0.8)
     }
 
     /// Wherever somebody stands, all of the camera can be reached and is large enough to work with.
@@ -247,6 +311,124 @@ import UIKit
         #expect(editor.project.camera?.isFitted == true && editor.project.camera?.yaw == kept.yaw)
         camera.lookThrough()
         #expect(editor.mode == .export && editor.export.tab == .render)
+    }
+
+    // MARK: In Export
+
+    /// Two fingers do everything but turn the view, and whatever is between them stays there.
+    @Test(arguments: [false, true]) func thePictureFollowsTheFingers(isOrthographic: Bool) throws {
+        var view = PictureCamera(target: SIMD3(0.3, 1, -0.2), yaw: 0.7, pitch: 0.4, distance: 6, isOrthographic: isOrthographic).view(in: Self.frame, of: Self.size)
+        let finger = CGPoint(x: 300, y: 520), ray = view.ray(through: finger, in: Self.size)
+        let place = ray.point(at: try #require(ray.distance(toPlaneAt: view.target, normal: view.back)))
+        view.slide(by: CGPoint(x: 40, y: -70), in: Self.size)
+        view.zoom(by: 1.6, around: CGPoint(x: 340, y: 450), in: Self.size)
+        var now = try #require(view.project(place, in: Self.size))
+        #expect(hypot(now.x - 340, now.y - 450) < 0.1 && abs(view.distance - 6 / 1.6) < 1e-4)
+        // Nothing gets closer than the closest place, and even then it stays between the fingers.
+        view.zoom(by: 1000, around: now, in: Self.size)
+        now = try #require(view.project(place, in: Self.size))
+        #expect(hypot(now.x - 340, now.y - 450) < 0.5 && view.distance == OrbitCamera.distanceRange.lowerBound)
+    }
+
+    /// In Export the camera can be taken in hand as well. The canvas shows the scene then, and afterwards the picture that comes out of it.
+    @Test func peopleStepOutOfThePicture() async throws {
+        let editor = editor(), camera = editor.pictureCamera!, export = editor.export!, modeling = editor.camera
+        editor.references.layout.area = CGRect(x: 20, y: 94, width: 830, height: 720)
+        try await open(editor)
+        #expect(export.isFraming && export.slidesUpright && export.slidesWithTwoFingers)
+        let inside = editor.camera
+        camera.adjust()
+        #expect(!export.isFraming && !export.slidesUpright)
+        try await settle(editor)
+        #expect(editor.sceneFrame(camera: editor.camera, colors: CanvasColors(.current), size: Self.size, isPreview: false).picture == nil)
+        // The frame may still move on its way out. That is of no interest anymore.
+        export.place(CGRect(x: 0, y: 0, width: 300, height: 300), in: Self.size)
+        #expect(!export.isFraming && editor.settledCamera.wideness == 1)
+        let start = try #require(editor.project.camera)
+        editor.inOneStep { editor.change(.camera) { $0.camera?.look(at: start.target, from: start.place + SIMD3(1, 0.5, 0)) } }
+        #expect(camera.putAway() && export.isFraming)
+        try await open(editor)
+        let moved = try #require(editor.project.camera), seen = PictureCamera(editor.camera, area: Self.frame, in: Self.size)
+        #expect(simd_distance(seen.place, moved.place) < 1e-3 && simd_distance(seen.place, start.place) > 0.9 && editor.camera != inside && !export.isFitted)
+        // Building goes on where it was.
+        editor.mode = .model
+        try await settle(editor)
+        #expect(editor.camera.hasSamePlace(as: modeling))
+    }
+
+    @Test func aTabShowsWhatItMakes() async throws {
+        let editor = editor(), camera = editor.pictureCamera!, export = editor.export!
+        try await open(editor)
+        for kind in [ExportKind.video, .sprites, .picture, .model, .picture] {
+            camera.adjust()
+            #expect(camera.isHeld && !export.isFraming)
+            export.kind = kind
+            #expect(!camera.isHeld && export.isFraming == (export.tab == .render))
+        }
+        // The same goes for whoever comes to Export with the camera in hand, or leaves with it.
+        editor.mode = .model
+        camera.adjust()
+        editor.mode = .export
+        #expect(export.isFraming)
+        camera.adjust()
+        editor.mode = .model
+        #expect(!camera.isHeld)
+    }
+
+    /// Whoever looks for the camera does not lose the view for building.
+    @Test func theViewComesBackAfterwards() async throws {
+        let editor = editor(), camera = editor.pictureCamera!
+        editor.remember(PictureCamera(target: SIMD3(0, 0.5, 0), yaw: editor.camera.yaw, pitch: editor.camera.pitch, distance: 30, isFitted: false))
+        let start = editor.camera
+        camera.adjust()
+        #expect(!editor.settledCamera.hasSamePlace(as: start) && camera.putAway() && editor.settledCamera.hasSamePlace(as: start))
+        try await settle(editor)
+        camera.adjust()
+        try await settle(editor)
+        #expect(camera.putAway() && editor.settledCamera.hasSamePlace(as: start))
+        try await settle(editor)
+        // It stays with those who have looked around meanwhile, and with those who want a picture of exactly this.
+        for change in [{ editor.camera.yaw += 0.2 }, { editor.inOneStep { camera.takeView() } }] {
+            editor.remember(PictureCamera(target: SIMD3(0, 0.5, 0), yaw: editor.camera.yaw, pitch: editor.camera.pitch, distance: 30, isFitted: false))
+            camera.adjust()
+            try await settle(editor)
+            change()
+            let now = editor.camera
+            #expect(camera.putAway() && editor.settledCamera.hasSamePlace(as: now))
+        }
+    }
+
+    /// A file that is written while the camera is in hand has the picture of the camera, and not the one of the canvas.
+    @Test func aPictureFromOutsideIsTheSame() async throws {
+        let editor = editor(), export = editor.export!
+        export.render.pictureSide = 256
+        editor.remember(PictureCamera(target: SIMD3(0, 0.6, 0), yaw: 0.8, pitch: 0.3, distance: 4.5, isFitted: false))
+        try await open(editor, CGRect(x: 60, y: 100, width: 640, height: 640 / export.aspect))
+        var pictures: [PixelImage] = []
+        for isOutside in [false, true] {
+            if isOutside { editor.pictureCamera.adjust() }
+            try await settle(editor)
+            export.start(named: "Picture")
+            for _ in 0..<500 where export.isWorking { try await Task.sleep(for: .milliseconds(10)) }
+            let file = try #require(export.sharedFile), image = try #require(UIImage(data: Data(contentsOf: file.url))?.cgImage)
+            pictures.append(PixelImage(image))
+        }
+        #expect(pictures[0].width == pictures[1].width && pictures[0].width == 256)
+        let different = zip(pictures[0].pixels, pictures[1].pixels).count { a, b in abs(Int(a.r) - Int(b.r)) + abs(Int(a.g) - Int(b.g)) + abs(Int(a.b) - Int(b.b)) > 24 }
+        #expect(different < pictures[0].pixels.count / 100, "\(different)")
+    }
+
+    /// The canvas asks for the camera in every image, and a finger that is still drawing does not move it.
+    @Test func itStandsStillWhileSomebodyDraws() {
+        let editor = editor(), start = editor.export.camera
+        editor.beginChange()
+        editor.change { $0.layers[0].mesh.addBlock(at: SIMD3(6, 0, 0), size: 1, uv: { _ in Look.tile(1, 2) }, sheet: $0.sheets[0].id) }
+        #expect(editor.export.camera == start)
+        editor.endChange()
+        let after = editor.export.camera
+        #expect(after.distance > start.distance * 1.5 && after.yaw == start.yaw)
+        editor.undo()
+        #expect(editor.export.camera == start)
     }
 
     /// What the small picture shows is what will be saved.

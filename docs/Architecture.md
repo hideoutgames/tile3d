@@ -264,6 +264,8 @@ Every single mesh costs the graphics chip a little, in each of the several round
 
 `Project.camera` is where all of them are taken from. A `PictureCamera` knows how much of the scene its picture shows and nothing about the canvas, so `view(in:of:)` gives the same picture in the frame of any iPad and in the preview of `CameraControls`. For that, an `OrbitCamera` can see more or less than usual (`wideness`). While it `isFitted`, the app keeps everything in the picture. `ExportController` notes the view whenever it rests, with `Editor.remember`, which is no step for undo. `CameraController` moves it in the scene, and that is one. `ProjectMemory.movesCamera` tells both apart, so taking back anything else leaves the camera where it is.
 
+A project has no camera of its own until somebody looks through it or moves it. Until then it is `PictureCamera.first`. The canvas draws the camera in every image, so `ExportController.fitted` only works out its place again after a step, and `OuterPointFinder` only looks at the meshes that have changed. `CameraMark` is what it looks like. In Export, `isFraming` tells whether the canvas looks through it. Whoever takes it in hand there steps out of the picture, and the canvas shows the scene until they are done.
+
 Pictures and videos can have a `PictureDepth`. Nothing else in the app knows about it.
 
 * `FocusFinder` finds out what people look at. The middle of a model is somewhere inside of it, so rays from all sides tell how far in front of it the surface is. The answer does not depend on the view, or the blur would come and go while the model turns. A place that somebody has tapped is saved in `ToolMemory`.

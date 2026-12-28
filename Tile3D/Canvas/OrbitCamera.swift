@@ -54,6 +54,22 @@ nonisolated struct OrbitCamera: Sendable, Equatable {
         target += (abs(tilt) > 0.25 ? ahead / tilt : up) * Float(delta.y) * scale
     }
 
+    /// Moves with the picture instead of along the floor, so what fingers move up really gets higher in it.
+    mutating func slide(by delta: CGPoint, in size: CGSize) {
+        target += (up * Float(delta.y) - right * Float(delta.x)) * visibleHeight(in: size) / Float(max(size.height, 1))
+    }
+
+    /// Gets closer to whatever is between two fingers, or farther away from it, and leaves that where it is on the screen.
+    mutating func zoom(by factor: Float, around point: CGPoint, in size: CGSize) {
+        func place() -> SIMD3<Float>? {
+            let ray = ray(through: point, in: size)
+            return ray.distance(toPlaneAt: target, normal: back).map(ray.point)
+        }
+        let old = place()
+        zoom(by: factor)
+        if let old, let new = place() { target += old - new }
+    }
+
     /// Moves straight toward the point that the camera circles, or away from it.
     mutating func zoom(by factor: Float) {
         distance = min(max(distance / factor, Self.distanceRange.lowerBound), Self.distanceRange.upperBound)
@@ -72,6 +88,9 @@ nonisolated struct OrbitCamera: Sendable, Equatable {
         let radius = simd_distance(bounds.min, bounds.max) / 2
         distance = min(max(radius / sin(Self.fieldOfView / 2) * space, closest), Self.distanceRange.upperBound)
     }
+
+    /// Whether both look at the same from the same place, as far as anybody can tell, no matter how much of the view is covered.
+    func hasSamePlace(as other: OrbitCamera) -> Bool { max(simd_distance(target, other.target), simd_distance(position, other.position)) < distance * 1e-3 }
 
     /// Moves everything into the part of the view that no panel covers, as a share of half its width.
     mutating func stand(aside: Float) { (offset, coveredWidth) = (SIMD2(aside, 0), abs(aside)) }

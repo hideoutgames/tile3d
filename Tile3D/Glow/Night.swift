@@ -53,7 +53,7 @@ extension Editor {
 
     /// Whether the model is shown at night right now. Pictures have a time of day of their own.
     var isNight: Bool {
-        if mode == .export, export.tab == .render { return export.plan.isNight }
+        if mode == .export, export.isFraming { return export.plan.isNight }
         return needsNight || CanvasSettings.shared.showsNight
     }
 

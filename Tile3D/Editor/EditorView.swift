@@ -42,7 +42,7 @@ struct EditorView: View {
                     SceneCanvas(editor: editor).placesDroppedObjects(editor).ignoresSafeArea().accessibilitySortPriority(1).zIndex(1)
                 }
             }
-            if editor.mode == .export, editor.export.tab == .render { PictureFrame(export: editor.export) }
+            if editor.mode == .export, editor.export.isFraming { PictureFrame(export: editor.export) }
             ReferenceCards(editor: editor)
             if !editor.hidesTools {
                 Group {

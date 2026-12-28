@@ -198,6 +198,9 @@ final class LightController: CanvasController {
     // MARK: Touches
 
     var editsOnlyWhereGrabbed: Bool { true }
+    /// In Export, fingers beside the light move the picture as they always do there.
+    var slidesWithTwoFingers: Bool { editor.mode == .export }
+    var slidesUpright: Bool { editor.mode == .export }
 
     /// Whether a tap was meant for a light. Their marks only show where models are built.
     func takes(_ touch: CanvasTouch) -> Bool {

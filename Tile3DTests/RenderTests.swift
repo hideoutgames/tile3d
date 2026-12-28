@@ -214,7 +214,7 @@ struct RenderTests {
             [SIMD3(3, 0, 1), SIMD3(14, 0, 1), SIMD3(14, 0, 0), SIMD3(3, 0, 0)], uv: Look.tile(1, 1, size: 18), sheet: project.sheets[0].id)
         let editor = makeEditor(project), export = editor.export!, points = project.outerPoints([{ _ in .rest }])
         // Looks along the long side first.
-        editor.camera.yaw = 1.5
+        editor.remember(PictureCamera(target: .zero, yaw: 1.5, pitch: 0.5, distance: 5))
         export.kind = .picture
         export.place(area, in: size)
         try await Task.sleep(for: .milliseconds(450))

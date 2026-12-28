@@ -64,7 +64,7 @@ struct PictureFrame: View {
         let top = max(panel.minY, insets.top) + 6, bottom = size.height - max(insets.bottom, margin)
         let space = CGRect(x: margin, y: top, width: size.width - margin * 2, height: bottom - top)
         let edges = CGRect(x: Metrics.margin, y: 0, width: size.width - insets.trailing - Metrics.margin * 2, height: size.height - insets.bottom - Metrics.margin)
-        let corner = CompassPlace.place(in: edges, beside: panel)
+        let corner = CompassPlace.withJoystick(in: edges, beside: panel)
         return PicturePlace.largest(aspect: export.plan.aspect, in: space, around: [panel, corner ?? .zero] + export.sidePanels, gap: 20)
     }
 }

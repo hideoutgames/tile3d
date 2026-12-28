@@ -81,7 +81,9 @@ It gets dark while the tool is in use, and the view options have a switch for th
 
 The canvas shows a picture or a video exactly the way it will be saved. Turn the model, move the sun, add an outline or turn everything into pixel art.
 
-The camera stays where you leave it, and the project remembers it. It is also in the list of the scene: tap it there, and you can drag it around the model, or whatever it looks at, while a small picture shows what it sees. A tap on that picture opens Export.
+Every project has a camera, which begins right beside the model and keeps all of it in the picture. Tap it in the scene or in the list, and you can drag it to another place, or choose what it looks at, while a small picture shows what it sees. A tap on that picture opens Export. The project remembers where you leave it, and the eye in the list hides it.
+
+In Export you look through the camera. One finger turns it around the model, two fingers move the picture and zoom at once, and the joystick beside the compass goes through larger scenes. A tap on Camera in the list steps out of the picture, so that the camera can be dragged from outside there as well.
 
 Lights go into the scene like anything else, with Light in the menu of the scene list. Each has a color and a brightness, casts soft shadows, and shines everywhere or like a spotlight on whatever you point it at. It can flicker, pulse or blink too. The model shows what a light does while it is in hand, and it works right in the picture too. Lights are saved with the project, but only pictures, videos and sprites have them. Exported models do not.
 

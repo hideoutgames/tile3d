@@ -39,6 +39,8 @@ final class Editor {
         didSet {
             guard mode != oldValue else { return }
             if mode == .level { levels.open() }
+            // Export looks through it.
+            if mode == .export || oldValue == .export { _ = pictureCamera.putAway() }
             moveAside()
         }
     }
@@ -331,6 +333,7 @@ final class Editor {
     func projectWasReplaced() {
         (openChange, openName) = (nil, nil)
         endMoment()
+        changeCount += 1
         canvasController?.cancelStroke()
         modeling.knownObject = project.activeObjectID
         validate()
@@ -456,6 +459,7 @@ final class Editor {
     func focus() {
         if mode == .pixel, !pixels.paintsOnModel { return pixels.showAll() }
         if mode == .level, levels.isMapInFront { return levels.frameMap() }
+        if mode == .export, export.isFraming { return export.fitPicture() }
         withCameraAnimation { $0.frame((mode == .level ? levels.selectionBounds : modeling.selectionBounds) ?? visibleProject.sceneBounds ?? references.bounds ?? (SIMD3(-2, 0, -2), SIMD3(2, 1, 2))) }
     }
 
@@ -463,7 +467,7 @@ final class Editor {
     /// it looks from stays the same.
     func focus(on item: Project.OutlineRow.Item) {
         guard let part = project.part(item) else { return }
-        if mode == .export, export.tab == .render { return export.focus(on: part) }
+        if mode == .export, export.isFraming { return export.focus(on: part) }
         // Things that move are looked for where they are right now.
         let active = project.activeObjectID, pose = animation.currentPose, others = animation.otherPoses, isAnimating = mode == .animate
         let points = part.outerPoints(at: [{ object in
@@ -495,7 +499,7 @@ final class Editor {
         // Nothing should move yet when a project has just been opened, unless something moves already.
         let isNew = opened.duration(to: .now) < .seconds(1)
         if mode == .level { levels.moveMap(aside: isMap ? room : 0, isAnimated: !isNew) }
-        guard mode != .rig, mode != .export || export.tab == .model, settledCamera.offset != SIMD2(aside, 0) else { return }
+        guard mode != .rig, mode != .export || !export.isFraming, settledCamera.offset != SIMD2(aside, 0) else { return }
         if cameraGoal == nil, isNew { camera.stand(aside: aside) } else { withCameraAnimation { $0.stand(aside: aside) } }
     }
 
@@ -541,6 +545,7 @@ final class Editor {
                 next.coveredHeight = start.coveredHeight + (end.coveredHeight - start.coveredHeight) * eased
                 next.coveredWidth = start.coveredWidth + (end.coveredWidth - start.coveredWidth) * eased
                 next.offset = simd_mix(start.offset, end.offset, SIMD2(repeating: eased))
+                next.wideness = start.wideness + (end.wideness - start.wideness) * eased
                 camera = next
                 if t >= 1 { return cameraGoal = nil }
                 try? await Task.sleep(for: .milliseconds(8))

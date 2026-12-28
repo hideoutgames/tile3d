@@ -31,12 +31,12 @@ extension Editor {
         guard CanvasSettings.shared.movesTiles else { return false }
         switch mode {
         case .pixel: return !pixels.paintsOnModel || pixels.tool == .move && pixels.surfaceStroke == nil && !pixels.isPicking
-        case .export: return export.tab == .model
+        case .export: return !export.isFraming
         case .model, .level, .rig, .animate: return true
         }
     }
 
     /// Whether lights get darker and brighter by themselves right now. Their pixels stay where they are, so they never have to rest while
     /// somebody paints.
-    var movesLights: Bool { CanvasSettings.shared.movesTiles && (mode != .export || export.tab == .model) }
+    var movesLights: Bool { CanvasSettings.shared.movesTiles && (mode != .export || !export.isFraming) }
 }
