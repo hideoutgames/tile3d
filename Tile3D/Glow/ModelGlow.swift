@@ -1,8 +1,8 @@
 import Foundation
 
-/// A finger that lights things one after another. When it begins on something that shines, it puts them out instead.
+/// A finger that lights things one after another. When it begins on something that shines, it puts them out instead, or lets them move.
 struct LightingStroke {
-    let putsOut: Bool
+    let effect: GlowEffect
     /// What it has reached already, by sheet.
     var done: [(sheet: UUID, mask: PixelMask)] = []
 }
@@ -19,7 +19,7 @@ extension ModelingController {
     func beginLighting(_ touch: CanvasTouch) {
         guard let place = pixel(touch) else { return }
         editor.beginChange(.glow)
-        moveLighting(LightingStroke(putsOut: place.sheet.glow(at: place.point) > 0), touch)
+        moveLighting(LightingStroke(effect: editor.pixels.glowEffect(at: place.point, on: place.sheet)), touch)
     }
 
     func moveLighting(_ lighting: LightingStroke, _ touch: CanvasTouch) {
@@ -27,12 +27,12 @@ extension ModelingController {
         stroke = .light(lighting)
         guard let place = pixel(touch), !lighting.done.contains(where: { $0.sheet == place.sheet.id && $0.mask.contains(place.point.x, place.point.y) }),
               let index = editor.project.sheetIndex(place.sheet.id) else { return }
-        let masks = editor.pixels.glowMasks(around: place.point, on: place.sheet, in: PixelRegion(area: place.sheet.bounds), putsOut: lighting.putsOut)
+        guard lighting.effect == .light || place.sheet.glow(at: place.point) > 0 else { return }
+        let masks = editor.pixels.glowMasks(around: place.point, on: place.sheet, in: PixelRegion(area: place.sheet.bounds))
         guard !masks.isEmpty else { return }
         lighting.done += masks.map { (place.sheet.id, $0) }
         stroke = .light(lighting)
-        let level = lighting.putsOut ? 0 : editor.pixels.glowLevel
-        editor.change { project in for mask in masks { project.sheets[index].setGlow(level, of: mask) } }
+        editor.change { project in for mask in masks { editor.pixels.apply(lighting.effect, to: mask, on: &project.sheets[index]) } }
     }
 
     func endLighting(_ lighting: LightingStroke) {

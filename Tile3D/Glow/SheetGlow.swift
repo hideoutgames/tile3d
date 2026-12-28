@@ -6,6 +6,9 @@ nonisolated extension Sheet {
     /// How strongly a pixel shines, from 0 to 255.
     func glow(at point: PixelPoint) -> UInt8 { glow?.image[point.x, point.y].a ?? 0 }
 
+    /// Whether any light on the sheet gets darker and brighter by itself.
+    var hasMovingLight: Bool { glow?.image.pixels.contains { $0.a > 0 && $0.r < 255 } ?? false }
+
     /// Whether nothing is left of a pixel on any layer, also on those that are hidden.
     func isEmpty(at point: PixelPoint) -> Bool { layers.allSatisfy { $0.image[point.x, point.y].a == 0 } }
 
@@ -15,9 +18,9 @@ nonisolated extension Sheet {
         change(&glow!.image)
     }
 
-    mutating func setGlow(_ strength: UInt8, of mask: PixelMask) {
+    mutating func setGlow(_ strength: UInt8, _ motion: LightMotion? = nil, of mask: PixelMask) {
         guard glow != nil || strength > 0 else { return }
-        updateGlow { $0.recolor(mask) { _, _, _ in RGBA.glow(strength) } }
+        updateGlow { $0.recolor(mask) { _, _, _ in RGBA.glow(strength, motion) } }
     }
 
     /// Takes the light away from pixels that were erased. Without any light left, nothing remains of it.
@@ -67,9 +70,6 @@ nonisolated extension Sheet {
 }
 
 nonisolated extension RGBA {
-    /// What the light of a sheet is made of. Only the alpha counts.
-    static func glow(_ strength: UInt8) -> RGBA { strength == 0 ? .clear : RGBA(r: 255, g: 255, b: 255, a: strength) }
-
     /// The light that a pixel of this color gives off, multiplied with how strong it is.
     func glowing(_ strength: UInt8) -> RGBA {
         let share = (UInt16(a) * UInt16(strength) + 127) / 255

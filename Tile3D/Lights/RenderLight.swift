@@ -14,6 +14,8 @@ nonisolated struct RenderLight: Equatable, Identifiable, Sendable {
     var color = RenderLight.colors[0]
     /// How far away things still look bright, in units of the scene. A light that is stronger gets farther.
     var reach: Float = 4
+    /// How it gets darker and brighter by itself.
+    var motion: LightMotion?
 
     static let cones: ClosedRange<Float> = 10...150
     static let reaches: ClosedRange<Float> = 0.25...128
@@ -31,7 +33,7 @@ nonisolated struct RenderLight: Equatable, Identifiable, Sendable {
 }
 
 nonisolated extension RenderLight: Codable {
-    private enum CodingKeys: String, CodingKey { case id, name, isVisible, place, direction, cone, color, reach }
+    private enum CodingKeys: String, CodingKey { case id, name, isVisible, place, direction, cone, color, reach, motion }
 
     /// A light from a newer version may miss something, or have something else in its place. The rest of it is still worth keeping.
     init(from decoder: any Decoder) throws {
@@ -43,6 +45,7 @@ nonisolated extension RenderLight: Codable {
         cone = (try? container.decode(Float.self, forKey: .cone)).map { min(max($0, Self.cones.lowerBound), Self.cones.upperBound) }
         color = (try? container.decode(RGBA.self, forKey: .color)) ?? color
         reach = (try? container.decode(Float.self, forKey: .reach)).map { min(max($0, Self.reaches.lowerBound), Self.reaches.upperBound) } ?? reach
+        motion = try? container.decode(LightMotion.self, forKey: .motion)
     }
 }
 

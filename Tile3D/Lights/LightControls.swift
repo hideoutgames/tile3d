@@ -69,6 +69,7 @@ private struct LightBar: View {
                 .padding(.horizontal, 10)
                 .transition(.opacity)
             }
+            LightMotionMenu(motion: light.motion) { motion in lights.update(light.id) { $0.motion = motion } }
             Menu { LightMenu(lights: lights, light: light) } label: { BarSymbol(symbol: "ellipsis") }
                 .accessibilityLabel("More")
             BarButton(title: "Done", symbol: "checkmark", isOn: true) { _ = lights.putAway() }.keyboardShortcut(.defaultAction)

@@ -77,6 +77,8 @@ final class GlowMaps {
         var sheets: [Revision]
         /// Which pictures moving tiles show.
         var pictures: [UUID: [Int]]
+        /// How bright light is that moves.
+        var levels: LightLevels
         var lamps: [LampUniforms]
         var lights: [RenderLightUniforms]
         /// Changes with the shadows of the lights.
@@ -132,11 +134,11 @@ final class GlowMaps {
 
     /// `drawModel` draws the light that everything gives off.
     func update(
-        _ list: [LampUniforms], lights: Lights, sheets: [Revision], pictures: [UUID: [Int]], opacities: [Float], camera: OrbitCamera, window: SceneWindow, size: SIMD2<Int>, view: GlowView,
+        _ list: [LampUniforms], lights: Lights, sheets: [Revision], pictures: [UUID: [Int]], levels: LightLevels, opacities: [Float], camera: OrbitCamera, window: SceneWindow, size: SIMD2<Int>, view: GlowView,
         occlusion: OcclusionMap, lampPlace: FrameMemory.Place?, mapView: ViewUniforms, mapMatrix: simd_float4x4, commands: MTLCommandBuffer, drawModel: (MTLRenderCommandEncoder) -> Void
     ) {
         let key = Key(
-            surfaces: occlusion.revision, sheets: sheets, pictures: pictures, lamps: list, lights: lights.list, shadows: lights.shadows.revision, isFine: lights.isFine,
+            surfaces: occlusion.revision, sheets: sheets, pictures: pictures, levels: levels, lamps: list, lights: lights.list, shadows: lights.shadows.revision, isFine: lights.isFine,
             opacities: opacities, window: window, size: size, fog: view.fog)
         guard key != self.key else { return }
         self.key = key

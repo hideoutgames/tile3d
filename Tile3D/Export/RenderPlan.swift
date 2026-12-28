@@ -24,12 +24,15 @@ struct RenderPlan {
     /// The clip that decides about time, or nil when everything is at rest.
     var clip: Clip? { leader.flatMap { clips[$0] } }
 
+    /// How lights get darker and brighter. That only counts at night, and for lights that somebody has put into the scene.
+    var lights: Set<LightMotion> = []
+
     /// Whether anything moves besides the camera.
-    var isMoving: Bool { clip != nil || !tiles.isEmpty }
-    /// Seconds until whoever decides about time starts over. Without a clip, these are the slowest tiles.
-    private var pace: Double { clip?.duration ?? tiles.shown.map(\.duration).max() ?? 1 }
+    var isMoving: Bool { clip != nil || !tiles.isEmpty || !lights.isEmpty }
+    /// Seconds until whoever decides about time starts over. Without a clip, these are the slowest tiles, or the slowest lights.
+    private var pace: Double { clip?.duration ?? tiles.shown.map(\.duration).max() ?? lights.map(\.duration).max() ?? 1 }
     /// Whether a video takes as long as somebody chose, because nothing in it has a length of its own.
-    private var hasChosenLength: Bool { clip == nil && (tiles.isEmpty || turnsClip) }
+    private var hasChosenLength: Bool { clip == nil && (tiles.isEmpty && lights.isEmpty || turnsClip) }
     /// Whether every shot looks the same.
     var isStill: Bool { !isMoving && !isTurning }
 
@@ -41,6 +44,7 @@ struct RenderPlan {
         var frames: [UUID: Double] = [:]
         /// The picture that every moving tile of a sheet shows.
         var pictures: [UUID: [Int]] = [:]
+        var levels = LightLevels.full
         var turn: Float = 0
     }
 
@@ -50,7 +54,7 @@ struct RenderPlan {
         let seconds = clipFrame / clip.rate
         return Shot(
             frames: Dictionary(uniqueKeysWithValues: clips.map { ($0.key, $0.key == leader ? clipFrame : $0.value.frame(after: seconds)) }),
-            pictures: tiles.pictures(at: seconds))
+            pictures: tiles.pictures(at: seconds), levels: LightLevels { seconds / $0.duration })
     }
 
     /// How many shots there are before the first one comes again.
@@ -90,7 +94,8 @@ struct RenderPlan {
         func strain(_ rounds: Int) -> Double {
             let length = Double(rounds) * pace
             func strain(_ duration: Double) -> Double { abs(Double(Self.rounds(of: duration, in: length)) * duration / length - 1) }
-            return max(clips.values.map { strain($0.duration) }.max() ?? 0, (tiles.shown.map { strain($0.duration) }.max() ?? 0) / 2)
+            let others = tiles.shown.map(\.duration) + lights.map(\.duration)
+            return max(clips.values.map { strain($0.duration) }.max() ?? 0, (others.map(strain).max() ?? 0) / 2)
         }
         // A GIF repeats by itself. A video should not be over before anyone has seen it.
         let least = settings.videoFormat == .gif ? 1 : max(Int((3 / pace).rounded(.up)), 1)
@@ -108,7 +113,8 @@ struct RenderPlan {
         let length = hasChosenLength && kind == .video ? Double(settings.turnSeconds) : Double(rounds) * pace
         return Shot(
             frames: clips.mapValues { Double(step * Self.rounds(of: $0.duration, in: length) % count) / Double(count) * Double($0.frameCount) },
-            pictures: tiles.pictures { $0.frame(atStep: step * Self.rounds(of: $0.duration, in: length) * $0.count / count) }, turn: turn)
+            pictures: tiles.pictures { $0.frame(atStep: step * Self.rounds(of: $0.duration, in: length) * $0.count / count) },
+            levels: LightLevels { Double(step * Self.rounds(of: $0.duration, in: length) % count) / Double(count) }, turn: turn)
     }
 
     func shot(_ index: Int) -> Shot {
@@ -156,7 +162,7 @@ struct RenderPlan {
         frame.isLit = settings.isLit || frame.night > 0
         frame.lights = frame.project.lights.filter(\.isVisible)
         frame.light = SceneLight(yaw: frame.camera.yaw + settings.sunYaw, pitch: settings.sunPitch, castsShadows: settings.hasShadow)
-        frame.pictures = shot.pictures
+        (frame.pictures, frame.levels) = (shot.pictures, shot.levels)
         for (object, moment) in shot.frames {
             guard let clip = clips[object] else { continue }
             let pose = { (target: TrackTarget) in clip.pose(of: target, at: moment) }

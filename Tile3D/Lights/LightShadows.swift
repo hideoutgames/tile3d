@@ -13,11 +13,11 @@ nonisolated struct RenderLightUniforms: Equatable {
     static let near: Float = 0.03
 
     /// `number` is the one of its shadow map, or below zero without any. `farthest` is how far away the last thing is that it could shine on.
-    init(_ light: RenderLight, number: Int, farthest: Float) {
+    init(_ light: RenderLight, level: Float = 1, number: Int, farthest: Float) {
         let color = SIMD3(Float(light.color.r), Float(light.color.g), Float(light.color.b)) / 255
         let linear = SIMD3(pow(color.x, 2.2), pow(color.y, 2.2), pow(color.z, 2.2)), squared = light.reach * light.reach
         place = SIMD4(light.place, light.radius)
-        power = SIMD4(linear * squared, Self.weakest / squared)
+        power = SIMD4(linear * squared * level, Self.weakest / squared)
         let edge = light.cone.map { cos($0 / 360 * .pi) } ?? -2, inside = light.cone.map { cos($0 / 360 * .pi * 0.75) } ?? -1
         facing = SIMD4(light.direction, edge)
         let far = max(min(farthest, light.reach / Self.weakest.squareRoot()), Self.near * 4), scale = far / (far - Self.near)
@@ -69,9 +69,9 @@ final class LightShadows {
     func forget() { (solid, cubes) = (nil, []) }
 
     /// The lights of a frame, the strongest first.
-    static func uniforms(_ lights: [RenderLight], around bounds: Bounds) -> [RenderLightUniforms] {
+    static func uniforms(_ lights: [RenderLight], at levels: LightLevels = .full, around bounds: Bounds) -> [RenderLightUniforms] {
         lights.sorted { $0.reach > $1.reach }.enumerated().map { number, light in
-            RenderLightUniforms(light, number: number < most ? number : -1, farthest: bounds.corners.reduce(0) { max($0, simd_distance($1, light.place)) } + 1)
+            RenderLightUniforms(light, level: levels[light.motion], number: number < most ? number : -1, farthest: bounds.corners.reduce(0) { max($0, simd_distance($1, light.place)) } + 1)
         }
     }
 

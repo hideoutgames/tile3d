@@ -13,13 +13,15 @@ nonisolated enum GLBExporter {
         let loose = file.addColliders(of: scene)
         for animation in scene.animations { file.add(animation, of: scene) }
         for motion in scene.motions { file.add(motion, of: scene) }
+        for change in scene.lightChanges { file.add(change) }
 
         let roots = scene.parts.indices.filter { scene.parts[$0].parent == nil }
             + scene.rigs.filter { $0.part == nil }.map { scene.parts.count + $0.joints.lowerBound } + loose
         file.document.scenes = [GLTF.Scene(name: name, nodes: roots)]
         let extensions = (options.isUnlit ? [GLTF.Material.Extensions.unlitName] : [])
             + (scene.materials.contains { $0.glow != nil } ? [GLTF.Material.Extensions.strengthName] : [])
-            + (scene.motions.isEmpty ? [] : [GLTF.TextureReference.Extensions.transformName, GLTF.Animation.Target.Extensions.pointerName])
+            + (scene.motions.isEmpty ? [] : [GLTF.TextureReference.Extensions.transformName])
+            + (scene.motions.isEmpty && scene.lightChanges.isEmpty ? [] : [GLTF.Animation.Target.Extensions.pointerName])
         if !extensions.isEmpty { file.document.extensionsUsed = extensions }
         return try file.encoded()
     }
@@ -273,6 +275,20 @@ private nonisolated struct GLBFile {
                 let place = "/materials/\(material)/\(texture)/extensions/\(GLTF.TextureReference.Extensions.transformName)/offset"
                 return .init(sampler: 0, target: .init(path: "pointer", extensions: .init(pointer: .init(pointer: place))))
             }
+        }
+        document.animations = (document.animations ?? []) + [result]
+    }
+
+    /// Lets the light of materials get darker and brighter.
+    mutating func add(_ change: ExportScene.LightChange) {
+        let motion = change.motion, keys = motion.keys
+        let input = addFloats(keys.map { Float($0 * motion.duration) }, .scalar, hasBounds: true)
+        let output = addFloats(keys.map { Float(Self.glowStrength) * motion.level(at: $0) }, .scalar)
+        var result = GLTF.Animation(name: change.name, extras: .init(loop: true, frameRate: Double(LightMotion.rate)))
+        result.samplers = [.init(input: input, interpolation: motion.isStepped ? "STEP" : "LINEAR", output: output)]
+        result.channels = change.materials.map { material in
+            let place = "/materials/\(material)/extensions/\(GLTF.Material.Extensions.strengthName)/emissiveStrength"
+            return .init(sampler: 0, target: .init(path: "pointer", extensions: .init(pointer: .init(pointer: place))))
         }
         document.animations = (document.animations ?? []) + [result]
     }

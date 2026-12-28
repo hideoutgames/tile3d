@@ -11,6 +11,8 @@ nonisolated struct SheetLight: Sendable {
         var middle: SIMD2<Float>
         /// How many pixels shine.
         var count: Float
+        /// How most of it moves.
+        var motion: LightMotion?
     }
 
     private let colors: PixelImage
@@ -53,15 +55,16 @@ nonisolated struct SheetLight: Sendable {
     ///
     /// Something that moves gets the average of all its pictures, so that a fire lights the room without flickering.
     func part(_ area: PixelRect) -> Part? {
-        var result = Part(color: .zero, middle: .zero, count: 0), total: Float = 0
+        var result = Part(color: .zero, middle: .zero, count: 0), total: Float = 0, shares = [Float](repeating: 0, count: LightMotion.all.count + 1)
         let motion = moving.first { $0.area.intersection(area) == area }, frames = motion?.frames.count ?? 1
         for frame in 0..<frames {
             let offset = motion?.offset(to: frame) ?? .zero, inside = area.moved(x: Int(offset.x), y: Int(offset.y)).intersection(glow.bounds)
             for y in inside.y..<max(inside.maxY, inside.y) {
                 for x in inside.x..<max(inside.maxX, inside.x) {
-                    let strength = glow.pixels[y * glow.width + x].a
-                    guard strength > 0 else { continue }
-                    let light = colors.pixels[y * glow.width + x].glowing(strength).light, weight = light.sum()
+                    let glow = glow.pixels[y * glow.width + x]
+                    guard glow.a > 0 else { continue }
+                    let light = colors.pixels[y * self.glow.width + x].glowing(glow.a).light, weight = light.sum()
+                    shares[glow.lightMotion?.number ?? 0] += weight
                     result.color += light
                     result.middle += (SIMD2(Float(x), Float(y)) + 0.5 - offset) * weight
                     result.count += 1
@@ -70,6 +73,7 @@ nonisolated struct SheetLight: Sendable {
             }
         }
         guard total > 0 else { return nil }
-        return Part(color: result.color / Float(frames), middle: result.middle / total, count: result.count / Float(frames))
+        let most = shares.indices.max { shares[$0] < shares[$1] }!
+        return Part(color: result.color / Float(frames), middle: result.middle / total, count: result.count / Float(frames), motion: LightMotion(number: most))
     }
 }

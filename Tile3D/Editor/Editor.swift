@@ -418,6 +418,7 @@ final class Editor {
         placing?.add(to: &frame)
         // Whatever is being placed has brought its own sheets by now.
         if movesTiles { frame.showPictures(at: CACurrentMediaTime()) }
+        if movesLights { frame.levels = LightLevels(at: CACurrentMediaTime()) }
         if movesOrbitPoint, !isPreview { addOrbitPoint(to: &frame, size: size) }
         return frame
     }

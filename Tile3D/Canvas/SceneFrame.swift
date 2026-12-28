@@ -83,6 +83,8 @@ struct SceneFrame {
     var objectTransforms: [UUID: simd_float4x4] = [:]
     /// The picture that each moving tile of a sheet shows. Sheets without an entry show the first ones.
     var pictures: [UUID: [Int]] = [:]
+    /// How much there is of light that gets darker and brighter by itself.
+    var levels = LightLevels.full
     /// Layers other than these are dimmed when set.
     var focusedLayer: UUID?
     /// How strongly the edges of tiles are drawn, from 0 to 1.

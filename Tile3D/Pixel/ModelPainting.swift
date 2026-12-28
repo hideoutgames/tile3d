@@ -189,7 +189,7 @@ extension PixelController {
         // The mirror that shows is the one of the object that is being painted.
         if editor.mirror.isOn, let object = editor.project.object(ofLayer: spot.layer) { editor.activate(object.id) }
         if drawingTool == .glow {
-            beginGlowing(on: spot, pressure: touch.pressure)
+            beginGlowing(on: spot, pressure: touch.pressure, isTap: isTap)
             noteTile(of: spot)
             if isTap { return hands.forEach { if let spot = find(touch.location, touch, hand: $0) { tapGlow(at: spot) } } }
         } else {

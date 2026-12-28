@@ -71,13 +71,15 @@ A level is an object in the scene, next to all others, so it can be painted on, 
 
 Tap a lamp with the glow tool, and it shines. Tap it again, and it stops. A drag paints light with the brush, and a slider sets how bright it is. This works on tile sheets and right on the model.
 
+The button beside the slider lets light flicker, pulse or blink, slow or fast, and everything around it gets darker and brighter as well. Videos and GIFs of the night loop with it, and GLB files take it along.
+
 It gets dark while the tool is in use, and the view options have a switch for the night as well. Things that shine have a halo then, and light up what is around them. Pictures, videos and sprites can show the night too. Exported models take their light along as emissive materials.
 
 ## Pictures and videos
 
 The canvas shows a picture or a video exactly the way it will be saved. Turn the model, move the sun, add an outline or turn everything into pixel art.
 
-Lights go into the scene like anything else, with Light in the menu of the scene list. Each has a color and a brightness, casts soft shadows, and shines everywhere or like a spotlight on whatever you point it at. The model shows what a light does while it is in hand, and it works right in the picture too. Lights are saved with the project, but only pictures, videos and sprites have them. Exported models do not.
+Lights go into the scene like anything else, with Light in the menu of the scene list. Each has a color and a brightness, casts soft shadows, and shines everywhere or like a spotlight on whatever you point it at. It can flicker, pulse or blink too. The model shows what a light does while it is in hand, and it works right in the picture too. Lights are saved with the project, but only pictures, videos and sprites have them. Exported models do not.
 
 Blur makes a scene look like a tiny model on a table. The model is sharp where people look first, or wherever you tap. Fog lets far parts fade into the background, or into a color that you choose.
 

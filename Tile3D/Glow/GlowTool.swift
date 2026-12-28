@@ -1,10 +1,18 @@
 import Foundation
 
+/// What the glow tool does with whatever it touches.
+enum GlowEffect {
+    case light
+    /// Something that shines gets the motion that was chosen, if it has another one.
+    case animate
+    case putOut
+}
+
 /// A touch with the glow tool on the flat sheet. As long as it stays on one pixel it is a tap, and lights everything that belongs together.
 struct GlowTouch {
     let start: PixelPoint
-    /// It began on something that shines, so it takes light away.
-    let putsOut: Bool
+    /// Depends on what it began on.
+    let effect: GlowEffect
     /// What a tap reaches, on every side of the mirror.
     let tapped: [PixelMask]
     /// The brush, and everything that it has covered since the finger moved.
@@ -16,22 +24,35 @@ struct GlowTouch {
 extension PixelController {
     var glowLevel: UInt8 { UInt8((min(max(glowStrength, 0), 1) * 255).rounded()) }
 
-    func glowInk(putsOut: Bool) -> Ink { Ink(effect: putsOut ? .erase : .set(.glow(glowLevel))) }
+    func glowInk(_ effect: GlowEffect) -> Ink {
+        switch effect {
+        case .light: Ink(effect: .set(.glow(glowLevel, glowMotion)))
+        case .animate: Ink(effect: .animate(glowMotion))
+        case .putOut: Ink(effect: .erase)
+        }
+    }
 
-    /// Everything around a pixel that a tap lights, or puts out: what looks like one thing, or what shines already.
+    /// What a touch does that begins on a pixel. A second one on the same light puts it out.
+    func glowEffect(at point: PixelPoint, on sheet: Sheet) -> GlowEffect {
+        guard let light = sheet.glow?.image[point.x, point.y], light.a > 0 else { return .light }
+        return light.lightMotion == glowMotion ? .putOut : .animate
+    }
+
+    /// Everything around a pixel that a tap reaches: what looks like one thing, or what shines already.
     ///
     /// Tiles are things of their own, even when they lie next to each other on the sheet. Something that moves gives off light in all of
     /// its pictures, because it would flicker otherwise. The first mask is the one with the pixel.
-    func glowMasks(around point: PixelPoint, on sheet: Sheet, in region: PixelRegion, putsOut: Bool) -> [PixelMask] {
+    func glowMasks(around point: PixelPoint, on sheet: Sheet, in region: PixelRegion) -> [PixelMask] {
         let image = sheet.composite, glow = sheet.glow?.image, own = sheet.workArea(ofTile: sheet.tile(at: point))
+        let isLit = sheet.glow(at: point) > 0
         func shines(_ x: Int, _ y: Int) -> Bool { (glow?[x, y].a ?? 0) > 0 }
         func mask(around point: PixelPoint, in region: PixelRegion) -> PixelMask? {
-            putsOut ? PixelMask(connectedTo: [point], inside: region, of: image.bounds, where: shines) : PixelMask(connectedShadesOf: point, in: image, region: region)
+            isLit ? PixelMask(connectedTo: [point], inside: region, of: image.bounds, where: shines) : PixelMask(connectedShadesOf: point, in: image, region: region)
         }
         /// Parts that have come off, such as sparks, belong to the rest of something that moves.
         func whole(_ thing: PixelMask, in area: PixelRect, like start: PixelPoint) -> PixelMask? {
             let found = thing.found(in: area, of: image, like: image[start.x, start.y])
-            return putsOut ? found.flatMap { PixelMask(connectedTo: $0.points, inside: PixelRegion(area: area), of: image.bounds, where: shines) } : found
+            return isLit ? found.flatMap { PixelMask(connectedTo: $0.points, inside: PixelRegion(area: area), of: image.bounds, where: shines) } : found
         }
         var region = region
         region.area = region.area.intersection(own)
@@ -67,12 +88,11 @@ extension PixelController {
             return
         }
         if lastTile != sheet.tile(at: spot) { lastTile = sheet.tile(at: spot) }
-        let putsOut = sheet.glow(at: spot) > 0
         var masks: [PixelMask] = []
         for copy in symmetry.copies(of: spot) where !masks.contains(where: { $0.contains(copy.x, copy.y) }) {
-            masks += glowMasks(around: copy, on: sheet, in: region(from: copy), putsOut: putsOut)
+            masks += glowMasks(around: copy, on: sheet, in: region(from: copy))
         }
-        let touch = GlowTouch(start: point, putsOut: putsOut, tapped: masks, covered: PixelImage(width: sheet.width, height: sheet.height))
+        let touch = GlowTouch(start: point, effect: glowEffect(at: spot, on: sheet), tapped: masks, covered: PixelImage(width: sheet.width, height: sheet.height))
         action = .glow(touch)
         if isTap { showTap(touch) }
     }
@@ -81,7 +101,14 @@ extension PixelController {
         guard let index = editor.project.sheetIndex(sheet?.id) else { return }
         if touch.tapped.isEmpty { editor.notice = Editor.Notice(text: "Empty pixels can’t glow", symbol: "lightbulb.slash") }
         live = editor.project
-        for mask in touch.tapped { live?.sheets[index].setGlow(touch.putsOut ? 0 : glowLevel, of: mask) }
+        for mask in touch.tapped { apply(touch.effect, to: mask, on: &live!.sheets[index]) }
+    }
+
+    /// What a tap does with everything that it reaches.
+    func apply(_ effect: GlowEffect, to mask: PixelMask, on sheet: inout Sheet) {
+        guard sheet.glow != nil || effect == .light else { return }
+        let ink = glowInk(effect)
+        sheet.updateGlow { $0.recolor(mask) { x, y, old in ink.result(over: old, x: x, y: y) } }
     }
 
     /// The first step to another pixel turns a tap into a stroke of the brush.
@@ -101,7 +128,9 @@ extension PixelController {
         touch.stroke?.add(point, to: &touch.covered)
         defer { action = .glow(touch) }
         guard let area = touch.covered.area(changedSince: before), !area.isEmpty else { return }
-        let colors = sheet.composite, old = sheet.glow?.image, covered = touch.covered, light = touch.putsOut ? RGBA.clear : .glow(glowLevel), width = sheet.width
+        let colors = sheet.composite, old = sheet.glow?.image, covered = touch.covered, width = sheet.width
+        // Whoever draws a line over light that moves in another way draws new light.
+        let light = touch.effect == .putOut ? RGBA.clear : .glow(glowLevel, glowMotion)
         live?.sheets[index].updateGlow { glow in
             glow.edit(in: area) { out in
                 for y in area.y..<area.maxY {
@@ -120,12 +149,13 @@ extension PixelController {
     // MARK: On the model
 
     /// Light belongs to no layer, so it can be painted even when the active one is locked. Every sheet gets a dark picture to begin with.
-    func beginGlowing(on spot: SurfaceSpot, pressure: Float) {
+    func beginGlowing(on spot: SurfaceSpot, pressure: Float, isTap: Bool) {
         var project = editor.project
         for index in project.sheets.indices { project.sheets[index].updateGlow { _ in } }
         let pictures = project.sheets.compactMap { sheet in sheet.glow.map { (sheet.id, $0.id) } }
+        let effect = project.sheet(spot.sheet).map { glowEffect(at: spot.at.pixel, on: $0) } ?? .light
         surfaceStroke = SurfaceStroke(
-            project, ink: glowInk(putsOut: (project.sheet(spot.sheet)?.glow(at: spot.at.pixel) ?? 0) > 0), tip: tip(pressure: pressure), isThin: brushSize == 1,
+            project, ink: glowInk(effect == .animate && !isTap ? .light : effect), tip: tip(pressure: pressure), isThin: brushSize == 1,
             pixelLayers: Dictionary(uniqueKeysWithValues: pictures), makesUnique: makesUnique)
     }
 
@@ -134,7 +164,7 @@ extension PixelController {
         guard let stroke = surfaceStroke, stroke.marks[spot.face]?.contains(spot.at.pixel) != true, let face = stroke.start.face(spot.face),
               let sheet = stroke.start.sheet(face.sheet) else { return }
         let pixel = spot.at.pixel
-        let masks = glowMasks(around: pixel, on: sheet, in: PixelRegion(area: sheet.bounds), putsOut: sheet.glow(at: pixel) > 0)
+        let masks = glowMasks(around: pixel, on: sheet, in: PixelRegion(area: sheet.bounds))
         guard let mask = masks.first else { return }
         surfaceStroke?.paint(FacePixels(faces: [spot.face], points: [spot.face: mask.points]), onAllPictures: false)
         for other in masks.dropFirst() {
@@ -151,7 +181,7 @@ extension PixelController {
             guard let glow = sheet.glow?.image else { return nil }
             // Tiles of their own may have made the sheet longer, but never wider.
             let new = glow.pixels, old = before.sheet(sheet.id)?.glow?.image.pixels ?? []
-            let bits = new.indices.map { new[$0].a > 0 && ($0 >= old.count || new[$0].a != old[$0].a) }
+            let bits = new.indices.map { new[$0].a > 0 && ($0 >= old.count || new[$0] != old[$0]) }
             return PixelMask(glow.bounds, bits: bits).map { (sheet.id, $0) }
         }
     }
@@ -176,17 +206,29 @@ extension PixelController {
     /// Changes how bright the things are that were lit last, and everything that gets lit from now on.
     func dim(to strength: Float) {
         glowStrength = strength
+        let level = glowLevel
+        relight { .glow(level, $0.lightMotion) }
+    }
+
+    /// The same for how they move. Whoever has not lit anything yet can give the motion to any light.
+    func moveLight(_ motion: LightMotion?) {
+        guard motion != glowMotion else { return }
+        glowMotion = motion
+        guard canDim else { return editor.notice = Editor.Notice(text: motion == nil ? "Tap a light to keep it steady" : "Tap a light to let it move", symbol: LightMotion.symbol) }
+        relight { .glow($0.a, motion) }
+    }
+
+    private func relight(_ change: (RGBA) -> RGBA) {
         guard canDim else { return }
-        let light = RGBA.glow(glowLevel)
         editor.change(.glow) { project in
             for (id, mask) in lastGlow {
                 guard let index = project.sheetIndex(id), project.sheets[index].glow != nil else { continue }
-                project.sheets[index].updateGlow { $0.recolor(mask) { _, _, old in old.a > 0 ? light : old } }
+                project.sheets[index].updateGlow { $0.recolor(mask) { _, _, old in old.a > 0 ? change(old) : old } }
             }
         }
-        // Tiles of their own get the new brightness as well.
+        // Tiles of their own get the same light as well.
         guard var offer else { return }
-        offer.stroke.ink = glowInk(putsOut: false)
+        offer.stroke.ink = glowInk(.light)
         offer.key = editor.project.pictureKey
         self.offer = offer
     }

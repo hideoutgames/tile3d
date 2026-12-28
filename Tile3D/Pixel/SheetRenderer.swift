@@ -19,6 +19,8 @@ struct SheetScene {
     var shownScale: CGFloat = 1
     /// From 0 to 1. At night, only what shines keeps its colors.
     var night: Float = 0
+    /// How much there is of light that gets darker and brighter by itself.
+    var levels = LightLevels.full
     /// What a moving tile in focus shows.
     var picture = ShownPicture()
     var traits: UITraitCollection
@@ -49,6 +51,9 @@ final class SheetRenderer {
     private let pipeline: MTLRenderPipelineState
     private var colors = SheetPixels()
     private var glow = SheetPixels()
+    private var light = MovingGlow()
+    /// How the light on the sheet gets darker and brighter.
+    var lightMotions: Set<LightMotion> { light.motions }
 
     init?() {
         guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue(), let library = device.makeDefaultLibrary() else { return nil }
@@ -61,7 +66,7 @@ final class SheetRenderer {
     }
 
     func draw(_ scene: SheetScene, in view: MTKView) {
-        update(scene.sheet)
+        update(scene.sheet, at: scene.levels)
         guard let descriptor = view.currentRenderPassDescriptor, let drawable = view.currentDrawable,
               let commands = queue.makeCommandBuffer(), let encoder = commands.makeRenderCommandEncoder(descriptor: descriptor) else { return }
         encode(scene, pointScale: view.contentScaleFactor, into: encoder)
@@ -96,9 +101,9 @@ final class SheetRenderer {
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
     }
 
-    func update(_ sheet: Sheet) {
+    func update(_ sheet: Sheet, at levels: LightLevels = .full) {
         colors.show(sheet.composite, on: device)
-        glow.show(sheet.glow?.image ?? Self.dark, on: device)
+        glow.show(light.picture(of: sheet.glow?.image ?? Self.dark, at: levels), on: device)
     }
 
     private static let dark = PixelImage(width: 1, height: 1)

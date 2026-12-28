@@ -62,6 +62,8 @@ nonisolated struct Ink {
         case shade(PaletteSteps, lighter: Bool)
         /// Replaces whatever was there, also with something see through.
         case set(RGBA)
+        /// Lets light that is there already move in this way.
+        case animate(LightMotion?)
     }
 
     var effect: Effect
@@ -75,6 +77,7 @@ nonisolated struct Ink {
         case .dither(let color, let level): Self.isDithered(x, y, level: level) ? color.over(old) : old
         case .shade(let steps, let lighter): steps.step(from: old, lighter: lighter)
         case .set(let color): color
+        case .animate(let motion): RGBA.glow(old.a, motion)
         }
         if locksAlpha {
             guard new.a > 0 else { return old }

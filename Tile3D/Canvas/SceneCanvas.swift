@@ -201,10 +201,11 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
         }
     }
 
-    /// Draws again as soon as a tile in sight shows its next picture, and not before.
+    /// Draws again as soon as a tile in sight shows its next picture or a light gets darker or brighter, and not before.
     private func waitForNextPicture(after time: Double) {
-        let next = editor.movesTiles ? renderer?.movingTiles.map { $0.nextChange(after: time) }.min() : nil
-        tileTimer.wake(at: next) { [weak self] in self?.tick() }
+        let tiles = editor.movesTiles ? renderer?.movingTiles.map { $0.nextChange(after: time) }.min() : nil
+        let lights = editor.movesLights ? renderer.flatMap { LightLevels.nextChange(after: time, of: $0.lightMotions) } : nil
+        tileTimer.wake(at: [tiles, lights].compactMap(\.self).min()) { [weak self] in self?.tick() }
     }
 
     @objc private func comeBack() { setNeedsDisplay() }

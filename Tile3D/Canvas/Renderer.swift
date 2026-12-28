@@ -168,6 +168,8 @@ final class Renderer {
     private var holes = Listed<ListedSheet>()
     /// The moving tiles that the latest image shows somewhere.
     private(set) var movingTiles: [MovingTile] = []
+    /// How the lights get darker and brighter that the last image showed.
+    private(set) var lightMotions: Set<LightMotion> = []
 
     init?() {
         guard let pipelines = RenderPipelines.shared, let queue = pipelines.device.makeCommandQueue(), let shadows = ShadowMaps(pipelines),
@@ -231,7 +233,7 @@ final class Renderer {
         let project = frame.project
         for sheet in project.sheets {
             update(sheet, commands: commands)
-            if let texture = textures[sheet.id]?.texture { glow.update(sheet, beside: texture, commands: commands) }
+            if let texture = textures[sheet.id]?.texture { glow.update(sheet, beside: texture, at: frame.levels, commands: commands) }
         }
         glow.finishUpdate(of: project)
         prune(project)
@@ -275,6 +277,7 @@ final class Renderer {
             (parts[index].uniforms.hasLevels, parts[index].uniforms.steps) = (parts[index].levels == nil ? 0 : 1, Float(tileLevels.highest + 1))
         }
         movingTiles = parts.flatMap { self.movingTiles(of: $0.mesh, in: project) }
+        lightMotions = frame.isLit ? Set(lamps.compactMap(\.motion) + frame.lights.compactMap(\.motion)) : []
 
         let window = frame.window ?? SceneWindow(aspect: Float(width) / Float(max(height, 1)))
         let mapWindow = window.expanded(by: mapMargin), mapSize = SIMD2(Float(width), Float(height)) * mapScale * (1 + 2 * mapMargin)
@@ -308,12 +311,12 @@ final class Renderer {
         if !lamps.isEmpty {
             lamps = Array(lamps.sorted { $0.brightness > $1.brightness }.prefix(Self.mostLamps))
             let views = scene.showsGround ? glow.views(of: lamps, over: ground, past: shapes, isFine: detail.isFine) : lamps.map { _ in 1 }
-            scene.lamps = zip(lamps, views).map { LampUniforms($0, night: frame.night, floor: $1) }
+            scene.lamps = zip(lamps, views).map { LampUniforms($0, night: frame.night, floor: $1, level: frame.levels[$0.motion]) }
         }
         if frame.lights.isEmpty {
             lightShadows.forget()
         } else {
-            scene.lights = LightShadows.uniforms(frame.lights, around: bounds)
+            scene.lights = LightShadows.uniforms(frame.lights, at: frame.levels, around: bounds)
             lightShadows.update(scene.lights, for: key, isPicture: isPicture, commands: commands) { drawShape(of: scene, on: $0, tiles: $1, cutouts: $2) }
         }
         if !scene.lamps.isEmpty || !scene.lights.isEmpty {
@@ -333,7 +336,8 @@ final class Renderer {
         let share = isPicture ? min(max(256, Float(max(width, height)) / 4), 1024) / Float(max(width, height)) : 0.25
         let size = SIMD2(max(Int(Float(width) * share), 1), max(Int(Float(height) * share), 1))
         scene.occlusion.glow.update(
-            scene.lamps, lights: GlowMaps.Lights(list: scene.lights, shadows: lightShadows, isFine: isFine), sheets: glow.revisions, pictures: scene.frame.pictures.filter { glow[$0.key] != nil }, opacities: scene.parts.map(\.uniforms.opacity),
+            scene.lamps, lights: GlowMaps.Lights(list: scene.lights, shadows: lightShadows, isFine: isFine), sheets: glow.revisions, pictures: scene.frame.pictures.filter { glow[$0.key] != nil },
+            levels: glow.isMoving ? scene.frame.levels : .full, opacities: scene.parts.map(\.uniforms.opacity),
             camera: scene.frame.camera, window: scene.window, size: size,
             view: glowView(scene, window: scene.window, width: size.x, height: size.y), occlusion: scene.occlusion, lampPlace: place, mapView: scene.mapView, mapMatrix: uniforms.viewProjection, commands: commands
         ) { [scene] in drawGlow(of: scene, on: $0) }

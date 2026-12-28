@@ -12,6 +12,8 @@ nonisolated struct Lamp: Equatable, Sendable {
     var facing: SIMD3<Float>
     /// The bone that it follows most.
     var bone: Int32?
+    /// How it gets darker and brighter by itself.
+    var motion: LightMotion?
 
     var brightness: Float { dot(power, SIMD3(0.3, 0.59, 0.11)) }
 
@@ -62,7 +64,7 @@ nonisolated struct Lamp: Equatable, Sendable {
     /// the same place, such as the flames of a fire, only one.
     static func gathered(_ things: [[Lamp]]) -> [Lamp] {
         // Models follow a grid. A distance that is no part of it never leaves two equal choices, which would let the light flicker.
-        var result = things.flatMap { divided($0, reach: 1.53) }.compactMap(joined), reach: Float = 0.53
+        var result = things.flatMap(alike).flatMap { divided($0, reach: 1.53) }.compactMap(joined), reach: Float = 0.53
         repeat {
             result = result.count > 100 ? sorted(result, reach: reach) : merged(result, reach: reach)
             reach *= 1.87
@@ -70,10 +72,16 @@ nonisolated struct Lamp: Equatable, Sendable {
         return result
     }
 
+    /// What moves in different ways can never be one light, even when it hangs together.
+    private static func alike(_ lamps: [Lamp]) -> [[Lamp]] {
+        guard let first = lamps.first, !lamps.allSatisfy({ $0.motion == first.motion }) else { return [lamps] }
+        return ([nil] + LightMotion.all.map(Optional.some)).map { motion in lamps.filter { $0.motion == motion } }.filter { !$0.isEmpty }
+    }
+
     private static func merged(_ lamps: [Lamp], reach: Float) -> [Lamp] {
         var result: [Lamp] = []
         for lamp in lamps {
-            if let near = result.firstIndex(where: { $0.bone == lamp.bone && distance_squared($0.place, lamp.place) < reach * reach }) {
+            if let near = result.firstIndex(where: { $0.bone == lamp.bone && $0.motion == lamp.motion && distance_squared($0.place, lamp.place) < reach * reach }) {
                 result[near] = joined([result[near], lamp]) ?? lamp
             } else {
                 result.append(lamp)
@@ -87,10 +95,11 @@ nonisolated struct Lamp: Equatable, Sendable {
         struct Cell: Hashable {
             var place: SIMD3<Float>
             var bone: Int32?
+            var motion: LightMotion?
         }
         var places: [Cell: Int] = [:], groups: [[Lamp]] = []
         for lamp in lamps {
-            let cell = Cell(place: (lamp.place / reach).rounded(.down), bone: lamp.bone)
+            let cell = Cell(place: (lamp.place / reach).rounded(.down), bone: lamp.bone, motion: lamp.motion)
             if let known = places[cell] { groups[known].append(lamp) } else {
                 places[cell] = groups.count
                 groups.append([lamp])
@@ -209,7 +218,7 @@ private nonisolated extension Mesh {
         return Lamp(
             place: middle, width: light.count * share * pixel / .pi, power: light.color * tint * share * pixel,
             // A thin tile that nothing continues at its sides, such as a flame, is seen from both sides.
-            facing: isThin(index, table) ? .zero : across / (area * 2), bone: first.isWeighted ? first.bones[slot] : nil)
+            facing: isThin(index, table) ? .zero : across / (area * 2), bone: first.isWeighted ? first.bones[slot] : nil, motion: light.motion)
     }
 
     /// Whether most sides of a face are open.

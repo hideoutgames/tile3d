@@ -35,4 +35,8 @@ extension Editor {
         case .model, .level, .rig, .animate: return true
         }
     }
+
+    /// Whether lights get darker and brighter by themselves right now. Their pixels stay where they are, so they never have to rest while
+    /// somebody paints.
+    var movesLights: Bool { CanvasSettings.shared.movesTiles && (mode != .export || export.tab == .model) }
 }

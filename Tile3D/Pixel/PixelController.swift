@@ -37,6 +37,8 @@ final class PixelController: CanvasController {
     var staysInTile = false
     /// How bright the glow tool makes things.
     var glowStrength: Float = 1
+    /// How they get darker and brighter by themselves.
+    var glowMotion: LightMotion?
     /// What was lit last, by sheet. The slider changes this along with the setting.
     @ObservationIgnored var lastGlow: [(sheet: UUID, mask: PixelMask)] = []
     /// Repeats every stroke on the other side of a line. The model has a mirror of its own, which belongs to the editor.
@@ -120,6 +122,8 @@ final class PixelController: CanvasController {
 
     var live: Project?
     var action = PixelAction.none
+    /// Whether a finger is drawing on the flat sheet right now.
+    var isDrawing: Bool { if case .none = action { false } else { true } }
     var adjustment: ColorAdjustment? {
         didSet { if adjustment != nil { showAdjustment() } }
     }

@@ -6,6 +6,8 @@ nonisolated struct ShownTiles: Sendable {
     private var sheets: [UUID: [MovingTile]] = [:]
     /// Only those that show somewhere.
     private(set) var shown: [MovingTile] = []
+    /// How light gets darker and brighter that shows somewhere.
+    private(set) var lights: Set<LightMotion> = []
 
     var isEmpty: Bool { shown.isEmpty }
 
@@ -13,6 +15,7 @@ nonisolated struct ShownTiles: Sendable {
 
     init(_ project: Project) {
         for sheet in project.sheets where !sheet.moving.isEmpty { sheets[sheet.id] = sheet.moving }
+        lights = project.shownLightMotions
         guard !sheets.isEmpty else { return }
         var found: [UUID: Set<Int>] = [:]
         for (_, layer) in project.shownLayers {
@@ -39,17 +42,35 @@ final class ShownTileFinder {
     private struct Key: Equatable {
         var meshes: [Revision]
         var moving: [[MovingTile]]
+        var glow: [Revision]
     }
 
     private var known: (key: Key, tiles: ShownTiles)?
 
     func tiles(of project: Project) -> ShownTiles {
-        let moving = project.sheets.map(\.moving)
-        guard moving.contains(where: { !$0.isEmpty }) else { return ShownTiles() }
-        let key = Key(meshes: project.shownLayers.map(\.layer.mesh.revision), moving: moving)
+        let moving = project.sheets.map(\.moving), glow = project.sheets.compactMap(\.glow?.image.revision)
+        guard !glow.isEmpty || moving.contains(where: { !$0.isEmpty }) else { return ShownTiles() }
+        let key = Key(meshes: project.shownLayers.map(\.layer.mesh.revision), moving: moving, glow: glow)
         if let known, known.key == key { return known.tiles }
         let tiles = ShownTiles(project)
         known = (key, tiles)
         return tiles
+    }
+}
+
+nonisolated extension Project {
+    /// How the light moves that the model gives off somewhere.
+    var shownLightMotions: Set<LightMotion> {
+        var result: Set<LightMotion> = []
+        for sheet in sheets {
+            guard sheet.hasMovingLight, let light = SheetLight(sheet) else { continue }
+            var known: Set<PixelRect> = []
+            for (_, layer) in shownLayers {
+                for face in layer.mesh.faces where face.sheet == sheet.id && known.insert(face.pixelArea).inserted && light.isClose(to: face) {
+                    if let motion = light.part(face.pixelArea)?.motion { result.insert(motion) }
+                }
+            }
+        }
+        return result
     }
 }

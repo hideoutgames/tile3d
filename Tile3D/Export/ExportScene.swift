@@ -74,6 +74,15 @@ nonisolated struct ExportScene: Sendable {
         var glow: Int?
         /// Set when it is only for a tile that moves, because all tiles with one material move together.
         var moving: MovingTile?
+        /// The same for light that gets darker and brighter.
+        var light: LightMotion?
+    }
+
+    /// Light that gets darker and brighter by itself, and all materials that have it.
+    nonisolated struct LightChange: Sendable {
+        var name: String
+        var motion: LightMotion
+        var materials: [Int]
     }
 
     /// A tile that shows several pictures one after another, and all materials that have it.
@@ -115,6 +124,7 @@ nonisolated struct ExportScene: Sendable {
     private(set) var materials: [Material] = []
     private(set) var animations: [Animation] = []
     private(set) var motions: [Motion] = []
+    private(set) var lightChanges: [LightChange] = []
     private(set) var colliders: [Collider] = []
     private var colliderNames = UniqueNames()
 
@@ -147,9 +157,13 @@ nonisolated struct ExportScene: Sendable {
     private var root = 0
     private var place = SIMD3<Float>.zero
     private let movesTiles: Bool
+    /// Only for sheets where any light moves.
+    private let lights: [UUID: SheetLight]
 
     init(_ project: Project, options: ExportOptions, rotation: ExportCurve.RotationStyle) throws {
         movesTiles = options.includesAnimations
+        let movesLights = options.includesAnimations && !options.isUnlit
+        lights = Dictionary(uniqueKeysWithValues: project.sheets.compactMap { sheet in movesLights && sheet.hasMovingLight ? SheetLight(sheet).map { (sheet.id, $0) } : nil })
         // Something that is only there to bump into is worth a place in the file as well.
         let shown = project.objects.filter { $0.hasVisibleTiles || options.collisions != nil && $0.hasVisibleCollisions }
         if shown.count == 1 {
@@ -439,7 +453,8 @@ nonisolated struct ExportScene: Sendable {
             lookIndices[look] = looks.count
             looks.append(look)
             lookAreas.append(area)
-            lookMaterials.append(material(image: image, alpha: alpha, moving: moving))
+            let light = lights[face.sheet].flatMap { $0.isClose(to: face) ? $0.part(area)?.motion : nil }
+            lookMaterials.append(material(image: image, alpha: alpha, moving: moving, light: light))
             return looks.count - 1
         }
     }
@@ -451,13 +466,13 @@ nonisolated struct ExportScene: Sendable {
     }
 
     /// Holes are cheap, so tiles with and without them share a material.
-    private mutating func material(image: Int, alpha: Alpha, moving: MovingTile?) -> Int {
+    private mutating func material(image: Int, alpha: Alpha, moving: MovingTile?, light: LightMotion?) -> Int {
         let isClear = alpha == .blend
-        if let known = materials.firstIndex(where: { $0.image == image && ($0.alpha == .blend) == isClear && $0.moving?.id == moving?.id }) {
+        if let known = materials.firstIndex(where: { $0.image == image && ($0.alpha == .blend) == isClear && $0.moving?.id == moving?.id && $0.light == light }) {
             materials[known].alpha = max(materials[known].alpha, alpha)
             return known
         }
-        materials.append(Material(name: "", image: image, alpha: alpha, moving: moving))
+        materials.append(Material(name: "", image: image, alpha: alpha, moving: moving, light: light))
         return materials.count - 1
     }
 
@@ -537,9 +552,10 @@ nonisolated struct ExportScene: Sendable {
     private mutating func nameMaterials() {
         var names = UniqueNames()
         for index in materials.indices {
-            let image = materials[index].image, moving = materials[index].moving
-            let isSecond = materials[index].alpha == .blend && materials.contains { $0.image == image && $0.alpha != .blend && $0.moving?.id == moving?.id }
-            materials[index].name = names.next(images[image].name + (moving == nil ? "" : " Motion") + (isSecond ? " Clear" : ""), fallback: "Sheet")
+            let image = materials[index].image, moving = materials[index].moving, light = materials[index].light
+            let isSecond = materials[index].alpha == .blend && materials.contains { $0.image == image && $0.alpha != .blend && $0.moving?.id == moving?.id && $0.light == light }
+            let kind = (moving == nil ? "" : " Motion") + (light.map { " " + String(describing: $0.kind).capitalized } ?? "")
+            materials[index].name = names.next(images[image].name + kind + (isSecond ? " Clear" : ""), fallback: "Sheet")
         }
     }
 
@@ -551,6 +567,14 @@ nonisolated struct ExportScene: Sendable {
                 motions[known].materials.append(index)
             } else {
                 motions.append(Motion(name: clipNames.next(images[materials[index].image].name, fallback: "Sheet"), tile: tile, materials: [index]))
+            }
+        }
+        for index in materials.indices {
+            guard let motion = materials[index].light, materials[index].glow != nil else { continue }
+            if let known = lightChanges.firstIndex(where: { $0.motion == motion }) {
+                lightChanges[known].materials.append(index)
+            } else {
+                lightChanges.append(LightChange(name: clipNames.next(String(describing: motion.kind).capitalized, fallback: "Light"), motion: motion, materials: [index]))
             }
         }
     }

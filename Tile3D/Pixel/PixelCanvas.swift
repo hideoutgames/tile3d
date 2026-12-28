@@ -124,13 +124,16 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
         arrange(sheet)
         if let focus { brightArea = sheet.workArea(ofTile: focus) } else if dimming == 0 { brightArea = nil }
         let isClean = editor.hidesTools || cornerScale != nil, time = CACurrentMediaTime(), night = nightfall.amount(isNight: editor.needsNight, at: time)
+        // Light can only be seen at night here, and whoever paints with it wants to see all of it.
+        let movesLights = editor.movesLights && night > 0 && !controller.isDrawing
         renderer?.draw(SheetScene(
             sheet: sheet, offset: offset, scale: scale, focus: brightArea, dimming: dimming, repeating: repeating,
             barHeight: isClean ? 0 : barInsets.top, showsGrid: CanvasSettings.shared.showsGrid && !isClean,
-            showsFrame: !isClean, shownScale: cornerScale ?? 1, night: night, picture: focus == nil ? ShownPicture() : controller.shownPicture(at: time),
+            showsFrame: !isClean, shownScale: cornerScale ?? 1, night: night, levels: movesLights ? LightLevels(at: time) : .full, picture: focus == nil ? ShownPicture() : controller.shownPicture(at: time),
             traits: dayTraits), in: self)
-        let next = controller.playsPictures ? controller.focusedPicture?.tile.nextChange(after: time) : nil
-        tileTimer.wake(at: next) { [weak self] in self?.tick() }
+        let tile = controller.playsPictures ? controller.focusedPicture?.tile.nextChange(after: time) : nil
+        let light = movesLights ? renderer.flatMap { LightLevels.nextChange(after: time, of: $0.lightMotions) } : nil
+        tileTimer.wake(at: [tile, light].compactMap(\.self).min()) { [weak self] in self?.tick() }
         if nightfall.isMoving { Task { [weak self] in self?.tick() } }
         overlay.update(for: self, sheet: sheet)
         let area = clearArea, middle = sheet.tile(at: pixel(at: CGPoint(x: area.midX, y: area.midY)))
