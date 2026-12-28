@@ -42,6 +42,7 @@ struct SettingsView: View {
                 }
                 Section("Modes") {
                     Toggle("Level Editor", isOn: $settings.showsLevels)
+                    Toggle("Import Studio", isOn: $settings.showsImportStudio)
                 }
                 Section {
                     Button("Add Test Models") {

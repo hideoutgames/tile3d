@@ -17,6 +17,7 @@ struct HomeView: View {
     @State private var choice: Choice?
     @State private var isOpeningFile = false
     @State private var isImporting = false
+    @State private var isInStudio = false
     /// Whether somebody holds files over the menu.
     @State private var isTargeted = false
     /// Opens as soon as the template chooser is out of the way.
@@ -104,6 +105,7 @@ struct HomeView: View {
 
     private var libraryTab: some View {
         HomePage(.library, library, namespace: namespace, failure: $failure, importer: importer, open: open, reuse: start, start: start) {
+            if CanvasSettings.shared.showsImportStudio { Button("Import Studio", systemImage: "puzzlepiece.extension") { isInStudio = true } }
         } action: {
             HomeButton(title: "Import", symbol: "square.and.arrow.down") { isImporting = true }.keyboardShortcut("i")
         } note: {
@@ -112,6 +114,11 @@ struct HomeView: View {
         }
         .dropsModels(isTargeted: $isTargeted) { files, folder in importer.add(files, in: folder) }
         .fileImporter(isPresented: $isImporting, allowedContentTypes: ModelDrop.choices, allowsMultipleSelection: true, onCompletion: importer.add)
+        .fullScreenCover(isPresented: $isInStudio) {
+            ImportStudioView { project, name in
+                Task { do { try await importer.save(project, name: name) } catch { failure = "The object can’t be saved." } }
+            }
+        }
     }
 
     /// Starts a project with a copy of an object, and goes to where it is from now on.

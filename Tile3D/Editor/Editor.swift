@@ -568,6 +568,8 @@ final class CanvasSettings {
     var drawsWithFinger = CanvasSettings.stored("canvas.fingerDraws", false) { didSet { store("canvas.fingerDraws", drawsWithFinger) } }
     /// Whether there is a mode for building levels.
     var showsLevels = CanvasSettings.stored("app.levels", false) { didSet { store("app.levels", showsLevels) } }
+    /// Whether sprites can be turned into models part by part.
+    var showsImportStudio = CanvasSettings.stored("app.importStudio", false) { didSet { store("app.importStudio", showsImportStudio) } }
     /// Snapping distance in sheet pixels. Zero turns snapping off.
     var snapPixels = CanvasSettings.stored("canvas.snap", 1) { didSet { store("canvas.snap", snapPixels) } }
     /// Building snaps by one whole tile of the active sheet, whatever its size is.

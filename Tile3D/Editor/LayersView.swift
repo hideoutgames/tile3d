@@ -113,6 +113,7 @@ private struct OutlineHeader: View {
     let list: OutlineState
     @State private var isImporting = false
     @State private var isCarving = false
+    @State private var isInStudio = false
 
     var body: some View {
         HStack(spacing: 0) {
@@ -132,6 +133,7 @@ private struct OutlineHeader: View {
                 }
                 Button("Import", systemImage: "square.and.arrow.down") { isImporting = true }
                 Button("From Views", systemImage: "square.split.bottomrightquarter") { isCarving = true }
+                if CanvasSettings.shared.showsImportStudio { Button("Import Studio", systemImage: "puzzlepiece.extension") { isInStudio = true } }
                 Section {
                     // A folder is of no use before it has a name, so that comes first.
                     Button("Layer Folder", systemImage: "folder") { list.renaming = editor.addLayerFolder() }
@@ -162,6 +164,9 @@ private struct OutlineHeader: View {
             do { editor.place(try result.get()) } catch { LibraryImport.shared.add(.failure(error)) }
         }
         .sheet(isPresented: $isCarving) { FromViewsView(editor: editor) }
+        .fullScreenCover(isPresented: $isInStudio) {
+            ImportStudioView(sheets: editor.project.sheets, sheetID: editor.activeSheet?.id, pixelsPerUnit: editor.project.pixelsPerUnit) { project, name in editor.place([ImportedModel(name: name, project: project)]) }
+        }
     }
 
     private func rename(_ folder: UUID) { (list.folder, list.renaming) = (folder, folder) }
