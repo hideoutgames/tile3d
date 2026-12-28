@@ -178,11 +178,12 @@ final class StudioDraft {
     var keepsBackground: Bool {
         get { isWhole }
         set {
-            guard let looks, newValue != isWhole, before == nil else { return }
+            guard let looks, let old = self.sprite, newValue != isWhole, before == nil else { return }
             past.append(now)
             let sprite = newValue ? looks.whole : looks.cut
             var recipe = PartFinder.recipe(for: sprite).recipe
-            recipe.keepsOutline = keepsOutline
+            // Only what somebody has said about the outline counts for both.
+            if keepsOutline != (old.hasOutline && !old.isOutlineLikely) { recipe.keepsOutline = keepsOutline }
             (self.sprite, self.recipe, isWhole, selection, future) = (sprite, recipe, newValue, nil, [])
             refresh()
         }

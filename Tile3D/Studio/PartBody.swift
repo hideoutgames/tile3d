@@ -154,28 +154,53 @@ nonisolated struct PartBody: Sendable {
         var width: Float { high - low }
     }
 
-    /// Steps with slopes between them where the outline moves by a pixel, or only steps.
+    /// Steps, or slopes where one row after the other gets a little wider or smaller. There the outline goes through the middle of every step, so stairs
+    /// become a straight line, and something round has no corners but its own.
     private func rings(_ stretch: Stretch, isSloped: Bool) -> [Ring] {
         var groups: [(range: Range<Int>, run: Range<Int>)] = []
         for (row, run) in stretch.rows.enumerated() {
             if let last = groups.last, last.run == run { groups[groups.count - 1].range = last.range.lowerBound..<row + 1 } else { groups.append((row..<row + 1, run)) }
         }
-        func isSlope(_ a: Range<Int>, _ b: Range<Int>) -> Bool { isSloped && abs(a.lowerBound - b.lowerBound) <= 1 && abs(a.upperBound - b.upperBound) <= 1 }
+        /// How far both ends of a group are from those of the one before it.
+        func change(_ number: Int) -> SIMD2<Int>? {
+            groups.indices.contains(number) && number > 0 ? SIMD2(groups[number].run.lowerBound - groups[number - 1].run.lowerBound, groups[number].run.upperBound - groups[number - 1].run.upperBound) : nil
+        }
+        func signs(_ change: SIMD2<Int>) -> SIMD2<Int> { SIMD2(change.x.signum(), change.y.signum()) }
+        func size(_ change: SIMD2<Int>) -> Int { max(abs(change.x), abs(change.y)) }
+        /// Whether there is no ledge before a group. More than a pixel is one, unless the outline goes on like that, such as at the top of a ball.
+        func isSlope(_ number: Int) -> Bool {
+            guard isSloped, let own = change(number) else { return false }
+            return size(own) <= 1 || own.x * own.y <= 0 && [(number - 1, number - 1), (number + 1, number)].contains { next, between in
+                change(next).map { signs($0) == signs(own) && size($0) * 3 >= size(own) && groups[between].range.count <= size(own) } == true
+            }
+        }
         var result: [Ring] = []
         for (number, group) in groups.enumerated() {
-            let (range, run) = group, first = Float(stretch.start + range.lowerBound), last = Float(stretch.start + range.upperBound), half = min(Float(range.count) / 2, 1)
-            func full(_ row: Float, _ pixel: Int) -> Ring { Ring(row: row, low: Float(run.lowerBound), high: Float(run.upperBound), pixel: stretch.start + pixel) }
-            func meets(_ other: Range<Int>) -> Bool { max(run.lowerBound, other.lowerBound) == run.lowerBound && min(run.upperBound, other.upperBound) == run.upperBound }
-            // Where the next one is smaller, this one is as wide as it gets a little before that. Nil where the one beside it already says how wide it is.
-            let above = number > 0 ? groups[number - 1].run : nil, below = number + 1 < groups.count ? groups[number + 1].run : nil
-            var begin: Float? = first, end: Float? = last
-            if let above, isSlope(above, run) { begin = meets(above) ? nil : first + half }
-            if let below, isSlope(run, below) { end = meets(below) ? nil : last - half }
-            if let begin { result.append(full(begin, range.lowerBound)) }
-            if let end, end != begin { result.append(full(end, range.upperBound - 1)) }
-            if let below, isSlope(run, below) {
-                result.append(Ring(row: last, low: Float(max(run.lowerBound, below.lowerBound)), high: Float(min(run.upperBound, below.upperBound)), pixel: stretch.start + range.upperBound - 1))
+            let (range, run) = group, first = Float(stretch.start + range.lowerBound), last = Float(stretch.start + range.upperBound), count = range.count
+            func ring(_ row: Float, _ low: Float, _ high: Float, _ pixel: Int) -> Ring { Ring(row: row, low: low, high: high, pixel: stretch.start + pixel) }
+            func full(_ row: Float, _ pixel: Int) -> Ring { ring(row, Float(run.lowerBound), Float(run.upperBound), pixel) }
+            /// At one end of the body, a single row goes on in the same way as those beside it.
+            func tip(_ row: Float, _ next: Range<Int>?, _ pixel: Int) -> Ring {
+                guard count == 1, let next, next.lowerBound <= run.lowerBound, next.upperBound >= run.upperBound else { return full(row, pixel) }
+                let most = Float(run.count) / 4
+                return ring(row, Float(run.lowerBound) + min(Float(run.lowerBound - next.lowerBound) / 2, most), Float(run.upperBound) - min(Float(next.upperBound - run.upperBound) / 2, most), pixel)
             }
+            /// How far the slope to another group goes into this one.
+            func reach(_ other: Int) -> Float { min(Float(min(count, groups[other].range.count)) / 2, 1) }
+            let above = isSlope(number), below = isSlope(number + 1), isLast = number == groups.count - 1
+            let goesOn = above && below ? signs(change(number)!) == signs(change(number + 1)!) : count == 1 && (number == 0 && below || isLast && above)
+            if number == 0 { result.append(tip(first, below ? groups[1].run : nil, range.lowerBound)) } else if !above { result.append(full(first, range.lowerBound)) }
+            if !(goesOn && count <= 3) {
+                let begin = above ? first + reach(number - 1) : first, end = below ? last - reach(number + 1) : last
+                if above, below, end - begin < 0.01 { result.append(full((begin + end) / 2, range.lowerBound)) } else {
+                    if above { result.append(full(begin, range.lowerBound)) }
+                    if below { result.append(full(end, range.upperBound - 1)) }
+                }
+            }
+            if below {
+                let next = groups[number + 1].run
+                result.append(ring(last, Float(run.lowerBound + next.lowerBound) / 2, Float(run.upperBound + next.upperBound) / 2, range.upperBound - 1))
+            } else if isLast { result.append(tip(last, above ? groups[number - 1].run : nil, range.upperBound - 1)) } else { result.append(full(last, range.upperBound - 1)) }
         }
         return result
     }
@@ -262,8 +287,13 @@ nonisolated struct PartBody: Sendable {
                     continue
                 }
                 let isBehind = !isSide && middle.y < 0, patch = isSide ? first + (middle.x > 0 ? 0 : 1) : isBehind ? Self.back : Self.front
+                // A slope can go a bit beyond the pixels of its rows, and shows the last one of them there.
+                let run = stretch.rows[min(max(Int((ring.row + next.row) / 2) - stretch.start, 0), length - 1)], ends = Float(run.lowerBound)...Float(run.upperBound)
                 func textured(_ place: SIMD3<Float>) -> (place: SIMD3<Float>, uv: SIMD2<Float>) {
-                    (place, isSide ? side(place, isHigh: middle.x > 0) : isBehind ? behind(pixel(place)) : pixel(place))
+                    if isSide { return (place, side(place, isHigh: middle.x > 0)) }
+                    var uv = pixel(place)
+                    if lies { uv.y = min(max(uv.y, ends.lowerBound), ends.upperBound) } else { uv.x = min(max(uv.x, ends.lowerBound), ends.upperBound) }
+                    return (place, isBehind ? behind(uv) : uv)
                 }
                 // One tile after the other from side to side. Where one end has more corners, the others come together in triangles beside the middle.
                 let low = chain(number + 1, corner), high = chain(number, corner), steps = max(low.count, high.count) - 1

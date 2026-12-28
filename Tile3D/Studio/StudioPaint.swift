@@ -25,7 +25,7 @@ nonisolated struct StudioPaint: Sendable {
             front[index] = sprite.image.pixels[index]
             guard drops, sprite.isLine[index] else { continue }
             // Lines that somebody has drawn on a part stay. Those between two parts would be a dark stripe at the edge of one of them.
-            let beside = Set(StudioSprite.around(index, width: width, count: count).filter { owners[$0] >= 0 && !sprite.isLine[$0] }.map { owners[$0] })
+            let beside = Set(StudioSprite.around(index, width: width, count: count, steps: sprite.lineWidth).filter { owners[$0] >= 0 && !sprite.isLine[$0] }.map { owners[$0] })
             if !isDrawn[index] || beside != [owners[index]], let near = Self.nearest(to: index, width: width, among: inside[owners[index]] ?? []) { front[index] = sprite.image.pixels[near] }
         }
         (self.width, height, self.owners, self.front) = (width, sprite.height, owners, front)

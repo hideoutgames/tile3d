@@ -19,9 +19,11 @@ nonisolated struct PartFinder {
     /// How many pixels are more than a line.
     private let count: Int
 
+    /// A line that may be something else stays, and tells nothing about the parts.
     static func recipe(for sprite: StudioSprite) -> (recipe: StudioRecipe, kind: Kind) {
-        var finder = PartFinder(sprite)
-        return finder.divide()
+        var finder = PartFinder(sprite.isOutlineLikely ? sprite : sprite.withoutLine), found = finder.divide()
+        found.recipe.keepsOutline = sprite.hasOutline && !sprite.isOutlineLikely
+        return found
     }
 
     private init(_ sprite: StudioSprite) {
@@ -299,9 +301,13 @@ nonisolated struct PartFinder {
 
     /// Whether there is nothing but a line between two of them.
     private func touches(_ a: Set<Int>, _ b: Set<Int>) -> Bool {
-        a.contains { index in
-            StudioSprite.around(index, width: width, count: areas.count).contains { b.contains($0) || sprite.isLine[$0] && StudioSprite.around($0, width: width, count: areas.count).contains(where: b.contains) }
-        }
+        let around = { [width, areas] in StudioSprite.around($0, width: width, count: areas.count) }
+        return across(a, around).contains { around($0).contains(where: b.contains) }
+    }
+
+    /// Some pixels, and the line that they touch from one side to the other.
+    private func across(_ pixels: Set<Int>, _ next: (Int) -> [Int]) -> Set<Int> {
+        (0..<sprite.lineWidth).reduce(pixels) { all, _ in all.union(all.flatMap(next).filter { sprite.isLine[$0] }) }
     }
 
     /// Large areas at the side of a body that have another color than it.
@@ -418,10 +424,8 @@ nonisolated struct PartFinder {
         var areas = shades(limbs).filter { area in !own.contains { StudioSprite.gap($0, mainTone(area)) < 0.045 } }
         for number in things.indices {
             while let next = areas.firstIndex(where: { area in
-                area.contains { index in
-                    // Right beside it, or on the other side of a line.
-                    sprite.neighbors(index).contains { things[number].contains($0) || sprite.isLine[$0] && sprite.neighbors($0).contains(where: things[number].contains) }
-                }
+                // Right beside it, or on the other side of a line.
+                across(area, sprite.neighbors).contains { sprite.neighbors($0).contains(where: things[number].contains) }
             }) {
                 things[number].formUnion(areas[next])
                 limbs.subtract(areas[next])

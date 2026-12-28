@@ -50,15 +50,77 @@ import Testing
         #expect(try shapes(Array(repeating: 20, count: 12)) == [.flat, .block])
     }
 
-    /// Dark lines around a sprite go, but not a dark sprite, and not the lines that somebody has drawn on something.
+    /// Lines around a sprite go, but not a dark sprite, and not the lines that somebody has drawn on something.
     @Test func onlyOutlinesAreOutlines() throws {
-        let hero = try #require(StudioSprite(StudioSample.hero.image)), mushroom = try #require(StudioSprite(SpriteTile.fire.image))
-        #expect(hero.hasOutline && !mushroom.hasOutline)
+        let hero = try #require(StudioSprite(StudioSample.hero.image))
+        #expect(hero.hasOutline && hero.isOutlineLikely && hero.lineWidth == 1)
         // The eyes have the color of the outline.
         #expect(!hero.isLine[8 * hero.width + 3] && hero.tones[8 * hero.width + 3] == hero.tones[5])
         let cat = try #require(StudioSprite(PixelImage(width: 12, height: 12, fill: RGBA(r: 30, g: 28, b: 40, a: 255))))
         #expect(!cat.hasOutline)
         #expect(StudioSprite(PixelImage(width: 4, height: 4)) == nil)
+        // A flame is red all around, a mushroom gets darker toward its edge, and grass has no order at all.
+        for tile in [SpriteTile.fire, .mushroom, .grass, .tulip, .fish, .sign, .leaves] {
+            let sprite = try #require(StudioSprite(tile.image)), recipe = PartFinder.recipe(for: sprite).recipe
+            #expect(!sprite.isOutlineLikely && recipe.keepsOutline == sprite.hasOutline, "\(tile)")
+            #expect(StudioPaint(sprite, recipe).front == sprite.image.pixels.map { $0.a < 128 ? .clear : $0 }, "\(tile)")
+        }
+    }
+
+    /// A sprite with another line in place of its own. Without a color, that is a darker one of what is beside it.
+    private static func lined(_ sprite: StudioSprite, _ color: RGBA?) -> PixelImage {
+        let inside = sprite.isSolid.indices.filter { sprite.isSolid[$0] && !sprite.isLine[$0] }
+        return PixelImage(width: sprite.width, height: sprite.height, pixels: sprite.image.pixels.indices.map { index in
+            guard sprite.isLine[index] else { return sprite.image.pixels[index] }
+            func way(_ other: Int) -> Int { let x = other % sprite.width - index % sprite.width, y = other / sprite.width - index / sprite.width; return x * x + y * y }
+            return color ?? sprite.image.pixels[inside.min { (way($0), $0) < (way($1), $1) }!].mixed(with: .black, 0.45)
+        })
+    }
+
+    /// The line around a sprite can have any color, or a different one everywhere, and the same sprite comes out of it.
+    @Test(arguments: [StudioSample.hero, .wizard, .knight, .slime, .potion, .tree, .fox]) func outlinesHaveAnyColor(_ sample: StudioSample) throws {
+        let (black, recipe, _) = try Self.recipe(sample), names = recipe.parts.map(\.name)
+        for color in [0x7A4A22, 0x6A3FA0, 0x2F5FC0, 0x6E6E6E, 0xA02020, nil] as [Int?] {
+            let sprite = try #require(StudioSprite(Self.lined(black, color.map { RGBA(r: UInt8($0 >> 16), g: UInt8($0 >> 8 & 255), b: UInt8($0 & 255), a: 255) })))
+            let comment = Comment(rawValue: "\(sample) \(color.map { String($0, radix: 16) } ?? "shade")"), other = PartFinder.recipe(for: sprite).recipe
+            // Two lines side by side, such as between two legs, are only one as soon as each has a shade of its own.
+            let wrong = zip(sprite.isRim, black.isRim).count { $0 != $1 }
+            #expect(sprite.isOutlineLikely && !other.keepsOutline && wrong * (color == nil ? 8 : 40) <= black.isRim.count { $0 }, comment)
+            if color != nil { #expect(other.parts.map(\.name) == names, comment) }
+        }
+    }
+
+    /// Some lines are two pixels wide, or more in a large picture. Nothing of them stays.
+    @Test func wideOutlinesGo() throws {
+        let line = RGBA(r: 58, g: 50, b: 48, a: 255), dice = IsometricSample.dice.image.lined(line, width: 2), sprite = try #require(StudioSprite(dice)), recipe = PartFinder.recipe(for: sprite).recipe
+        #expect(sprite.lineWidth == 2 && sprite.isOutlineLikely && sprite.isLine == sprite.image.pixels.map { $0 == line } && sprite.isRim == sprite.isLine)
+        let project = try Self.project(sprite, recipe), bounds = try #require(project.sceneBounds)
+        #expect(recipe.parts.count == 1 && project.layers.count == 1 && bounds.max.x - bounds.min.x == 12 && bounds.max.y - bounds.min.y == 11)
+        #expect(!project.sheets[0].composite.pixels.contains(line))
+        for scale in [2, 3] {
+            // Something new inside, so that nobody takes it for an enlarged picture.
+            var large = StudioSample.hero.image.scaled(width: 16 * scale, height: 24 * scale)
+            large[8 * scale, 4 * scale] = .white
+            let hero = try #require(StudioSprite(StudioSample.hero.image)), sprite = try #require(StudioSprite(large))
+            let count = hero.isRim.count { $0 } * scale * scale
+            #expect(sprite.lineWidth == scale && abs(sprite.isRim.count { $0 } - count) * 50 <= count)
+            #expect(PartFinder.recipe(for: sprite).recipe.parts.map(\.name) == PartFinder.recipe(for: hero).recipe.parts.map(\.name))
+        }
+    }
+
+    /// A crate can have a frame, and nobody knows whether that is an outline. So it stays, and somebody can take it away.
+    @Test func framesStay() throws {
+        var crate = PixelImage(width: 14, height: 14, fill: RGBA(r: 110, g: 70, b: 40, a: 255))
+        for y in 1..<13 { for x in 1..<13 { crate[x, y] = RGBA(r: 200, g: y % 3 == 0 ? 130 : 150, b: 90, a: 255) } }
+        let draft = StudioDraft()
+        draft.open(crate, name: "")
+        let sprite = try #require(draft.sprite)
+        #expect(sprite.hasOutline && !sprite.isOutlineLikely && draft.keepsOutline)
+        #expect(StudioPaint(sprite, draft.recipe).front == crate.pixels)
+        draft.keepsOutline = false
+        #expect(StudioPaint(sprite, draft.recipe).front.count { $0.a > 0 } == 144)
+        draft.undo()
+        #expect(draft.keepsOutline)
     }
 
     /// Paper around a sprite is as good as clear pixels, and somebody can have it back, with Undo as for everything else. None of these has a gap that is
@@ -119,6 +181,32 @@ import Testing
                 }
             }
         }
+    }
+
+    /// Something round has no ledges where its outline goes on step by step. Whatever sticks out far still has one.
+    @Test func roundThingsAreRound() throws {
+        func round(_ image: PixelImage) throws -> Mesh {
+            let sprite = try #require(StudioSprite(image)), recipe = StudioRecipe(parts: [StudioPart(name: "", shape: .round, depth: sprite.width)], owners: sprite.isSolid.map { $0 ? 0 : -1 }, keepsOutline: true)
+            return try #require(try Self.project(sprite, recipe).layers.first).mesh
+        }
+        func widths(_ rows: [Int]) -> PixelImage {
+            var image = PixelImage(width: rows.max()!, height: rows.count)
+            for (y, count) in rows.enumerated() { for x in (image.width - count) / 2..<(image.width + count) / 2 { image[x, y] = RGBA(r: 200, g: 90, b: 60, a: 255) } }
+            return image
+        }
+        /// How high the sides are that lie flat and look up.
+        func ledges(_ mesh: Mesh) -> Set<Float> { Set(mesh.faces.indices.filter { mesh.normal(of: $0).y > 0.99 }.map { mesh.position(mesh.faces[$0][0]).y }) }
+        for size in [8, 12, 16, 24, 40] {
+            let half = Float(size) / 2, mesh = try round(widths((0..<size).map { Int((half * half - (Float($0) + 0.5 - half) * (Float($0) + 0.5 - half)).squareRoot().rounded()) * 2 }))
+            #expect(ledges(mesh) == [Float(size)] && mesh.isClosed, "\(size)")
+            // With eight sides, it has a bit more room than a ball.
+            let share = mesh.volume / (4 / 3 * .pi * half * half * half)
+            #expect(share > 0.95 && share < 1.2, "\(size) \(share)")
+        }
+        // A cone is straight from top to bottom.
+        let cone = try round(widths([2, 2, 4, 4, 6, 6, 8, 8, 10, 10, 12, 12])), slopes = cone.faces.indices.map { cone.normal(of: $0).y }.filter { $0 > 0.01 && $0 < 0.99 }
+        #expect(!slopes.isEmpty && slopes.max()! - slopes.min()! < 0.06)
+        #expect(try ledges(round(widths([6, 6, 6, 6, 14, 14, 14]))) == [7, 3])
     }
 
     /// Whoever looks from the front sees the sprite, without its outline.
