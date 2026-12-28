@@ -144,10 +144,13 @@ nonisolated extension Project {
         removeObjects(inside)
     }
 
-    /// A copy of a folder with copies of everything in it, right above it. Returns its id.
-    mutating func duplicateFolder(_ id: UUID) -> UUID? {
+    /// A copy of a folder with copies of everything in it, right above it. Either all of them are linked, or none is linked with an original.
+    /// Returns its id.
+    mutating func duplicateFolder(_ id: UUID, linked: Bool = false) -> UUID? {
         let tree = sceneTree
         guard let original = item(id, in: tree) else { return nil }
+        if linked { for object in original.objects { prepareLink(of: object) } }
+        let inside = Set(original.objects), links = linked ? [:] : Self.newLinks(for: objects.filter { inside.contains($0.id) })
         func copy(_ item: SceneItem) -> SceneItem {
             if let children = item.children, let folder = folder(item.id) {
                 let next = SceneFolder(name: item.id == id ? freeFolderName(like: folder.name) : folder.name)
@@ -155,7 +158,8 @@ nonisolated extension Project {
                 return SceneItem(id: next.id, children: children.map(copy))
             }
             guard let object = objects.first(where: { $0.id == item.id }) else { return item }
-            let next = object.copied(named: freeObjectName(like: object.name))
+            var next = object.copied(named: freeObjectName(like: object.name))
+            if !linked { next.unlink(into: links) }
             objects.append(next)
             return SceneItem(id: next.id)
         }

@@ -49,19 +49,20 @@ extension Editor {
     }
 
     /// Makes copies and returns their ids. A copy that was moved since it was made passes its movement on to the next copy,
-    /// so that petals go around a flower and steps go up a stair. Linked copies follow every change of the others from then on, and any other
-    /// copy goes its own way, also when the one it is made from is linked.
+    /// so that petals go around a flower and steps go up a stair. Linked copies follow every change of the others from then on. Unlinked ones
+    /// never change with an original, but those that are made together stay linked with each other when the originals are.
     @discardableResult
     func duplicateObjects(_ ids: Set<UUID>, linked: Bool = false) -> Set<UUID> {
         var copies: Set<UUID> = []
-        change(linked ? .duplicate : StepName("Independent Copy", "square.on.square.dashed")) { project in
-            for object in project.objects where ids.contains(object.id) {
+        change(linked ? .duplicate : .unlinkedCopy) { project in
+            let originals = project.objects.filter { ids.contains($0.id) }, links = Project.newLinks(for: originals)
+            for object in originals {
                 if linked { project.prepareLink(of: object.id) }
                 guard let index = project.objectIndex(object.id) else { continue }
                 var copy = project.objects[index].copied(named: project.freeObjectName(like: object.name))
                 let movement = CanvasSettings.shared.repeatsMovement ? object.sinceCopy?.matrix : nil
                 copy.sinceCopy = SceneObject.Movement(.identity)
-                if !linked { copy.unlink() }
+                if !linked { copy.unlink(into: links) }
                 if let movement, movement != .identity { copy.transform(by: movement) }
                 project.add(copy, after: object.id)
                 copies.insert(copy.id)
@@ -71,14 +72,25 @@ extension Editor {
         return copies
     }
 
-    /// Copies of linked objects are linked as well, until somebody separates them.
+    /// Lets every one of these objects go its own way.
     func unlinkObjects(_ ids: Set<UUID>) {
-        change(StepName("Make Independent", "personalhotspot.slash")) { project in for id in ids { project.updateObject(id) { $0.unlink() } } }
+        change(StepName("Unlink", "personalhotspot.slash")) { project in for id in ids { project.updateObject(id) { $0.unlink() } } }
         notice = Notice(text: "No longer linked", symbol: "personalhotspot.slash")
     }
 
-    /// Whether an object follows others.
-    func hasLinkedCopies(_ id: UUID) -> Bool { project.linkedCopies(of: id).count > 1 }
+    /// The ways to let objects go their own way: only these, or all of their linked copies as well. None when they have no links.
+    func waysToUnlink(_ ids: Set<UUID>) -> [WayToUnlink] {
+        let all = project.linkedCopies(of: ids), own = ids.intersection(all)
+        // One of two leaves nothing behind that the other one could be linked with.
+        if all.count <= 2 { return all.isEmpty ? [] : [WayToUnlink(title: "Unlink", objects: all)] }
+        let some = own.count > 1 ? WayToUnlink(title: "Unlink \(own.count) Copies", objects: own) : WayToUnlink(title: "Unlink", objects: own)
+        return (own.count < all.count ? [some] : []) + [WayToUnlink(title: "Unlink All \(all.count) Copies", objects: all)]
+    }
+
+    struct WayToUnlink {
+        let title: LocalizedStringResource
+        let objects: Set<UUID>
+    }
 
     func duplicateObject(_ id: UUID, linked: Bool = false) { duplicateObjects([id], linked: linked) }
     func deleteObject(_ id: UUID) { deleteObjects([id]) }

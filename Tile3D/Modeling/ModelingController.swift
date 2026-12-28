@@ -432,10 +432,16 @@ final class ModelingController: CanvasController {
             goInside(hit)
         }
         let duplicate = UIAction(title: String(localized: "Duplicate"), image: UIImage(systemName: "plus.square.on.square")) { [weak self] _ in self?.duplicateSelection() }
-        let alone = UIAction(title: String(localized: "Independent Copy"), image: UIImage(systemName: "square.on.square.dashed")) { [weak self] _ in self?.duplicateWhole() }
+        let alone = UIAction(title: String(localized: "Unlinked Copy"), image: UIImage(systemName: "square.on.square.dashed")) { [weak self] _ in self?.duplicateWhole() }
         let copy = UIAction(title: String(localized: "Copy"), image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in self?.copySelection() }
         let delete = UIAction(title: String(localized: "Delete"), image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in self?.deleteSelection() }
-        return UIMenu(children: [copy, duplicate] + (selection.objects.isEmpty ? [] : [alone]) + [delete])
+        return UIMenu(children: [copy, duplicate] + (selection.objects.isEmpty ? [] : [alone, UIMenu(options: .displayInline, children: unlinking)]) + [delete])
+    }
+
+    private var unlinking: [UIAction] {
+        editor.waysToUnlink(selection.objects).map { way in
+            UIAction(title: String(localized: way.title), image: UIImage(systemName: "personalhotspot.slash")) { [weak self] _ in self?.editor.unlinkObjects(way.objects) }
+        }
     }
 }
 

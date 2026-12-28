@@ -91,7 +91,7 @@ The list of the scene shows folders, objects, the layers of each object, and the
 
 Copy, Paste, Duplicate and Delete are always side by side in the bar, for single tiles, layers, objects, the cells of a level and pixels. Copies can go into other projects and bring the pictures along that they need.
 
-Linked copies always look the same: change one tree, and all of them change. Duplicate makes them out of whole objects, and Independent Copy makes one that goes its own way. In the list they share one row, which moves and hides all of them, and a tap on its number shows each one. The object brush paints with whole objects, from the scene or the library, and turns and scales every copy a little, which makes a forest out of one tree.
+Linked copies always look the same: change one tree, and all of them change. Duplicate makes them out of objects and folders, as often as you like, and Unlinked Copy makes one that goes its own way. A small link in the list and in the bar shows what is linked. A tap on it selects all copies, unlinks one of them or all at once, or lets them share one row. A painted forest does that from the start. The object brush paints with whole objects, from the scene or the library, and turns and scales every copy a little, which makes a forest out of one tree.
 
 A collision is a layer of an object that games bump into and that no picture ever shows. The app makes one that follows the model with a few simple shapes, or you begin with an empty one. Every shape in it can be moved, cut and pulled like anything else, new ones come from the same tools, and each layer has an outline in its own color. Exported models bring them along, named the way Godot and Unreal Engine expect it.
 

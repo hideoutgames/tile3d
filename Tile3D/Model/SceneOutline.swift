@@ -25,11 +25,11 @@ nonisolated extension Project {
         var depth: Int
         /// Whether there are more rows inside, apart from parts.
         var hasChildren: Bool
-        /// How many linked copies the row stands for. 1 for everything that has none.
+        /// How many linked copies there are in the scene, this one included. 1 for everything that has none.
         var copies = 1
         /// How many parts the layer has.
         var parts = 1
-        /// The linked copies that have no row but this one, in their order. Whatever happens to the row happens to all of them.
+        /// The linked copies that have no row but this one, in their order. The row stands for all of them.
         var together: [UUID] = []
 
         /// Where the row is in the scene. Several copies are where the first of them is.
@@ -38,22 +38,23 @@ nonisolated extension Project {
         var members: [UUID] { together.isEmpty ? [item.id] : together }
     }
 
-    /// Every row that is not inside of something folded. Linked copies share one row in each folder, which shows the one in hand, until
-    /// somebody opens their link. A forest would fill the whole list otherwise. Parts only show when somebody wants to see them.
-    func outline(folded: Set<UUID>, openLinks: Set<UUID> = [], openParts: Set<UUID> = [], parts: (ModelLayer) -> Int = { $0.mesh.pieces.count }) -> [OutlineRow] {
-        struct Place: Hashable { var folder: UUID?, group: UUID }
+    /// Every row that is not inside of something folded. Linked copies can share one row in each folder, which shows the one in hand, so that
+    /// a forest does not fill the whole list. Parts only show when somebody wants to see them.
+    func outline(folded: Set<UUID>, sharedLinks: Set<UUID> = [], openParts: Set<UUID> = [], parts: (ModelLayer) -> Int = { $0.mesh.pieces.count }) -> [OutlineRow] {
         let known = Dictionary(objects.map { ($0.id, $0) }) { first, _ in first }
-        let links = Dictionary(grouping: objects.filter { $0.link != nil }) { Place(folder: $0.folder, group: $0.link!.group) }
-        var shown: Set<Place> = []
+        let places = Dictionary(grouping: objects.filter { $0.link != nil }) { LinkPlace(folder: $0.folder, group: $0.link!.group) }
+        let counts = places.reduce(into: [UUID: Int]()) { $0[$1.key.group, default: 0] += $1.value.count }
+        var shown: Set<LinkPlace> = []
 
         func rows(of object: SceneObject, _ depth: Int) -> [OutlineRow] {
             var object = object, copies = 1, together: [UUID] = []
-            if let group = object.link?.group, case let place = Place(folder: object.folder, group: group), let all = links[place], all.count > 1 {
-                // The number stands on the first one, where everything can be folded again.
-                let isFirst = shown.insert(place).inserted
-                guard isFirst || openLinks.contains(group) else { return [] }
-                if isFirst { copies = all.count }
-                if !openLinks.contains(group) { (object, together) = (all.first { $0.id == activeObjectID } ?? object, all.map(\.id)) }
+            if let group = object.link?.group {
+                copies = counts[group] ?? 1
+                let place = LinkPlace(folder: object.folder, group: group)
+                if sharedLinks.contains(group), let all = places[place], all.count > 1 {
+                    guard shown.insert(place).inserted else { return [] }
+                    (object, together) = (all.first { $0.id == activeObjectID } ?? object, all.map(\.id))
+                }
             }
             let head = OutlineRow(item: .object(object.id), object: object.id, depth: depth, hasChildren: !object.layers.isEmpty, copies: copies, together: together)
             guard !folded.contains(object.id) else { return [head] }

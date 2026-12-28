@@ -85,6 +85,7 @@ private struct BarRoom {
     var showsSelecting: Bool { width >= 796 }
     /// Words need the room of one more button in the smallest windows that have them.
     var showsNumbers: Bool { width >= (showsWords ? 1022 : 882) }
+    var showsLinks: Bool { width >= (showsWords ? 1070 : 930) }
 }
 
 private extension ContainerValues {
@@ -303,6 +304,7 @@ private struct SelectionBar: View {
                 switch modeling.elementKind {
                 case .face: EmptyView()
                 case .object:
+                    if room.showsLinks, !editor.project.linkedCopies(of: linkable).isEmpty { LinkButton(editor: editor, objects: linkable) }
                     if !modeling.takesParts { BarButton(title: "Move Origin", symbol: "scope", isOn: modeling.movesOrigin) { modeling.movesOrigin.toggle() } }
                 case .edge:
                     if modeling.canBridge { BarTextButton("Bridge") { modeling.bridgeSelection() } }
@@ -319,6 +321,8 @@ private struct SelectionBar: View {
     }
 
     private var canExtrude: Bool { modeling.gizmo?.pulls.isEmpty == false }
+    /// Layers have no links of their own, but those of their object follow everything that is done with them.
+    private var linkable: Set<UUID> { modeling.selection.objects.isEmpty ? [editor.project.activeObjectID] : modeling.selection.objects }
 
     private var selectMenu: some View {
         Menu { waysToSelect } label: { BarSymbol(symbol: "square.dashed", isOn: modeling.selectsThrough && modeling.elementKind == .face) }
@@ -370,7 +374,8 @@ private struct SelectionBar: View {
     private var objectMenu: some View {
         Menu {
             hiddenButtons
-            if !modeling.selection.objects.isEmpty { LinkMenu(editor: editor, objects: modeling.selection.objects) }
+            if !modeling.selection.objects.isEmpty { UnlinkedCopyButton { modeling.duplicateWhole() } }
+            if !room.showsLinks { Section { LinkItems(editor: editor, objects: linkable) } }
             Button("Group in Folder", systemImage: "folder.badge.plus") {
                 if modeling.selection.layers.isEmpty { editor.addFolder(with: modeling.selection.objects) } else { editor.addLayerFolder(with: modeling.selection.layers) }
             }

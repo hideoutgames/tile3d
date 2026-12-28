@@ -51,6 +51,15 @@ import Testing
         #expect(copies.isEmpty)
     }
 
+    /// A forest takes one row in the list, until somebody wants to see every tree.
+    @Test func whatIsPaintedSharesARow() throws {
+        editor.inOneStep { modeling.tap(touch(SIMD3(4, 0, 2))) }
+        #expect(editor.sharedLinks == [try #require(copies[0].link?.group)])
+        editor.sharedLinks = []
+        editor.inOneStep { modeling.tap(touch(SIMD3(-4, 0, 2))) }
+        #expect(copies.count == 2 && editor.sharedLinks.isEmpty)
+    }
+
     @Test func aDragPlantsARowWithRoomBetween() {
         modeling.stamp.variation = 0
         drag(SIMD3(-6, 0, 5), SIMD3(6, 0, 5), steps: 2)

@@ -90,9 +90,9 @@ extension Editor {
 
     /// Makes copies of a folder and of everything in it, and returns the id of the new folder.
     @discardableResult
-    func duplicateFolder(_ id: UUID) -> UUID? {
+    func duplicateFolder(_ id: UUID, linked: Bool = false) -> UUID? {
         var copy: UUID?
-        change(.duplicate) { copy = $0.duplicateFolder(id) }
+        change(linked ? .duplicate : .unlinkedCopy) { copy = $0.duplicateFolder(id, linked: linked) }
         return copy
     }
 

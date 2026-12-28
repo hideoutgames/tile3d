@@ -73,6 +73,8 @@ final class Editor {
     /// Whether something else takes the place of what is gone, without anybody having chosen it.
     @ObservationIgnored private var isValidating = false
     var activeSheetID: UUID?
+    /// Linked copies that share one row in the list of the scene. All others have a row of their own.
+    var sharedLinks: Set<UUID>
     /// A library object that is being dragged over the canvas.
     var placing: PlacingPreview?
     /// Where the canvas is in the window.
@@ -120,6 +122,7 @@ final class Editor {
         self.document = document
         activeLayerID = document.project.topLayer?.id
         activeSheetID = document.project.mostUsedSheet()
+        sharedLinks = document.project.crowdedLinks
         mirror = ModelMirror(editor: self)
         isolation = Isolation(editor: self)
         modeling = ModelingController(editor: self)

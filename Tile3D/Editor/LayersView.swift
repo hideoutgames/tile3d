@@ -40,7 +40,7 @@ struct LayersView: View {
     }
 
     private var rows: [Project.OutlineRow] {
-        editor.project.outline(folded: list.folded(in: editor.project), openLinks: list.openLinks, openParts: list.openParts) { editor.parts(of: $0).count }
+        editor.project.outline(folded: list.folded(in: editor.project), sharedLinks: editor.sharedLinks, openParts: list.openParts) { editor.parts(of: $0).count }
     }
 }
 
@@ -57,8 +57,6 @@ final class OutlineState {
     private var folded: Set<UUID> = []
     /// Layers that show their parts.
     private(set) var openParts: Set<UUID> = []
-    /// Linked copies that each have a row of their own.
-    var openLinks: Set<UUID> = []
     /// The object that only shows its layers because it is in hand. The next one takes its place, which keeps big scenes short.
     private var opened: UUID?
     var canPaste: Bool { ClipboardWatch.shared.content == .objects }
@@ -240,8 +238,8 @@ struct OutlineCell: View {
                 editor.updateObject(object.id, .rename) { $0.name = name }
             }
         } options: {
-            if row.copies > 1, let group = object.link?.group { linkButton(group) }
-            if isActive, list.renaming != object.id { options("Object Options") { OutlineObjectMenu(editor: editor, list: list, id: object.id) } }
+            if row.copies > 1, let link = object.link { linkMenu(link.group, folder: object.folder) }
+            if isActive, list.renaming != object.id { options("Object Options") { OutlineObjectMenu(editor: editor, list: list, row: row) } }
         } toggle: {
             editor.toggleObjects(Set(row.members))
         }
@@ -326,24 +324,34 @@ struct OutlineCell: View {
         Color.clear.frame(width: width, height: Self.height).contentShape(.rect).onTapGesture(perform: tap).accessibilityHidden(true)
     }
 
-    /// How many linked copies there are. A tap gives each of them a row, or puts them together again.
-    private func linkButton(_ group: UUID) -> some View {
-        let isOpen = list.openLinks.contains(group)
-        return Button {
-            withAnimation(.snappy(duration: 0.2)) { list.openLinks.formSymmetricDifference([group]) }
+    /// Shows that an object has linked copies, and what can be done about them. Those of the one in hand stand out, because they change with it.
+    private func linkMenu(_ group: UUID, folder: UUID?) -> some View {
+        let isFamily = editor.project.activeObject.link?.group == group, isShared = editor.sharedLinks.contains(group)
+        return Menu {
+            LinkItems(editor: editor, objects: Set(row.members))
+            if editor.project.objects.count(where: { $0.link?.group == group && $0.folder == folder }) > 1 {
+                Section {
+                    Button(isShared ? "Show Every Copy" : "Show as One Row", systemImage: isShared ? "list.bullet" : "rectangle.compress.vertical") {
+                        withAnimation(.snappy(duration: 0.2)) { editor.sharedLinks.formSymmetricDifference([group]) }
+                    }
+                }
+            }
         } label: {
             HStack(spacing: 3) {
-                Image(systemName: "link").font(.system(size: 9, weight: .bold))
-                Text(row.copies, format: .number).font(.caption.weight(.semibold).monospacedDigit())
+                Image(systemName: "link").font(.system(size: 10, weight: .bold))
+                if !row.together.isEmpty { Text(row.together.count, format: .number).font(.caption.weight(.semibold).monospacedDigit()).transition(.identity) }
             }
-            .foregroundStyle(isOpen ? AnyShapeStyle(.white) : AnyShapeStyle(.tint))
+            // The list refreshes a row in the middle of an animation of its own, and whatever fades in then stays invisible.
+            .transaction { $0.animation = nil }
+            .foregroundStyle(isFamily ? AnyShapeStyle(.tint) : AnyShapeStyle(.secondary))
             .padding(.horizontal, 7)
             .frame(height: 20)
-            .background(isOpen ? AnyShapeStyle(.tint) : AnyShapeStyle(.tint.opacity(0.16)), in: .capsule)
+            .background(isFamily ? AnyShapeStyle(.tint.opacity(0.16)) : AnyShapeStyle(.quaternary.opacity(0.6)), in: .capsule)
             .padding(.horizontal, 3)
             .frame(height: Self.height)
             .contentShape(.rect)
         }
+        .menuOrder(.fixed)
         .buttonStyle(.plain)
         // The list refreshes a row in the middle of an animation of its own. A sign that fades in then stays invisible.
         .transition(.identity)

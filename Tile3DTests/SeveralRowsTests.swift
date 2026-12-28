@@ -39,7 +39,7 @@ import UIKit
 
     private func id(_ name: String) -> UUID { editor.project.objects.first { $0.name == name }?.id ?? editor.project.allLayers.first { $0.name == name }!.id }
     private func rows(folded: Set<UUID> = [], showsParts: Bool = false) -> [Project.OutlineRow] {
-        editor.project.outline(folded: folded, openParts: showsParts ? [id("Fig Layer")] : []) { editor.parts(of: $0).count }
+        editor.project.outline(folded: folded, sharedLinks: editor.sharedLinks, openParts: showsParts ? [id("Fig Layer")] : []) { editor.parts(of: $0).count }
     }
     private func index(_ name: String, in rows: [Project.OutlineRow]) -> Int { rows.firstIndex { $0.item.id == (name == "Folder" ? folder : id(name)) }! }
     private func toggle(_ name: String) { let rows = rows(); editor.toggleRow(rows[index(name, in: rows)]) }
@@ -98,15 +98,24 @@ import UIKit
         editor.inOneStep { modeling.select(objects: [id("Bowl")]) }
         editor.inOneStep { modeling.duplicateSelection() }
         let copies = Set(editor.project.linkedCopies(of: id("Bowl"))), other = copies.subtracting([id("Bowl")]).first!
+        #expect(copies.count == 2 && rows().filter { $0.copies == 2 }.count == 2)
+        editor.sharedLinks = [editor.project.objects.first { $0.id == other }!.link!.group]
         editor.activate(id("Apple"))
         modeling.select(objects: [id("Apple"), other])
         // The row shows the first one, but the other one is selected.
         let row = rows().first { $0.copies == 2 }!
-        #expect(copies.count == 2 && row.item == .object(id("Bowl")) && editor.isMarked(row))
+        #expect(row.item == .object(id("Bowl")) && editor.isMarked(row))
         editor.toggleRow(row)
         #expect(chosen == ["Apple"])
+        // From then on, the row stands for both of them.
         editor.toggleRow(row)
-        #expect(chosen == ["Apple", "Bowl"])
+        #expect(chosen == ["Apple", "Bowl", "Bowl 2"])
+        modeling.select(objects: [id("Apple")])
+        extend(to: "Bowl")
+        #expect(chosen == ["Apple", "Bowl", "Bowl 2"])
+        modeling.select(objects: [id("Apple")])
+        extend(to: "Cherry")
+        #expect(chosen == ["Apple", "Bowl", "Bowl 2", "Cherry"])
     }
 
     // MARK: Layers

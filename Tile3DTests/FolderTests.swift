@@ -115,14 +115,15 @@ import Testing
         #expect(editor.project.objects(inFolder: folder).count == 4)
     }
 
-    /// Copies that look the same share one row in every folder.
+    /// Copies that look the same can share one row in every folder.
     @Test func linkedCopiesShareARowInEachFolder() {
         var project = scene(["Tree", "House"])
         let tree = id("Tree", project)
         for index in 2...5 { _ = project.addLinkedCopy(of: tree, named: "Tree \(index)") }
         _ = project.addFolder(with: [id("Tree 4", project), id("Tree 5", project)], named: "Forest")
-        let list = project.outline(folded: Set(project.objects.map(\.id)))
-        #expect(list.map(\.copies).filter { $0 > 1 }.sorted() == [2, 3] && list.count == 4)
+        let folded = Set(project.objects.map(\.id)), link = project.objects.first { $0.id == tree }!.link!.group
+        let list = project.outline(folded: folded, sharedLinks: [link])
+        #expect(list.map(\.together.count).filter { $0 > 1 }.sorted() == [2, 3] && list.count == 4 && project.outline(folded: folded).count == 7)
     }
 
     @Test(arguments: [0, 1, 2]) func damagedFoldersStillShowEverything(_ kind: Int) {

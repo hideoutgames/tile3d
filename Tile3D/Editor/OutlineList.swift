@@ -149,7 +149,10 @@ struct OutlineList: UIViewRepresentable {
                 // The selection moves the mark in the list, and only then this folder is the one in hand.
                 Task { [list] in list.folder = id }
                 return
-            case .object(let id): if editor.selectsWhole { editor.modeling.select(objects: [id]) } else { editor.activate(id) }
+            case .object(let id):
+                // A row that several copies share stands for all of them.
+                let members = rows.first { $0.item == item }?.members ?? [id]
+                if editor.selectsWhole { editor.modeling.select(objects: Set(members)) } else { editor.activate(id) }
             case .layer(let id): if editor.selectsWhole { editor.modeling.select(layers: [id]) } else { editor.activateLayer(id) }
             case .part(let id, let number): editor.selectPart(number, of: id)
             }

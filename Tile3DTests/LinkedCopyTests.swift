@@ -169,32 +169,95 @@ import Testing
         #expect(project.objects.count == 5 && project.linkedCopies(of: first).count == 4)
     }
 
-    /// Three trees take one row, which stands for the one in hand.
-    @Test func copiesShareARow() {
-        func rows(_ openLinks: Set<UUID> = []) -> [Project.OutlineRow] { editor.project.outline(folded: Set(editor.project.objects.map(\.id)), openLinks: openLinks) }
+    private var folded: Set<UUID> { Set(editor.project.objects.map(\.id)) }
+    private var group: UUID { object(first).link!.group }
+
+    /// Everybody can see every copy, and that it is linked. Three trees can also take one row, which stands for the one in hand.
+    @Test func copiesCanShareARow() throws {
+        func rows() -> [Project.OutlineRow] { editor.project.outline(folded: folded, sharedLinks: editor.sharedLinks) }
+        #expect(editor.sharedLinks.isEmpty && rows().count == 3 && rows().allSatisfy { $0.copies == 3 && $0.members == [$0.item.id] })
+        editor.sharedLinks = [group]
         editor.activate(third)
-        #expect(rows().map(\.item.id) == [third] && rows()[0].copies == 3)
+        #expect(rows().map(\.item.id) == [third] && rows()[0].copies == 3 && rows()[0].together.count == 3)
         editor.activate(first)
         #expect(rows().map(\.item.id) == [first])
         editor.addObject()
-        #expect(rows().count == 2 && rows().contains { $0.copies == 3 } && rows().contains { $0.copies == 1 })
-        let group = object(first).link!.group, open = rows([group])
-        #expect(open.count == 4 && open.filter { $0.copies == 3 }.count == 1)
+        #expect(rows().count == 2 && rows().contains { $0.copies == 3 } && rows().contains { $0.copies == 1 && $0.together.isEmpty })
         editor.unlinkObjects([second])
         #expect(rows().count == 3)
         editor.unlinkObjects([third])
         // Nothing is left to be linked with.
-        #expect(rows().allSatisfy { $0.copies == 1 } && !editor.hasLinkedCopies(first))
+        #expect(rows().allSatisfy { $0.copies == 1 && $0.together.isEmpty } && editor.project.linkedCopies(of: [first, second, third]).isEmpty)
+    }
+
+    /// The number tells about all of them, also when some are in a folder.
+    @Test func copiesInFoldersHaveRowsThere() throws {
+        editor.sharedLinks = [group]
+        editor.inOneStep { editor.addFolder(with: [second]) }
+        let rows = editor.project.outline(folded: folded, sharedLinks: editor.sharedLinks), inside = try #require(rows.first { $0.depth == 1 })
+        #expect(rows.count == 3 && inside.item == .object(second) && inside.together.isEmpty && inside.copies == 3)
+        #expect(rows.contains { $0.together.count == 2 && $0.copies == 3 })
+    }
+
+    @Test func allOfThemGoTheirOwnWayInOneStep() throws {
+        func ways(_ ids: Set<UUID>) -> [String] { editor.waysToUnlink(ids).map { String(localized: $0.title) } }
+        #expect(ways([second]) == ["Unlink", "Unlink All 3 Copies"] && ways([first, second]) == ["Unlink 2 Copies", "Unlink All 3 Copies"])
+        #expect(ways([first, second, third]) == ["Unlink All 3 Copies"])
+        editor.inOneStep { editor.unlinkObjects([third]) }
+        // The last two only have each other.
+        #expect(ways([first]) == ["Unlink"] && editor.waysToUnlink([first])[0].objects == [first, second] && ways([third]).isEmpty)
+        editor.undo()
+        let everything = try #require(editor.waysToUnlink([second]).last).objects
+        editor.inOneStep { editor.unlinkObjects(everything) }
+        #expect(editor.project.objects.allSatisfy { $0.link == nil && $0.layers.allSatisfy { $0.twin == nil } })
+        let revisions = [first, third].map { object($0).layers[0].mesh.revision }
+        edit(second) { $0.layers[0].mesh.removeFaces([0]) }
+        #expect([first, third].map { object($0).layers[0].mesh.revision } == revisions && object(second).layers[0].mesh.faces.count == 5)
+        editor.undo()
+        editor.undo()
+        #expect(Set(editor.project.linkedCopies(of: first)) == [first, second, third])
+        expectSame("linked again")
+    }
+
+    /// A house with windows that are linked: a linked copy changes with it, and an unlinked one only within itself.
+    @Test func foldersBringTheirLinksAlong() throws {
+        editor.addObject()
+        let wall = editor.project.activeObjectID, sheet = editor.project.sheets[0].id
+        edit(wall) { $0.layers[0].mesh.addBlock(at: SIMD3(0, 9, 0), size: 1, uv: { _ in Self.uv }, sheet: sheet) }
+        let house = editor.inOneStep { editor.addFolder(with: [first, second, wall]) }
+
+        let linked = try #require(editor.inOneStep { editor.duplicateFolder(house, linked: true) }), inside = editor.project.objects(inFolder: linked)
+        #expect(inside.count == 3 && editor.project.linkedCopies(of: first).count == 5 && editor.project.linkedCopies(of: wall).count == 2)
+        edit(wall) { $0.layers[0].mesh.removeFaces([0]) }
+        #expect(editor.project.linkedCopies(of: wall).allSatisfy { object($0).layers[0].mesh.faces.count == 5 })
+
+        let alone = try #require(editor.inOneStep { editor.duplicateFolder(house) }), own = editor.project.objects(inFolder: alone)
+        #expect(own.count == 3 && editor.project.linkedCopies(of: first).count == 5 && editor.project.linkedCopies(of: wall).count == 2)
+        let windows = own.filter { editor.project.linkedCopies(of: $0).count > 1 }
+        #expect(windows.count == 2 && Set(editor.project.linkedCopies(of: windows[0])) == Set(windows) && own.contains { object($0).link == nil })
+        let before = object(first).layers[0].mesh.revision
+        edit(windows[0]) { $0.layers[0].mesh.removeFaces([0, 1]) }
+        #expect(windows.allSatisfy { object($0).layers[0].mesh.faces.count == 4 } && object(first).layers[0].mesh.revision == before)
+        #expect(simd_distance(object(windows[1]).origin, object(second).origin) < 1e-4)
+    }
+
+    /// The same goes for several objects without a folder.
+    @Test func unlinkedCopiesStayTogether() {
+        let pair = editor.inOneStep { editor.duplicateObjects([first, second]) }, before = object(third).layers[0].mesh.revision
+        #expect(pair.count == 2 && Set(editor.project.linkedCopies(of: pair.first!)) == pair && editor.project.linkedCopies(of: first).count == 3)
+        edit(pair.first!) { $0.layers[0].mesh.removeFaces([0]) }
+        #expect(pair.allSatisfy { object($0).layers[0].mesh.faces.count == 5 } && object(third).layers[0].mesh.revision == before)
     }
 
     /// What happens to a row that they share happens to all of them.
     @Test func aSharedRowMovesAndHidesAllOfThem() throws {
         editor.addObject()
-        let other = editor.project.activeObjectID, folded = Set(editor.project.objects.map(\.id))
+        editor.sharedLinks = [group]
+        let other = editor.project.activeObjectID
         // The row stands for one of the others, but it is where the first one is. New copies come right below the one they are made from.
         editor.activate(second)
         let all: [UUID] = [first, third, second]
-        var rows = editor.project.outline(folded: folded), row = try #require(rows.first { $0.copies == 3 })
+        var rows = editor.project.outline(folded: folded, sharedLinks: editor.sharedLinks), row = try #require(rows.first { $0.copies == 3 })
         #expect(row.item == .object(second) && row.members == all && row.anchor == first)
         #expect(rows.first { $0.item == .object(other) }?.members == [other])
         for (sibling, order) in [(UUID?.none, [other] + all), (other, all + [other])] {
@@ -213,11 +276,30 @@ import Testing
         #expect(visible() == [false, false, false, true] && !editor.isAnyVisible(Set(row.members)))
         editor.inOneStep { editor.toggleObjects(Set(row.members)) }
         #expect(visible() == [true, true, true, true])
+        // It joins a selection with all of them, and leaves it the same way.
+        editor.modeling.select(objects: [other])
+        editor.toggleRow(row)
+        #expect(editor.modeling.selection.objects == Set(all + [other]))
+        editor.toggleRow(row)
+        #expect(editor.modeling.selection.objects == [other])
 
         // With a row for each of them, every row stands for itself again.
-        rows = editor.project.outline(folded: folded, openLinks: [try #require(object(first).link?.group)])
-        row = try #require(rows.first { $0.copies == 3 })
-        #expect(rows.count == 4 && rows.allSatisfy { $0.members == [$0.item.id] } && row.item == .object(first))
+        editor.sharedLinks = []
+        rows = editor.project.outline(folded: folded, sharedLinks: editor.sharedLinks)
+        #expect(rows.count == 4 && rows.allSatisfy { $0.members == [$0.item.id] })
+    }
+
+    /// Only a forest that somebody opens again is too much for a list.
+    @Test func manyCopiesShareARowFromTheStart() {
+        var project = editor.project
+        func add(until count: Int) { while project.objects.count < count { _ = project.addLinkedCopy(of: first, named: "Tree") } }
+        add(until: 12)
+        #expect(Editor(document: ProjectDocument(project: project)).sharedLinks.isEmpty)
+        add(until: 13)
+        #expect(Editor(document: ProjectDocument(project: project)).sharedLinks == [group])
+        // While somebody makes one after the other, nothing folds up by itself.
+        for _ in 0..<12 { editor.duplicateObjects([first], linked: true) }
+        #expect(editor.sharedLinks.isEmpty)
     }
 
     @Test func duplicatesGoOnTheSameWay() {

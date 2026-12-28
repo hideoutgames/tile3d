@@ -27,7 +27,7 @@ extension Editor {
         let adds = !isMarked(row)
         switch row.item {
         case .folder(let id): choose(objects: Set(project.objects(inFolder: id)), adds: adds)
-        case .object(let id): choose(objects: adds ? [id] : Set(row.members), adds: adds)
+        case .object: choose(objects: Set(row.members), adds: adds)
         case .layer(let id): choose(layers: [id], adds: adds)
         case .part(let id, let number): choose(parts: [number], of: id, adds: adds)
         }
@@ -47,7 +47,7 @@ extension Editor {
                 // What is in an open folder has rows of its own, and those further down are not meant.
                 let isOpen = place + 1 < rows.count && rows[place + 1].depth > rows[place].depth
                 if !isOpen || place == index { objects.formUnion(project.objects(inFolder: id)) }
-            case .object: break
+            case .object: objects.formUnion(rows[place].members)
             case .layer(let id): layers.insert(id)
             case .part(let id, let number):
                 layers.insert(id)

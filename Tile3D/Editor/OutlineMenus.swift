@@ -4,20 +4,22 @@ import SwiftUI
 struct OutlineObjectMenu: View {
     let editor: Editor
     let list: OutlineState
-    let id: UUID
+    let row: Project.OutlineRow
 
-    /// The object, together with all others when it is one of those that are selected.
-    private var chosen: Set<UUID> { editor.selectsRows && editor.modeling.selection.objects.contains(id) ? editor.modeling.selection.objects : [id] }
+    private var id: UUID { row.item.id }
+    /// Everything that the row stands for, together with all others when it is one of those that are selected.
+    private var chosen: Set<UUID> { editor.selectsRows && editor.modeling.selection.objects.contains(id) ? editor.modeling.selection.objects : Set(row.members) }
 
     var body: some View {
         let chosen = chosen
         FocusButton(editor: editor, item: .object(id))
         Button("Rename", systemImage: "pencil") { list.renaming = id }
-        Button("Duplicate", systemImage: "plus.square.on.square") {
-            let copies = editor.duplicateObjects(chosen, linked: true)
-            if copies.count > 1 { editor.modeling.select(objects: copies) }
+        DuplicateButtons { linked in
+            let copies = editor.duplicateObjects(chosen, linked: linked)
+            // They are where the originals are, so somebody has to take them somewhere else.
+            if editor.selectsRows { editor.modeling.select(objects: copies) }
         }
-        LinkMenu(editor: editor, objects: chosen)
+        Section { LinkItems(editor: editor, objects: chosen) }
         SheetChoice(editor: editor, layers: editor.project.layerIDs(ofObjects: chosen))
         Button("Group in Folder", systemImage: "folder.badge.plus") {
             let folder = editor.addFolder(with: chosen)
@@ -43,25 +45,52 @@ struct OutlineObjectMenu: View {
     }
 }
 
-/// Making copies that go their own way, unlike those of Duplicate, and what can be done with linked ones.
-struct LinkMenu: View {
+/// Makes copies that always look the same, or some that go their own way.
+struct DuplicateButtons: View {
+    let duplicate: (_ linked: Bool) -> Void
+
+    var body: some View {
+        Button("Duplicate", systemImage: "plus.square.on.square") { duplicate(true) }
+        UnlinkedCopyButton { duplicate(false) }
+    }
+}
+
+struct UnlinkedCopyButton: View {
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            Text("Unlinked Copy")
+            Text("Does not change with the original")
+            Image(systemName: "square.on.square.dashed")
+        }
+    }
+}
+
+/// What can be done with linked copies. Empty for objects that have none.
+struct LinkItems: View {
     let editor: Editor
     let objects: Set<UUID>
 
     var body: some View {
-        Button { editor.modeling.select(objects: editor.duplicateObjects(objects)) } label: {
-            Text("Independent Copy")
-            Text("Does not change with the original")
-            Image(systemName: "square.on.square.dashed")
+        let all = editor.project.linkedCopies(of: objects)
+        if !all.isEmpty, editor.selectsRows { Button("Select Linked Copies", systemImage: "link") { editor.modeling.select(objects: all) } }
+        ForEach(editor.waysToUnlink(objects), id: \.objects) { way in
+            Button { editor.unlinkObjects(way.objects) } label: { Label { Text(way.title) } icon: { Image(systemName: "personalhotspot.slash") } }
         }
-        if objects.contains(where: editor.hasLinkedCopies) {
-            Section {
-                Button("Select Linked Copies", systemImage: "link") {
-                    editor.modeling.select(objects: Set(objects.flatMap(editor.project.linkedCopies)))
-                }
-                Button("Make Independent", systemImage: "personalhotspot.slash") { editor.unlinkObjects(objects) }
-            }
-        }
+    }
+}
+
+/// Shows that whatever changes here changes in other places as well.
+struct LinkButton: View {
+    let editor: Editor
+    let objects: Set<UUID>
+
+    var body: some View {
+        Menu { LinkItems(editor: editor, objects: objects) } label: { BarSymbol(symbol: "link", isOn: true) }
+            .menuOrder(.fixed)
+            .buttonStyle(.plain)
+            .accessibilityLabel("Linked Copies")
     }
 }
 
@@ -165,7 +194,14 @@ struct OutlineFolderMenu: View {
         let inside = editor.project.objects(inFolder: id)
         FocusButton(editor: editor, item: .folder(id))
         Button("Rename", systemImage: "pencil") { list.renaming = id }
-        Button("Duplicate", systemImage: "plus.square.on.square") { if let copy = editor.duplicateFolder(id) { list.folder = copy } }
+        DuplicateButtons { linked in
+            guard let copy = editor.duplicateFolder(id, linked: linked) else { return }
+            let objects = Set(editor.project.objects(inFolder: copy))
+            if editor.selectsRows, !objects.isEmpty { editor.modeling.select(objects: objects) }
+            // The selection moves the mark in the list, and only then the copy is the one in hand.
+            Task { list.folder = copy }
+        }
+        Section { LinkItems(editor: editor, objects: Set(inside)) }
         SheetChoice(editor: editor, layers: editor.project.layerIDs(ofObjects: Set(inside)))
         Section {
             Button("Ungroup", systemImage: "folder.badge.minus") { editor.dissolveFolder(id) }

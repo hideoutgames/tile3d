@@ -3,9 +3,10 @@ import Foundation
 
 extension Editor {
     /// Does something as one step of the history, the way one touch does it.
-    @MainActor func inOneStep(_ body: () -> Void) {
+    @discardableResult
+    @MainActor func inOneStep<Result>(_ body: () -> Result) -> Result {
         endMoment()
-        body()
-        endMoment()
+        defer { endMoment() }
+        return body()
     }
 }

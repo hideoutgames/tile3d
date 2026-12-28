@@ -34,6 +34,15 @@ import Testing
         }
     }
 
+    /// The sign for linked copies comes on top of everything else.
+    @Test func linkedCopiesFit() {
+        let editor = Editor(document: ProjectDocument(project: Humanoid.project(isRigged: false))), modeling = editor.modeling!
+        modeling.select(objects: editor.inOneStep { editor.duplicateObjects([editor.project.activeObjectID], linked: true) })
+        #expect(modeling.selection.objects.count == 1 && fits(editor))
+        modeling.select(layers: [editor.project.layers[0].id])
+        #expect(modeling.selection.layers.count == 1 && fits(editor))
+    }
+
     @Test func toolsFit() {
         let editor = Editor(document: ProjectDocument(project: Humanoid.project(isRigged: false))), modeling = editor.modeling!
         for tool in ModelTool.groups(shape: modeling.shape).flatMap(\.self) + ModelTool.shapes {

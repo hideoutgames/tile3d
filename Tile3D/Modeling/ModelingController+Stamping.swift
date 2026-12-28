@@ -200,6 +200,9 @@ extension ModelingController {
         }
         guard let id else { return }
         stampedCopies.insert(id)
+        // A forest shares one row in the list from the start. Whoever wants to see every tree there can change that, and it stays that way.
+        let family = editor.project.linkedCopies(of: id)
+        if family.count == 2, let link = editor.project.objects.first(where: { $0.id == id })?.link { editor.sharedLinks.insert(link.group) }
         painting.taken.append((place, radius))
         plannedStamp = nil
         if let next = self.plan() { painting.next = next }

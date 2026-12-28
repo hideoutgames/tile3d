@@ -73,8 +73,9 @@ nonisolated extension SceneObject {
         }
     }
 
-    /// Lets the object go its own way.
-    mutating func unlink() {
+    /// Lets the object go its own way, alone or with others that get the same new link.
+    mutating func unlink(into links: [UUID: UUID] = [:]) {
+        if let group = link?.group, let next = links[group] { return link!.group = next }
         link = nil
         for index in layers.indices { layers[index].twin = nil }
     }
@@ -94,11 +95,36 @@ private nonisolated extension ModelLayer {
     }
 }
 
+/// Linked copies that are in the same folder.
+nonisolated struct LinkPlace: Hashable {
+    var folder: UUID?
+    var group: UUID
+}
+
 nonisolated extension Project {
     /// All linked copies of an object, itself included. Only the object itself when there are no others.
     func linkedCopies(of id: UUID) -> [UUID] {
         guard let group = objects.first(where: { $0.id == id })?.link?.group else { return [id] }
         return objects.filter { $0.link?.group == group }.map(\.id)
+    }
+
+    /// All linked copies of several objects, these included. Those that have none are left out.
+    func linkedCopies(of ids: Set<UUID>) -> Set<UUID> {
+        let groups = Set(objects.filter { ids.contains($0.id) }.compactMap(\.link?.group))
+        guard !groups.isEmpty else { return [] }
+        let families = Dictionary(grouping: objects.filter { $0.link.map { groups.contains($0.group) } ?? false }) { $0.link!.group }
+        return Set(families.values.filter { $0.count > 1 }.flatMap { $0.map(\.id) })
+    }
+
+    /// Links with so many copies in one folder that a row for each of them would fill the whole list.
+    var crowdedLinks: Set<UUID> {
+        let places = Dictionary(grouping: objects.filter { $0.link != nil }) { LinkPlace(folder: $0.folder, group: $0.link!.group) }
+        return Set(places.filter { $0.value.count > 12 }.map(\.key.group))
+    }
+
+    /// New links for copies that have nothing to do with the originals. Those that were linked with each other still are.
+    static func newLinks(for objects: [SceneObject]) -> [UUID: UUID] {
+        Dictionary(grouping: objects.compactMap(\.link?.group)) { $0 }.filter { $0.value.count > 1 }.mapValues { _ in UUID() }
     }
 
     /// From now on, every copy of an object always looks the same as the object.
