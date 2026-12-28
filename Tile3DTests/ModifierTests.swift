@@ -64,6 +64,20 @@ import UIKit
         #expect(edge.isEmpty == (segments == 1))
     }
 
+    /// Tiles are divided from their first corner, and a thin triangle there would lean to the side and look like a scratch.
+    @Test(arguments: 2...4) func cornersHaveNoSlivers(segments: Int) {
+        let mesh = Modifiers(bevel: 3, segments: segments).finish(Self.box(), pixel: 1 / 16), middle = SIMD3<Float>(repeating: 1 - 3 / 16)
+        var count = 0
+        for face in mesh.faces where face.indices.allSatisfy({ all(mesh.position($0) .>= middle - 1e-4) }) {
+            for (a, b, c) in face.triangles {
+                let (p, q, r) = (mesh.position(face[a]), mesh.position(face[b]), mesh.position(face[c]))
+                #expect(dot(simd_normalize(cross(q - p, r - p)), simd_normalize((p + q + r) / 3 - middle)) > 0.9)
+                count += 1
+            }
+        }
+        #expect(count == [6, 27, 36][segments - 2])
+    }
+
     @Test func onlySharpEdgesAreBeveled() {
         #expect(Self.box(SIMD3(3, 3, 3)).sharpEdges(from: 31, to: 170).count == 36 && Self.tube(8).sharpEdges(from: 31, to: 170).count == 24)
         // The sides of a round tube are one surface, and only both ends have an edge.
@@ -289,6 +303,31 @@ import UIKit
     }
 
     // MARK: Pictures
+
+    /// Pieces can be thinner than a pixel of the sheet, and then none of them may show the tile beside its own.
+    @Test(arguments: [Modifiers(bevel: 3, segments: 4), Modifiers(bevel: 1, segments: 2), Modifiers(rounds: 3)]) func piecesOnlyShowTheirOwnTile(modifiers: Modifiers) throws {
+        let red = RGBA(r: 255, g: 0, b: 0, a: 255), blue = RGBA(r: 0, g: 0, b: 255, a: 255), renderer = try #require(Renderer.pictures)
+        var project = Project.starter()
+        project.sheets[0] = Sheet(name: "Two", image: PixelImage(width: 64, height: 64, pixels: (0..<64 * 64).map { (16..<32).contains($0 % 64) && (16..<32).contains($0 / 64) ? red : blue }), tileSize: 16)
+        let sheet = project.sheets[0].id
+        project.layers[0].mesh = Self.box(SIMD3(2, 2, 2))
+        project.layers[0].mesh.updateFaces { _, face in
+            face.sheet = sheet
+            for corner in 0..<face.count { face.setUV(face.uv(at: corner) + 16, at: corner) }
+        }
+        project.layers[0].modifiers = modifiers
+        project = project.finished()
+        // From far away, smaller copies of the sheet are used.
+        for distance in [Float(1), 4, 12] {
+            var camera = OrbitCamera(yaw: 0.6, pitch: 0.5)
+            camera.frame(try #require(project.sceneBounds))
+            camera.distance *= distance
+            var frame = Look.frame(project, camera)
+            frame.isLit = false
+            let picture = try #require(renderer.picture(of: frame, width: 400, height: 400)), shown = picture.pixels.filter { $0.a == 255 }
+            #expect(shown.count > 100 && shown.allSatisfy { $0.b < 40 || $0.g > 40 }, "\(distance): \(shown.count { $0.b >= 40 && $0.g <= 40 }) of \(shown.count)")
+        }
+    }
 
     /// Smooth light on a tube has no steps, and lines only show where tiles end.
     @Test func piecesOfATileHaveNoLines() throws {

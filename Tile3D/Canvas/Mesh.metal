@@ -147,14 +147,14 @@ static float2 sharpened(float2 at, float2 sharpness) {
 ///
 /// Large pixels get edges that are exactly one screen pixel soft. Small ones are averaged over the area that a screen
 /// pixel covers. There are no loops in here, because this runs for every pixel and they make it twice as slow.
+/// The area has whole pixels.
 static half4 sampleTile(texture2d<half> sheet, float2 uv, float4 area, float tileSize) {
     constexpr sampler pixels(filter::linear, address::clamp_to_edge, coord::pixel);
     constexpr sampler copies(filter::linear, mip_filter::nearest, address::clamp_to_edge);
     float2 across = dfdx(uv), down = dfdy(uv), softness = abs(across) + abs(down) + 1e-4;
     float2 reach = float2(length_squared(across), length_squared(down));
     if (max(reach.x, reach.y) <= 1) {
-        float2 low = area.xy + 0.5;
-        return sheet.sample(pixels, clamp(sharpened(uv, 1 / softness), low, max(area.zw - 0.5, low)));
+        return sheet.sample(pixels, clamp(sharpened(uv, 1 / softness), area.xy + 0.5, area.zw - 0.5));
     }
     // Four samples along the longer side of what a screen pixel covers. A smaller copy of the sheet does the rest.
     // Tiles have whole pixels in every copy, so their edges stay where they are.
@@ -163,8 +163,8 @@ static half4 sampleTile(texture2d<half> sheet, float2 uv, float4 area, float til
     // In whole numbers. Some chips make a little less than a half out of exp2(-1), and rounded down, all tiles would show the colors beside them.
     float shrink = float(uint(tileSize) >> copy) / tileSize;
     float2 scale = 1 / float2(sheet.get_width(copy), sheet.get_height(copy));
-    float2 middle = (area.xy + area.zw) * 0.5 * shrink, inner = max((area.zw - area.xy) * 0.5 * shrink - 0.5, 0.0);
-    float2 low = middle - inner, high = middle + inner, sharpness = 1 / min(softness * shrink, 1.0);
+    // Only the pixels of a copy that the area is in, and those never belong to two tiles.
+    float2 low = floor(area.xy * shrink + 0.01) + 0.5, high = max(ceil(area.zw * shrink - 0.01) - 0.5, low), sharpness = 1 / min(softness * shrink, 1.0);
     float2 along = (reach.x > reach.y ? across : down) * shrink * 0.25;
     uv = uv * shrink - along * 1.5;
     half4 sum = sheet.sample(copies, clamp(sharpened(uv, sharpness), low, high) * scale, metal::level(float(copy)));

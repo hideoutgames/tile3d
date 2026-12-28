@@ -345,12 +345,13 @@ nonisolated extension Mesh {
         top.position = ball.middle
         vertices.append(top)
         let tipCorner = corner(vertices.count - 1, 0, depth: 1), rimBit: UInt8 = depth == 1 ? 0 : 1
-        // Two sides at a time make a tile with four corners. The strips begin at every second one then.
+        // Two sides at a time make a tile with four corners. The strips begin at every second one then. It starts between both sides, because tiles
+        // are divided there, and the other way would leave a sliver.
         let isEven = ring.count % 2 == 0 && segments % 2 == 0
-        for index in stride(from: isEven ? 1 : 0, to: ring.count + (isEven ? 1 : 0), by: isEven ? 2 : 1) {
-            let all = (0...(isEven ? 2 : 1)).map { outer[(index + $0) % ring.count] }
-            var piece = Face(all + [tipCorner], from: face)
-            piece.innerSides = isEven ? 0b1100 | rimBit | rimBit << 1 : 0b0110 | rimBit
+        for index in stride(from: 0, to: ring.count, by: isEven ? 2 : 1) {
+            let first = outer[index], second = outer[(index + 1) % ring.count]
+            var piece = Face(isEven ? [first, second, tipCorner, outer[(index + ring.count - 1) % ring.count]] : [first, second, tipCorner], from: face)
+            piece.innerSides = isEven ? 0b0110 | rimBit | rimBit << 3 : 0b0110 | rimBit
             result.append(piece)
         }
         return result
