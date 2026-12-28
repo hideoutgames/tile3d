@@ -177,15 +177,14 @@ private nonisolated struct FBXFile {
     }
 
     private mutating func addGeometry(of part: ExportScene.Part, mesh: Mesh, scene: ExportScene, materials: [Int]) -> Int64 {
-        var polygons: [Int32] = [], slots: [Int32] = [], uvIndices: [Int32] = []
+        var polygons: [Int32] = [], slots: [Int32] = [], uvIndices: [Int32] = [], smooth: [Int32] = []
         var normals: [Double] = [], uvs: [Double] = [], tints: [Double] = []
         let isTinted = mesh.faces.contains(where: \.isTinted)
         for (index, face) in mesh.faces.enumerated() {
             let material = part.materials[index], image = scene.images[scene.materials[material].image].image
-            let normal = SIMD3<Double>(part.normals[index])
             for corners in Self.polygons(of: index, in: part.original ?? mesh) {
                 for corner in corners {
-                    let uv = face.uv(at: corner)
+                    let normal = SIMD3<Double>(part.normal(of: index, at: corner)), uv = face.uv(at: corner)
                     polygons.append(Int32(face[corner]))
                     normals += [normal.x, normal.y, normal.z]
                     if isTinted {
@@ -199,6 +198,7 @@ private nonisolated struct FBXFile {
                 // The last corner of a polygon is marked by flipping its bits.
                 polygons[polygons.count - 1] = ~polygons[polygons.count - 1]
                 slots.append(Int32(materials.firstIndex(of: material)!))
+                smooth.append(face.isSmooth ? 1 : 0)
             }
         }
         let points = mesh.vertices.flatMap { [Double($0.position.x), Double($0.position.y), Double($0.position.z)] }
@@ -218,9 +218,9 @@ private nonisolated struct FBXFile {
             element("LayerElementUV", version: 101, title: Self.uvSet, mapping: "ByPolygonVertex", reference: "IndexToDirect", [
                 FBXNode("UV", .doubles(uvs)), FBXNode("UVIndex", .int32s(uvIndices))
             ]),
-            // No smoothing groups, so readers that work out their own normals keep the edges hard too.
+            // Only smooth faces are in a group, so readers that work out their own normals keep all other edges hard too.
             element("LayerElementSmoothing", version: 102, mapping: "ByPolygon", reference: "Direct", [
-                FBXNode("Smoothing", .int32s(Array(repeating: 0, count: slots.count)))
+                FBXNode("Smoothing", .int32s(smooth))
             ]),
             element("LayerElementMaterial", version: 101, mapping: materials.count == 1 ? "AllSame" : "ByPolygon", reference: "IndexToDirect", [
                 FBXNode("Materials", .int32s(materials.count == 1 ? [0] : slots))

@@ -88,7 +88,7 @@ extension RigController {
 
     private func showBoneColors(in frame: inout SceneFrame) {
         frame.project.sheets.append(BoneColors.sheet)
-        frame.edgeOpacity = 0.22
+        (frame.edgeOpacity, frame.showsSmoothEdges) = (0.22, true)
         for index in frame.project.layers.indices where frame.project.layers[index].isVisible {
             let layer = frame.project.layers[index]
             let key: [AnyHashable] = [layer.mesh.revision, selection?.bone] + skeleton.bones.map { AnyHashable($0.id) }

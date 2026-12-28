@@ -13,7 +13,7 @@ nonisolated final class RenderPipelines: Sendable {
     static let sheetFormat = MTLPixelFormat.rgba8Unorm
     /// The two parts of `Surface` in `Scene.h`.
     static let distanceFormat = MTLPixelFormat.r32Float
-    static let facingFormat = MTLPixelFormat.r32Uint
+    static let facingFormat = MTLPixelFormat.rg32Uint
     static let roughFormat = MTLPixelFormat.rg32Uint
     static let occlusionFormat = MTLPixelFormat.rgba8Unorm
     static let contactFormat = MTLPixelFormat.r8Unorm

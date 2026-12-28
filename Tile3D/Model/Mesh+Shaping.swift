@@ -65,7 +65,7 @@ nonisolated extension Mesh {
         }
         edit { vertices, faces in
             vertices = points
-            faces += plans.map { Face(corners: $0, bone: owner.bone, uv: .zero, sheet: owner.sheet) }
+            faces += plans.map { Face(corners: $0, bone: owner.bone, isSmooth: owner.isSmooth, uv: .zero, sheet: owner.sheet) }
         }
         for face in start..<faces.count { fitTexture(of: face, to: owner.uvBounds) }
         weld()
@@ -137,11 +137,11 @@ nonisolated extension Mesh {
                     }
                     guard let face = setFace(corners, uv: [.zero, .zero, .zero, .zero], sheet: owner.sheet) else { continue }
                     fitTexture(of: face, to: owner.uvBounds)
-                    update(face: face) { $0.bone = owner.bone }
+                    update(face: face) { ($0.bone, $0.isSmooth) = (owner.bone, owner.isSmooth) }
                 }
             }
         } else if hole.count <= 4 {
-            var face = Face(corners: SIMD4(repeating: -1), bone: owner.bone, uv: .zero, sheet: owner.sheet)
+            var face = Face(corners: SIMD4(repeating: -1), bone: owner.bone, isSmooth: owner.isSmooth, uv: .zero, sheet: owner.sheet)
             for (slot, vertex) in hole.enumerated() { face[slot] = vertex }
             edit { $1.append(face) }
             fitTexture(of: start, to: owner.uvBounds)

@@ -376,22 +376,27 @@ struct CanvasSpeedTests {
         return mesh.batches.flatMap { batch in [batch.solid, batch.cutouts].map { range in range.map { numbers[$0] } } }
     }
 
-    @Test func smallEditsMatchANewMesh() throws {
+    @Test(arguments: [false, true]) func smallEditsMatchANewMesh(isSmooth: Bool) throws {
         let renderer = try #require(Renderer.pictures), commands = try #require(renderer.makeCommandBuffer())
         let project = Look.garden()
         let sheets = try project.sheets.map { ($0.id, try #require(SheetTexture($0, on: renderer.pipelines, commands: commands))) }
         commands.commit()
         let memory = FrameMemory(renderer.device)
-        var mesh = project.layers[0].mesh, last = try #require(SceneMesh(mesh, joints: [:], sheets: sheets, memory: memory))
-        let colors = project.sheets[0].id, garden = project.sheets[1].id
+        var mesh = project.layers[0].mesh
+        if isSmooth { mesh.updateFaces { $1.isSmooth = $0 % 4 > 0 } }
+        var last = try #require(SceneMesh(mesh, joints: [:], sheets: sheets, memory: memory))
+        let colors = project.sheets[0].id, garden = project.sheets[1].id, glass = Int(try #require(last.glass.first).index)
         let edits: [(inout Mesh) -> Void] = [
             { $0.setPosition(SIMD3(0.2, 3, 0.1), of: 5) },
+            // A corner of a tile that lets light through.
+            { mesh in mesh.setPosition(SIMD3(0.3, 2, 0.2), of: mesh.faces[glass][1]) },
             { $0.update(face: 3) { $0.uv += 1 } },
             { $0.update(face: 4) { $0.sheet = garden } },
             { $0.update(face: 7) { $0.setTint(RGBA(r: 10, g: 20, b: 30, a: 255), at: 2) } },
             { $0.setFace([SIMD3(9, 0, 0), SIMD3(10, 0, 0), SIMD3(10, 1, 0)], uv: Array(Look.tile(0, 0).prefix(3)), sheet: garden) },
             { $0.setFace([SIMD3(9, 0, 2), SIMD3(10, 0, 2), SIMD3(10, 1, 2), SIMD3(9, 1, 2)], uv: Look.tile(2, 3), sheet: colors) },
             { $0.flip([1, 2]) },
+            { $0.update(face: 9) { $0.isSmooth.toggle() } },
             { $0.removeFaces([$0.faces.count - 1]) },
             { $0.removeFaces([0, 20]) }
         ]
@@ -402,6 +407,7 @@ struct CanvasSpeedTests {
             #expect(faces(of: new, count: mesh.faces.count) == faces(of: fresh, count: mesh.faces.count))
             #expect(order(of: new) == order(of: fresh))
             #expect(Set(new.glass.map(\.index)) == Set(fresh.glass.map(\.index)))
+            #expect(Set(new.glass.map(\.center)) == Set(fresh.glass.map(\.center)))
             #expect(new.rest == fresh.rest)
             last = new
         }

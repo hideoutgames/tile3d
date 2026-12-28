@@ -5,6 +5,13 @@ import simd
 /// Where it goes on step by step, the corners of the steps move until they are in one line. None moves by more than half a pixel in a direction, so
 /// every pixel keeps its place and its whole picture. Long sides stay straight, and something with sharp corners keeps them.
 nonisolated struct SoftOutline: Sendable {
+    /// How often the corners of something round give way.
+    private static let rounds = 6
+    /// How far something round is from the straight lines at most, in each direction.
+    private static let near: Float = 0.25
+    /// How far something reaches into what it touches.
+    private static let hold: Float = 0.3
+
     /// How far the corner at every crossing of the grid moves, to the right and down.
     private(set) var moves: [SIMD2<Float>]
     /// Two pixels that only touch at a corner hang together there. That takes two corners, one for each side of the line that they are. `moves` has the
@@ -23,7 +30,9 @@ nonisolated struct SoftOutline: Sendable {
         var length = 1
     }
 
-    init(_ pixels: [Bool], width: Int) {
+    /// With `isOther`, it has no corners anywhere, like something that was made of clay. That tells which places belong to something else. Wherever
+    /// they touch, both reach a little into each other instead of making way.
+    init(_ pixels: [Bool], width: Int, isOther: ((_ x: Int, _ y: Int) -> Bool)? = nil) {
         let height = pixels.count / width, wide = width + 1
         func isSolid(_ x: Int, _ y: Int) -> Bool { x >= 0 && y >= 0 && x < width && y < height && pixels[y * width + x] }
         // Around a pixel, the outline goes to the right above it, then down, to the left and up.
@@ -71,16 +80,53 @@ nonisolated struct SoftOutline: Sendable {
                 let onward = move(along: index, tilting: index - 1, to: index - 2), back = move(along: index - 1, tilting: index, to: index + 1)
                 return directions[corners[index].way] * onward - directions[corners[index].before] * back
             }
+            /// Every crossing that the outline comes to, and whether it is the second time.
+            var line: [(crossing: Int, isOther: Bool)] = []
             for (index, corner) in corners.enumerated() {
                 let end = ends[index], next = ends[(index + 1) % ends.count], x = corner.crossing % wide, y = corner.crossing / wide
                 let touches = !corner.isOuter && isSolid(x - 1, y - 1) == isSolid(x, y) && isSolid(x - 1, y) == isSolid(x, y - 1)
                 if touches, corner.before > 1 { others[corner.crossing] = end } else { moves[corner.crossing] = end }
+                line.append((corner.crossing, touches && corner.before > 1))
                 // What lies between two corners gets onto the line between them, but does not move along it.
                 let way = directions[corner.way], across = directions[(corner.way + 1) % 4], low = simd_dot(end, way), high = Float(corner.length) + simd_dot(next, way)
                 for step in 1..<corner.length {
                     let share = (Float(step) - low) / (high - low)
                     moves[corner.crossing + steps[corner.way] * step] = across * (simd_dot(end, across) * (1 - share) + simd_dot(next, across) * share)
+                    line.append((corner.crossing + steps[corner.way] * step, false))
                 }
+            }
+            // Something that has only one or two pixels would be gone.
+            guard let isOther, count > 6 else { continue }
+            let places = line.map { SIMD2(Float($0.crossing % wide), Float($0.crossing / wide)) }
+            /// How far each corner may go.
+            let limits = line.map { corner -> (low: SIMD2<Float>, high: SIMD2<Float>) in
+                let x = corner.crossing % wide, y = corner.crossing / wide
+                /// Whether something else is on one side of the corner, right beside a pixel on the other side.
+                func meets(_ side: SIMD2<Int>) -> Bool {
+                    [0, 1].contains { step in
+                        let out = side.x != 0 ? (x: x + min(side.x, 0), y: y - step) : (x: x - step, y: y + min(side.y, 0)), own = (x: out.x - side.x, y: out.y - side.y)
+                        return isOther(out.x, out.y) && isSolid(own.x, own.y)
+                    }
+                }
+                var low = SIMD2<Float>(repeating: -0.5), high = SIMD2<Float>(repeating: 0.5)
+                if meets(SIMD2(-1, 0)) { high.x = -Self.hold }
+                if meets(SIMD2(0, -1)) { high.y = -Self.hold }
+                if meets(SIMD2(1, 0)) { low.x = Self.hold }
+                if meets(SIMD2(0, 1)) { low.y = Self.hold }
+                return (simd_min(low, simd_max(high, .zero)), simd_max(high, simd_min(low, .zero)))
+            }
+            var round = zip(line, places).map { $1 + ($0.isOther ? others[$0.crossing]! : moves[$0.crossing]) }
+            let straight = round
+            // Corners give way, and going a little back each time makes the sides swell instead of everything getting smaller.
+            for step in 0..<Self.rounds * 2 {
+                round = round.indices.map { index in
+                    let middle = (round[(index + count - 1) % count] + round[(index + 1) % count]) / 2
+                    let place = simd_clamp(round[index] + (middle - round[index]) * (step % 2 == 0 ? 0.5 : -0.53), straight[index] - Self.near, straight[index] + Self.near)
+                    return simd_clamp(place, places[index] + limits[index].low, places[index] + limits[index].high)
+                }
+            }
+            for (index, corner) in line.enumerated() {
+                if corner.isOther { others[corner.crossing] = round[index] - places[index] } else { moves[corner.crossing] = round[index] - places[index] }
             }
         }
         // Without enough room between both corners, it stays a single one.

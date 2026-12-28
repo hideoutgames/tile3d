@@ -71,6 +71,18 @@ struct StudioPictures {
         }, "shapes")
     }
 
+    /// Everything in Soft, from the front and from the side.
+    @Test func soft() throws {
+        let images = StudioSample.allCases.map(\.image) + [SpriteTile.mushroom, .fish, .sunflower, .fire].map(\.image)
+        let all = try images.map { image -> (image: PixelImage, project: Project) in
+            let sprite = try #require(StudioSprite(image))
+            var recipe = PartFinder.recipe(for: sprite).recipe
+            for index in recipe.parts.indices { recipe.parts[index].shape = .soft }
+            return (image, try #require(StudioModel(sprite, recipe, name: "", pixelsPerUnit: 16).project))
+        }
+        try Self.save([all.map { Self.flat($0.image) }] + [0.6, .pi / 2 - 0.35].map { yaw in all.map { Self.picture($0.project, yaw: yaw) } }, "soft")
+    }
+
     /// Walks with the skeleton that a tap in Rig mode gives.
     @Test func walking() throws {
         try Self.save([(StudioSample.hero, SkeletonKind.person), (.knight, .person), (.wizard, .person), (.fox, .animal)].map { sample, kind in

@@ -53,7 +53,7 @@ nonisolated extension Face {
     /// A part of another face, or something that grows out of it.
     init(_ corners: some Sequence<FaceCorner>, from face: Face) {
         self.init(corners, sheet: face.sheet)
-        bone = face.bone
+        (bone, isSmooth) = (face.bone, face.isSmooth)
     }
 }
 
@@ -172,7 +172,7 @@ nonisolated extension Mesh {
     /// The same for a face that is taken apart.
     static func pieces(of outline: [FaceCorner], from face: Face, mirror: Mirror? = nil, position: (Int) -> SIMD3<Float>) -> [Face] {
         var pieces = pieces(of: outline, sheet: face.sheet, mirror: mirror, position: position)
-        for index in pieces.indices { pieces[index].bone = face.bone }
+        for index in pieces.indices { (pieces[index].bone, pieces[index].isSmooth) = (face.bone, face.isSmooth) }
         return pieces
     }
 

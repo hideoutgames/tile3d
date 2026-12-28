@@ -491,7 +491,7 @@ nonisolated struct PartFinder {
         var drafts = [
             Draft(part: StudioPart(name: String(localized: "Head"), shape: .soft, depth: max(widest(head, isLying: true) * 7 / 10, 2), back: .same, isLying: true), pixels: head),
             Draft(part: StudioPart(name: String(localized: "Body"), shape: .soft, depth: depth, back: .same, isLying: true), pixels: rest, weight: 6),
-            Draft(part: StudioPart(name: String(localized: "Legs"), shape: .block, depth: max(min(legWidth, depth / 2), 1), back: .same, isPaired: feet.count == 2), pixels: legs)
+            Draft(part: StudioPart(name: String(localized: "Legs"), shape: .soft, depth: max(min(legWidth, depth / 2), 1), back: .same, isPaired: feet.count == 2), pixels: legs)
         ]
         if hasTail { drafts.append(Draft(part: StudioPart(name: String(localized: "Tail"), shape: .soft, depth: max(min(widest(tail, isLying: true), depth) * 7 / 10, 1), back: .same, isLying: true), pixels: tail)) }
         return drafts

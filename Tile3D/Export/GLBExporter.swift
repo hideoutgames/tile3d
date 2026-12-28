@@ -115,10 +115,10 @@ private nonisolated struct GLBFile {
         let isTinted = faces.contains { mesh.faces[$0].isTinted }
         var indices: [UInt32] = []
         for index in faces {
-            let face = mesh.faces[index], normal = part.normals[index]
+            let face = mesh.faces[index]
             let first = UInt32(positions.count / 3)
             for corner in 0..<face.count {
-                let position = mesh.position(face[corner]), uv = face.uv(at: corner)
+                let position = mesh.position(face[corner]), normal = part.normal(of: index, at: corner), uv = face.uv(at: corner)
                 positions += [position.x, position.y, position.z]
                 normals += [normal.x, normal.y, normal.z]
                 uvs += [uv.x / Float(image.width), uv.y / Float(image.height)]

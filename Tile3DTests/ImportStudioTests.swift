@@ -122,10 +122,14 @@ import Testing
     }
 
     /// Whoever looks from the front sees the sprite, without its outline.
-    @Test(arguments: [StudioSample.hero, .knight, .chest, .fox]) func theFrontIsTheSprite(_ sample: StudioSample) throws {
-        let (sprite, recipe, _) = try Self.recipe(sample), paint = StudioPaint(sprite, recipe), project = try Self.project(sprite, recipe), sheet = project.sheets[0].composite
+    @Test(arguments: [StudioSample.hero, .knight, .chest, .fox], [false, true]) func theFrontIsTheSprite(_ sample: StudioSample, isSoft: Bool) throws {
+        var (sprite, recipe, _) = try Self.recipe(sample)
+        if isSoft { for index in recipe.parts.indices { recipe.parts[index].shape = .soft } }
+        let paint = StudioPaint(sprite, recipe), project = try Self.project(sprite, recipe), sheet = project.sheets[0].composite
         let plane = StudioModel(sprite, recipe, name: "", pixelsPerUnit: 1).plane
         for index in paint.owners.indices {
+            // Outlines of soft parts go across the pixels.
+            if isSoft, !sprite.neighbors(index).allSatisfy({ paint.owners[$0] == paint.owners[index] }) { continue }
             let place = plane(SIMD2(Float(index % sprite.width) + 0.45, Float(index / sprite.width) + 0.45)), ray = Ray(origin: SIMD3(place.x, place.y, 99), direction: SIMD3(0, 0, -1))
             var best: (hit: TileHit, mesh: Mesh)?
             for layer in project.layers { if let hit = layer.mesh.hit(ray), hit.distance < best?.hit.distance ?? .infinity { best = (hit, layer.mesh) } }
@@ -135,6 +139,39 @@ import Testing
             // Somewhere on the tile that shows there is the color of the sprite.
             #expect((area.y..<area.maxY).contains { y in (area.x..<area.maxX).contains { sheet[$0, y] == paint.front[index] } }, "\(sample) \(index % sprite.width) \(index / sprite.width)")
         }
+    }
+
+    /// A picture where every letter is a part, and the bodies of all of them in Soft.
+    private static func soft(_ rows: [String], depth: Int) throws -> [ModelLayer] {
+        let rows = rows.map(Array.init), width = rows[0].count, letters = Set(rows.joined()).subtracting(["."]).sorted()
+        let image = PixelImage(width: width, height: rows.count, pixels: rows.joined().map { $0 == "." ? .clear : RGBA(r: 90, g: 160, b: 80, a: 255) })
+        let recipe = StudioRecipe(parts: letters.map { StudioPart(name: String($0), shape: .soft, depth: depth) }, owners: rows.joined().map { letters.firstIndex(of: $0) ?? -1 })
+        return try project(try #require(StudioSprite(image)), recipe).layers
+    }
+
+    /// A circle becomes a ball, without a wall in the middle or any edges.
+    @Test func softThingsAreRound() throws {
+        let radius: Float = 10, rows = (0..<20).map { y in String((0..<20).map { x in hypot(Float(x) - 9.5, Float(y) - 9.5) < radius ? "a" : "." }) }
+        let ball = try #require(try Self.soft(rows, depth: 20).first).mesh, bounds = try #require(ball.bounds), middle = (bounds.min + bounds.max) / 2
+        #expect(ball.isClosed && ball.faces.allSatisfy { $0.isSmooth })
+        #expect(ball.vertices.allSatisfy { abs(simd_distance($0.position, middle) - radius) < 0.8 })
+        // All of them look away from the middle.
+        let ways = zip(ball.vertices, ball.smoothNormals).map { dot(simd_normalize($0.position - middle), $1) }
+        #expect(ways.min()! > 0.9 && ways.reduce(0, +) / Float(ways.count) > 0.99)
+    }
+
+    /// Where two parts touch, there is no gap between them. Both are round everywhere else.
+    @Test func partsHoldOnToEachOther() throws {
+        let layers = try Self.soft([".aaaa.", "aaaaaa", "aaaaaa", ".aaaa.", "..bb..", "..bb..", "..bb..", "..bb.."], depth: 4), (stone, staff) = (try #require(layers[0].mesh.bounds), try #require(layers[1].mesh.bounds))
+        #expect(staff.max.y - stone.min.y > 0.5 && staff.max.y - stone.min.y < 1)
+        #expect(abs(staff.min.y) < 0.2 && staff.max.x - staff.min.x < 2.4)
+    }
+
+    /// Sparks are as small from the side as from the front, but both legs are as thick as each other.
+    @Test func smallPiecesAreThin() throws {
+        func depths(_ rows: [String]) throws -> [Float] { try Self.soft(rows, depth: 6).map { let bounds = try #require($0.mesh.bounds); return bounds.max.z - bounds.min.z } }
+        #expect(try depths(["a.......", "...aaaaa", "...aaaaa", "...aaaaa", "...aaaaa", "...aaaaa"]).sorted() == [2, 6])
+        #expect(try depths(["aaa..aa", "aaa..aa", "aaa..aa", "aaa..aa"]) == [6, 6])
     }
 
     /// Nobody has eyes in the back of the head, also when the line around somebody stays.

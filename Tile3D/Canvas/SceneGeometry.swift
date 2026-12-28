@@ -105,6 +105,13 @@ nonisolated struct MeshChanges {
         if faces.count * 3 > new.faces.count { return nil }
     }
 
+    /// Adds smooth faces that catch the light in another way, because others around them have changed.
+    mutating func addSmooth(_ mesh: Mesh, normals: [SIMD3<Float>], before: [SIMD3<Float>]) {
+        guard !normals.isEmpty else { return }
+        let turned = normals.indices.map { $0 >= before.count || normals[$0] != before[$0] }
+        faces = Set(faces).union(mesh.faces.indices.filter { index in mesh.faces[index].isSmooth && mesh.faces[index].indices.contains { turned[$0] } }).sorted()
+    }
+
     /// The numbers of everything that is new or not the same as before.
     private static func differences<Element: Equatable>(_ old: [Element], _ new: [Element]) -> [Int] {
         old.withUnsafeBufferPointer { old in
@@ -131,6 +138,8 @@ private struct MeshWriter {
 
     let vertices: UnsafeBufferPointer<Vertex>
     let faces: UnsafeBufferPointer<Face>
+    /// Where the smooth faces around every vertex look.
+    let normals: [SIMD3<Float>]
     let points: UnsafeMutablePointer<PointData>
     /// Nil where nothing has changed.
     let corners: UnsafeMutablePointer<CornerData>?
@@ -150,22 +159,34 @@ private struct MeshWriter {
     private var opaque: OpaquePixels?
 
     init(
-        vertices: UnsafeBufferPointer<Vertex>, faces: UnsafeBufferPointer<Face>, points: UnsafeMutablePointer<PointData>,
+        vertices: UnsafeBufferPointer<Vertex>, faces: UnsafeBufferPointer<Face>, normals: [SIMD3<Float>], points: UnsafeMutablePointer<PointData>,
         corners: UnsafeMutablePointer<CornerData>?, influences: UnsafeMutablePointer<InfluenceData>?, joints: [Int32: UInt16],
         sheets: [(id: UUID, texture: SheetTexture)], groups: [UInt16], glass: [SceneMesh.GlassFace], hasPieces: Bool
     ) {
-        (self.vertices, self.faces, self.points, self.corners, self.influences) = (vertices, faces, points, corners, influences)
+        (self.vertices, self.faces, self.normals, self.points, self.corners, self.influences) = (vertices, faces, normals, points, corners, influences)
         (self.joints, self.sheets, self.groups, self.glass, self.hasPieces) = (joints, sheets, groups, glass, hasPieces)
         starts = sheets.reduce(into: [0]) { $0.append($0.last! + 1 + $1.texture.tiles.moving.count) }
     }
 
-    /// Prepares the lists for as many faces as there are now. Those that change are taken out of the glass.
+    /// Prepares the lists for as many faces as there are now. Those that look different are taken out of the glass until it is known what they show. Those
+    /// that have only moved stay in it.
     mutating func makeRoom(for changed: [Int]) {
         if groups.count > faces.count { groups.removeLast(groups.count - faces.count) }
         groups += repeatElement(.max, count: faces.count - groups.count)
         guard !glass.isEmpty else { return }
         let changed = Set(changed.map(UInt32.init))
-        glass.removeAll { $0.index >= faces.count || changed.contains($0.index) }
+        if corners == nil {
+            for index in glass.indices where changed.contains(glass[index].index) { settle(&glass[index]) }
+        } else {
+            glass.removeAll { $0.index >= faces.count || changed.contains($0.index) }
+        }
+    }
+
+    /// Finds out where a face with glass is.
+    private func settle(_ glass: inout SceneMesh.GlassFace) {
+        let face = faces[Int(glass.index)], vertex = vertices[face[0]], slot = (0..<4).max { vertex.weights[$0] < vertex.weights[$1] }!
+        glass.center = (0..<face.count).reduce(.zero) { $0 + vertices[face[$1]].position } / Float(face.count)
+        glass.joint = vertex.isWeighted ? joints[vertex.bones[slot]].map(Int.init) : nil
     }
 
     mutating func write(_ index: Int) {
@@ -176,12 +197,15 @@ private struct MeshWriter {
         let a = vertices[Int(numbers.x)].position, b = vertices[Int(numbers.y)].position
         let c = vertices[Int(numbers.z)].position, d = vertices[Int(numbers.w)].position
         let across = cross(c - a, d - b), length = simd_length(across)
-        let normal = simd_clamp((length > 0 ? across / length : .up) * 511.5 + 512, .zero, SIMD3(repeating: 1023))
-        let packed = UInt32(normal.x) | UInt32(normal.y) << 10 | UInt32(normal.z) << 20
-        points[first] = PointData(position: (a.x, a.y, a.z), normal: packed)
-        points[first + 1] = PointData(position: (b.x, b.y, b.z), normal: packed)
-        points[first + 2] = PointData(position: (c.x, c.y, c.z), normal: packed)
-        points[first + 3] = PointData(position: (d.x, d.y, d.z), normal: packed)
+        let own = length > 0 ? across / length : .up, packed = Self.packed(own)
+        func normal(_ corner: Int) -> UInt32 {
+            guard face.isSmooth, case let normal = normals[Int(numbers[corner])], normal != .zero else { return packed }
+            return Self.packed(normal) | Self.smooth
+        }
+        points[first] = PointData(position: (a.x, a.y, a.z), normal: normal(0))
+        points[first + 1] = PointData(position: (b.x, b.y, b.z), normal: normal(1))
+        points[first + 2] = PointData(position: (c.x, c.y, c.z), normal: normal(2))
+        points[first + 3] = PointData(position: (d.x, d.y, d.z), normal: normal(3))
         if let influences {
             for corner in 0..<4 { influences[first + corner] = InfluenceData(vertices[Int(numbers[corner])], joints: joints) }
         }
@@ -205,10 +229,16 @@ private struct MeshWriter {
         if surface != .solid, isPiece(from: low, to: high, moving: moving) { (surface, hasPieces) = (.solid, true) }
         groups[index] = UInt16((starts[sheet] + (moving ?? -1) + 1) * 2 + (surface == .solid ? 0 : 1)) | (isTriangle ? Self.triangle : 0)
         guard surface == .glass else { return }
-        let vertex = vertices[Int(numbers.x)], slot = (0..<4).max { vertex.weights[$0] < vertex.weights[$1] }!
-        glass.append(SceneMesh.GlassFace(
-            index: UInt32(index), isTriangle: isTriangle, sheet: face.sheet, moving: moving, center: isTriangle ? (a + b + c) / 3 : (a + b + c + d) / 4,
-            joint: vertex.isWeighted ? joints[vertex.bones[slot]].map(Int.init) : nil))
+        glass.append(SceneMesh.GlassFace(index: UInt32(index), isTriangle: isTriangle, sheet: face.sheet, moving: moving, center: .zero))
+        settle(&glass[glass.count - 1])
+    }
+
+    /// Marks directions that change between the corners of a face.
+    private static let smooth: UInt32 = 1 << 30
+
+    private static func packed(_ normal: SIMD3<Float>) -> UInt32 {
+        let steps = simd_clamp(normal * 511.5 + 512, .zero, SIMD3(repeating: 1023))
+        return UInt32(steps.x) | UInt32(steps.y) << 10 | UInt32(steps.z) << 20
     }
 
     private func isPiece(from low: SIMD2<Float>, to high: SIMD2<Float>, moving: Int?) -> Bool {
@@ -256,6 +286,8 @@ struct SceneMesh {
     private let jointBounds: [Bounds]
     /// What the buffers show, to find out what an edit has changed.
     private let source: Mesh
+    /// Where the smooth faces around every vertex look.
+    private let normals: [SIMD3<Float>]
     /// Which faces are drawn together, see `MeshWriter`.
     private let groups: [UInt16]
 
@@ -266,8 +298,10 @@ struct SceneMesh {
     init?(_ mesh: Mesh, joints: [Int32: UInt16], sheets: [(id: UUID, texture: SheetTexture)], memory: FrameMemory, after old: SceneMesh? = nil) {
         let count = mesh.faces.count, hasJoints = !joints.isEmpty && mesh.vertices.contains(where: \.isWeighted)
         guard count > 0, !mesh.vertices.isEmpty else { return nil }
+        let normals = mesh.smoothNormals
         var changes: MeshChanges?, before: SceneMesh?
         if let old, old.hasJoints == hasJoints, let found = MeshChanges(from: old.source, to: mesh) { (changes, before) = (found, old) }
+        if let before { changes?.addSmooth(mesh, normals: normals, before: before.normals) }
 
         /// A buffer with room for all faces, and whatever the old one has.
         func buffer(_ old: MTLBuffer?, _ stride: Int) -> MTLBuffer? {
@@ -279,7 +313,7 @@ struct SceneMesh {
         guard let points = buffer(before?.points, MemoryLayout<PointData>.stride),
               let corners = keepsCorners ? before!.corners : buffer(before?.corners, MemoryLayout<CornerData>.stride) else { return nil }
         let influences = keepsInfluences ? before!.influences : hasJoints ? buffer(before?.influences, MemoryLayout<InfluenceData>.stride) : nil
-        (self.points, self.corners, self.influences, source) = (points, corners, influences, mesh)
+        (self.points, self.corners, self.influences, self.normals, source) = (points, corners, influences, normals, mesh)
         news = changes.map { (before!.source.revision, $0.faces) }
 
         // Bounds of joints may stay a little too large after small changes. That only costs shadows some detail.
@@ -291,7 +325,7 @@ struct SceneMesh {
             }
             return mesh.faces.withUnsafeBufferPointer { faces in
                 var writer = MeshWriter(
-                    vertices: vertices, faces: faces, points: points.contents().assumingMemoryBound(to: PointData.self),
+                    vertices: vertices, faces: faces, normals: normals, points: points.contents().assumingMemoryBound(to: PointData.self),
                     corners: keepsCorners ? nil : corners.contents().assumingMemoryBound(to: CornerData.self),
                     influences: keepsInfluences ? nil : influences?.contents().assumingMemoryBound(to: InfluenceData.self),
                     joints: joints, sheets: sheets, groups: before?.groups ?? [], glass: before?.glass ?? [], hasPieces: before?.hasPieces ?? false)

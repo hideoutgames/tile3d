@@ -87,6 +87,8 @@ struct SceneFrame {
     var focusedLayer: UUID?
     /// How strongly the edges of tiles are drawn, from 0 to 1.
     var edgeOpacity: Float = 0
+    /// Whether smooth tiles have them as well. That is only for whoever works on single ones.
+    var showsSmoothEdges = false
     /// The side of a cell of the grid.
     var gridLength: Float = 1
     var snapStep: Float = 0

@@ -46,10 +46,10 @@ fragment uint2 occlusionFragment(FullscreenVaryings in [[stage_in]],
                                  depth2d<float> shadowMap [[texture(3)]],
                                  texture2d<float> lowMap [[texture(4)]]) {
     uint2 pixel = uint2(in.position.xy);
-    uint surface = facingMap.read(pixel).x;
-    if (surface == 0) return 0;
+    uint2 surface = facingMap.read(pixel).xy;
+    if (surface.x == 0) return 0;
     float distance = distanceMap.read(pixel).x;
-    float3 normal = normalOf(surface), place = seenAt(view, in.position.xy, distance);
+    float3 normal = normalOf(surface.x), place = seenAt(view, in.position.xy, distance);
 
     // Sixteen neighbors look in different directions. The blur that follows brings their answers together.
     float turn = spread(pixel), jitter = spread(uint2(3 - (pixel.y & 3), pixel.x));
@@ -82,13 +82,13 @@ fragment uint2 occlusionFragment(FullscreenVaryings in [[stage_in]],
     }
     float sun = 1;
     if (light.shadowStrength > 0) {
-        float3 spot = view.camera[3].xyz + fromCamera(view, place);
-        sun = mix(1.0, abs(sunlight(spot, fromCamera(view, normal), turn * 2 * M_PI_F, isFine, light, shadowMap, lowMap)), 0.92 * light.shadowStrength);
+        float3 toward = fromCamera(view, lit(surface, place)), spot = view.camera[3].xyz + fromCamera(view, place);
+        sun = mix(1.0, abs(sunlight(spot, toward, turn * 2 * M_PI_F, isFine, light, shadowMap, lowMap)), 0.92 * light.shadowStrength);
     }
     // Seven bits for how open it is, eight for the sun, one for the ground and two times eight for the direction.
     float open = (1 - closed) * (1 - closed);
     uint2 flat = uint2(round(folded(normal) * 255));
-    return uint2(as_type<uint>(distance), max(uint(round(open * 127)), 1u) << 25 | uint(round(sun * 255)) << 17 | uint(isGround(surface)) << 16 | flat.x << 8 | flat.y);
+    return uint2(as_type<uint>(distance), max(uint(round(open * 127)), 1u) << 25 | uint(round(sun * 255)) << 17 | uint(isGround(surface.x)) << 16 | flat.x << 8 | flat.y);
 }
 
 /// Averages sixteen neighbors on the same surface, so that nothing of the pattern above remains. The blue part of the

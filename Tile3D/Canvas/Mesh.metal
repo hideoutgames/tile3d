@@ -3,7 +3,8 @@
 /// Where one corner of a tile is. Tiles never share corners, because each has a direction, texture and color of its own.
 struct Point {
     packed_float3 position;
-    /// Points away from the front, for tiles that do not follow joints.
+    /// Points away from the front, for tiles that do not follow joints. The highest bits tell whether it is a smooth tile, whose corners each have
+    /// a direction of their own.
     uint normal;
 };
 
@@ -49,13 +50,14 @@ struct MeshUniforms {
     float steps;
     /// Where this layer comes among all others, from 0 to 1.
     float order;
+    /// Whether smooth tiles have edges as well.
+    int showsSmoothEdges;
     /// How far away the picture is that a moving tile shows, in pixels of the sheet.
     float2 shift;
 };
 
-static float3 place(uint id, constant MeshUniforms &mesh, const device Point *points, const device float4x4 *joints,
-                    const device Influences *influences) {
-    float4 position = float4(points[id].position, 1);
+/// Moves a place along with the joints that a corner follows, or a direction with a 0 at its end.
+static float3 moved(float4 position, uint id, constant MeshUniforms &mesh, const device float4x4 *joints, const device Influences *influences) {
     if (mesh.hasJoints != 0) {
         Influences in = influences[id];
         float4 weights = in.weights;
@@ -65,6 +67,25 @@ static float3 place(uint id, constant MeshUniforms &mesh, const device Point *po
         }
     }
     return (mesh.transform * position).xyz;
+}
+
+static float3 place(uint id, constant MeshUniforms &mesh, const device Point *points, const device float4x4 *joints,
+                    const device Influences *influences) {
+    return moved(float4(points[id].position, 1), id, mesh, joints, influences);
+}
+
+static float3 direction(uint normal) { return unpack_unorm10a2_to_float(normal).xyz * 2 - 1; }
+static bool isSmooth(uint normal) { return normal >> 30 != 0; }
+
+/// Something round that a smooth tile stands for: its direction at a corner, and how far it is above the middle of the tile. Nothing for others.
+static float4 curve(uint id, constant MeshUniforms &mesh, const device Point *points, const device float4x4 *joints, const device Influences *influences) {
+    if (!isSmooth(points[id].normal)) return 0;
+    uint first = id & ~3u;
+    float3 middle = 0;
+    for (uint index = first; index < first + 4; index++) middle += points[index].position / 4;
+    float rise = 0;
+    for (uint index = first; index < first + 4; index++) rise += max(dot(points[index].position - middle, direction(points[index].normal)), 0.0) / 8;
+    return float4(moved(float4(direction(points[id].normal), 0), id, mesh, joints, influences), rise * length(mesh.transform[0].xyz));
 }
 
 /// How far every tile reaches over its edges, in pixels of the screen.
@@ -175,7 +196,16 @@ struct MeshVaryings {
     half3 tint;
     half weight;
     float4 area [[flat]];
+    /// Nothing for smooth tiles, which have the other one.
     half3 normal [[flat]];
+    half3 smoothNormal;
+    half rise [[flat]];
+
+    /// Where it looks here. Halfway between two corners that look opposite ways there is no such thing.
+    half3 direction(bool front) const {
+        half3 way = any(normal != 0) ? normal : smoothNormal * rsqrt(max(length_squared(smoothNormal), 1e-3h));
+        return front ? way : -way;
+    }
 };
 
 vertex MeshVaryings meshVertex(uint id [[vertex_id]],
@@ -188,6 +218,7 @@ vertex MeshVaryings meshVertex(uint id [[vertex_id]],
                                const device uchar *levels [[buffer(6)]]) {
     Corner corner = corners[id];
     uint first = id & ~3u, number = id & 3, count = corner.tint.a < 4 ? 4 : 3, next = (number + 1) % count, last = (number + count - 1) % count;
+    float4 curve = ::curve(id, mesh, points, joints, influences);
     float3 at, before, after, normal;
     if (mesh.hasJoints != 0) {
         // Every corner may go its own way, so the direction only shows once all of them are in place.
@@ -201,7 +232,7 @@ vertex MeshVaryings meshVertex(uint id [[vertex_id]],
         at = place(id, mesh, points, joints, influences);
         before = place(first + last, mesh, points, joints, influences);
         after = place(first + next, mesh, points, joints, influences);
-        normal = (mesh.transform * float4(unpack_unorm10a2_to_float(points[id].normal).xyz * 2 - 1, 0)).xyz;
+        normal = (mesh.transform * float4(direction(points[id].normal), 0)).xyz;
     }
 
     MeshVaryings out;
@@ -209,7 +240,9 @@ vertex MeshVaryings meshVertex(uint id [[vertex_id]],
     out.position = drawn(at, before, after, level, uniforms.viewProjection, uniforms.view, uniforms.depthUnit, uniforms.depthRate, mesh);
     out.seen = seen(uniforms.view, at);
     out.inside = out.seen;
-    out.normal = half3(length_squared(normal) > 0 ? normalize(normal) : float3(0, 1, 0));
+    out.normal = any(curve.xyz != 0) ? 0 : half3(length_squared(normal) > 0 ? normalize(normal) : float3(0, 1, 0));
+    out.smoothNormal = half3(curve.xyz);
+    out.rise = half(curve.w);
     out.uv = corner.uv + mesh.shift;
     out.area = corner.area + mesh.shift.xyxy;
     out.tint = half3(corner.tint.rgb) / 255;
@@ -270,8 +303,9 @@ static half3 shining(half3 color, MeshVaryings in, half alpha, constant MeshUnif
     return min(color * (1 - saturate(glow.a)) + glow.rgb * in.tint, 1.0h);
 }
 
-static half3 withEdges(half3 color, float4 sides, constant MeshUniforms &mesh, float scale) {
-    if (mesh.edgeColor.a <= 0) return color;
+static half3 withEdges(half3 color, MeshVaryings in, constant MeshUniforms &mesh, float scale) {
+    if (mesh.edgeColor.a <= 0 || (mesh.showsSmoothEdges == 0 && all(in.normal == 0))) return color;
+    float4 sides = in.sides;
     float4 across = dfdx(sides), down = dfdy(sides);
     float4 pixels = rsqrt(max(across * across + down * down, 1e-12));
     half4 lines = half4(saturate(mesh.edgeWidth * 0.5 + 0.5 - sides * pixels) * smoothstep(2.5 * scale, 12 * scale, pixels));
@@ -287,14 +321,15 @@ static half3 tileColor(MeshVaryings in, half4 texel, bool front, constant Unifor
     if (mesh.weightJoint >= 0) color = heat(in.weight) * (0.75h + 0.25h * dot(color, half3(0.3h, 0.59h, 0.11h)));
     if (uniforms.lighting > 0) {
         half2 open = 1;
-        half3 lamps = 0;
-        if (mesh.isGrounded > 0) open = readOcclusion(in.position.xy, in.seen, in.inside, across, down, false, uniforms, view, occlusionMap, distanceMap, facingMap, lampMap, shadowMap, lowMap, lamps);
-        color = shaded(color, front ? in.normal : -in.normal, front, open, lamps, uniforms, mesh);
+        half3 lamps = 0, normal = in.direction(front);
+        float4 curve = any(in.normal != 0) ? 0 : float4(float3(normal), in.rise);
+        if (mesh.isGrounded > 0) open = readOcclusion(in.position.xy, in.seen, in.inside, across, down, false, curve, uniforms, view, occlusionMap, distanceMap, facingMap, lampMap, shadowMap, lowMap, lamps);
+        color = shaded(color, normal, front, open, lamps, uniforms, mesh);
         color = shining(color, in, texel.a, mesh, glowSheet);
         // Hides the steps between tones that are almost the same, which show in the light of a lamp. Too little to change a painted color.
         if (uniforms.hasLamps > 0) color += (half(spread(uint2(in.position.xy))) - 0.5h) / 255;
     }
-    return withEdges(color, in.sides, mesh, uniforms.lineScale);
+    return withEdges(color, in, mesh, uniforms.lineScale);
 }
 
 static half4 inFog(half4 color, MeshVaryings in, constant Uniforms &uniforms) {
@@ -360,7 +395,7 @@ fragment half4 glassFragment(MeshVaryings in [[stage_in]],
                              texture2d<half> glowSheet [[texture(6)]],
                              texture2d<half> lampMap [[texture(7)]]) {
     half4 texel = sampleTile(sheet, in.uv, in.area, mesh.tileSize);
-    half3 color = texel.rgb / max(texel.a, 0.004h) * in.tint, normal = front ? in.normal : -in.normal;
+    half3 color = texel.rgb / max(texel.a, 0.004h) * in.tint, normal = in.direction(front);
     if (uniforms.lighting > 0) {
         float3 place = uniforms.view.camera[3].xyz + fromCamera(uniforms.view, in.seen);
         half sun = mesh.isGrounded > 0 ? quickShadow(place, float3(normal), uniforms.light, shadowMap) : 1;
@@ -373,7 +408,7 @@ fragment half4 glassFragment(MeshVaryings in [[stage_in]],
         color = shaded(color, normal, front, half2(1, sun), lamps, uniforms, mesh);
         color = shining(color, in, texel.a, mesh, glowSheet);
     }
-    color = withEdges(color, in.sides, mesh, uniforms.lineScale);
+    color = withEdges(color, in, mesh, uniforms.lineScale);
     if (texel.a < 0.004h) discard_fragment();
     return inFog(half4(color, 1) * texel.a, in, uniforms) * half(mesh.opacity);
 }
@@ -402,6 +437,9 @@ vertex float4 shadowVertex(uint id [[vertex_id]],
 struct SurfaceVaryings {
     float4 position [[position]];
     float3 place;
+    /// See `curve`.
+    float3 normal;
+    float rise [[flat]];
 };
 
 vertex SurfaceVaryings surfaceVertex(uint id [[vertex_id]],
@@ -411,12 +449,15 @@ vertex SurfaceVaryings surfaceVertex(uint id [[vertex_id]],
                                      const device float4x4 *joints [[buffer(3)]],
                                      const device Influences *influences [[buffer(4)]]) {
     float3 at = place(id, mesh, points, joints, influences);
-    return { matrix * float4(at, 1), at };
+    float4 curve = ::curve(id, mesh, points, joints, influences);
+    return { matrix * float4(at, 1), at, curve.xyz, curve.w };
 }
 
 struct CutoutVaryings {
     float4 position [[position]];
     float3 place;
+    float3 normal;
+    float rise [[flat]];
     float2 uv;
     float4 area [[flat]];
 };
@@ -429,7 +470,8 @@ vertex CutoutVaryings cutoutVertex(uint id [[vertex_id]],
                                    const device Influences *influences [[buffer(4)]],
                                    const device Corner *corners [[buffer(5)]]) {
     float3 at = place(id, mesh, points, joints, influences);
-    return { matrix * float4(at, 1), at, corners[id].uv + mesh.shift, corners[id].area + mesh.shift.xyxy };
+    float4 curve = ::curve(id, mesh, points, joints, influences);
+    return { matrix * float4(at, 1), at, curve.xyz, curve.w, corners[id].uv + mesh.shift, corners[id].area + mesh.shift.xyxy };
 }
 
 static half4 texelAt(texture2d<half> sheet, float2 uv, float4 area) {
@@ -437,16 +479,17 @@ static half4 texelAt(texture2d<half> sheet, float2 uv, float4 area) {
     return sheet.read(uint2(clamp(at, 0.0, float2(sheet.get_width(), sheet.get_height()) - 1)));
 }
 
-static Surface surface(float3 place, constant View &view) {
-    float3 at = seen(view, place);
-    return { -at.z, packedFacing(facing(view, at, dfdx(at), dfdy(at)), false) };
+static Surface surface(float3 place, float3 normal, float rise, constant View &view) {
+    float3 at = seen(view, place), own = facing(view, at, dfdx(at), dfdy(at)), round = toCamera(view, normal);
+    float size = length_squared(round);
+    return { -at.z, uint2(packedFacing(own, false), size > 1e-3 ? packedCurve(round * rsqrt(size) * (dot(round, own) < 0 ? -1 : 1), rise) : 0) };
 }
 
-fragment Surface surfaceFragment(SurfaceVaryings in [[stage_in]], constant View &view [[buffer(0)]]) { return surface(in.place, view); }
+fragment Surface surfaceFragment(SurfaceVaryings in [[stage_in]], constant View &view [[buffer(0)]]) { return surface(in.place, in.normal, in.rise, view); }
 
 /// Only solid pixels hide what is around them.
 fragment Surface surfaceCutoutFragment(CutoutVaryings in [[stage_in]], constant View &view [[buffer(0)]], texture2d<half> sheet [[texture(0)]]) {
-    Surface result = surface(in.place, view);
+    Surface result = surface(in.place, in.normal, in.rise, view);
     if (texelAt(sheet, in.uv, in.area).a < 0.5h) discard_fragment();
     return result;
 }

@@ -28,19 +28,20 @@ fragment half4 lampFragment(LampVaryings in [[stage_in]],
                             texture2d<float> distanceMap [[texture(0)]],
                             texture2d<uint> facingMap [[texture(1)]]) {
     uint2 pixel = uint2(in.position.xy);
-    uint surface = facingMap.read(pixel).x;
-    if (surface == 0) return 0;
+    uint2 surface = facingMap.read(pixel).xy;
+    if (surface.x == 0) return 0;
     Lamp lamp = lamps[in.number];
-    float3 place = view.camera[3].xyz + fromCamera(view, seenAt(view, in.position.xy, distanceMap.read(pixel).x)), way = lamp.place.xyz - place;
+    float3 spot = seenAt(view, in.position.xy, distanceMap.read(pixel).x), normal = fromCamera(view, lit(surface, spot));
+    float3 place = view.camera[3].xyz + fromCamera(view, spot), way = lamp.place.xyz - place;
     float squared = dot(way, way), share = squared * lamp.power.w;
     if (share >= 1) return 0;
     way *= rsqrt(squared + 1e-6);
     // A lamp is no point, so light reaches a little around the horizon close to it.
-    float slope = dot(fromCamera(view, normalOf(surface)), way), soft = lamp.place.w / (squared + lamp.place.w) * 0.35;
+    float slope = dot(normal, way), soft = lamp.place.w / (squared + lamp.place.w) * 0.35;
     float received = saturate((slope + soft) / (1 + soft));
     float sent = max(-dot(way, lamp.facing.xyz), 0.0) + 0.3 * (1 - length(lamp.facing.xyz));
     float end = 1 - share * share;
-    if (isGround(surface)) sent *= lamp.facing.w;
+    if (isGround(surface.x)) sent *= lamp.facing.w;
     return half4(half3(lamp.power.rgb * (received * sent * end * end / (squared + lamp.place.w))), 0);
 }
 

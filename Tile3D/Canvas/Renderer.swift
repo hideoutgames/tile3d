@@ -35,6 +35,7 @@ private nonisolated struct MeshUniforms {
     var hasLevels: Int32 = 0
     var steps: Float = 1
     var order: Float = 0
+    var showsSmoothEdges: Int32 = 0
     var shift = SIMD2<Float>.zero
 }
 
@@ -252,7 +253,7 @@ final class Renderer {
                 uniforms.order = Float(layers.count) / Float(count)
                 numbers.append(layers.count - 1)
                 if let focused = frame.focusedLayer, focused != layer.id { uniforms.opacity = 0.35 }
-                if frame.edgeOpacity > 0 { uniforms.edgeColor = frame.colors.label.opacity(frame.edgeOpacity) }
+                if frame.edgeOpacity > 0 { (uniforms.edgeColor, uniforms.showsSmoothEdges) = (frame.colors.label.opacity(frame.edgeOpacity), frame.showsSmoothEdges ? 1 : 0) }
                 bounds.add(mesh.bounds(moved: uniforms.transform, joints: body.joints))
                 rest.add(mesh.rest)
                 parts.append(Part(mesh: mesh, revision: layer.mesh.revision, uniforms: uniforms, firstJoint: joints.count))

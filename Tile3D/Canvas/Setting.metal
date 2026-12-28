@@ -20,7 +20,7 @@ vertex GroundVaryings groundVertex(uint id [[vertex_id]], constant Uniforms &uni
 
 /// The ground as one more surface that hides what is around it.
 fragment Surface groundSurfaceFragment(GroundVaryings in [[stage_in]], constant View &view [[buffer(0)]]) {
-    return { -seen(view, in.place).z, packedFacing(toCamera(view, float3(0, 1, 0)), true) };
+    return { -seen(view, in.place).z, uint2(packedFacing(toCamera(view, float3(0, 1, 0)), true), 0) };
 }
 
 /// How much darker the ground is at a place than it would be without the model, and how much light it gets from everything that shines.
@@ -32,7 +32,7 @@ static half groundShade(float2 pixel, float3 place, float3 inside, constant Unif
     float away = length(offset);
     if (away >= 1) return 0;
     float3 across = toCamera(view, float3(0, 0, 1)), down = toCamera(view, float3(1, 0, 0));
-    half2 open = readOcclusion(pixel, seen(view, place), seen(view, inside), across, down, true, uniforms, view, occlusionMap, distanceMap, facingMap, lampMap, shadowMap, lowMap, lamps);
+    half2 open = readOcclusion(pixel, seen(view, place), seen(view, inside), across, down, true, 0, uniforms, view, occlusionMap, distanceMap, facingMap, lampMap, shadowMap, lowMap, lamps);
     open.x *= 1 - 0.55h * contactMap.sample(linearSampler, offset * 0.5 + 0.5).x;
     half full = daylight(half3(0, 1, 0), uniforms.light, 1, 1, half(uniforms.night), 0).y;
     half now = withTones(daylight(half3(0, 1, 0), uniforms.light, open.x, open.y, half(uniforms.night), 0), uniforms.tones).y, edge = half(1 - smoothstep(0.8, 1.0, away));

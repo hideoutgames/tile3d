@@ -18,6 +18,8 @@ nonisolated struct ExportScene: Sendable {
         var original: Mesh?
         /// One per face, always of length 1.
         var normals: [SIMD3<Float>] = []
+        /// One per vertex, for smooth faces. Empty without any.
+        var smoothNormals: [SIMD3<Float>] = []
         /// What each face shows, as positions in `looks`.
         var looks: [Int] = []
         /// One per face.
@@ -30,6 +32,12 @@ nonisolated struct ExportScene: Sendable {
         var isObject = false
         /// Its place in the order in which the canvas draws all layers.
         var level = 0
+
+        /// Where a face looks at one of its corners. Only smooth ones look another way at each.
+        func normal(of index: Int, at corner: Int) -> SIMD3<Float> {
+            guard !smoothNormals.isEmpty, let face = mesh?.faces[index], face.isSmooth, case let normal = smoothNormals[face[corner]], normal != .zero else { return normals[index] }
+            return normal
+        }
     }
 
     /// The bones of one object.
@@ -328,7 +336,7 @@ nonisolated struct ExportScene: Sendable {
         }
         guard let mesh else { return }
         let level = levels + (project.layerIndex(layer.id) ?? 0)
-        let normals = mesh.normals, looks = addLooks(of: mesh.faces, sheets: project.sheets), materials = looks.map { lookMaterials[$0] }
+        let normals = mesh.normals, smoothNormals = mesh.smoothNormals, looks = addLooks(of: mesh.faces, sheets: project.sheets), materials = looks.map { lookMaterials[$0] }
         var placed = mesh
         if isSkinned {
             let rig = movers.isEmpty
@@ -339,11 +347,12 @@ nonisolated struct ExportScene: Sendable {
             let folder = movers.isEmpty ? ancestors.first.flatMap { id in project.layerIndex(id).flatMap { project.layers[$0].isFolder ? layerParts[id] : nil } } : nil
             parts.append(Part(
                 name: partNames.next(layer.name, fallback: "Layer", isReserved: true), parent: folder ?? node, origin: place, mesh: placed, normals: normals,
-                looks: looks, materials: materials, rig: rigs.count, influences: mesh.vertices.map { Self.influences(of: $0, bones: rig.bones, base: rig.base) }, level: level))
+                smoothNormals: smoothNormals, looks: looks, materials: materials, rig: rigs.count, influences: mesh.vertices.map { Self.influences(of: $0, bones: rig.bones, base: rig.base) }, level: level))
         } else if let pivot {
             let origin = parts[pivot].origin
             placed.updateVertices(placed.vertices.indices) { $1.position = $1.position * scale - origin }
-            (parts[pivot].mesh, parts[pivot].normals, parts[pivot].looks, parts[pivot].materials, parts[pivot].level) = (placed, normals, looks, materials, level)
+            (parts[pivot].mesh, parts[pivot].normals, parts[pivot].smoothNormals) = (placed, normals, smoothNormals)
+            (parts[pivot].looks, parts[pivot].materials, parts[pivot].level) = (looks, materials, level)
         }
     }
 
@@ -353,8 +362,9 @@ nonisolated struct ExportScene: Sendable {
         var stack = TileStack(order.map { parts[$0].mesh! }, pixel: pixel)
         for index in order {
             let part = parts[index]
-            guard let added = stack.add(&parts[index].mesh!, normals: part.normals, at: part.origin), !part.influences.isEmpty else { continue }
-            parts[index].influences += added.map { part.influences[$0] }
+            guard let added = stack.add(&parts[index].mesh!, normals: part.normals, at: part.origin) else { continue }
+            if !part.influences.isEmpty { parts[index].influences += added.map { part.influences[$0] } }
+            if !part.smoothNormals.isEmpty { parts[index].smoothNormals += added.map { part.smoothNormals[$0] } }
         }
     }
 

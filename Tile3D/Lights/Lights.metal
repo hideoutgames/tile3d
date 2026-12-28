@@ -71,12 +71,13 @@ fragment half4 lightFragment(FullscreenVaryings in [[stage_in]],
                              texture2d<uint> facingMap [[texture(1)]],
                              depthcube<float> map [[texture(2)]]) {
     uint2 pixel = uint2(in.position.xy);
-    uint surface = facingMap.read(pixel).x;
-    if (surface == 0) return 0;
-    float3 place = view.camera[3].xyz + fromCamera(view, seenAt(view, in.position.xy, distanceMap.read(pixel).x)), way = place - light.place.xyz;
+    uint2 surface = facingMap.read(pixel).xy;
+    if (surface.x == 0) return 0;
+    float3 spot = seenAt(view, in.position.xy, distanceMap.read(pixel).x), normal = fromCamera(view, lit(surface, spot));
+    float3 place = view.camera[3].xyz + fromCamera(view, spot), way = place - light.place.xyz;
     float squared = dot(way, way), share = squared * light.power.w;
     if (share >= 1) return 0;
-    float3 normal = fromCamera(view, normalOf(surface)), along = way * rsqrt(squared + 1e-6);
+    float3 along = way * rsqrt(squared + 1e-6);
     float received = -dot(normal, along), inside = smoothstep(light.facing.w, light.facing.w + light.depth.z, dot(along, light.facing.xyz));
     if (received <= 0 || inside <= 0) return 0;
     float end = 1 - share * share, radius = light.place.w;

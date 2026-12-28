@@ -14,6 +14,8 @@ nonisolated struct PartBody: Sendable {
     /// Those for the sides and the ends. The first two are the front and the back, and belong to somebody else.
     private(set) var patches: [StudioPatch] = []
     static let front = 0, back = 1
+    /// Whether light goes over it without any edges.
+    private(set) var isSmooth = false
 
     private let width: Int
     private let height: Int
@@ -61,14 +63,22 @@ nonisolated struct PartBody: Sendable {
         add(flat.thickened(Array(flat.faces.indices)) { $0 * Float(part.depth) })
     }
 
-    /// Slopes at the edges, and flat in the middle.
+    /// Round on all sides and without the stairs of the pixels, like something that is blown up.
     private mutating func addSoft(_ pixels: Set<Int>) {
         var image = PixelImage(width: width, height: height)
         image.edit { colors in for index in pixels { colors[index] = .white } }
         guard let view = ThingView(image.bounds, of: Sheet(name: "", image: image, tileSize: 1)) else { return }
-        let bevel = max(min(part.depth / 2, min(view.area.width, view.area.height) / 3, 5), 1)
-        var mesh = DepthField(view.parts.map { $0 > 0 }, width: view.area.width, brightness: [], options: BodyDepth(kind: .extrude, depth: part.depth, bevel: bevel, isSmooth: true)).mesh(of: view, from: .front, pixelsPerUnit: 1)
-        let corner = SIMD3(Float(view.area.x + view.area.width / 2), Float(height - view.area.maxY), 0)
+        let solid = view.parts.map { $0 > 0 }, area = view.area
+        let outline = SoftOutline(solid, width: area.width) { [width, height, colors] x, y in
+            let (x, y) = (x + area.x, y + area.y)
+            return x >= 0 && y >= 0 && x < width && y < height && colors.front[y * width + x].a > 0 && !pixels.contains(y * width + x)
+        }
+        let skin = SoftSkin(solid, width: area.width, outline: outline).heights, half = Float(part.depth) / 2
+        // A line of single pixels has no room for air. It is as deep everywhere, with edges.
+        isSmooth = skin.contains { $0 > 0 }
+        let heights = skin.map { isSmooth ? max(half * $0, min(half, 0.5)) : half }
+        var mesh = DepthField(heights: heights, solid: solid, width: area.width).mesh(of: view, from: .front, pixelsPerUnit: 1, outline: outline)
+        let corner = SIMD3(Float(area.x + area.width / 2), Float(height - area.maxY), 0)
         mesh.updateVertices(mesh.vertices.indices) { $1.position += corner }
         add(mesh)
     }

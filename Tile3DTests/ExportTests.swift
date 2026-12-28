@@ -242,6 +242,21 @@ struct ExportTests {
         }
     }
 
+    /// Smooth tiles look another way at each corner, and all others stay as flat as they were.
+    @Test(arguments: Format.allCases)
+    private func smoothTilesHaveADirectionForEveryCorner(_ format: Format) throws {
+        for project in [Sample.still(), Sample.rigged()] {
+            var project = project
+            project.layers[0].mesh.updateFaces { $1.isSmooth = $0 % 5 > 0 }
+            // Neither apart at its bones nor moved a little.
+            let file = try format.read(project, options: ExportOptions(hasCleanEdges: false)), layer = project.layers[0], mesh = project.hasRig ? layer.mesh.takenApart() : layer.mesh, smooth = mesh.smoothNormals
+            let corners = try #require(file.corners(clip: nil, seconds: 0)[layer.name])
+            let wanted = mesh.faces.indices.flatMap { index in mesh.faces[index].indices.map { (place: mesh.position($0), normal: mesh.faces[index].isSmooth && smooth[$0] != .zero ? smooth[$0] : mesh.normal(of: index)) } }
+            #expect(corners.allSatisfy { corner in wanted.contains { simd_distance($0.place, corner.position / file.unitsPerMetre) < 0.02 && simd_distance($0.normal, corner.normal) < 1e-3 } })
+            #expect(corners.contains { abs($0.normal).max() < 0.95 })
+        }
+    }
+
     @Test(arguments: Format.allCases)
     fileprivate func posesMatchTheAppAtEveryFrame(format: Format) throws {
         let project = Sample.rigged()

@@ -62,6 +62,8 @@ nonisolated struct Face: Sendable, Equatable {
     var corners: SIMD4<Int32>
     /// The bone that this tile follows as a whole, or -1 when each of its corners follows bones of its own.
     var bone: Int32 = -1
+    /// Whether it goes over into the smooth tiles around it, instead of having edges that catch the light.
+    var isSmooth = false
     /// Texture coordinates in sheet pixels, with the origin at the top left.
     var uv: SIMD8<Float>
     var sheet: UUID
@@ -188,6 +190,24 @@ nonisolated struct Mesh: Sendable {
         return normal.normalizedOrZero
     }
 
+    /// Where the smooth tiles around every point look together. Empty without any smooth tiles.
+    ///
+    /// The shorter the sides of a tile are, the more it counts. When all points lie on a ball, this finds the way to its middle exactly, however
+    /// large or small the tiles between them are.
+    var smoothNormals: [SIMD3<Float>] {
+        guard faces.contains(where: \.isSmooth) else { return [] }
+        var result = [SIMD3<Float>](repeating: .zero, count: vertices.count)
+        for face in faces where face.isSmooth {
+            let count = face.count
+            for corner in 0..<count {
+                let place = vertices[face[corner]].position, next = vertices[face[(corner + 1) % count]].position - place, last = vertices[face[(corner + count - 1) % count]].position - place
+                let size = simd_length_squared(next) * simd_length_squared(last)
+                if size > 0 { result[face[corner]] += cross(next, last) / size }
+            }
+        }
+        return result.map(\.normalizedOrZero)
+    }
+
     var bounds: (min: SIMD3<Float>, max: SIMD3<Float>)? {
         guard var low = vertices.first?.position else { return nil }
         var high = low
@@ -289,7 +309,7 @@ nonisolated struct Mesh: Sendable {
         }
         changed()
         if let existing = self.face(using: Set(corners)) {
-            face.bone = faces[existing].bone
+            (face.bone, face.isSmooth) = (faces[existing].bone, faces[existing].isSmooth)
             faces[existing] = face
             return existing
         }
@@ -421,7 +441,7 @@ nonisolated struct Mesh: Sendable {
                 }
             }
             var welded = Face(corners, sheet: face.sheet)
-            welded.bone = face.bone
+            (welded.bone, welded.isSmooth) = (face.bone, face.isSmooth)
             faceMap[index] = result.count
             result.append(welded)
         }
@@ -529,6 +549,8 @@ nonisolated struct StoredFaces: Codable, Sendable {
     private var uvs: Data
     private var tints: Data?
     private var faceBones: Data?
+    /// A 1 for every smooth face, and a 0 for the others.
+    private var smooth: Data?
     /// Every sheet once, and which of them each face shows.
     private var sheets: [UUID]
     private var sheetIndices: Data
@@ -537,6 +559,7 @@ nonisolated struct StoredFaces: Codable, Sendable {
         (corners, uvs) = (faces.map(\.corners).bytes, faces.map(\.uv).bytes)
         if faces.contains(where: \.isTinted) { tints = faces.map(\.tints).bytes }
         if faces.contains(where: { $0.bone >= 0 }) { faceBones = faces.map(\.bone).bytes }
+        if faces.contains(where: \.isSmooth) { smooth = Data(faces.map { $0.isSmooth ? 1 : 0 }) }
         var sheets: [UUID] = [], lookup: [UUID: Int32] = [:]
         sheetIndices = faces.map { face -> Int32 in
             if let known = lookup[face.sheet] { return known }
@@ -551,12 +574,13 @@ nonisolated struct StoredFaces: Codable, Sendable {
     var faces: [Face] {
         get throws {
             let corners = [SIMD4<Int32>](bytes: corners), uvs = [SIMD8<Float>](bytes: uvs), indices = [Int32](bytes: sheetIndices)
-            let tints = [SIMD16<UInt8>](bytes: tints ?? Data()), bones = [Int32](bytes: faceBones ?? Data())
+            let tints = [SIMD16<UInt8>](bytes: tints ?? Data()), bones = [Int32](bytes: faceBones ?? Data()), smooth = [UInt8](smooth ?? Data())
             guard uvs.count == corners.count, indices.count == corners.count, indices.allSatisfy({ sheets.indices.contains(Int($0)) }) else { throw CocoaError(.fileReadCorruptFile) }
             return corners.indices.map { index in
                 var face = Face(corners: corners[index], uv: uvs[index], sheet: sheets[Int(indices[index])])
                 if tints.count == corners.count { face.tints = tints[index] }
                 if bones.count == corners.count { face.bone = bones[index] }
+                if smooth.count == corners.count { face.isSmooth = smooth[index] != 0 }
                 return face
             }
         }

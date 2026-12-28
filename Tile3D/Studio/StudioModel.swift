@@ -25,7 +25,7 @@ nonisolated struct StudioModel: Sendable {
 
         /// A tile with the number of its patch among those of the whole model.
         typealias Tile = (corners: [Int], uv: [SIMD2<Float>], patch: Int)
-        var patches = [StudioPatch(image: front), StudioPatch(image: back)], pieces: [(part: Int, name: String, points: [SIMD3<Float>], tiles: [Tile])] = []
+        var patches = [StudioPatch(image: front), StudioPatch(image: back)], pieces: [(part: Int, name: String, points: [SIMD3<Float>], tiles: [Tile], isSmooth: Bool)] = []
         let forward = Self.forward(recipe, paint)
         for (number, part) in recipe.parts.enumerated() {
             let covered = paint.covered[number] ?? [:], pixels = Set(paint.owners.indices.filter { paint.owners[$0] == number }).union(covered.keys)
@@ -46,7 +46,11 @@ nonisolated struct StudioModel: Sendable {
                 patches += [StudioPatch(image: picture(front)), StudioPatch(image: picture(back).mirrored)]
             }
             let islands = StudioPaint.pieces(pixels, width: width), spread = part.isPaired ? Self.spread(of: number, recipe, paint) : 0
+            let sizes = islands.map { Self.size(of: $0, width: width) }, largest = sizes.max() ?? 1
             for (place, island) in islands.enumerated() {
+                var part = part
+                // Next to something large, a spark or a fin is not as thick. Two legs are, also when one of them is a bit hidden.
+                if part.shape == .soft { part.depth = max(min(part.depth, part.depth * 2 * sizes[place] / largest), 1) }
                 let body = PartBody(island, of: part, width: width, height: height, front: front, back: back), first = patches.count
                 patches += body.patches
                 let tiles = body.faces.map { face -> Tile in
@@ -59,7 +63,7 @@ nonisolated struct StudioModel: Sendable {
                 let isPair = islands.count == 2
                 for side in part.isPaired ? [spread / 2, -spread / 2] : [0] {
                     let points = body.points.map { $0 + SIMD3(0, 0, forward[number] + side) }
-                    pieces.append((number, Self.name(of: part, isLeft: isPair ? place == 1 : nil, isNear: part.isPaired ? side > 0 : nil), points, tiles))
+                    pieces.append((number, Self.name(of: part, isLeft: isPair ? place == 1 : nil, isNear: part.isPaired ? side > 0 : nil), points, tiles, body.isSmooth))
                 }
             }
         }
@@ -69,7 +73,9 @@ nonisolated struct StudioModel: Sendable {
         plane = PicturePlane(origin: (SIMD3(0, Float(height), 0) - corner) * unit, right: .right * unit, down: -.up * unit)
         let layers = pieces.map { piece in
             ModelLayer(name: piece.name, mesh: Mesh(vertices: piece.points.map { Vertex(position: ($0 - corner) * unit) }, faces: piece.tiles.map { tile in
-                Face(zip(tile.corners, tile.uv).map { FaceCorner(vertex: $0, uv: $1 + places[tile.patch], tint: .white) }, sheet: sheet.id)
+                var face = Face(zip(tile.corners, tile.uv).map { FaceCorner(vertex: $0, uv: $1 + places[tile.patch], tint: .white) }, sheet: sheet.id)
+                face.isSmooth = piece.isSmooth
+                return face
             }))
         }
         for (layer, piece) in zip(layers, pieces) {
@@ -88,6 +94,20 @@ nonisolated struct StudioModel: Sendable {
     }
 
     // MARK: Places
+
+    /// How many pixels some of them have beside or below each other at their thickest place, whichever is less.
+    private static func size(of pixels: Set<Int>, width: Int) -> Int {
+        func runs(_ step: Int) -> [Int: Int] {
+            var result: [Int: Int] = [:]
+            for first in pixels where !pixels.contains(first - step) || step == 1 && first % width == 0 {
+                var run = [first]
+                while case let next = run.last! + step, pixels.contains(next), step > 1 || next % width > 0 { run.append(next) }
+                for index in run { result[index] = run.count }
+            }
+            return result
+        }
+        return runs(1).merging(runs(width), uniquingKeysWith: min).values.max() ?? 1
+    }
 
     /// How far each part stands in front of the middle. Whatever covers another part has to come out in front of it.
     private static func forward(_ recipe: StudioRecipe, _ paint: StudioPaint) -> [Float] {

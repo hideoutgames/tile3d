@@ -77,6 +77,8 @@ nonisolated struct DepthField: Sendable {
     /// for every corner of one with slopes.
     private let reach: [Float]
     private let columns: Int
+    /// Whether every pixel that is not flat has a tile, also without stairs. Something that is shaded smoothly has no facets that anybody could see.
+    private let isFine: Bool
 
     /// How many steps or slopes there may be on each side.
     private static let most = 5000
@@ -160,7 +162,15 @@ nonisolated struct DepthField: Sendable {
                 for pixel in pixels { reach[pixel] = height }
             }
         }
-        (self.options, self.depth, self.grain, self.reach, self.columns) = (options, depth, grain, reach, columns)
+        (self.options, self.depth, self.grain, self.reach, self.columns, isFine) = (options, depth, grain, reach, columns, false)
+    }
+
+    /// Slopes with heights that somebody else knows, at every corner of the pixels.
+    init(heights: [Float], solid: [Bool], width: Int) {
+        let solids = solid.count { $0 }
+        (options, columns, reach, isFine) = (BodyDepth(kind: .extrude, isSmooth: true), width + 1, heights, true)
+        depth = max(Int((2 * (heights.max() ?? 0)).rounded()), 1)
+        grain = (1...).first { solids <= Self.most * $0 * $0 }!
     }
 
     /// The pixels that belong together, from the upper left corner on. The last ones in a row or below may be fewer.
@@ -190,7 +200,7 @@ nonisolated struct DepthField: Sendable {
         let own = outline?.doublePixels(of: view) ?? [], stops = Set(own.flatMap { SoftOutline.corners(of: $0, width: width) })
         var parts = view.parts
         for pixel in own { parts[pixel] = 0 }
-        parts = outline.map { facets(of: parts, width: width, $0) } ?? slopes(of: parts, width: width)
+        parts = if let outline, !isFine { facets(of: parts, width: width, outline) } else { slopes(of: parts, width: width, outline) }
         let shape = Silhouette(parts: parts, x: (area.x...area.maxX).map(Float.init), y: (area.y...area.maxY).map(Float.init), isStop: stops.contains)
         var flat = shape.flat(of: view.sheet, on: PicturePlane(origin: SIMD3(-Float(area.x), Float(area.maxY), 0), right: .right, down: -.up))
         outline?.add(own, of: view, to: &flat)
@@ -218,18 +228,19 @@ nonisolated struct DepthField: Sendable {
         return body
     }
 
-    /// Which pixels share a tile when the outline has stairs.
-    private func slopes(of view: [UInt8], width: Int) -> [UInt8] {
+    /// Which pixels share a tile when the outline has stairs, or when there are no facets. Those with a corner that has moved stay alone.
+    private func slopes(of view: [UInt8], width: Int, _ outline: SoftOutline?) -> [UInt8] {
+        func isMoved(_ pixel: Int) -> Bool { outline.map { SoftOutline.corners(of: pixel, width: width).contains(where: $0.isMoved) } ?? false }
         func isFlat(_ pixel: Int) -> Bool {
             let first = pixel / width * columns + pixel % width, own = reach[first]
-            return reach[first + 1] == own && reach[first + columns] == own && reach[first + columns + 1] == own
+            return reach[first + 1] == own && reach[first + columns] == own && reach[first + columns + 1] == own && !isMoved(pixel)
         }
         // Slopes beside each other never have the same number, so none of them becomes a part of the next one. Flat pixels that touch have the same height.
         // A sheet never needs these numbers for moving tiles, see `solidParts`.
         var parts = view
         for (index, block) in Self.blocks(of: grain, in: parts, width: width).enumerated() {
             let part = view[block[0]], across = (width + grain - 1) / grain
-            if part > 0, block.count == grain * grain, block.allSatisfy({ view[$0] == part }) {
+            if part > 0, block.count == grain * grain, block.allSatisfy({ view[$0] == part && (grain == 1 || !isMoved($0)) }) {
                 if !block.allSatisfy(isFlat) { for pixel in block { parts[pixel] = UInt8(254 + (index % across + index / across) % 2) } }
             } else {
                 for pixel in block where parts[pixel] > 0 && !isFlat(pixel) { parts[pixel] = UInt8(252 + (pixel % width + pixel / width) % 2) }

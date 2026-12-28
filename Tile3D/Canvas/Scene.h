@@ -182,7 +182,8 @@ static inline float3 unfolded(float2 flat) {
 /// Where nothing is, both are zero.
 struct Surface {
     float distance [[color(0)]];
-    uint facing [[color(1)]];
+    /// The direction of the surface, and what light sees there instead when it is smooth.
+    uint2 facing [[color(1)]];
 };
 
 /// The direction of a surface and whether it is the ground, in one number.
@@ -193,6 +194,24 @@ static inline uint packedFacing(float3 normal, bool isGround) {
 
 static inline bool isGround(uint facing) { return (facing & 0x40000000) != 0; }
 static inline float3 normalOf(uint facing) { return unfolded(float2(facing >> 15 & 0x7FFF, facing & 0x7FFF) / 32767); }
+
+/// The direction of something round that smooth tiles stand for, and how far it is above them, in one number.
+static inline uint packedCurve(float3 normal, float rise) {
+    uint2 flat = uint2(round(folded(normal) * 2047));
+    // Half a number is enough for the rise, without its sign and the last five bits.
+    return uint(as_type<ushort>(half(rise)) >> 5) << 22 | flat.x << 11 | flat.y;
+}
+
+/// The direction of a surface for light, and the place where it gets there.
+///
+/// Tiles that are turned away from a light shade themselves. Something round does not end as suddenly, so the light has to go by that and not by
+/// the tiles.
+static inline float3 lit(uint2 facing, thread float3 &place) {
+    if (facing.y == 0) return normalOf(facing.x);
+    float3 normal = unfolded(float2(facing.y >> 11 & 0x7FF, facing.y & 0x7FF) / 2047);
+    place += normal * float(as_type<half>(ushort(facing.y >> 22 << 5)));
+    return normal;
+}
 
 /// Tells how far places are from a surface, for many pixels at once.
 struct Plane {
@@ -270,8 +289,9 @@ static inline float sunlight(float3 place, float3 normal, float turn, bool isFin
 ///
 /// The shadow at the foot of a wall can be thinner than a pixel of the map, above all in a flat view. The map only knows it here and there, and
 /// it would look like a broken line. So next to edges, the sun is looked up once more. `inside` is a place that belongs to the surface for sure,
-/// while the middle of the pixel may lie behind something else.
-static inline half2 readOcclusion(float2 pixel, float3 seen, float3 inside, float3 across, float3 down, bool onGround, constant Uniforms &uniforms,
+/// while the middle of the pixel may lie behind something else. `curve` is the direction of something round, if it is that, and how far it is
+/// above its tiles.
+static inline half2 readOcclusion(float2 pixel, float3 seen, float3 inside, float3 across, float3 down, bool onGround, float4 curve, constant Uniforms &uniforms,
                                   constant View &view, texture2d<half> occlusionMap, texture2d<float> distanceMap, texture2d<uint> facingMap,
                                   texture2d<half> lampMap, depth2d<float> shadowMap, texture2d<float> lowMap, thread half3 &lamps) {
     constexpr sampler smooth(filter::linear, address::clamp_to_edge, coord::pixel);
@@ -307,8 +327,8 @@ static inline half2 readOcclusion(float2 pixel, float3 seen, float3 inside, floa
         result = half2(dot(occlusionMap.gather(smooth, middle, int2(0), component::x), parts), dot(suns, parts));
     }
     if (doubt > 0) {
-        float3 place = view.camera[3].xyz + fromCamera(view, inside);
-        float exactly = sunlight(place, fromCamera(view, normal), 0, true, uniforms.light, shadowMap, lowMap);
+        float3 place = view.camera[3].xyz + fromCamera(view, inside) + curve.xyz * curve.w;
+        float exactly = sunlight(place, any(curve.xyz != 0) ? curve.xyz : fromCamera(view, normal), 0, true, uniforms.light, shadowMap, lowMap);
         // At the rim of a soft shadow, a few looks can miss what is in the way. The map has more of them.
         if (exactly < 0) doubt = smoothstep(0.12h, 0.3h, range);
         result.y = mix(result.y, half(mix(1.0, abs(exactly), 0.92 * uniforms.light.shadowStrength)), doubt);

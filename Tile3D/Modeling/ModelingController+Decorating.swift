@@ -16,6 +16,7 @@ extension ModelingController {
         frame.snapStep = snapStep
         frame.overlay.showsGrid = settings.showsGrid
         frame.edgeOpacity = settings.showsEdges ? 0.14 : 0
+        frame.showsSmoothEdges = !selectsObjects
 
         // Nobody can take points in hand where nothing can be changed, such as those of a level.
         if tool == .select, let layer = editor.activeLayer, layer.isEditable, obstacle == nil {

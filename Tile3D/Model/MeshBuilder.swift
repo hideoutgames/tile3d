@@ -150,15 +150,17 @@ nonisolated struct MeshBuilder {
                 drop(known)
                 return nil
             }
-            // A new picture on an old tile leaves it with its bone.
+            // A new picture on an old tile leaves it with its bone, and as smooth as it was.
             var face = face
             if face.bone < 0 { face.bone = faces[known].bone }
+            if faces[known].isSmooth { face.isSmooth = true }
             faces[known] = face
             return known
         }
         if let hidden = hiddenPlaces[place].map(Int.init), meeting == .replace || dot(normal(of: faces[hidden]), normal(of: face)) > 0 {
             var face = face
             if face.bone < 0 { face.bone = faces[hidden].bone }
+            if faces[hidden].isSmooth { face.isSmooth = true }
             (faces[hidden], isHidden[hidden], hiddenPlaces[place], places[place]) = (face, false, nil, Int32(hidden))
             return hidden
         }
