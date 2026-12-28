@@ -45,33 +45,36 @@ nonisolated extension Mesh {
     /// points of its own, so every tile stays where it is, and its number stays the same.
     func smoothed(upTo angle: Float) -> Mesh {
         let normals = normals, least = cos(min(max(angle, 0), 180) / 180 * .pi) - 1e-4
-        // Corners at the same point belong together when there is a way from one to the other that crosses no sharp edge.
-        var roots = Array(0..<faces.count * 4)
-        func root(_ corner: Int) -> Int {
-            var corner = corner
-            while roots[corner] != corner {
-                roots[corner] = roots[roots[corner]]
-                corner = roots[corner]
+        // Corners at the same point belong together when there is a way from one to the other that crosses no sharp edge. So do tiles of a surface.
+        var corners = Array(0..<faces.count * 4), surfaces = Array(0..<faces.count)
+        func root(_ index: Int, _ roots: inout [Int]) -> Int {
+            var index = index
+            while roots[index] != index {
+                roots[index] = roots[roots[index]]
+                index = roots[index]
             }
-            return corner
+            return index
+        }
+        func join(_ a: Int, _ b: Int, _ roots: inout [Int]) {
+            let first = root(a, &roots), last = root(b, &roots)
+            if first != last { roots[max(first, last)] = min(first, last) }
         }
         for (one, other) in sidePairs where dot(normals[one / 4], normals[other / 4]) >= least {
             let face = faces[one / 4], second = faces[other / 4]
             let start = one, end = one / 4 * 4 + (one % 4 + 1) % face.count, otherStart = other, otherEnd = other / 4 * 4 + (other % 4 + 1) % second.count
             // Neighbors run along their edge in opposite directions, unless one of them is turned over.
             let isSame = face[start % 4] == second[otherStart % 4]
-            for (a, b) in [(start, isSame ? otherStart : otherEnd), (end, isSame ? otherEnd : otherStart)] {
-                let first = root(a), last = root(b)
-                if first != last { roots[max(first, last)] = min(first, last) }
-            }
+            join(start, isSame ? otherStart : otherEnd, &corners)
+            join(end, isSame ? otherEnd : otherStart, &corners)
+            join(one / 4, other / 4, &surfaces)
         }
 
-        var points = vertices, owner = [Int](repeating: -1, count: vertices.count), copies: [Int: Int] = [:], bent = [Bool](repeating: false, count: faces.count * 4)
+        var points = vertices, owner = [Int](repeating: -1, count: vertices.count), copies: [Int: Int] = [:], bends = [Bool](repeating: false, count: faces.count)
         var result = faces
         for (index, face) in faces.enumerated() {
             for corner in 0..<face.count {
-                let group = root(index * 4 + corner), point = face[corner]
-                if dot(normals[index], normals[group / 4]) < 0.9998 { bent[group] = true }
+                let group = root(index * 4 + corner, &corners), point = face[corner]
+                if dot(normals[index], normals[group / 4]) < 0.9998 { bends[root(index, &surfaces)] = true }
                 if owner[point] < 0 { owner[point] = group }
                 guard owner[point] != group else { continue }
                 if copies[group] == nil {
@@ -81,8 +84,8 @@ nonisolated extension Mesh {
                 result[index][corner] = copies[group]!
             }
         }
-        // In the middle of something flat, there is nothing to go over into.
-        for (index, face) in faces.enumerated() where (0..<face.count).contains(where: { bent[root(index * 4 + $0)] }) { result[index].isSmooth = true }
+        // A surface that bends somewhere is smooth as a whole. One that is flat everywhere has nothing to go over into.
+        for index in faces.indices where bends[root(index, &surfaces)] { result[index].isSmooth = true }
         return Mesh(vertices: points, faces: result)
     }
 }

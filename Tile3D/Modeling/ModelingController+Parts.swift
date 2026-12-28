@@ -52,7 +52,7 @@ extension ModelingController {
         // Shapes of a collision have no picture that would show which one it is.
         if editsCollision { for face in selection.faces where face < mesh.faces.count { frame.overlay.fill(mesh.positions(of: face), colors.selection.opacity(0.18)) } }
         for (contour, share) in zip(cache.parts!.contours, [Float(1), 0.6]) {
-            let paths = contour.paths(frame.camera, moved: .identity)
+            let paths = contour.paths(frame.camera, in: canvasSize, moved: .identity)
             for path in paths { frame.overlay.path(path, colors.halo.opacity(0.7 * share), width: 6 * share) }
             for path in paths {
                 frame.overlay.path(path, colors.selection.opacity(share), width: 3.5 * share)

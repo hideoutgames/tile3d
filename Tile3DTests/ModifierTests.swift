@@ -120,6 +120,9 @@ import UIKit
                 #expect(dot(normals[face[corner]], out) > 0.999)
             }
         }
+        // What bends at its edges is smooth in its middle as well, or only some of its tiles would show lines.
+        let bent = Modifiers(smooth: 40, bevel: 2, segments: 3).finish(Self.box(SIMD3(5, 5, 5)), pixel: 1 / 16)
+        #expect(!bent.faces.contains { !$0.isSmooth })
         // A box has no such neighbors until somebody asks for all of them.
         let box = Self.box(SIMD3(2, 2, 2))
         #expect(!box.smoothed(upTo: 60).faces.contains(where: \.isSmooth) && box.smoothed(upTo: 60).vertices.count == 26 + 8 * 2 + 12)
@@ -141,13 +144,28 @@ import UIKit
 
     /// See through lines show every place where they meet, unless they are one way.
     @Test func outlinesAreClosedWays() {
-        let camera = OrbitCamera(yaw: 0.6, pitch: 0.5)
+        let camera = OrbitCamera(yaw: 0.6, pitch: 0.5), size = CGSize(width: 1200, height: 800)
         for (name, mesh) in [("box", Self.box(SIMD3(3, 2, 2))), ("bevel", Modifiers(bevel: 4, segments: 4).finish(Self.box(), pixel: 1 / 16)), ("ball", Modifiers(rounds: 3).finish(Self.box(), pixel: 1 / 16)), ("tube", Self.tube(12))] {
-            let paths = Contour(mesh).paths(camera, moved: .identity)
+            let paths = Contour(mesh).paths(camera, in: size, moved: .identity)
             #expect(paths.count == 1 && paths.allSatisfy { $0.first == $0.last }, "\(name): \(paths.map(\.count))")
             var overlay = SceneOverlay()
             for path in paths { overlay.path(path, .one) }
             #expect(overlay.lines.count == paths[0].count - 1 && overlay.lines.allSatisfy { $0.continues == 1 })
+            // Many short pieces would make it darker, and only a few points are worth keeping.
+            let places = paths[0].map { camera.project($0, in: size)! }, lengths = zip(places, places.dropFirst()).map { hypot($0.x - $1.x, $0.y - $1.y) }
+            #expect(lengths.count { $0 < 3 } < 4 && lengths.count < 60, "\(name): \(lengths.map { Int($0) })")
+        }
+        // The corners of a large box are where they are without all of its tiles, from wherever somebody looks.
+        for step in 0..<12 {
+            var camera = OrbitCamera(yaw: Float(step) * 0.5 + 0.1, pitch: 0.4)
+            camera.target = SIMD3(repeating: 20)
+            camera.distance = 90 + Float(step) * 30
+            func places(_ mesh: Mesh) -> [SIMD2<Double>] { Contour(mesh).paths(camera, in: size, moved: .identity)[0].map { camera.project($0, in: size)! }.map { SIMD2($0.x, $0.y) } }
+            let fine = places(Self.box(SIMD3(40, 40, 40))), plain = places(Self.box(size: 40))
+            let away = plain.map { corner in
+                zip(fine, fine.dropFirst()).map { a, b in simd_distance(corner, a + (b - a) * min(max(dot(corner - a, b - a) / simd_length_squared(b - a), 0), 1)) }.min()!
+            }.max()!
+            #expect(plain.count == 7 && fine.count < 10 && away < 1, "\(step): \(away) \(fine.count)")
         }
         // An open way starts somewhere.
         var overlay = SceneOverlay()
@@ -160,7 +178,7 @@ import UIKit
         let editor = editor(), id = editor.project.layers[0].id
         editor.modeling.elementKind = .object
         editor.modeling.select(objects: [editor.project.activeObjectID])
-        func length() -> Int { editor.modeling.objectContours.flatMap { $0.paths(editor.camera, moved: .identity) }.map(\.count).reduce(0, +) }
+        func length() -> Int { editor.modeling.objectContours.flatMap { $0.paths(editor.camera, in: CGSize(width: 1200, height: 800), moved: .identity) }.map(\.count).reduce(0, +) }
         let before = length()
         editor.inOneStep { editor.modify([id]) { $0.smooth = 40 } }
         #expect(length() == before && editor.project.finished().layers[0].mesh.vertices.count > editor.project.layers[0].mesh.vertices.count)

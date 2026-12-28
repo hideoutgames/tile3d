@@ -114,7 +114,7 @@ extension ModelingController {
             for id in movedLayers { frame.layerTransforms[id] = objectMove }
         }
         for contour in objectContours {
-            let paths = contour.paths(frame.camera, moved: move)
+            let paths = contour.paths(frame.camera, in: canvasSize, moved: move)
             // The light rim comes first, so that it never covers a line.
             for path in paths { frame.overlay.path(path, colors.halo.opacity(0.7), width: 6) }
             for path in paths {

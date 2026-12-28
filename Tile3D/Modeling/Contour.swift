@@ -1,3 +1,4 @@
+import CoreGraphics
 import simd
 
 /// Edges that can be part of the outline of a mesh, with the tiles beside them.
@@ -27,7 +28,7 @@ nonisolated struct Contour: Sendable {
     /// The outline as ways that go on for as long as they can. One that ends where it began is closed.
     ///
     /// See through lines have no dots where they meet when they are drawn as one way.
-    func paths(_ camera: OrbitCamera, moved matrix: simd_float4x4) -> [[SIMD3<Float>]] {
+    func paths(_ camera: OrbitCamera, in size: CGSize, moved matrix: simd_float4x4) -> [[SIMD3<Float>]] {
         let lines = lines(camera, moved: matrix)
         guard lines.count < 4000 else { return lines.map { [$0.0, $0.1] } }
         var meeting: [SIMD3<Float>: [Int]] = [:], isDone = [Bool](repeating: false, count: lines.count)
@@ -47,8 +48,36 @@ nonisolated struct Contour: Sendable {
                 path.reverse()
                 follow(&path)
             }
-            return path
+            return Self.simplified(path, camera, size)
         }
+    }
+
+    /// Leaves out all points that nobody would miss on the screen. A finely divided model has hundreds of them, and lines get darker where many
+    /// short pieces follow each other.
+    ///
+    /// From the last point that stays, a straight line has to come close to everything that is left out. That leaves less and less room for its
+    /// direction, until something does not fit anymore.
+    private static func simplified(_ path: [SIMD3<Float>], _ camera: OrbitCamera, _ size: CGSize) -> [SIMD3<Float>] {
+        let places = path.compactMap { camera.project($0, in: size).map { SIMD2(Float($0.x), Float($0.y)) } }, slack: Float = 0.4
+        guard path.count > 3, places.count == path.count else { return path }
+        var result = [path[0]], base = places[0], last: Int?, start: Float = 0, low: Float = 0, high: Float = 0, farthest: Float = 0, index = 1
+        while index < path.count {
+            let way = places[index] - base, length = simd_length(way), angle = atan2(way.y, way.x), room = asin(min(slack / max(length, slack), 1))
+            if let corner = last {
+                let turn = remainder(angle - start, 2 * .pi)
+                guard length > farthest - slack, turn >= low, turn <= high else {
+                    result.append(path[corner])
+                    (base, last) = (places[corner], nil)
+                    continue
+                }
+                (last, low, high, farthest) = (index, max(low, turn - room), min(high, turn + room), max(farthest, length))
+            } else if length > 1.5 {
+                // Whatever is closer says nothing about the direction.
+                (last, start, low, high, farthest) = (index, angle, -room, room, length)
+            }
+            index += 1
+        }
+        return result + [path[path.count - 1]]
     }
 
     /// The outline of the mesh after it was moved by a matrix.

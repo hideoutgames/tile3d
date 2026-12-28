@@ -239,7 +239,7 @@ extension LevelController {
         guard let (part, _, box) = inHand else { return }
         let color = frame.colors.selection, halo = frame.colors.halo
         for face in part.faces.indices { frame.overlay.fill(part.positions(of: face), color.opacity(0.18), onTop: isMapInFront) }
-        let paths = Contour(part).paths(frame.camera, moved: .identity)
+        let paths = Contour(part).paths(frame.camera, in: size, moved: .identity)
         for path in paths { frame.overlay.path(path, halo.opacity(0.7), width: 6) }
         for path in paths {
             frame.overlay.path(path, color, width: 3.5)
