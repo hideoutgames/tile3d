@@ -157,6 +157,10 @@ final class ExportController: CanvasController {
     }
 
     @ObservationIgnored private let tileFinder = ShownTileFinder()
+    @ObservationIgnored private let stillScene = StillScene()
+
+    /// What a picture draws. It looks the same as the project, and takes much less time with many objects.
+    private func scene(_ project: Project, _ plan: RenderPlan) -> Project { stillScene.joined(project, moving: Set(plan.clips.keys)) }
 
     var plan: RenderPlan {
         let project = project
@@ -231,6 +235,7 @@ final class ExportController: CanvasController {
         guard tab == .render else { return }
         frame.overlay = SceneOverlay()
         let plan = plan
+        frame.project = scene(frame.project, plan)
         plan.apply(plan.shot(step), to: &frame)
         guard pictureArea.width > 1 else { return }
         let hasOwnPixels = render.isPixelated || kind == .sprites
@@ -417,7 +422,7 @@ final class ExportController: CanvasController {
         let id = UUID(), sheets = exportedSheets, files = files(named: name), name = files[0].name, project = project, model = model, plan = plan
         var options = model.options
         options.collisions = includesCollisions ? destination.collisionNaming : nil
-        var scene = SceneFrame(project: project, camera: editor.camera, plane: WorkPlane(), colors: CanvasColors(.current))
+        var scene = SceneFrame(project: tab == .render ? self.scene(project, plan) : project, camera: editor.camera, plane: WorkPlane(), colors: CanvasColors(.current))
         scene.window = SceneWindow(area: pictureArea, in: canvasSize)
         scene.night = plan.isNight ? 1 : 0
         // The files of the last time make room for the new ones.

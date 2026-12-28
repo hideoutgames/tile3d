@@ -117,6 +117,13 @@ nonisolated extension Project {
         return result
     }
 
+    /// Only one object, for whatever works on the active one. Finding it among hundreds of others every time would take too long.
+    func alone(_ object: SceneObject) -> Project {
+        var result = self
+        (result.objects, result.activeObjectID) = ([object], object.id)
+        return result
+    }
+
     /// Only the active object, right where it is.
     var solo: Project {
         var result = self

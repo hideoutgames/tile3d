@@ -25,9 +25,7 @@ extension SceneFrame {
                     body.joints = bones ?? body.bones.map { _ in .identity }
                 }
             } else if let pose = objectPoses[object.id] {
-                var alone = project
-                alone.activate(object.id)
-                body.moves = alone.layerMatrices { pose(.layer($0)) }
+                body.moves = project.alone(object).layerMatrices { pose(.layer($0)) }
                 if object.hasRig {
                     body.bones = object.skeleton.bones.map(\.id)
                     body.joints = object.skeleton.skinMatrices { pose(.bone($0)) }

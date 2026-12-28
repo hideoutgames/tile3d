@@ -257,6 +257,8 @@ Collisions become a `Collider` for each shape, and `CollisionNaming` says how an
 
 Pictures come from the same renderer as the canvas. A `RenderPlan` says what is shown at every moment and how it looks. It plays whole rounds of every clip and every moving tile, so that everything is back at the start when a video repeats. The canvas draws it inside the frame, and `RenderWriter` writes a copy of it as a picture, video, GIF or sprite sheet, so both always match. That goes on while people work in another mode. The file waits for them in Export then, and a note says so.
 
+Every single mesh costs the graphics chip a little, in each of the several rounds that a picture needs. With hundreds of objects that adds up to far more than their tiles do. So `StillScene` joins the meshes of everything that stands still, in their order, before a picture is drawn, for the canvas and for the files alike. Whatever a clip moves stays by itself, and so does a layer that shines, because each only has so many lamps.
+
 Pictures and videos can have a `PictureDepth`. Nothing else in the app knows about it.
 
 * `FocusFinder` finds out what people look at. The middle of a model is somewhere inside of it, so rays from all sides tell how far in front of it the surface is. The answer does not depend on the view, or the blur would come and go while the model turns. A place that somebody has tapped is saved in `ToolMemory`.

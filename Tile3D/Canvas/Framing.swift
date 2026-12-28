@@ -65,7 +65,7 @@ nonisolated extension Project {
                 }
                 return (layer: layer.id, vertices: groups.values.flatMap(\.values))
             }
-            let alone = focusing(on: object.id), skeleton = object.skeleton
+            let alone = alone(object), skeleton = object.skeleton
             for moment in moments {
                 let pose = moment(object), bones = skeleton.skinMatrices { pose(.bone($0)) }, moves = alone.layerMatrices { pose(.layer($0)) }
                 for part in parts {

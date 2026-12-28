@@ -22,7 +22,12 @@ struct ExportView: View {
             FittingHeight {
                 ScrollView {
                     VStack(spacing: 0) {
-                        if export.hasChoice, export.kind != .sheets { subjectRow }
+                        if export.hasChoice, export.kind != .sheets {
+                            OptionRow("Objects") { SubjectChoice(export: export) }
+                                // In line with what is below, which is a list for models.
+                                .padding(.horizontal, export.kind == .model ? 8 : 0)
+                                .padding(.bottom, 6)
+                        }
                         switch export.kind {
                         case .model: ModelOptions(export: export)
                         case .sheets: SheetOptions(export: export)
@@ -49,22 +54,6 @@ struct ExportView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
         .onAppear { export.prepare() }
         .onDisappear { export.leavePanel() }
-    }
-
-    /// Which objects of the scene are exported.
-    private var subjectRow: some View {
-        OptionRow("Objects") {
-            Picker("Objects", selection: $export.subject) {
-                Text("All Together").tag(ExportSubject.scene)
-                if export.kind == .model { Text("One File Each").tag(ExportSubject.each) }
-                Divider()
-                ForEach(export.objects) { Text($0.name).tag(ExportSubject.object($0.id)) }
-            }
-            .fixedSize()
-        }
-        // In line with what is below, which is a list for models.
-        .padding(.horizontal, export.kind == .model ? 8 : 0)
-        .padding(.bottom, 6)
     }
 
     @ViewBuilder private var exportButton: some View {
