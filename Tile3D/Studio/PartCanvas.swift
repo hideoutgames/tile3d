@@ -14,7 +14,7 @@ struct PartCanvas: View {
             if let sprite = draft.sprite {
                 let fit = Fit(sprite, in: space.size)
                 ZStack {
-                    PartPicture(sprite: sprite, recipe: draft.recipe, selection: draft.index, isDrawing: draft.tool == .draw)
+                    PartPicture(sprite: sprite, owners: draft.isIsometric ? draft.box!.owners : draft.recipe.owners, count: draft.isIsometric ? 3 : draft.recipe.parts.count, selection: draft.index, isDrawing: draft.tool == .draw)
                         .frame(width: fit.size.width + PartPicture.margin * 2, height: fit.size.height + PartPicture.margin * 2)
                         .position(x: space.size.width / 2, y: space.size.height / 2)
                     Color.clear.contentShape(.rect)
@@ -79,7 +79,9 @@ struct PartCanvas: View {
 /// The sprite in its own colors. Whatever does not belong to the part in hand steps back.
 private struct PartPicture: View {
     let sprite: StudioSprite
-    let recipe: StudioRecipe
+    /// The number of a part for every pixel, or of a side of a box.
+    let owners: [Int]
+    let count: Int
     let selection: Int?
     let isDrawing: Bool
 
@@ -92,13 +94,13 @@ private struct PartPicture: View {
             let matrix = CGAffineTransform(translationX: Self.margin, y: Self.margin).scaledBy(x: scale, y: scale)
             let image = context.resolve(Image(decorative: sprite.image.cgImage, scale: 1).interpolation(.none))
             func path(_ part: Int) -> Path? {
-                PixelMask(sprite.image.bounds, bits: recipe.owners.map { $0 == part }).map { Path($0.outline).applying(matrix) }
+                PixelMask(sprite.image.bounds, bits: owners.map { $0 == part }).map { Path($0.outline).applying(matrix) }
             }
             var faint = context
             faint.opacity = selection == nil ? 1 : isDrawing ? 0.55 : 0.32
             faint.draw(image, in: area)
             guard let selection else {
-                for part in recipe.parts.indices { if let path = path(part) { context.stroke(path, with: .color(Color(uiColor: StudioDraft.hue(part))), style: StrokeStyle(lineWidth: 2, lineJoin: .round)) } }
+                for part in 0..<count { if let path = path(part) { context.stroke(path, with: .color(Color(uiColor: StudioDraft.hue(part))), style: StrokeStyle(lineWidth: 2, lineJoin: .round)) } }
                 return
             }
             guard let path = path(selection) else { return }

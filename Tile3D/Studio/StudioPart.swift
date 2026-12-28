@@ -43,8 +43,10 @@ nonisolated struct StudioRecipe: Equatable, Sendable {
     var parts: [StudioPart]
     /// The number of a part for every pixel of the sprite, or -1 for those that are clear.
     var owners: [Int]
-    /// Whether the dark line around the sprite stays.
+    /// Whether the line around the sprite stays.
     var keepsOutline = false
+    /// Whether the sprite is a box that was drawn from above at an angle. Then it has no parts, and three pictures instead of one.
+    var isIsometric = false
 
     func pixels(of part: Int) -> [Int] { owners.indices.filter { owners[$0] == part } }
 }

@@ -86,10 +86,11 @@ nonisolated struct SpriteOutline: Sendable {
         let isDark = edge.count { isThin($0) && tones[$0.index].x < 0.42 } * 10 >= edge.count * 6
         guard isDark || share >= 0.75 || isUniform && edge.count(where: isThin) * 4 >= edge.count * 3 else { return }
 
+        let isMixed = width > 1 && atEdge.values.allSatisfy { $0.count * 2 < edge.count }
         for place in edge where isGood(place) || isThin(place) {
             isLine[place.index] = true
-            // Behind it, as long as it goes on. Beside a thin line, something that only looks like it is a shoe or a sleeve.
-            for index in near(place.index, isGood(place) ? place.reach! - 1 : 0) where solid[index] && (colors[index] == colors[place.index] || width > 1 && simd_distance(tones[index], tones[place.index]) <= Self.same) { isLine[index] = true }
+            // Behind it, as long as it goes on. Something that only looks like it is a shoe or a sleeve, unless the line has many colors itself.
+            for index in near(place.index, isGood(place) ? place.reach! - 1 : 0) where solid[index] && (colors[index] == colors[place.index] || isMixed && simd_distance(tones[index], tones[place.index]) <= Self.same) { isLine[index] = true }
         }
         // From there on between the parts. A color that shade has as well is only a line there with something brighter on both sides.
         var open = isLine.indices.filter { isLine[$0] }

@@ -10,6 +10,8 @@ final class StudioDraft {
 
     private(set) var sprite: StudioSprite?
     private(set) var recipe = StudioRecipe(parts: [], owners: [])
+    /// The box that the sprite shows from above at an angle. Nil when it shows something else.
+    private(set) var box: IsometricBox?
     /// What comes out of it. It takes a moment to follow.
     private(set) var model = StudioModel()
     var name = ""
@@ -81,7 +83,7 @@ final class StudioDraft {
 
     /// The part at a pixel of the sprite, or beside it when there is nothing.
     func part(at pixel: PixelPoint) -> UUID? {
-        guard let sprite, sprite.image.contains(pixel.x, pixel.y) else { return nil }
+        guard let sprite, !isIsometric, sprite.image.contains(pixel.x, pixel.y) else { return nil }
         let owner = recipe.owners[pixel.y * sprite.width + pixel.x]
         return owner >= 0 ? recipe.parts[owner].id : nil
     }
@@ -171,6 +173,15 @@ final class StudioDraft {
         set { change { $0.keepsOutline = newValue } }
     }
 
+    /// Whether the sprite becomes the box that it shows, and is not divided into parts.
+    var isIsometric: Bool {
+        get { recipe.isIsometric && box != nil }
+        set {
+            change { $0.isIsometric = newValue }
+            if isIsometric { (selection, tool) = (nil, .select) }
+        }
+    }
+
     /// Whether the picture has a plain color around its thing.
     var hasBackground: Bool { looks != nil }
 
@@ -237,6 +248,7 @@ final class StudioDraft {
     /// While somebody drags a slider, there may be more to do than there is time for. Then only the latest one of all changes counts.
     private func refresh() {
         refreshUndo()
+        box = sprite?.box(withOutline: keepsOutline)
         isBehind = true
         guard task == nil else { return }
         task = Task {

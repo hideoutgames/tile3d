@@ -32,10 +32,10 @@ final class StudioCanvasView: MTKView, MTKViewDelegate, UIGestureRecognizerDeleg
 
     /// How deep everything is while a new sprite comes up, from flat to 1.
     private var growth: Float = 1
-    private var arrival: (start: CFTimeInterval, from: OrbitCamera, to: OrbitCamera)?
+    /// Where the view is on its way to. It comes with a new sprite, or when a box takes the place of its parts.
+    private var arrival: (start: CFTimeInterval, time: Double, from: OrbitCamera, to: OrbitCamera, grows: Bool)?
     /// The part in hand while somebody pulls at it: how deep it was, and where the finger came down along the way that it moves.
     private var drag: (handle: DepthHandle, depth: Int, reach: Float)?
-    private static let arrivalTime = 1.1
 
     init(draft: StudioDraft) {
         self.draft = draft
@@ -70,7 +70,7 @@ final class StudioCanvasView: MTKView, MTKViewDelegate, UIGestureRecognizerDeleg
 
     func show(_ model: StudioModel, selection: Int?, opened: Int, aside: Float, showsEdges: Bool, isStill: Bool) {
         if model.revision != self.model.revision {
-            let isNew = opened != self.opened
+            let isNew = opened != self.opened, isSwitched = !isNew && model.isIsometric != self.model.isIsometric
             self.model = model
             contours = (model.project?.layers ?? []).compactMap { layer in model.parts[layer.id].map { ($0, Contour(layer.mesh)) } }
             // The first model of a new sprite. Until it is there, the old one stays.
@@ -78,10 +78,18 @@ final class StudioCanvasView: MTKView, MTKViewDelegate, UIGestureRecognizerDeleg
                 self.opened = opened
                 var goal = OrbitCamera(yaw: 0.6, pitch: 0.3)
                 goal.frame(bounds, space: 1.5, closest: 1)
+                // From there, a box looks just like its sprite.
                 var start = goal
-                (start.yaw, start.pitch) = (0, 0.02)
-                (growth, arrival) = isStill ? (1, nil) : (0, (CACurrentMediaTime() + 0.35, start, goal))
+                (start.yaw, start.pitch) = model.isIsometric ? (.pi / 4, .pi / 6) : (0, 0.02)
+                (growth, arrival) = isStill ? (1, nil) : (model.isIsometric ? 1 : 0, (CACurrentMediaTime() + 0.35, 1.1, start, goal, !model.isIsometric))
                 camera = isStill ? goal : start
+                isPaused = arrival == nil
+            } else if isSwitched, let bounds = model.project?.bounds {
+                // A box is a lot smaller than its picture. Whoever has turned the view keeps it that way.
+                var goal = camera
+                goal.frame(bounds, space: 1.5, closest: 1)
+                (growth, arrival) = (1, isStill ? nil : (CACurrentMediaTime(), 0.45, camera, goal, false))
+                if isStill { camera = goal }
                 isPaused = arrival == nil
             }
         }
@@ -96,10 +104,11 @@ final class StudioCanvasView: MTKView, MTKViewDelegate, UIGestureRecognizerDeleg
     func draw(in view: MTKView) {
         guard bounds.width > 0 else { return }
         if let arrival {
-            let time = Float(min(max((CACurrentMediaTime() - arrival.start) / Self.arrivalTime, 0), 1)), eased = 1 - pow(1 - time, 3)
+            let time = Float(min(max((CACurrentMediaTime() - arrival.start) / arrival.time, 0), 1)), eased = 1 - pow(1 - time, 3), (from, to) = (arrival.from, arrival.to)
             // A little too much at first, so that it looks like something that pops up.
-            growth = time < 1 ? eased * (1 + 0.35 * sin(time * .pi) * (1 - time)) : 1
-            (camera.yaw, camera.pitch) = (arrival.from.yaw + (arrival.to.yaw - arrival.from.yaw) * eased, arrival.from.pitch + (arrival.to.pitch - arrival.from.pitch) * eased)
+            growth = time < 1 && arrival.grows ? eased * (1 + 0.35 * sin(time * .pi) * (1 - time)) : 1
+            (camera.yaw, camera.pitch) = (from.yaw + (to.yaw - from.yaw) * eased, from.pitch + (to.pitch - from.pitch) * eased)
+            (camera.target, camera.distance) = (from.target + (to.target - from.target) * eased, from.distance + (to.distance - from.distance) * eased)
             if time >= 1 { (self.arrival, isPaused) = (nil, true) }
         }
         camera.stand(aside: aside)
@@ -175,8 +184,10 @@ final class StudioCanvasView: MTKView, MTKViewDelegate, UIGestureRecognizerDeleg
     }
 
     private func finishArrival() {
-        guard arrival != nil else { return }
-        (arrival, growth, isPaused) = (nil, 1, true)
+        guard let arrival else { return }
+        // The view may be turned already, but the model has to fit into it.
+        (camera.target, camera.distance) = (arrival.to.target, arrival.to.distance)
+        (self.arrival, growth, isPaused) = (nil, 1, true)
     }
 
     @objc private func slide(_ gesture: UIPanGestureRecognizer) {

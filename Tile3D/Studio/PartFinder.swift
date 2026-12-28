@@ -23,6 +23,7 @@ nonisolated struct PartFinder {
     static func recipe(for sprite: StudioSprite) -> (recipe: StudioRecipe, kind: Kind) {
         var finder = PartFinder(sprite.isOutlineLikely ? sprite : sprite.withoutLine), found = finder.divide()
         found.recipe.keepsOutline = sprite.hasOutline && !sprite.isOutlineLikely
+        found.recipe.isIsometric = sprite.box(withOutline: found.recipe.keepsOutline)?.isLikely == true
         return found
     }
 

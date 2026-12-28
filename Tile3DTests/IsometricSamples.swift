@@ -26,10 +26,10 @@ struct IsometricSample {
         return image
     }
 
-    /// Three dots on the upper side and one on the left, in the colors of stone.
+    /// Three dots on the upper side and one on the left, in the colors of stone. The edges of the upper side are drawn on both others.
     static var dice: IsometricSample {
         let dark = RGBA(r: 112, g: 100, b: 110, a: 255), gray = RGBA(r: 190, g: 194, b: 200, a: 255)
-        return IsometricSample(top: { x, y in y == 2 && x % 3 == 2 && x < 9 ? gray : .white }, front: { x, y in x == 2 && y == 2 ? dark : gray })
+        return IsometricSample(top: { x, y in y == 2 && x % 3 == 2 && x < 9 ? gray : .white }, front: { x, y in y == 0 ? .white : x == 2 && y == 3 ? dark : gray }, side: { _, y in y == 0 ? gray : dark })
     }
 }
 

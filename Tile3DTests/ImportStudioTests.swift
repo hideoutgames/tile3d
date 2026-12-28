@@ -92,7 +92,10 @@ import Testing
 
     /// Some lines are two pixels wide, or more in a large picture. Nothing of them stays.
     @Test func wideOutlinesGo() throws {
-        let line = RGBA(r: 58, g: 50, b: 48, a: 255), dice = IsometricSample.dice.image.lined(line, width: 2), sprite = try #require(StudioSprite(dice)), recipe = PartFinder.recipe(for: sprite).recipe
+        let line = RGBA(r: 58, g: 50, b: 48, a: 255), dice = IsometricSample.dice.image.lined(line, width: 2), sprite = try #require(StudioSprite(dice))
+        var recipe = PartFinder.recipe(for: sprite).recipe
+        // Dice become a box by themselves.
+        recipe.isIsometric = false
         #expect(sprite.lineWidth == 2 && sprite.isOutlineLikely && sprite.isLine == sprite.image.pixels.map { $0 == line } && sprite.isRim == sprite.isLine)
         let project = try Self.project(sprite, recipe), bounds = try #require(project.sceneBounds)
         #expect(recipe.parts.count == 1 && project.layers.count == 1 && bounds.max.x - bounds.min.x == 12 && bounds.max.y - bounds.min.y == 11)

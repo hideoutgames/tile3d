@@ -14,10 +14,16 @@ nonisolated struct StudioModel: Sendable {
     private(set) var back: PixelImage?
     /// How large the sprite is in the scene, and where its middle is.
     private(set) var plane = PicturePlane(origin: .zero, right: .right, down: -.up)
+    /// Whether it is a box, and the sprite shows it from above at an angle.
+    private(set) var isIsometric = false
 
     init() {}
 
     init(_ sprite: StudioSprite, _ recipe: StudioRecipe, name: String, pixelsPerUnit: Int) {
+        if recipe.isIsometric, let box = sprite.box(withOutline: recipe.keepsOutline) {
+            (project, isIsometric) = (Self.project(of: box, name: name, pixelsPerUnit: pixelsPerUnit), true)
+            return
+        }
         let paint = StudioPaint(sprite, recipe), (width, height) = (sprite.width, sprite.height)
         let front = PixelImage(width: width, height: height, pixels: paint.front), back = PixelImage(width: width, height: height, pixels: paint.back).mirrored
         self.back = back
@@ -91,6 +97,40 @@ nonisolated struct StudioModel: Sendable {
 
     @concurrent static func made(of sprite: StudioSprite, _ recipe: StudioRecipe, name: String, pixelsPerUnit: Int) async -> StudioModel {
         StudioModel(sprite, recipe, name: name, pixelsPerUnit: pixelsPerUnit)
+    }
+
+    // MARK: Isometric
+
+    /// A box with a picture for each side, so that all of them can be painted on. Whatever nobody sees looks like what is across from it, and the lower
+    /// side has the color that most of the box ends with.
+    private static func project(of box: IsometricBox, name: String, pixelsPerUnit: Int) -> Project {
+        let (width, height, depth) = (box.front.width, box.front.height, box.side.width)
+        var feet: [RGBA: Int] = [:]
+        for image in [box.front, box.side] { for x in 0..<image.width { feet[image[x, height - 1], default: 0] += 1 } }
+        let foot = feet.max { ($0.value, $1.key.r, $1.key.g, $1.key.b) < ($1.value, $0.key.r, $0.key.g, $0.key.b) }!.key
+        let images = [box.front, box.front, box.side, box.side, box.top, PixelImage(width: width, height: depth, fill: foot)]
+        let (sheet, places) = sheet(images, name: name), unit = 1 / Float(pixelsPerUnit)
+        // Its corners are on the grid of the pixels.
+        let low = SIMD3(Float(-(width / 2)), 0, Float(-(depth / 2))), high = low + SIMD3(Float(width), Float(height), Float(depth))
+        func corner(_ x: Bool, _ y: Bool, _ z: Bool) -> Int { (x ? 1 : 0) + (y ? 2 : 0) + (z ? 4 : 0) }
+        // The upper left corner of each side as somebody sees it who looks at it, and on from there down, to the right and up.
+        let sides = [
+            [corner(false, true, true), corner(false, false, true), corner(true, false, true), corner(true, true, true)],
+            [corner(true, true, false), corner(true, false, false), corner(false, false, false), corner(false, true, false)],
+            [corner(true, true, true), corner(true, false, true), corner(true, false, false), corner(true, true, false)],
+            [corner(false, true, false), corner(false, false, false), corner(false, false, true), corner(false, true, true)],
+            [corner(false, true, false), corner(false, true, true), corner(true, true, true), corner(true, true, false)],
+            [corner(false, false, true), corner(false, false, false), corner(true, false, false), corner(true, false, true)]
+        ]
+        let faces = sides.enumerated().map { number, corners -> Face in
+            let size = SIMD2(Float(images[number].width), Float(images[number].height)), ends = [SIMD2(0, 0), SIMD2(0, size.y), size, SIMD2(size.x, 0)]
+            return Face(zip(corners, ends).map { FaceCorner(vertex: $0, uv: $1 + places[number], tint: .white) }, sheet: sheet.id)
+        }
+        let vertices = (0..<8).map { Vertex(position: SIMD3($0 & 1 > 0 ? high.x : low.x, $0 & 2 > 0 ? high.y : low.y, $0 & 4 > 0 ? high.z : low.z) * unit) }
+        var project = Project(layers: [ModelLayer(name: String(localized: "Body"), mesh: Mesh(vertices: vertices, faces: faces))], sheets: [sheet], palette: [])
+        project.pixelsPerUnit = pixelsPerUnit
+        project.updateObject(project.activeObjectID) { $0.name = name }
+        return project
     }
 
     // MARK: Places

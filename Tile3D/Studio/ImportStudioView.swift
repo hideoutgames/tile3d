@@ -19,7 +19,14 @@ struct ImportStudioView: View {
     }
 
     private var hasSprite: Bool { draft.sprite != nil }
-    private var bar: some View { PartBar(draft: draft).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom) }
+    private func bar(isNarrow: Bool) -> some View {
+        VStack(spacing: 12) {
+            if draft.box != nil { IsometricSwitch(draft: draft).transition(.scale(scale: 0.9).combined(with: .opacity)) }
+            if !isNarrow { Spacer(minLength: 0) }
+            if !draft.isIsometric { PartBar(draft: draft) }
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+    }
 
     var body: some View {
         NavigationStack {
@@ -32,14 +39,14 @@ struct ImportStudioView: View {
                         // In a narrow window, the bar needs all of the width for itself.
                         let layout = isNarrow ? AnyLayout(VStackLayout(alignment: .trailing, spacing: Metrics.margin)) : AnyLayout(HStackLayout(alignment: .top, spacing: Metrics.margin))
                         layout {
-                            if !isNarrow { bar }
+                            if !isNarrow { bar(isNarrow: false) }
                             VStack(spacing: 12) {
                                 SpritePanel(draft: draft)
-                                PartsPanel(draft: draft, room: space.size.height - (isNarrow ? 450 : 330)).fixedSize(horizontal: false, vertical: true).layoutPriority(1)
+                                if !draft.isIsometric { PartsPanel(draft: draft, room: space.size.height - (isNarrow ? 450 : 330)).fixedSize(horizontal: false, vertical: true).layoutPriority(1).transition(.opacity) }
                             }
                             .frame(width: panel)
                             .frame(maxHeight: .infinity, alignment: .top)
-                            if isNarrow { bar.fixedSize(horizontal: false, vertical: true) }
+                            if isNarrow { bar(isNarrow: true).fixedSize(horizontal: false, vertical: true) }
                         }
                         .padding(.horizontal, Metrics.margin)
                         .padding(.top, 8)
@@ -182,6 +189,8 @@ private struct SpriteChooser: View {
 /// The sprite, and what a finger does on it.
 private struct SpritePanel: View {
     @Bindable var draft: StudioDraft
+    private var canKeepOutline: Bool { draft.sprite.map { $0.hasOutline && !(draft.isIsometric && $0.isOutlineLikely) } == true }
+    private var hasOptions: Bool { !draft.isIsometric || draft.hasBackground || canKeepOutline }
 
     var body: some View {
         VStack(spacing: 10) {
@@ -190,10 +199,12 @@ private struct SpritePanel: View {
                 Spacer()
                 Menu {
                     if draft.hasBackground { Toggle("Keep Background", systemImage: "circle.rectangle.filled.pattern.diagonalline", isOn: $draft.keepsBackground) }
-                    if draft.sprite?.hasOutline == true { Toggle("Keep Outline", systemImage: "circle.dashed", isOn: $draft.keepsOutline) }
-                    Section {
-                        Button("Divide Again", systemImage: "puzzlepiece.extension", action: draft.divideAgain)
-                        Button("Join All Parts", systemImage: "square.on.square", action: draft.joinAll).disabled(draft.recipe.parts.count < 2)
+                    if canKeepOutline { Toggle("Keep Outline", systemImage: "circle.dashed", isOn: $draft.keepsOutline) }
+                    if !draft.isIsometric {
+                        Section {
+                            Button("Divide Again", systemImage: "puzzlepiece.extension", action: draft.divideAgain)
+                            Button("Join All Parts", systemImage: "square.on.square", action: draft.joinAll).disabled(draft.recipe.parts.count < 2)
+                        }
                     }
                 } label: {
                     Image(systemName: "ellipsis").font(.body.weight(.medium)).frame(width: 44, height: 46).contentShape(.rect)
@@ -201,19 +212,25 @@ private struct SpritePanel: View {
                 .buttonStyle(.plain)
                 .menuOrder(.fixed)
                 .accessibilityLabel("Sprite Options")
+                // A box may have nothing in there.
+                .opacity(hasOptions ? 1 : 0)
+                .allowsHitTesting(hasOptions)
+                .accessibilityHidden(!hasOptions)
             }
             .padding(.leading, 18)
             .padding(.trailing, 4)
             .frame(height: 46)
             // Many parts leave it less room.
             PartCanvas(draft: draft).frame(maxWidth: .infinity, minHeight: 120, maxHeight: 300).padding(.horizontal, 14)
-            Picker("Tool", selection: $draft.tool) {
-                Text("Select").tag(StudioDraft.Tool.select)
-                Text("Draw").tag(StudioDraft.Tool.draw)
+            if !draft.isIsometric {
+                Picker("Tool", selection: $draft.tool) {
+                    Text("Select").tag(StudioDraft.Tool.select)
+                    Text("Draw").tag(StudioDraft.Tool.draw)
+                }
+                .pickerStyle(.segmented)
+                .padding(.horizontal, 14)
             }
-            .pickerStyle(.segmented)
-            .padding(.horizontal, 14)
-            .padding(.bottom, 14)
+            Color.clear.frame(height: 4)
         }
         .glassPanel()
         // Without a part in hand, there is nothing to draw.
@@ -315,6 +332,21 @@ extension PartShape {
         case .soft: "Soft"
         case .flat: "Flat"
         }
+    }
+}
+
+/// Comes up when a sprite looks like a box that was drawn from above at an angle, and says whether it is one.
+private struct IsometricSwitch: View {
+    let draft: StudioDraft
+
+    var body: some View {
+        Toggle(isOn: Binding { draft.isIsometric } set: { isOn in withAnimation(.smooth(duration: 0.3)) { draft.isIsometric = isOn } }) { Label("Isometric", systemImage: "cube") }
+            .font(.callout.weight(.medium))
+            .fixedSize()
+            .padding(.leading, 12)
+            .padding(.trailing, 4)
+            .glassBar()
+            .sensoryFeedback(.selection, trigger: draft.isIsometric)
     }
 }
 

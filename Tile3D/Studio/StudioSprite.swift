@@ -53,6 +53,13 @@ nonisolated struct StudioSprite: Sendable, Equatable {
     /// Shade changes how light something is much more than which color it has.
     static func gap(_ a: SIMD3<Float>, _ b: SIMD3<Float>) -> Float { simd_length((a - b) * SIMD3(0.35, 1, 1)) }
 
+    /// The box that it shows from above at an angle. Nil when it shows something else. A line around the picture belongs to none of its sides, so only one
+    /// that may be something else can stay.
+    func box(withOutline: Bool) -> IsometricBox? {
+        let drops = hasOutline && (isOutlineLikely || !withOutline)
+        return IsometricBox(image, solid: isSolid.indices.map { isSolid[$0] && !(drops && isRim[$0]) }, line: isLine.map { drops && $0 })
+    }
+
     func neighbors(_ index: Int) -> [Int] { Self.neighbors(index, width: width, count: isSolid.count) }
 
     /// Those that share a side.
