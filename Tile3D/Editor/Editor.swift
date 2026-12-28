@@ -3,7 +3,7 @@ import SwiftUI
 import simd
 
 enum EditorMode: String, CaseIterable, Identifiable {
-    case model, level, pixel, rig, animate, export
+    case model, pixel, level, rig, animate, export
 
     var id: Self { self }
 
@@ -13,8 +13,8 @@ enum EditorMode: String, CaseIterable, Identifiable {
     var title: LocalizedStringResource {
         switch self {
         case .model: "Model"
-        case .level: "Level"
         case .pixel: "Pixel"
+        case .level: "Level"
         case .rig: "Rig"
         case .animate: "Animate"
         case .export: "Export"

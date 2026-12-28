@@ -187,6 +187,12 @@ struct CoveredModelTests {
         #expect(editor.camera.offset.x == 0 && editor.camera.coveredHeight == 0.2)
     }
 
+    /// Level comes after Pixel, so Model and Pixel stay where they are when somebody turns it on.
+    @Test func levelStandsBetweenPixelAndRig() {
+        CanvasSettings.shared.showsLevels = true
+        #expect(EditorMode.offered == [.model, .pixel, .level, .rig, .animate, .export])
+    }
+
     /// People glance at the history while they work, so nothing moves when it needs a column of its own. Any other panel there still counts.
     @Test func theModelStaysWhereItIsForTheHistory() {
         let tiles = CGRect(x: 890, y: 94, width: 272, height: 360), history = CGRect(x: 606, y: 94, width: 272, height: 300), library = CGRect(x: 606, y: 406, width: 272, height: 300)
