@@ -127,7 +127,7 @@ final class LightController: CanvasController {
     func select(_ id: RenderLight.ID?) {
         finishColoring()
         selection = id
-        if id != nil { _ = editor.references.putAway() }
+        if id != nil { _ = (editor.references.putAway(), editor.pictureCamera.putAway()) }
         guard let light = editor.project.light(id), !isInSight(light.place) else { return }
         // Nobody could move a light that is out of sight.
         editor.withCameraAnimation { camera in

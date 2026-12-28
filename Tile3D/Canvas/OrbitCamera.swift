@@ -15,6 +15,8 @@ nonisolated struct OrbitCamera: Sendable, Equatable {
     var coveredWidth: Float = 0
     /// Moves the point of interest away from the middle of the view. At 1 it reaches the edge.
     var offset = SIMD2<Float>.zero
+    /// How much more it sees than usual. A picture in a part of the canvas needs that to look the same on every iPad.
+    var wideness: Float = 1
 
     static let fieldOfView: Float = 0.7
     static let distanceRange: ClosedRange<Float> = 0.5...400
@@ -25,7 +27,7 @@ nonisolated struct OrbitCamera: Sendable, Equatable {
     var position: SIMD3<Float> { target + back * distance }
 
     /// World units covered by the shorter side of the free part of the view, at the target.
-    var visibleLength: Float { 2 * distance * tan(Self.fieldOfView / 2) }
+    var visibleLength: Float { 2 * distance * tan(Self.fieldOfView / 2) * wideness }
 
     /// The field of view belongs to the shorter side, so turning the iPad never cuts off the model.
     private func visibleHeight(aspect: Float) -> Float {

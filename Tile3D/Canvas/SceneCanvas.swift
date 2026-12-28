@@ -138,9 +138,10 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
 
     /// Without tools on screen, touches only move the view.
     private var controller: (any CanvasController)? {
-        // A picture or a light in the scene that is being adjusted has all touches for itself.
+        // A picture, a light or the camera in the scene has all touches for itself while it is being adjusted.
         if isPreview || editor.hidesTools { return nil }
-        return editor.references.adjusted != nil ? editor.references : editor.lights.adjusted != nil ? editor.lights : editor.canvasController
+        if editor.references.adjusted != nil { return editor.references }
+        return editor.lights.adjusted != nil ? editor.lights : editor.pictureCamera.adjusted != nil ? editor.pictureCamera : editor.canvasController
     }
 
     // MARK: Drawing
@@ -396,7 +397,8 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
             }
             var touch = canvasTouch(first)
             touch.location = touches.start
-            if isPreview || !(editor.references.putAway() || editor.lights.takes(touch)) { controller?.tap(touch) } else { controller?.hover(nil) }
+            let isTaken = !isPreview && (editor.references.putAway() || editor.lights.takes(touch) || editor.pictureCamera.takes(touch))
+            if isTaken { controller?.hover(nil) } else { controller?.tap(touch) }
         case (.stroke, _):
             if touches.isHolding, !touches.hasMoved {
                 controller?.cancelStroke()

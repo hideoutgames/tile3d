@@ -171,6 +171,7 @@ final class ReferenceController {
     func frame(of card: Reference) -> CGRect { held?.id == card.id ? held!.frame : layout.frame(of: card) }
 
     func select(_ id: Reference.ID) {
+        _ = editor.pictureCamera.putAway()
         raise(id)
         selection = id
     }

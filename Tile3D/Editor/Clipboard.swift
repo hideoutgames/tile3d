@@ -89,7 +89,7 @@ nonisolated extension Project {
     /// The same project with nothing but one object in it.
     func keeping(_ object: SceneObject) -> Project {
         var copy = self
-        (copy.objects, copy.activeObjectID, copy.folders, copy.lights) = ([object], object.id, [], [])
+        (copy.objects, copy.activeObjectID, copy.folders, copy.lights, copy.camera) = ([object], object.id, [], [], nil)
         copy.objects[0].folder = nil
         return copy
     }

@@ -1,7 +1,7 @@
 import SwiftUI
 
-/// What else is in the scene, below its objects: lights for renders, and pictures to build from. Touches on the canvas go right through
-/// pictures, so this is one of the places where people take them in hand again.
+/// What else is in the scene, below its objects: the camera for pictures, lights, and pictures to build from. Touches on the canvas go right
+/// through pictures, so this is one of the places where people take them in hand again.
 struct SceneExtras: View {
     private static let height: CGFloat = 44
     private static let edge: CGFloat = 6
@@ -13,8 +13,9 @@ struct SceneExtras: View {
 
     private var lights: LightController { editor.lights }
     private var references: ReferenceController { editor.references }
+    private var camera: CameraController { editor.pictureCamera }
 
-    static func count(in editor: Editor) -> Int { editor.lights.listed.count + editor.references.listed.count }
+    static func count(in editor: Editor) -> Int { (editor.pictureCamera.canShow ? 1 : 0) + editor.lights.listed.count + editor.references.listed.count }
     /// With many of them, half a row more shows that there are others.
     static func height(for count: Int) -> CGFloat { count == 0 ? 0 : (count > 3 ? 3.5 : CGFloat(count)) * height + edge + 1 }
 
@@ -30,11 +31,27 @@ struct SceneExtras: View {
             VStack(spacing: 0) {
                 Divider().padding(.horizontal, 18)
                 RowScroller(height: CGFloat(count) * Self.height + Self.edge, rows: VStack(spacing: 0) {
+                    if camera.canShow { cameraRow }
                     ForEach(lights.listed) { row($0) }
                     ForEach(references.listed) { row($0) }
                 }.padding(.bottom, Self.edge))
             }
             .frame(height: shownHeight(count))
+        }
+    }
+
+    private var cameraRow: some View {
+        let isShown = camera.isVisible
+        return row(isSelected: camera.isHeld, isShown: isShown, select: { camera.adjust() }, toggle: { camera.toggle() }) {
+            Image(systemName: "camera.fill").font(.system(size: 14, weight: .medium)).foregroundStyle(.secondary)
+        } name: {
+            Text("Camera")
+                .font(.callout)
+                .fontWeight(camera.isHeld ? .semibold : .regular)
+                .foregroundStyle(isShown || camera.isHeld ? .primary : .secondary)
+                .frame(maxWidth: .infinity, alignment: .leading)
+        } menu: {
+            CameraMenu(camera: camera)
         }
     }
 

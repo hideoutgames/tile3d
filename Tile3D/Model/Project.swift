@@ -16,6 +16,8 @@ nonisolated struct Project: Sendable {
     var folders: [SceneFolder] = []
     /// Only renders show them.
     var lights: [RenderLight] = []
+    /// Where pictures are taken from. Nil until somebody has looked at one or moved the camera.
+    var camera: PictureCamera?
     /// The object that is being edited.
     var activeObjectID: UUID
 
@@ -133,7 +135,7 @@ nonisolated struct Project: Sendable {
 
 nonisolated extension Project: Codable {
     private enum CodingKeys: String, CodingKey {
-        case version, pixelsPerUnit, sheets, palette, objects, folders, lights, activeObject
+        case version, pixelsPerUnit, sheets, palette, objects, folders, lights, camera, activeObject
         // Files from before there were several objects.
         case layers, skeleton, clips
     }
@@ -146,6 +148,7 @@ nonisolated extension Project: Codable {
         palette = try container.decode([RGBA].self, forKey: .palette)
         folders = try container.decodeIfPresent([SceneFolder].self, forKey: .folders) ?? []
         lights = try container.decodeIfPresent([RenderLight].self, forKey: .lights) ?? []
+        camera = try? container.decodeIfPresent(PictureCamera.self, forKey: .camera)
         if let stored = try container.decodeIfPresent([SceneObject].self, forKey: .objects), let first = stored.first {
             let active = try container.decodeIfPresent(UUID.self, forKey: .activeObject)
             objects = stored
@@ -168,6 +171,7 @@ nonisolated extension Project: Codable {
         try container.encode(objects, forKey: .objects)
         if !folders.isEmpty { try container.encode(folders, forKey: .folders) }
         if !lights.isEmpty { try container.encode(lights, forKey: .lights) }
+        try container.encodeIfPresent(camera, forKey: .camera)
         try container.encode(activeObjectID, forKey: .activeObject)
     }
 }

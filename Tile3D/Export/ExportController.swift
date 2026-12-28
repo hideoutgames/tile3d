@@ -270,9 +270,9 @@ final class ExportController: CanvasController {
     /// The places of the other open panels.
     var sidePanels: [CGRect] = []
 
-    /// The view while a picture is composed is separate from the one for modeling, and each waits for the other to end.
+    /// The view while a picture is composed is separate from the one for modeling, which waits until that is over. The other one is saved
+    /// with the project.
     @ObservationIgnored private var modelingCamera: OrbitCamera?
-    @ObservationIgnored private var pictureCamera: OrbitCamera?
     @ObservationIgnored private var fittedCamera: OrbitCamera?
     @ObservationIgnored private var fitEnd = Date.distantPast
 
@@ -299,20 +299,35 @@ final class ExportController: CanvasController {
     func place(_ area: CGRect, in size: CGSize) {
         guard editor.mode == .export, tab == .render, area != pictureArea || size != canvasSize else { return }
         let isFirst = modelingCamera == nil, wasFitted = isFitted
+        if !isFirst { rememberCamera() }
         (pictureArea, canvasSize) = (area, size)
-        if isFirst {
-            modelingCamera = editor.settledCamera
-            if let pictureCamera {
-                editor.withCameraAnimation { $0 = pictureCamera }
-                return
-            }
+        if isFirst { modelingCamera = editor.settledCamera }
+        // Somebody who has chosen a view gets exactly that one, wherever the frame is.
+        if let camera = editor.project.camera, isFirst ? !camera.isFitted : !wasFitted {
+            fittedCamera = nil
+            return editor.withCameraAnimation { $0 = camera.view(in: area, of: size) }
         }
-        if isFirst || wasFitted { fitPicture() }
+        let known = isFirst ? editor.project.camera : nil
+        fitPicture { view in if let known { (view.yaw, view.pitch, view.isOrthographic) = (known.yaw, known.pitch, known.isOrthographic) } }
+    }
+
+    /// Keeps the view with the project, for the next time and for the camera in the scene.
+    private func rememberCamera() {
+        guard modelingCamera != nil, pictureArea.width > 1 else { return }
+        var camera = PictureCamera(editor.settledCamera, area: pictureArea, in: canvasSize)
+        (camera.isFitted, camera.isVisible) = (isFitted, editor.project.camera?.isVisible ?? false)
+        editor.remember(camera)
+    }
+
+    /// Does that as soon as the view rests and no finger holds it anymore.
+    func keepCamera() async {
+        repeat { try? await Task.sleep(for: .milliseconds(400)) } while !Task.isCancelled && editor.canvasFingers > 0
+        if !Task.isCancelled, tab == .render { rememberCamera() }
     }
 
     private func leaveFrame() {
         guard let camera = modelingCamera else { return }
-        pictureCamera = editor.camera
+        rememberCamera()
         modelingCamera = nil
         pictureArea = .zero
         editor.withCameraAnimation { $0 = camera }
@@ -333,10 +348,55 @@ final class ExportController: CanvasController {
         if plan.isTurning { points = (0..<16).flatMap { step in points.map { middle + ($0 - middle).turned(by: Float(step) / 16 * 2 * .pi) } } }
         editor.withCameraAnimation { camera in
             turn(&camera)
+            camera.wideness = 1
             camera.compose(points, around: middle, in: roomyArea, of: canvasSize)
             fittedCamera = camera
         }
         fitEnd = .now + 0.35
+    }
+
+    // MARK: The camera in the scene
+
+    /// Where pictures are taken from, also before anybody has looked at one. As long as nobody has chosen how close it is, it follows the model.
+    var camera: PictureCamera {
+        let known = editor.project.camera, view = editor.settledCamera
+        if let known, !known.isFitted { return known }
+        return fitted(known ?? PictureCamera(target: view.target, yaw: view.yaw, pitch: view.pitch, distance: view.distance, isOrthographic: view.isOrthographic))
+    }
+
+    @ObservationIgnored private var knownFit: (key: [AnyHashable], camera: PictureCamera)?
+
+    /// The same camera at a distance from which everything can be seen.
+    func fitted(_ camera: PictureCamera) -> PictureCamera {
+        let project = project, plan = picturePlan
+        let key: [AnyHashable] = project.objects.flatMap { [$0.id, $0.isVisible] + $0.layers.flatMap { [$0.mesh.revision, $0.isShown] as [AnyHashable] } } + [camera.yaw, camera.pitch, camera.isOrthographic, plan.aspect, plan.clipFrame, plan.clips.count]
+        var result = camera
+        if let knownFit, knownFit.key == key {
+            (result.target, result.distance, result.isFitted) = (knownFit.camera.target, knownFit.camera.distance, true)
+            return result
+        }
+        guard let bounds = project.sceneBounds else { return camera }
+        result.fit(project.outerPoints(at: plan.moments), around: (bounds.min + bounds.max) / 2, aspect: plan.aspect)
+        knownFit = (key, result)
+        return result
+    }
+
+    /// What would be made in Export. The one for models shows a picture as well, because the camera has nothing else to show.
+    private var picturePlan: RenderPlan {
+        var plan = plan
+        if tab != .render { plan.kind = .picture }
+        return plan
+    }
+
+    /// The picture that the camera takes, for a view of this size.
+    func preview(in size: CGSize) -> SceneFrame {
+        let plan = picturePlan, project = project, area = CGRect(origin: .zero, size: size)
+        var frame = SceneFrame(project: scene(project, plan), camera: camera.view(in: area, of: size), plane: WorkPlane(), colors: CanvasColors(.current))
+        frame.night = plan.isNight ? 1 : 0
+        plan.apply(plan.still, to: &frame)
+        let hasOwnPixels = plan.settings.isPixelated || plan.kind == .sprites
+        frame.picture = FramedPicture(area: area, style: plan.style, pixelSize: hasOwnPixels ? (plan.drawnSize.width, plan.drawnSize.height) : nil)
+        return frame
     }
 
     /// The picture without a border around it.

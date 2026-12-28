@@ -80,6 +80,8 @@ extension Editor {
     func deleteSelection() {
         if references.selection != nil { return references.question = .removal }
         if let light = lights.adjusted { return lights.delete(light.id) }
+        // Pictures have to come from somewhere, so the camera always stays.
+        if pictureCamera.adjusted != nil { return }
         switch mode {
         case .model: modeling.deleteSelection()
         case .pixel: pixels.deleteSelection()

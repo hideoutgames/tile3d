@@ -110,6 +110,8 @@ final class Editor {
     private(set) var export: ExportController!
     private(set) var references: ReferenceController!
     private(set) var lights: LightController!
+    /// The camera for pictures, as something in the scene. The one that the canvas looks through is `camera`.
+    private(set) var pictureCamera: CameraController!
     private(set) var levels: LevelController!
     @ObservationIgnored private var openChange: Project?
     @ObservationIgnored private var openName: StepName?
@@ -132,6 +134,7 @@ final class Editor {
         export = ExportController(editor: self)
         references = ReferenceController(editor: self)
         lights = LightController(editor: self)
+        pictureCamera = CameraController(editor: self)
         levels = LevelController(editor: self)
         refreshUndoState()
         frameModel()
@@ -219,6 +222,14 @@ final class Editor {
             Task { endMoment() }
         }
         refreshUndoState()
+        changed?()
+    }
+
+    /// Keeps where pictures are taken from. Looking around is nothing that anybody would want to take back, so it is no step.
+    func remember(_ camera: PictureCamera) {
+        guard openChange == nil, project.camera?.isClose(to: camera) != true else { return }
+        endMoment()
+        document.project.camera = camera
         changed?()
     }
 
@@ -413,6 +424,7 @@ final class Editor {
         if !isPreview {
             frame.lights += lights.shining
             lights.show(in: &frame, size: size)
+            pictureCamera.show(in: &frame, size: size)
             references.show(in: &frame, size: size)
         }
         placing?.add(to: &frame)

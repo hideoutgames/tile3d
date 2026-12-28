@@ -29,6 +29,7 @@ struct PictureFrame: View {
             .accessibilityHidden(true)
             .onChange(of: Place(area: area, size: size), initial: true) { export.place(area, in: size) }
             .task(id: export.turning) { await export.keepFitted() }
+            .task(id: export.editor.camera) { await export.keepCamera() }
 
             if let mark = export.focusMark, let point = export.focusPoint {
                 FocusSquare()

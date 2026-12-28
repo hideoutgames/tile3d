@@ -42,6 +42,7 @@ nonisolated extension StepName {
     static let addSheet = StepName("Add Sheet", "square.grid.3x3")
     static let exchangeSheet = StepName("Exchange Sheet", "square.grid.3x3.square")
     static let glow = StepName("Glow", "lightbulb")
+    static let camera = StepName("Move Camera", "camera")
     static let movingTile = StepName("Moving Tile", "film")
     static let pose = StepName("Pose", "figure.walk")
     static let moveKeys = StepName("Move Keys", "diamond")

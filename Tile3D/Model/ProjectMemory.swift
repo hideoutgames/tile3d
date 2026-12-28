@@ -10,6 +10,9 @@ nonisolated struct ProjectMemory: Sendable {
     fileprivate var pictures: [UUID: Picture] = [:]
     /// By the id of the model layer. A mesh without an entry has not changed.
     fileprivate var meshes: [UUID: MeshMemory] = [:]
+    /// Whether the step moved the camera for pictures. People also move that while they look at one, which is no step, and nothing else that
+    /// is taken back may move it again.
+    fileprivate var movesCamera = false
 
     fileprivate enum Picture {
         case part(PixelImage, x: Int, y: Int, Revision)
@@ -42,6 +45,7 @@ nonisolated struct ProjectMemory: Sendable {
 
     init(_ past: Project, comparedTo present: Project) {
         project = past
+        movesCamera = past.camera != nil || present.camera != nil ? past.camera?.hasSamePlace(as: present.camera) != true : false
         let shapes = present.meshesByLayer
         for object in past.objects.indices {
             for layer in past.objects[object].layers.indices {
@@ -74,6 +78,7 @@ nonisolated struct ProjectMemory: Sendable {
     /// The past state again, with everything that did not change taken from the present.
     func restored(from present: Project) -> Project {
         var result = project
+        if movesCamera { result.camera?.isVisible = present.camera?.isVisible ?? false } else { result.camera = present.camera }
         let shapes = present.meshesByLayer
         for object in result.objects.indices {
             for layer in result.objects[object].layers.indices {
@@ -148,6 +153,8 @@ nonisolated struct StoredSteps: Codable, Sendable {
         var text: Difference
         var pictures: [Bitmap] = []
         var meshes: [Shape] = []
+        /// Nil for all steps that have left the camera where it was.
+        var movesCamera: Bool?
     }
 
     /// The part of a text between a beginning and an end that it shares with another one.
@@ -215,6 +222,7 @@ nonisolated struct StoredSteps: Codable, Sendable {
                     layer: layer, vertices: StoredVertices(mesh.vertices.middle), faces: StoredFaces(mesh.faces.middle), vertexStart: mesh.vertices.start,
                     vertexEnd: mesh.vertices.end, faceStart: mesh.faces.start, faceEnd: mesh.faces.end)
             }
+            step.movesCamera = memory.movesCamera ? true : nil
             return step
         }.reversed()
     }
@@ -226,6 +234,7 @@ nonisolated struct StoredSteps: Codable, Sendable {
             return try steps.reversed().map { step in
                 next = try step.text.text(after: next)
                 var memory = ProjectMemory(try decoder.decode(Project.self, from: next))
+                memory.movesCamera = step.movesCamera ?? false
                 for bitmap in step.pictures {
                     let pixels = [RGBA](bytes: bitmap.pixels)
                     guard bitmap.width > 0, bitmap.height > 0, pixels.count == bitmap.width * bitmap.height else { throw CocoaError(.fileReadCorruptFile) }
