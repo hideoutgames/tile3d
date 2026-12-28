@@ -236,7 +236,7 @@ final class GhostMeshes {
             frame.bones? += project.skeleton.skinMatrices { pose(.bone($0)) }
         }
         let places = project.layerMatrices { pose(.layer($0)) }, back = pushedBack(kind, project, frame.camera)
-        let shown = project.layers.filter { $0.isShown && !$0.mesh.isEmpty }
+        let shown = project.layers.filter { $0.isShown && !$0.mesh.isEmpty }.map { $0.finished(pixel: project.pixelLength) }
         let ghosts = shown.map { ghost(kind, of: $0, project, ids) }
         for pass in 0..<2 {
             for (layer, ghost) in zip(shown, ghosts) {

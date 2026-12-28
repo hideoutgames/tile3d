@@ -142,7 +142,9 @@ nonisolated extension Project {
         // Whatever is put together by hand is no level any more.
         layers[to].level = nil
         layers[to].collision?.followsLevel = nil
-        layers[to].mesh.append(layers[from].mesh)
+        let merged = merging([layers[to], layers[from]])
+        (layers[to].mesh, layers[to].modifiers) = (merged.meshes[0], merged.modifiers)
+        layers[to].mesh.append(merged.meshes[1])
         layers[to].mesh.weld(keepsPartsApart: layers[to].isCollision)
         for index in layers.indices where layers[index].parent == id { layers[index].parent = target }
         removeLayer(id)

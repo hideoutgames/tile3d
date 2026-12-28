@@ -46,7 +46,9 @@ nonisolated extension Project {
         guard !merged.isEmpty else { return nil }
         var result = ModelLayer(name: layers[index].name)
         (result.parent, result.ignoresBones) = (layers[index].parent, merged.allSatisfy { $0.ignoresBones == true } ? true : nil)
-        for layer in merged { result.mesh.append(layer.mesh) }
+        let parts = merging(merged)
+        for mesh in parts.meshes { result.mesh.append(mesh) }
+        result.modifiers = parts.modifiers
         result.mesh.weld()
         layers.insert(result, at: index + 1)
         for other in layers.indices where inside.contains(layers[other].id) && layers[other].isCollision { layers[other].parent = result.parent }

@@ -208,6 +208,31 @@ import UIKit
         #expect(editor.project.layers.count == 2 && editor.project.layers.allSatisfy { $0.modifiers == Modifiers(bevel: 2) })
     }
 
+    /// Nothing looks different after layers have become one.
+    @Test func mergedLayersKeepTheirLook() {
+        let editor = editor()
+        var project = editor.project
+        let first = project.layers[0]
+        func merged(_ a: Modifiers?, _ b: Modifiers?) -> ModelLayer {
+            var second = first
+            (second.id, project.layers) = (UUID(), [first])
+            second.mesh.updateVertices(second.mesh.vertices.indices) { $1.position.x += 5 }
+            project.layers.append(second)
+            (project.layers[0].modifiers, project.layers[1].modifiers) = (a, b)
+            var copy = project
+            copy.mergeLayer(second.id, into: first.id)
+            let shown = project.finished().layers.reduce(0) { $0 + $1.mesh.faces.count }
+            #expect(copy.layers.count == 1 && copy.finished().layers[0].mesh.faces.count == shown)
+            return copy.layers[0]
+        }
+        let round = Modifiers(smooth: 50, bevel: 2, segments: 2)
+        #expect(merged(round, round).modifiers == round && merged(round, round).mesh.faces.count == 48)
+        #expect(merged(nil, nil).modifiers == nil)
+        // Only one of them had a bevel, so that becomes ordinary tiles.
+        #expect(merged(round, nil).modifiers == Modifiers(smooth: 50) && merged(nil, round).mesh.faces.count > 48)
+        #expect(merged(Modifiers(bevel: 1), Modifiers(rounds: 1)).modifiers == nil)
+    }
+
     /// Whoever works on points sees them where they are.
     @Test func theCanvasShowsWhatPeopleWorkOn() {
         let editor = editor(), id = editor.project.layers[0].id, tiles = editor.project.layers[0].mesh.faces.count
@@ -224,6 +249,26 @@ import UIKit
         #expect(shown().faces.count == tiles)
         editor.mode = .animate
         #expect(shown().faces.count == tiles * 4)
+    }
+
+    /// A forest is only finished once, and not for every image.
+    @Test func largeScenesAreFinishedOnce() {
+        var project = Project.starter()
+        let object = project.objects[0]
+        project.objects = (0..<3000).map { index in
+            var copy = object
+            copy.id = UUID()
+            copy.layers[0].id = UUID()
+            copy.layers[0].mesh = Self.box()
+            copy.layers[0].modifiers = Modifiers(smooth: 60, bevel: 2, rounds: 1)
+            return copy
+        }
+        project.activeObjectID = project.objects[0].id
+        let clock = ContinuousClock()
+        let first = clock.measure { _ = project.finished() }, revisions = project.finished().objects.map { $0.layers[0].mesh.revision }
+        let times = (0..<9).map { _ in clock.measure { _ = project.finished() } }.sorted()
+        print("MODIFIERS 3000 objects: \(first) once, then \(times[4])")
+        #expect(project.finished().objects.map { $0.layers[0].mesh.revision } == revisions && times[4] < .milliseconds(8) && times[4] * 10 < first)
     }
 
     @Test func filesGetTheFinishedShape() throws {

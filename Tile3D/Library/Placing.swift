@@ -204,7 +204,7 @@ nonisolated struct PlacedObject {
     let high: SIMD3<Float>
 
     init?(_ model: Project, pixelsPerUnit: Int) {
-        for layer in model.merged().layers where layer.isVisible { mesh.append(layer.mesh) }
+        for layer in model.merged().finished().layers where layer.isVisible { mesh.append(layer.mesh) }
         let scale = Float(model.pixelsPerUnit) / Float(pixelsPerUnit)
         mesh.removeWeights()
         mesh.updateVertices(mesh.vertices.indices) { _, vertex in vertex.position *= scale }

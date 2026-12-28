@@ -54,19 +54,41 @@ nonisolated enum FinishedMeshes {
         var result: Mesh
     }
 
-    /// The last three of each layer. Lists show the one from a moment ago while somebody drags a point, and outlines need no smooth light.
-    private static let known = Mutex<[UUID: [Entry]]>([:])
+    private struct Known {
+        /// The last three of each layer, and when somebody has asked for one of them. Lists show the one from a moment ago while somebody drags a
+        /// point, and outlines need no smooth light.
+        private var layers: [UUID: (entries: [Entry], time: ContinuousClock.Instant)] = [:]
+        private var tiles = 0
+        private var most = 400_000
+
+        mutating func find(_ id: UUID, _ isRight: (Entry) -> Bool) -> Mesh? {
+            guard let found = layers[id]?.entries.first(where: isRight) else { return nil }
+            layers[id]?.time = .now
+            return found.result
+        }
+
+        mutating func add(_ entry: Entry, of id: UUID) {
+            let old = layers[id]?.entries ?? [], now = ContinuousClock.now
+            layers[id] = ([entry] + old.prefix(2), now)
+            tiles += Self.tiles([entry]) - Self.tiles(old.dropFirst(2))
+            guard tiles > most else { return }
+            // Whatever nobody needs anymore goes, such as a project that was closed. A scene that is on the screen stays, however large it is.
+            layers = layers.filter { now - $0.value.time < .seconds(3) }
+            tiles = layers.values.reduce(0) { $0 + Self.tiles($1.entries[...]) }
+            most = max(400_000, tiles * 2)
+        }
+
+        private static func tiles(_ entries: ArraySlice<Entry>) -> Int { entries.reduce(0) { $0 + $1.result.faces.count } }
+    }
+
+    private static let known = Mutex(Known())
 
     static func result(of layer: ModelLayer, _ modifiers: Modifiers, pixel: Float) -> Mesh {
-        let found = known.withLock { known in
-            known[layer.id]?.first { $0.mesh == layer.mesh.revision && $0.modifiers == modifiers && $0.pixel == pixel }?.result
-        }
-        if let found { return found }
-        let result = modifiers.smooth > 0 && modifiers.changesShape ? layer.shape(pixel: pixel).smoothed(upTo: Float(modifiers.smooth)) : modifiers.finish(layer.mesh, pixel: pixel)
-        known.withLock { known in
-            if known.count > 2000 { known.removeAll() }
-            known[layer.id] = [Entry(mesh: layer.mesh.revision, modifiers: modifiers, pixel: pixel, result: result)] + (known[layer.id] ?? []).prefix(2)
-        }
+        let mesh = layer.mesh.revision
+        if let found = known.withLock({ $0.find(layer.id) { $0.mesh == mesh && $0.modifiers == modifiers && $0.pixel == pixel } }) { return found }
+        let isRound = modifiers.smooth > 0 && modifiers.changesShape
+        let result = isRound ? layer.shape(pixel: pixel).smoothed(upTo: Float(modifiers.smooth)) : modifiers.finish(layer.mesh, pixel: pixel)
+        known.withLock { $0.add(Entry(mesh: mesh, modifiers: modifiers, pixel: pixel, result: result), of: layer.id) }
         return result
     }
 }
@@ -116,11 +138,23 @@ nonisolated extension Project {
     /// no tile would be different for it.
     mutating func applyModifiers(ofLayer id: UUID) {
         guard let place = place(ofLayer: id), case let layer = objects[place.object].layers[place.layer], let modifiers = layer.modifiers, modifiers.changesShape else { return }
-        let smooth = modifiers.smooth
+        objects[place.object].layers[place.layer].mesh = applied(layer)
+        objects[place.object].layers[place.layer].modifiers = modifiers.smooth > 0 ? Modifiers(smooth: modifiers.smooth) : nil
+    }
+
+    /// The tiles of a layer with every piece as a tile of its own.
+    private func applied(_ layer: ModelLayer) -> Mesh {
         var mesh = layer.shape(pixel: pixelLength)
-        // Every piece is a tile of its own from now on.
-        mesh.updateFaces { $1.innerSides = 0 }
-        objects[place.object].layers[place.layer].mesh = mesh
-        objects[place.object].layers[place.layer].modifiers = smooth > 0 ? Modifiers(smooth: smooth) : nil
+        if layer.modifiers?.changesShape == true { mesh.updateFaces { $1.innerSides = 0 } }
+        return mesh
+    }
+
+    /// What several layers bring along when they become one, without looking different. Modifiers stay when all of them have the same ones.
+    /// Otherwise each layer gets its shape for good, and the result is as smooth as the smoothest one.
+    func merging(_ layers: [ModelLayer]) -> (meshes: [Mesh], modifiers: Modifiers?) {
+        let all = Set(layers.filter { !$0.mesh.isEmpty }.map { $0.modifiers ?? Modifiers() })
+        if all.count < 2 { return (layers.map(\.mesh), all.first.flatMap { $0.isEmpty ? nil : $0 }) }
+        let smooth = all.map(\.smooth).max()!
+        return (layers.map(applied), smooth > 0 ? Modifiers(smooth: smooth) : nil)
     }
 }
