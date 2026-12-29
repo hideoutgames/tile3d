@@ -131,6 +131,7 @@ extension Editor {
 
     func updateSheet(_ id: UUID, name: String, tileSize: Int, columns: Int, rows: Int) {
         guard let index = project.sheetIndex(id) else { return }
+        let oldSize = project.sheets[index].tileSize
         change(StepName("Sheet Settings", "square.grid.3x3")) { project in
             let sheet = project.sheets[index]
             if !name.isEmpty { project.sheets[index].name = name }
@@ -140,7 +141,9 @@ extension Editor {
                 project.sheets[index].resize(width: columns * tileSize, height: rows * tileSize)
             }
         }
-        modeling.brush = TileBrush()
+        // The chosen tile is still the same one, unless the tiles have another size now or it was cut off.
+        let sheet = project.sheets[index], area = modeling.brush.area
+        if sheet.tileSize != oldSize || area.x + area.width > sheet.columns || area.y + area.height > sheet.rows { modeling.brush = TileBrush() }
     }
 
     /// Removes the sheet. Faces that used it move to the next one.

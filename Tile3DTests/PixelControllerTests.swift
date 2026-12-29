@@ -389,6 +389,19 @@ struct PixelControllerTests {
         #expect(pixels.focus == nil)
     }
 
+    /// A new name or more room changes nothing about the tile that somebody has chosen.
+    @Test func theChosenTileStaysWhenItsSheetGrows() {
+        let editor = makeSketch(), sheet = editor.project.sheets[0], tile = TileBrush(area: PixelRect(x: 2, y: 1, width: 1, height: 1))
+        func change(tileSize: Int = 16, rows: Int) -> TileBrush {
+            editor.modeling.brush = tile
+            step(editor) { editor.updateSheet(sheet.id, name: "Wall", tileSize: tileSize, columns: 4, rows: rows) }
+            return editor.modeling.brush
+        }
+        #expect(change(rows: 8) == tile && change(rows: 2) == tile)
+        // It is cut off, or means another part of the picture.
+        #expect(change(rows: 1) == TileBrush() && change(tileSize: 8, rows: 8) == TileBrush())
+    }
+
     // MARK: Mirror
 
     /// Pixels that changed, by row.
