@@ -6,8 +6,6 @@ struct ModelingView: View {
     @Bindable var modeling: ModelingController
     @State private var size = CGSize(width: 1000, height: 800)
     @State private var toolHeight: CGFloat = 0
-    /// From where to where the bar at the bottom reaches.
-    @State private var barReach: ClosedRange<CGFloat> = 0...0
     private let settings = CanvasSettings.shared
 
     init(editor: Editor) {
@@ -40,8 +38,8 @@ struct ModelingView: View {
         return max(min(overlap, (size.height - tools) / 2), 0)
     }
 
-    /// Where the choice of handles stands in its corner. Nil when it has to be in the bar instead.
-    private var handlePlace: HandleBar.Place? { HandleBar.place(in: size, tools: toolHeight, bar: barReach, barHeight: modeling.barHeight) }
+    /// Where the handles stand in their corner. Nil when they have to be in the bar instead.
+    private var handlePlace: HandleBar.Place? { HandleBar.place(in: size, tools: toolHeight, barHeight: modeling.barHeight) }
 
     /// For a connected keyboard. The menu bar has the ones that work in several modes.
     private var shortcuts: some View {
@@ -75,8 +73,8 @@ struct ModelingView: View {
                     .transition(.move(edge: .trailing).combined(with: .opacity))
             }
 
-            if modeling.canChooseHandles, let handlePlace {
-                HandleBar(modeling: modeling, isFolded: handlePlace.isFolded)
+            if modeling.numbers != nil, let handlePlace {
+                HandleBar(modeling: modeling)
                     .coversCanvas()
                     .padding(.bottom, handlePlace.lift)
                     .makesWay(in: editor)
@@ -84,7 +82,7 @@ struct ModelingView: View {
                     .transition(.opacity.combined(with: .scale(0.9, anchor: .bottomLeading)))
             }
 
-            ModelBar(editor: editor, modeling: modeling, showsHandles: handlePlace == nil) { barReach = $0 }
+            ModelBar(editor: editor, modeling: modeling, handles: handlePlace)
                 .makesWay(in: editor)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }
@@ -93,6 +91,7 @@ struct ModelingView: View {
         .animation(.snappy(duration: 0.25), value: modeling.tool)
         .animation(.snappy(duration: 0.25), value: showsTiles)
         .animation(.snappy(duration: 0.25), value: modeling.canChooseHandles)
+        .animation(.snappy(duration: 0.25), value: modeling.numbers != nil)
         .animation(.snappy(duration: 0.25), value: handlePlace)
     }
 }

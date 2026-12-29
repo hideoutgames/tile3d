@@ -4,22 +4,28 @@ import SwiftUI
 struct ModelBar: View {
     let editor: Editor
     @Bindable var modeling: ModelingController
-    /// Whether the choice of handles has to be in the bar, because there is no room for it in the corner.
-    let showsHandles: Bool
-    /// Tells how far the bar reaches from left to right.
-    let measure: (ClosedRange<CGFloat>) -> Void
+    /// Where the handles stand. Nil when they have to be in the bar, because there is no room for them in the corner.
+    let handles: HandleBar.Place?
     @State private var room: CGSize
+    /// How long the button of the grid is, which has the size of the grid in it.
+    @State private var grid: CGFloat
+    /// From where to where the bar reaches.
     @State private var reach: ClosedRange<CGFloat> = 0...0
 
     /// Until the bar has been measured, it can be told how wide it is going to be.
-    init(editor: Editor, modeling: ModelingController, showsHandles: Bool, width: CGFloat = 0, measure: @escaping (ClosedRange<CGFloat>) -> Void) {
-        (self.editor, self.modeling, self.showsHandles, self.measure) = (editor, modeling, showsHandles, measure)
+    init(editor: Editor, modeling: ModelingController, handles: HandleBar.Place?, width: CGFloat = 0, grid: CGFloat = 88) {
+        (self.editor, self.modeling, self.handles) = (editor, modeling, handles)
         _room = State(initialValue: CGSize(width: width, height: 0))
+        _grid = State(initialValue: grid)
     }
+
+    /// What the handles take from the bar, whether they are there right now or not, so that it does not jump when they come.
+    private var leading: CGFloat { modeling.tool == .select && handles?.lift == 0 ? HandleBar.room : 0 }
+    private var barRoom: BarRoom { BarRoom(width: room.width, leading: leading, grid: grid, holdsHandles: handles == nil) }
 
     var body: some View {
         GlassEffectContainer(spacing: SteadyBar.spacing) {
-            SteadyBar {
+            SteadyBar(leading: leading, before: modeling.tool == .select ? barRoom.before : 0) {
                 Group(subviews: content) { subviews in
                     ForEach(subviews) { part in
                         part.background {
@@ -32,10 +38,7 @@ struct ModelBar: View {
                     }
                 }
             }
-            .onPreferenceChange(BarReach.self) { next in
-                reach = next ?? 0...0
-                measure(reach)
-            }
+            .onPreferenceChange(BarReach.self) { reach = $0 ?? 0...0 }
         }
         .coordinateSpace(.named("bar"))
         .onGeometryChange(for: CGSize.self) { $0.size } action: { (room, modeling.barHeight) = ($0, $0.height) }
@@ -46,7 +49,8 @@ struct ModelBar: View {
 
     @ViewBuilder private var content: some View {
         switch modeling.tool {
-        case .select: SelectionBar(editor: editor, modeling: modeling, room: BarRoom(width: room.width), showsHandles: showsHandles && modeling.canChooseHandles)
+        case .select:
+            SelectionBar(editor: editor, modeling: modeling, room: barRoom, showsHandles: handles == nil && modeling.numbers != nil, grid: $grid)
         case .draw:
             HStack(spacing: 0) { SnapButton(editor: editor); ModelMirrorButton(editor: editor) }.glassBar()
             DirectionPicker(modeling: modeling)
@@ -73,20 +77,61 @@ struct ModelBar: View {
     private var compassInset: CGFloat { reach.upperBound > room.width - 96 ? room.height + 10 : 0 }
 }
 
-/// What the bar has room for. That only depends on the window, so nothing looks different as soon as something is selected.
-private struct BarRoom {
-    let width: CGFloat
+/// What the bar has room for beside the handles. First comes what people need all the time, and the more room there is, the more gets a place of its
+/// own. Everything else is in the menu at the end. This only depends on the window, so nothing looks different and the kinds of things to select
+/// stand still when something is selected. All sizes are measured.
+nonisolated struct BarRoom {
+    /// The most important first.
+    enum Part: CaseIterable {
+        /// What happens to the picture of a tile.
+        case texture
+        /// Copy and Paste.
+        case clipboard
+        /// More ways to select.
+        case selecting
+        /// The kinds of things to select have words and not only symbols.
+        case words
+    }
 
-    /// The kinds of things to select have words and not only symbols.
-    var showsWords: Bool { width >= 980 }
-    /// What has no button is in the menu instead. That is where hiding everything else goes first.
-    var showsIsolate: Bool { width >= 840 }
-    /// More ways to select, and pulling out, which one of the handles does as well.
-    var showsSelecting: Bool { width >= 796 }
-    /// Words need the room of one more button in the smallest windows that have them.
-    var showsNumbers: Bool { width >= (showsWords ? 1022 : 882) }
-    var showsLinks: Bool { width >= (showsWords ? 1070 : 930) }
-    var showsModifiers: Bool { width >= (showsWords ? 1118 : 978) }
+    private(set) var parts: Set<Part> = []
+    /// The longest that stands before the kinds of things to select: the grid, the mirror and the texture.
+    let before: CGFloat
+    /// What is left for buttons before the menu.
+    let tools: CGFloat
+
+    /// The shortest bar with the longest usual name for a grid: that, the mirror, the kinds of things as symbols, Duplicate, Delete and the menu.
+    static let least: CGFloat = 124 + 52 + 12 + 191 + 12 + 94 + 12 + 52
+
+    init(width: CGFloat, leading: CGFloat = 0, grid: CGFloat, holdsHandles: Bool = false) {
+        func before(_ parts: Set<Part>) -> CGFloat { grid + (parts.contains(.texture) ? 92 : 52) }
+        func rest(_ parts: Set<Part>) -> CGFloat {
+            let picker: CGFloat = parts.contains(.words) ? 322 : 191, place = SteadyBar.place(of: picker, in: width, leading: leading, before: before(parts))
+            let actions: CGFloat = (parts.contains(.clipboard) ? 178 : 94) + (parts.contains(.selecting) ? 64 : 0) + (holdsHandles ? 64 : 0)
+            return width - place - picker - actions - 52 - 2 * SteadyBar.spacing
+        }
+        // Nothing comes before something more important.
+        for part in Part.allCases {
+            guard rest(parts.union([part])) >= 0 else { break }
+            parts.insert(part)
+        }
+        (self.before, tools) = (before(parts), rest(parts))
+    }
+}
+
+/// What can be done with a selection, in the order of the bar.
+private enum BarTool: CaseIterable {
+    case extrude, bridge, fill, bevel, merge, modifiers, links, origin, isolate
+
+    /// With the space to the next one.
+    var width: CGFloat {
+        switch self {
+        case .bridge: 75
+        case .fill: 47
+        case .bevel: 67
+        case .merge: 74
+        case .extrude, .modifiers, .links, .origin, .isolate: 42
+        }
+    }
 }
 
 private extension ContainerValues {
@@ -240,32 +285,35 @@ struct BarTextButton: View {
 
 /// What happens to the picture of a tile when its points move.
 private struct TextureMenu: View {
-    @Bindable var settings: CanvasSettings
+    let settings: CanvasSettings
 
     var body: some View {
-        Menu {
-            Section("Texture") {
-                Toggle(isOn: Binding { !settings.clipsTexture } set: { settings.clipsTexture = !$0 }) {
-                    Text("Stretch")
-                    Text("The picture grows with the tile")
-                    Image(systemName: Self.stretch)
-                }
-                Toggle(isOn: Binding { settings.clipsTexture } set: { settings.clipsTexture = $0 }) {
-                    Text("Clip")
-                    Text("The tile shows less or more of it")
-                    Image(systemName: Self.clip)
-                }
-            }
-        } label: {
-            BarSymbol(symbol: settings.clipsTexture ? Self.clip : Self.stretch, isOn: settings.clipsTexture)
-        }
-        .menuOrder(.fixed)
-        .buttonStyle(.plain)
-        .accessibilityLabel("Texture")
-        .accessibilityValue(settings.clipsTexture ? "Clip" : "Stretch")
+        Menu { Section("Texture") { TextureChoices(settings: settings) } } label: { BarSymbol(symbol: TextureChoices.symbol(settings), isOn: settings.clipsTexture) }
+            .menuOrder(.fixed)
+            .buttonStyle(.plain)
+            .accessibilityLabel("Texture")
+            .accessibilityValue(settings.clipsTexture ? "Clip" : "Stretch")
     }
+}
 
+private struct TextureChoices: View {
+    let settings: CanvasSettings
     private static let stretch = "arrow.up.left.and.down.right.and.arrow.up.right.and.down.left", clip = "crop"
+
+    static func symbol(_ settings: CanvasSettings) -> String { settings.clipsTexture ? clip : stretch }
+
+    var body: some View {
+        Toggle(isOn: Binding { !settings.clipsTexture } set: { settings.clipsTexture = !$0 }) {
+            Text("Stretch")
+            Text("The picture grows with the tile")
+            Image(systemName: Self.stretch)
+        }
+        Toggle(isOn: Binding { settings.clipsTexture } set: { settings.clipsTexture = $0 }) {
+            Text("Clip")
+            Text("The tile shows less or more of it")
+            Image(systemName: Self.clip)
+        }
+    }
 }
 
 /// What to select and what to do with it.
@@ -274,18 +322,19 @@ private struct SelectionBar: View {
     @Bindable var modeling: ModelingController
     let room: BarRoom
     let showsHandles: Bool
+    @Binding var grid: CGFloat
 
     var body: some View {
-        let showsSelecting = room.showsSelecting || modeling.selection.isEmpty
+        let hasSelection = !modeling.selection.isEmpty, showsSelecting = room.parts.contains(.selecting) || !hasSelection, shown = hasSelection ? shownTools : []
         HStack(spacing: 0) {
-            SnapButton(editor: editor)
-            if modeling.elementKind != .object || modeling.editsCollision { ModelMirrorButton(editor: editor) }
-            if modeling.elementKind != .object, !modeling.editsCollision { TextureMenu(settings: .shared) }
+            SnapButton(editor: editor).onGeometryChange(for: CGFloat.self) { $0.size.width } action: { grid = $0 }
+            if hasMirror { ModelMirrorButton(editor: editor) }
+            if hasTexture, room.parts.contains(.texture) || !hasSelection { TextureMenu(settings: .shared) }
         }
         .glassBar()
         GlassPicker(
             title: "Select", items: ElementKind.allCases.map { ToolItem(value: $0, title: $0 == .object && modeling.editsCollision ? "Shapes" : $0.title, symbol: $0.symbol) },
-            selection: $modeling.elementKind, usesSymbols: !room.showsWords)
+            selection: $modeling.elementKind, usesSymbols: !room.parts.contains(.words))
             .containerValue(\.isSteady, true)
         if showsSelecting || showsHandles {
             HStack(spacing: 0) {
@@ -296,35 +345,86 @@ private struct SelectionBar: View {
         }
 
         EditButtons(
-            hasSelection: !modeling.selection.isEmpty, canCopy: modeling.canCopy, canDuplicate: modeling.canDuplicate, pasteNeeds: modeling.pasteNeeds,
+            hasSelection: hasSelection, canCopy: modeling.canCopy, canDuplicate: modeling.canDuplicate, showsClipboard: room.parts.contains(.clipboard), pasteNeeds: modeling.pasteNeeds,
             copy: modeling.copySelection, paste: modeling.paste, duplicate: modeling.duplicateSelection, delete: modeling.deleteSelection)
-        if !modeling.selection.isEmpty {
+        if hasSelection {
             HStack(spacing: 2) {
-                if room.showsSelecting, canExtrude { BarButton(title: "Extrude", symbol: "arrow.up.square") { modeling.extrude() } }
-                if room.showsNumbers, modeling.numbers != nil { NumbersButton(modeling: modeling) }
-                switch modeling.elementKind {
-                case .face: EmptyView()
-                case .object:
-                    if room.showsModifiers, !modeling.takesParts { ModifierButton(modeling: modeling) }
-                    if room.showsLinks, !editor.project.linkedCopies(of: linkable).isEmpty { LinkButton(editor: editor, objects: linkable) }
-                    if !modeling.takesParts { BarButton(title: "Move Origin", symbol: "scope", isOn: modeling.movesOrigin) { modeling.movesOrigin.toggle() } }
-                case .edge:
-                    if modeling.canBridge { BarTextButton("Bridge") { modeling.bridgeSelection() } }
-                    if modeling.canFill { BarTextButton("Fill") { modeling.fillSelection() } }
-                    if modeling.canBevel { BarTextButton("Bevel") { modeling.bevelSelection() } }
-                case .point:
-                    if modeling.selection.points.count > 1 { BarTextButton("Merge") { modeling.mergeSelection() } }
-                }
-                if room.showsIsolate { IsolateButton(isolation: editor.isolation) }
-                Group { if modeling.takesWhole { objectMenu } else { moreMenu } }
-                    .showsNumbers(of: modeling, isHere: !room.showsNumbers)
-                    .showsModifiers(of: modeling, isHere: !room.showsModifiers)
+                ForEach(BarTool.allCases.filter(shown.contains), id: \.self, content: button)
+                Group { if modeling.takesWhole { objectMenu(shown) } else { moreMenu(shown) } }
+                    .showsModifiers(of: modeling, isHere: !shown.contains(.modifiers))
             }
             .glassBar()
         }
     }
 
-    private var canExtrude: Bool { modeling.gizmo?.pulls.isEmpty == false }
+    private var hasMirror: Bool { modeling.elementKind != .object || modeling.editsCollision }
+    private var hasTexture: Bool { modeling.elementKind != .object && !modeling.editsCollision }
+
+    // MARK: Tools
+
+    /// Everything that can be done with the selection, the most important first.
+    private var tools: [BarTool] {
+        var tools: [BarTool] = []
+        switch modeling.elementKind {
+        case .face: break
+        case .edge:
+            if modeling.canBridge { tools.append(.bridge) }
+            if modeling.canFill { tools.append(.fill) }
+            if modeling.canBevel { tools.append(.bevel) }
+        case .point: if modeling.selection.points.count > 1 { tools.append(.merge) }
+        case .object:
+            guard !modeling.takesParts else { break }
+            if !editor.project.linkedCopies(of: linkable).isEmpty { tools.append(.links) }
+            tools += [.modifiers, .origin]
+        }
+        if modeling.gizmo?.pulls.isEmpty == false { tools.append(.extrude) }
+        return tools + [.isolate]
+    }
+
+    /// Those that get a button of their own.
+    private var shownTools: Set<BarTool> {
+        // Points and edges cannot be copied, which leaves room for others.
+        let missing = (modeling.canDuplicate ? 0 : 1) + (modeling.canCopy || !room.parts.contains(.clipboard) ? 0 : modeling.pasteNeeds == nil ? 1 : 2)
+        // Shapes is a longer word than Layers.
+        var left = room.tools + CGFloat(missing) * 42 - (modeling.editsCollision ? 7 : 0)
+        return tools.reduce(into: []) { shown, tool in
+            // While the origin moves, there has to be a way to turn that off. Beside whole layers there is always room for it.
+            guard left >= tool.width || tool == .origin && modeling.movesOrigin else { return }
+            left -= tool.width
+            shown.insert(tool)
+        }
+    }
+
+    @ViewBuilder private func button(_ tool: BarTool) -> some View {
+        switch tool {
+        case .extrude: BarButton(title: "Extrude", symbol: "arrow.up.square") { modeling.extrude() }
+        case .bridge: BarTextButton("Bridge") { modeling.bridgeSelection() }
+        case .fill: BarTextButton("Fill") { modeling.fillSelection() }
+        case .bevel: BarTextButton("Bevel") { modeling.bevelSelection() }
+        case .merge: BarTextButton("Merge") { modeling.mergeSelection() }
+        case .modifiers: ModifierButton(modeling: modeling)
+        case .links: LinkButton(editor: editor, objects: linkable)
+        case .origin: BarButton(title: "Move Origin", symbol: "scope", isOn: modeling.movesOrigin) { modeling.movesOrigin.toggle() }
+        case .isolate: IsolateButton(isolation: editor.isolation)
+        }
+    }
+
+    /// The same in the menu. Merge and Move Origin have their place among others there.
+    @ViewBuilder private func item(_ tool: BarTool) -> some View {
+        switch tool {
+        case .extrude: Button("Extrude", systemImage: "arrow.up.square") { modeling.extrude() }
+        case .bridge: Button("Bridge", systemImage: "point.topleft.down.to.point.bottomright.curvepath") { modeling.bridgeSelection() }
+        case .fill: Button("Fill", systemImage: "square.fill") { modeling.fillSelection() }
+        case .bevel: Button("Bevel", systemImage: "skew") { modeling.bevelSelection() }
+        case .merge, .origin: EmptyView()
+        case .modifiers: Button { modeling.showsModifiers = true } label: { Label { Text(ModifierButton.title) } icon: { Image(systemName: ModifierButton.symbol) } }
+        case .links: Menu("Linked Copies", systemImage: "link") { LinkItems(editor: editor, objects: linkable) }
+        case .isolate:
+            Toggle(isOn: Binding { editor.isolation.isOn } set: { _ in editor.isolation.toggle() }) { MenuItemLabel(title: "Isolate", symbol: "eye.square", needs: editor.isolation.needs) }
+                .disabled(editor.isolation.needs != nil)
+        }
+    }
+
     /// Layers have no links of their own, but those of their object follow everything that is done with them.
     private var linkable: Set<UUID> { modeling.selection.objects.isEmpty ? [editor.project.activeObjectID] : modeling.selection.objects }
 
@@ -359,30 +459,25 @@ private struct SelectionBar: View {
     }
 
     /// Whatever has no room for a button of its own.
-    @ViewBuilder private var hiddenButtons: some View {
+    @ViewBuilder private func hiddenButtons(_ shown: Set<BarTool>) -> some View {
+        if !room.parts.contains(.clipboard), modeling.canCopy || modeling.pasteNeeds == nil {
+            ControlGroup {
+                Button("Copy", systemImage: "doc.on.doc") { modeling.copySelection() }.disabled(!modeling.canCopy)
+                Button("Paste", systemImage: "doc.on.clipboard") { modeling.paste() }.disabled(modeling.pasteNeeds != nil)
+            }
+            .controlGroupStyle(.compactMenu)
+        }
         Section {
-            if !room.showsSelecting {
-                Menu("Extend Selection", systemImage: "square.dashed") { waysToSelect }
-                if canExtrude { Button("Extrude", systemImage: "arrow.up.square") { modeling.extrude() } }
-            }
-            if !room.showsNumbers, modeling.numbers != nil {
-                Button { modeling.showsNumbers = true } label: { Label { Text(NumbersButton.title) } icon: { Image(systemName: NumbersButton.symbol) } }
-            }
-            if !room.showsIsolate {
-                Toggle(isOn: Binding { editor.isolation.isOn } set: { _ in editor.isolation.toggle() }) { MenuItemLabel(title: "Isolate", symbol: "eye.square", needs: editor.isolation.needs) }
-                    .disabled(editor.isolation.needs != nil)
-            }
+            ForEach(tools.filter { !shown.contains($0) }, id: \.self, content: item)
+            if !room.parts.contains(.selecting) { Menu("Extend Selection", systemImage: "square.dashed") { waysToSelect } }
+            if hasTexture, !room.parts.contains(.texture) { Menu("Texture", systemImage: TextureChoices.symbol(.shared)) { TextureChoices(settings: .shared) } }
         }
     }
 
-    private var objectMenu: some View {
+    private func objectMenu(_ shown: Set<BarTool>) -> some View {
         Menu {
-            hiddenButtons
+            hiddenButtons(shown)
             if !modeling.selection.objects.isEmpty { UnlinkedCopyButton { modeling.duplicateWhole() } }
-            if !room.showsLinks { Section { LinkItems(editor: editor, objects: linkable) } }
-            if !room.showsModifiers {
-                Button { modeling.showsModifiers = true } label: { Label { Text(ModifierButton.title) } icon: { Image(systemName: ModifierButton.symbol) } }
-            }
             Button("Group in Folder", systemImage: "folder.badge.plus") { editor.group(modeling.selection) }
             Section {
                 flipMenu { modeling.flipWhole(axis: $0) }
@@ -391,6 +486,7 @@ private struct SelectionBar: View {
                 if editor.project.mergeable(layers).count > 1 { MergeLayersButton(editor: editor, layers: layers) }
             }
             Section("Origin") {
+                if !shown.contains(.origin) { Toggle("Move Origin", systemImage: "scope", isOn: $modeling.movesOrigin) }
                 Button("To Middle", systemImage: "dot.square") { modeling.moveOriginToMiddle() }
                 Button("To Bottom", systemImage: "arrow.down.to.line") { modeling.moveOriginToBottom() }
             }
@@ -410,9 +506,9 @@ private struct SelectionBar: View {
         }
     }
 
-    private var moreMenu: some View {
+    private func moreMenu(_ shown: Set<BarTool>) -> some View {
         Menu {
-            hiddenButtons
+            hiddenButtons(shown)
             if modeling.takesParts {
                 flipMenu { modeling.flipSelection(axis: $0) }
             } else if modeling.elementKind == .face {

@@ -53,16 +53,14 @@ import simd
         #expect(abs(typed.change.scale[axis] - 1.5) < 1e-5 && simd_distance(typed.center, SIMD3(0, 1, 0) - way) < 1e-5)
     }
 
-    /// The choice is a line in the corner where that fits beside the bar, a single button where it does not, and above the bar when that fills
-    /// the whole width.
-    @Test func theChoiceMakesUseOfTheRoom() {
-        func place(_ width: CGFloat, _ height: CGFloat, _ bar: ClosedRange<CGFloat>, _ barHeight: CGFloat = 50) -> HandleBar.Place? {
-            HandleBar.place(in: CGSize(width: width, height: height), tools: 425, bar: bar, barHeight: barHeight)
-        }
-        // The size of an iPad with 11 inches, without the margins, in both directions.
-        #expect(place(1148, 740, 192...990) == .init() && place(1148, 740, 150...990) == .init(isFolded: true) && place(788, 1100, 0...788, 112) == .init(lift: 124))
-        // Without room below the tools, it is in the bar.
-        #expect(place(1148, 640, 20...990) == nil && place(1148, 540, 200...900) == nil && place(500, 1100, 0...500, 174) == nil)
+    /// The handles always show all of their buttons, beside the bar on every iPad but the smallest one that is held upright. There they stand above it.
+    @Test func theHandlesNeverFold() {
+        func place(_ width: CGFloat, _ height: CGFloat) -> HandleBar.Place? { HandleBar.place(in: CGSize(width: width, height: height), tools: 425, barHeight: 50) }
+        // Without the margins, in both directions.
+        for (long, short) in [(1048, 778), (1148, 788), (1162, 802), (1178, 802), (1334, 992), (1344, 1000)] { #expect(place(CGFloat(long), CGFloat(short) - 62) == .init() && place(CGFloat(short), CGFloat(long) - 62) == .init()) }
+        #expect(place(1101, 650) == .init() && place(712, 1039) == .init(lift: 62))
+        // Without room below the tools, they are in the bar.
+        #expect(place(1148, 540) == nil && place(500, 1100) == nil && place(712, 640) == nil)
     }
 
     @Test func aChoiceIsOfferedWhereThereIsOne() throws {

@@ -9,14 +9,18 @@ import Testing
     /// From an iPad mini that is held upright to a large iPad on its side.
     private static let rooms = [744, 810, 820, 834, 870, 910, 1000, 1024, 1032, 1080, 1194, 1376].map { CGFloat($0) - 2 * Metrics.margin }
 
-    private func size(_ editor: Editor, in width: CGFloat) -> CGSize {
-        // In small windows, the choice of handles is in the bar as well.
-        UIHostingController(rootView: ModelBar(editor: editor, modeling: editor.modeling, showsHandles: width < 600, width: width) { _ in })
+    private func size(_ editor: Editor, in width: CGFloat, grid: CGFloat = 88) -> CGSize {
+        // The handles stand beside the bar, above it, or in it. The bar gets a second row when it would reach into them.
+        let handles = HandleBar.place(in: CGSize(width: width, height: 1000), tools: 425, barHeight: 50)
+        return UIHostingController(rootView: ModelBar(editor: editor, modeling: editor.modeling, handles: handles, width: width, grid: grid))
             .sizeThatFits(in: CGSize(width: width, height: 1000))
     }
 
+    /// The rooms where the bar needs a second row.
+    private func tooSmall(_ editor: Editor, grid: CGFloat = 88) -> [CGFloat] { Self.rooms.filter { size(editor, in: $0, grid: grid).height != 50 } }
+
     private func fits(_ editor: Editor) -> Bool {
-        let narrow = size(editor, in: Self.narrow), high = Self.rooms.filter { size(editor, in: $0).height != 50 }
+        let narrow = size(editor, in: Self.narrow), high = tooSmall(editor)
         if !high.isEmpty { print("ROOM", editor.modeling.elementKind, high) }
         return high.isEmpty && narrow.width <= Self.narrow && narrow.height <= 174
     }
@@ -34,6 +38,35 @@ import Testing
         }
     }
 
+    /// The longest name of a grid takes the room from buttons on the right.
+    @Test func longGridsFit() {
+        let editor = Editor(document: ProjectDocument(project: Humanoid.project(isRigged: false))), modeling = editor.modeling!, settings = CanvasSettings.shared
+        let old = (settings.snapsToTile, settings.snapPixels)
+        defer { (settings.snapsToTile, settings.snapPixels) = old }
+        (settings.snapsToTile, settings.snapPixels) = (true, 1)
+        editor.setGridSize(1.0 / 64)
+        modeling.tool = .select
+        let grid = UIHostingController(rootView: SnapButton(editor: editor)).sizeThatFits(in: CGSize(width: 500, height: 100)).width
+        #expect(grid > 124)
+        for kind in ElementKind.allCases {
+            modeling.elementKind = kind
+            modeling.selectAll()
+            // Only the oldest iPads that are held upright get a second row for such a small one.
+            #expect(tooSmall(editor, grid: grid).allSatisfy { $0 == 778 }, "\(kind)")
+        }
+    }
+
+    /// The more room there is, the more has a place of its own, and the handles never give way for that.
+    @Test func theRightSideGoesIntoTheMenu() {
+        func room(_ window: CGFloat) -> BarRoom { BarRoom(width: window - 2 * Metrics.margin, leading: HandleBar.room, grid: 88) }
+        // Upright, with 11 and with 13 inches, and then on its side.
+        #expect(room(834).parts == [.texture] && room(1032).parts == [.texture, .clipboard, .selecting])
+        for window in [1133, 1180, 1194, 1210, 1376] { #expect(room(CGFloat(window)).parts == Set(BarRoom.Part.allCases)) }
+        // Two buttons before the menu on its side with 11 inches, and all four with 13.
+        #expect([1180, 1194, 1210].allSatisfy { 84..<126 ~= room($0).tools } && room(1376).tools >= 168)
+        #expect(BarRoom.least + HandleBar.room <= 810 - 2 * Metrics.margin)
+    }
+
     /// The sign for linked copies comes on top of everything else.
     @Test func linkedCopiesFit() {
         let editor = Editor(document: ProjectDocument(project: Humanoid.project(isRigged: false))), modeling = editor.modeling!
@@ -41,6 +74,9 @@ import Testing
         #expect(modeling.selection.objects.count == 1 && fits(editor))
         modeling.select(layers: [editor.project.layers[0].id])
         #expect(modeling.selection.layers.count == 1 && fits(editor))
+        // While the origin moves, its button is there as well.
+        modeling.movesOrigin = true
+        #expect(fits(editor))
     }
 
     @Test func toolsFit() {

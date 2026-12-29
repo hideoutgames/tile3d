@@ -16,6 +16,17 @@ struct SteadyBarTests {
         #expect(SteadyBar.start(of: widths, steady: 1, in: 500) == 0)
     }
 
+    /// The handles stand at the beginning, and nothing goes there.
+    @Test func itKeepsOutOfTheWayOfOthers() {
+        func start(_ widths: [CGFloat], in width: CGFloat) -> CGFloat { SteadyBar.start(of: widths, steady: 1, in: width, leading: 222, before: 180) }
+        // With enough room, nothing is different.
+        #expect(start([100, 322, 52], in: 1162) == SteadyBar.start(of: [100, 322, 52], steady: 1, in: 1162))
+        // Without it, the steady part is in the same place, however much comes before it.
+        #expect(start([100, 191, 52], in: 802) + 100 == start([180, 191, 52], in: 802) + 180 && start([180, 191, 52], in: 802) == 222)
+        #expect(SteadyBar.place(of: 191, in: 802, leading: 222, before: 180) == 414 && SteadyBar.place(of: 322, in: 1162, leading: 222, before: 180) == 420)
+        #expect(start([180, 191, 94, 52], in: 802) == 222 && start([180, 191, 194, 52], in: 802) == 222)
+    }
+
     @Test func otherwiseTheRowIsInTheMiddle() {
         #expect(SteadyBar.start(of: [100, 100], steady: nil, in: 412) == 100)
     }

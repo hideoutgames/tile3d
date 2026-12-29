@@ -4,7 +4,7 @@ import SwiftUI
 struct NumbersButton: View {
     let modeling: ModelingController
 
-    static let title: LocalizedStringResource = "Location, Rotation, Scale", symbol = "textformat.123"
+    static let title: LocalizedStringResource = "Location, Rotation, Scale", symbol = "numbers.rectangle"
 
     var body: some View {
         BarButton(title: Self.title, symbol: Self.symbol) { modeling.showsNumbers = true }.showsNumbers(of: modeling)
@@ -13,8 +13,8 @@ struct NumbersButton: View {
 
 extension View {
     /// Opens the panel with the numbers here when somebody asks for it. There is only one such place at a time.
-    func showsNumbers(of modeling: ModelingController, isHere: Bool = true) -> some View {
-        popover(isPresented: Binding { isHere && modeling.showsNumbers && modeling.numbers != nil } set: { if isHere { modeling.showsNumbers = $0 } }) {
+    func showsNumbers(of modeling: ModelingController) -> some View {
+        popover(isPresented: Binding { modeling.showsNumbers && modeling.numbers != nil } set: { modeling.showsNumbers = $0 }) {
             NumbersPanel(modeling: modeling).presentationCompactAdaptation(.popover)
         }
     }

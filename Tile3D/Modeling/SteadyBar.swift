@@ -5,6 +5,11 @@ import SwiftUI
 nonisolated struct SteadyBar: Layout {
     static let spacing: CGFloat = 12
 
+    /// What stays free at the beginning, because something else stands there.
+    var leading: CGFloat = 0
+    /// How long the controls before the steady one ever get, so that it stands still when some of them come and go.
+    var before: CGFloat = 0
+
     /// Which controls stand in which row, from the bottom up. The steady one is always at the bottom.
     static func rows(of widths: [CGFloat], steady: Int?, in width: CGFloat) -> [[Int]] {
         func total(_ row: [Int]) -> CGFloat { row.reduce(0) { $0 + widths[$1] } + spacing * CGFloat(max(row.count - 1, 0)) }
@@ -17,11 +22,16 @@ nonisolated struct SteadyBar: Layout {
         return rows.map { $0.sorted() }
     }
 
+    /// Where the steady part begins: in the middle, or as close to it as what comes before it allows.
+    static func place(of steady: CGFloat, in width: CGFloat, leading: CGFloat = 0, before: CGFloat = 0) -> CGFloat {
+        max(width / 2 - steady / 2, before > 0 ? leading + before + spacing : 0)
+    }
+
     /// Where the row begins. The steady part only gives way as far as it has to.
-    static func start(of widths: [CGFloat], steady: Int?, in width: CGFloat) -> CGFloat {
+    static func start(of widths: [CGFloat], steady: Int?, in width: CGFloat, leading: CGFloat = 0, before: CGFloat = 0) -> CGFloat {
         let total = widths.reduce(0, +) + spacing * CGFloat(max(widths.count - 1, 0))
-        let wanted = steady.map { index in width / 2 - widths[index] / 2 - widths[..<index].reduce(0) { $0 + $1 + spacing } } ?? (width - total) / 2
-        return max(min(wanted, width - total), 0)
+        let wanted = steady.map { index in place(of: widths[index], in: width, leading: leading, before: before) - widths[..<index].reduce(0) { $0 + $1 + spacing } } ?? (width - total) / 2
+        return max(min(wanted, width - total), leading)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
@@ -32,15 +42,16 @@ nonisolated struct SteadyBar: Layout {
     }
 
     private func rows(_ subviews: Subviews, _ sizes: [CGSize], in width: CGFloat) -> [[Int]] {
-        Self.rows(of: sizes.map(\.width), steady: subviews.firstIndex { $0[IsSteady.self] }, in: width)
+        Self.rows(of: sizes.map(\.width), steady: subviews.firstIndex { $0[IsSteady.self] }, in: width - leading)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let sizes = subviews.map { $0.sizeThatFits(.unspecified) }
+        let rows = rows(subviews, sizes, in: bounds.width)
         var bottom = bounds.maxY
-        for row in rows(subviews, sizes, in: bounds.width) {
+        for row in rows {
             let height = row.map { sizes[$0].height }.max() ?? 0
-            var x = bounds.minX + Self.start(of: row.map { sizes[$0].width }, steady: row.firstIndex { subviews[$0][IsSteady.self] }, in: bounds.width)
+            var x = bounds.minX + Self.start(of: row.map { sizes[$0].width }, steady: row.firstIndex { subviews[$0][IsSteady.self] }, in: bounds.width, leading: leading, before: rows.count > 1 ? 0 : before)
             for index in row {
                 subviews[index].place(at: CGPoint(x: x, y: bottom - height / 2), anchor: .leading, proposal: ProposedViewSize(sizes[index]))
                 x += sizes[index].width + Self.spacing

@@ -1,32 +1,24 @@
 import SwiftUI
 
-/// Chooses which handles a selection has. It stands in the corner across from the compass, as a line where there is room for all of them,
-/// and as a single button like those of the tools where there is not.
+/// Chooses which handles a selection has, and opens the numbers behind them. It stands in the corner across from the compass and always shows all
+/// of its buttons. The bar in the middle makes room for it.
 struct HandleBar: View {
     @Bindable var modeling: ModelingController
-    let isFolded: Bool
     @Namespace private var namespace
 
     var body: some View {
-        Group {
-            if isFolded {
-                Menu { HandleChoices(modeling: modeling) } label: {
-                    symbol(modeling.handleMode).overlay(alignment: .bottomTrailing) {
-                        CornerMark().fill(.tertiary).frame(width: 5, height: 5).padding(8)
-                    }
-                }
-                .menuOrder(.fixed)
-                .accessibilityLabel("Handles")
-                .accessibilityValue(Text(modeling.handleMode.title))
-            } else {
-                HStack(spacing: 2) { ForEach(TransformGizmo.Mode.allCases, id: \.self, content: button) }
-                    .accessibilityElement(children: .contain)
-                    .accessibilityLabel("Handles")
-            }
+        HStack(spacing: 0) {
+            // A single point can only be moved, and so can an origin.
+            ForEach(TransformGizmo.Mode.allCases, id: \.self, content: button)
+                .disabled(!modeling.canChooseHandles)
+                .opacity(modeling.canChooseHandles ? 1 : 0.35)
+            NumbersButton(modeling: modeling)
         }
         .buttonStyle(.plain)
         .padding(5)
         .glassEffect(.regular.interactive(), in: .capsule)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Handles")
     }
 
     private func button(_ mode: TransformGizmo.Mode) -> some View {
@@ -55,46 +47,47 @@ struct HandleBar: View {
 
     // MARK: Room
 
-    struct Place: Equatable {
-        var isFolded = false
+    nonisolated struct Place: Equatable {
         /// How far it moves up, to stand above the bar in the middle instead of beside it.
         var lift: CGFloat = 0
     }
 
     /// As high as the bar in the middle.
-    nonisolated private static let line = CGSize(width: 176, height: 50), button: CGFloat = 50
+    nonisolated private static let size = CGSize(width: 210, height: 50)
+    /// How much of the window it takes from the bar beside it.
+    nonisolated static let room = size.width + SteadyBar.spacing
 
-    /// Where it goes in a window. Nil when there is no room for it below the tools, and it has to be in the bar.
-    nonisolated static func place(in size: CGSize, tools: CGFloat, bar: ClosedRange<CGFloat>, barHeight: CGFloat) -> Place? {
-        let room = bar.lowerBound - SteadyBar.spacing, height = (size.height - tools) / 2 - SteadyBar.spacing, lift = barHeight + SteadyBar.spacing
-        guard size.width >= 600, height >= line.height else { return nil }
-        if room >= button { return Place(isFolded: room < line.width) }
-        return height >= lift + line.height ? Place(lift: lift) : nil
+    /// Where it goes in a window. It stands above the bar in the middle where even the shortest one does not fit beside it. Nil when there is no
+    /// room for it below the tools, and it has to be in the bar.
+    nonisolated static func place(in size: CGSize, tools: CGFloat, barHeight: CGFloat) -> Place? {
+        let height = (size.height - tools) / 2 - SteadyBar.spacing, lift = barHeight + SteadyBar.spacing
+        guard size.width >= 600, height >= Self.size.height else { return nil }
+        if size.width - room >= BarRoom.least { return Place() }
+        return height >= lift + Self.size.height ? Place(lift: lift) : nil
     }
 }
 
-/// The same choice for windows without room in the corner.
+/// The same for windows without room in the corner.
 struct HandleMenu: View {
-    let modeling: ModelingController
-
-    var body: some View {
-        Menu { HandleChoices(modeling: modeling) } label: { BarSymbol(symbol: modeling.handleMode.symbol, isOn: modeling.handleMode != .all) }
-            .menuOrder(.fixed)
-            .buttonStyle(.plain)
-            .accessibilityLabel("Handles")
-            .accessibilityValue(Text(modeling.handleMode.title))
-    }
-}
-
-private struct HandleChoices: View {
     @Bindable var modeling: ModelingController
 
     var body: some View {
-        Picker("Handles", selection: $modeling.handleMode) {
-            ForEach(TransformGizmo.Mode.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol).tag($0) }
+        Menu {
+            Picker("Handles", selection: $modeling.handleMode) {
+                ForEach(TransformGizmo.Mode.allCases, id: \.self) { Label($0.title, systemImage: $0.symbol).tag($0) }
+            }
+            .pickerStyle(.inline)
+            .labelsHidden()
+            .disabled(!modeling.canChooseHandles)
+            Button { modeling.showsNumbers = true } label: { Label { Text(NumbersButton.title) } icon: { Image(systemName: NumbersButton.symbol) } }
+        } label: {
+            BarSymbol(symbol: modeling.handleMode.symbol, isOn: modeling.handleMode != .all)
         }
-        .pickerStyle(.inline)
-        .labelsHidden()
+        .menuOrder(.fixed)
+        .buttonStyle(.plain)
+        .accessibilityLabel("Handles")
+        .accessibilityValue(Text(modeling.handleMode.title))
+        .showsNumbers(of: modeling)
     }
 }
 
