@@ -90,6 +90,8 @@ struct ToolMemory: Codable, Equatable {
     var gridSize: Double?
     /// How the last picture became a body. Nil when nobody has changed that.
     var bodyDepth: BodyDepth?
+    /// Linked copies that share one row in the list of the scene. Nil when all of them have their own.
+    var sharedLinks: Set<UUID>?
 }
 
 extension Editor {
@@ -100,7 +102,7 @@ extension Editor {
                 sheet: activeSheet?.id, layer: activeLayer?.id, focus: export.focus, levels: levels.isUsed ? levels.memory : nil,
                 hidesReferences: references.isHidden ? true : nil, sheetVersions: sheetVersions.isEmpty ? nil : sheetVersions,
                 ignoredFindings: export.ignoredFindings.isEmpty ? nil : export.ignoredFindings, exportPlace: exportPlace, gridSize: gridSize == 1 ? nil : gridSize,
-                bodyDepth: bodyDepth == BodyDepth() ? nil : bodyDepth)
+                bodyDepth: bodyDepth == BodyDepth() ? nil : bodyDepth, sharedLinks: sharedLinks.isEmpty ? nil : sharedLinks)
         }
         set {
             // Whatever is gone by now is left out.
@@ -120,6 +122,8 @@ extension Editor {
             exportPlace = newValue.exportPlace
             setGridSize(newValue.gridSize ?? 1)
             bodyDepth = newValue.bodyDepth ?? BodyDepth()
+            // Those with very many copies share one in any case, or they would fill the whole list.
+            sharedLinks = project.crowdedLinks.union(Set(project.objects.compactMap(\.link?.group)).intersection(newValue.sharedLinks ?? []))
             if let known = newValue.levels {
                 levels.memory = known
                 if known.isOpen == true, CanvasSettings.shared.showsLevels, levels.takeLevel() { mode = .level }

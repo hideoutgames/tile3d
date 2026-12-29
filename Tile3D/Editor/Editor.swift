@@ -76,7 +76,7 @@ final class Editor {
     @ObservationIgnored private var isValidating = false
     var activeSheetID: UUID?
     /// Linked copies that share one row in the list of the scene. All others have a row of their own.
-    var sharedLinks: Set<UUID>
+    var sharedLinks: Set<UUID> { didSet { if sharedLinks != oldValue { changed?() } } }
     /// A library object that is being dragged over the canvas.
     var placing: PlacingPreview?
     /// Where the canvas is in the window.

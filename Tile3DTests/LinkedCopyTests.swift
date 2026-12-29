@@ -302,6 +302,27 @@ import Testing
         #expect(editor.sharedLinks.isEmpty)
     }
 
+    /// Painted copies share a row, and a project opens the way it was left.
+    @Test func sharedRowsComeBack() throws {
+        var saves = 0
+        editor.changed = { saves += 1 }
+        #expect(editor.toolMemory.sharedLinks == nil)
+        editor.sharedLinks = [group, UUID()]
+        #expect(saves == 1)
+        let memory = try JSONDecoder().decode(ToolMemory.self, from: JSONEncoder().encode(editor.toolMemory)), again = Editor(document: ProjectDocument(project: editor.project))
+        #expect(again.sharedLinks.isEmpty)
+        again.toolMemory = memory
+        // Links that are gone by now are left out.
+        #expect(again.sharedLinks == [group])
+        // Very many copies share one in any case, also when the file says nothing about them.
+        var project = editor.project
+        while project.objects.count < 13 { _ = project.addLinkedCopy(of: first, named: "Tree") }
+        let crowded = Editor(document: ProjectDocument(project: project))
+        editor.sharedLinks = []
+        crowded.toolMemory = editor.toolMemory
+        #expect(crowded.sharedLinks == [group])
+    }
+
     @Test func duplicatesGoOnTheSameWay() {
         CanvasSettings.shared.repeatsMovement = true
         let fourth = editor.duplicateObjects([second], linked: true).first!
