@@ -50,6 +50,8 @@ struct ObjectStamp: Codable, Equatable {
 
     /// Whether every copy looks exactly like the first one, so that it can stand on the grid like something that is placed by hand.
     var isExact: Bool { turn != .free && variation < 0.01 }
+    /// Whether copies are turned or scaled by chance.
+    var varies: Bool { turn != .none || variation >= 0.01 }
 }
 
 /// Copies that are being put down with one drag.

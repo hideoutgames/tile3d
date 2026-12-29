@@ -9,7 +9,7 @@ struct StampBar: View {
     var body: some View {
         sourceButton
         HStack(spacing: 2) {
-            BarButton(title: "Variation", symbol: "dice", isOn: showsVariation) { showsVariation.toggle() }
+            BarButton(title: "Variation", symbol: "dice", isOn: showsVariation || modeling.stamp.varies) { showsVariation.toggle() }
                 .popover(isPresented: $showsVariation) { StampVariation(modeling: modeling).presentationCompactAdaptation(.popover) }
             BarButton(title: "Linked Copies", symbol: "link", isOn: modeling.stamp.isLinked) { modeling.stamp.isLinked.toggle() }
             BarButton(title: "Erase", symbol: "eraser", isOn: modeling.isErasingStamps) { modeling.isErasingStamps.toggle() }

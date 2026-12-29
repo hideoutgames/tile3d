@@ -61,6 +61,18 @@ import Testing
         modeling.showsStampSources = false
     }
 
+    /// The button in the bar shows it.
+    @Test func chanceIsOnUntilNothingIsLeftOfIt() {
+        var stamp = ObjectStamp()
+        #expect(stamp.varies)
+        stamp.turn = .none
+        #expect(stamp.varies)
+        stamp.variation = 0
+        #expect(!stamp.varies)
+        stamp.turn = .quarters
+        #expect(stamp.varies)
+    }
+
     /// A forest takes one row in the list, until somebody wants to see every tree.
     @Test func whatIsPaintedSharesARow() throws {
         editor.inOneStep { modeling.tap(touch(SIMD3(4, 0, 2))) }
