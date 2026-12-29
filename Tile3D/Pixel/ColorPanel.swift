@@ -27,7 +27,8 @@ struct ColorPanel: View {
                     PaletteMenu(editor: editor, pixels: pixels)
                 }
                 if showsField { ColorField(color: color) }
-                if !pixels.recentColors.isEmpty { RecentColors(colors: pixels.recentColors, selection: color) }
+                // The row is there before anything was drawn. If it came with the first stroke, the panels would move, and the drawing with them.
+                RecentColors(colors: pixels.recentColors.isEmpty ? [pixels.color] : pixels.recentColors, selection: color)
                 PaletteGrid(editor: editor, pixels: pixels)
             }
             .padding(.horizontal, 14)
