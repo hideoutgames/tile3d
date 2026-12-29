@@ -161,7 +161,7 @@ struct RenderTests {
     }
 
     /// The frame on the canvas has to look like the file, with a pattern where the file is empty.
-    @Test(arguments: ["gradient", "color", "none", "outline", "low sun", "pixels", "flat", "night", "clear night", "pixels at night", "blur", "fog", "blur and fog at night"]) func canvasShowsWhatIsSaved(look: String) async throws {
+    @Test(arguments: ["gradient", "color", "none", "outline", "low sun", "pixels", "flat", "night", "clear night", "pixels at night", "blur", "fog", "blur and fog at night", "picture", "tiles"]) func canvasShowsWhatIsSaved(look: String) async throws {
         var project = moving()
         if look.contains("night") { project.sheets[0].setGlow(255, of: PixelMask(PixelRect(x: 4, y: 4, width: 8, height: 8))) }
         let editor = makeEditor(project), export = editor.export!, colors = Look.colors()
@@ -182,6 +182,13 @@ struct RenderTests {
         case "fog": (export.render.fog, export.render.fogColor) = (0.8, RGBA(r: 250, g: 220, b: 180, a: 255))
         case "blur and fog at night": (export.render.isNight, export.render.blur, export.render.fog, export.render.hasOutline) = (true, 0.6, 0.6, true)
         default: break
+        }
+        defer { if let backdrop = export.render.backdrop { Backdrops.shared.remove(backdrop) } }
+        if ["picture", "tiles"].contains(look) {
+            var drawing = PixelImage(width: 24, height: 16)
+            for y in 0..<16 { for x in 0..<24 { drawing[x, y] = RGBA(r: UInt8(x * 10), g: UInt8(y * 15), b: 90, a: 255) } }
+            await export.addBackdrop(drawing.pngData)
+            (export.render.background, export.render.tilesBackdrop, export.render.fog) = (.picture, look == "tiles", 0.6)
         }
         let area = CGRect(x: 40, y: 90, width: 512, height: 512)
         export.kind = .picture

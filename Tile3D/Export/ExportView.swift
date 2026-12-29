@@ -455,23 +455,27 @@ private struct RenderOptions: View {
     }
 
     @ViewBuilder private var background: some View {
-        Picker("Background", selection: Binding { plan.backgroundKind } set: { export.render.background = $0 }.animation(.snappy(duration: 0.2))) {
+        Picker("Background", selection: Binding { plan.backgroundKind } set: { export.setBackground($0) }.animation(.snappy(duration: 0.2))) {
             ForEach(plan.backgroundKinds) { Text($0.title).tag($0) }
         }
         .pickerStyle(.segmented)
         .padding(.top, 10)
+        if plan.backgroundKind == .picture { BackdropOptions(export: export) } else { colors }
+    }
+
+    private var colors: some View {
         HStack(spacing: 10) {
             switch plan.backgroundKind {
-            case .none: EmptyView()
+            case .none, .picture: EmptyView()
             case .color:
                 ForEach(plan.isNight ? Self.plainNights : Self.plainColors, id: \.self) { color in
-                    Chip(colors: [color], isChosen: export.render.plainColor == color) { export.render.plainColor = color }
+                    ColorChip(colors: [color], isChosen: export.render.plainColor == color) { export.render.plainColor = color }
                 }
                 Spacer(minLength: 0)
                 ColorWell("Color", color: $export.render.plainColor)
             case .gradient:
                 ForEach(plan.isNight ? Self.nights : Self.gradients, id: \.self) { colors in
-                    Chip(colors: colors, isChosen: [export.render.topColor, export.render.bottomColor] == colors) {
+                    ColorChip(colors: colors, isChosen: [export.render.topColor, export.render.bottomColor] == colors) {
                         (export.render.topColor, export.render.bottomColor) = (colors[0], colors[1])
                     }
                 }
@@ -674,15 +678,16 @@ private struct MomentPicker: View {
 }
 
 /// A round sample of a background.
-private struct Chip: View {
-    let colors: [RGBA]
+struct Chip<Fill: View>: View {
     let isChosen: Bool
     let action: () -> Void
+    @ViewBuilder let fill: Fill
 
     var body: some View {
         Button(action: action) {
-            Circle()
-                .fill(LinearGradient(colors: colors.map { Color(cgColor: $0.cgColor) }, startPoint: .top, endPoint: .bottom))
+            Color.clear
+                .overlay { fill }
+                .clipShape(.circle)
                 .overlay { Circle().strokeBorder(.primary.opacity(0.15), lineWidth: 1) }
                 .padding(isChosen ? 4 : 1)
                 .overlay { if isChosen { Circle().strokeBorder(.tint, lineWidth: 2) } }
@@ -690,8 +695,18 @@ private struct Chip: View {
                 .contentShape(.circle)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(colors.map { UIColor(cgColor: $0.cgColor).accessibilityName }.formatted())
         .accessibilityAddTraits(isChosen ? .isSelected : [])
+    }
+}
+
+private struct ColorChip: View {
+    let colors: [RGBA]
+    let isChosen: Bool
+    let action: () -> Void
+
+    var body: some View {
+        Chip(isChosen: isChosen, action: action) { LinearGradient(colors: colors.map { Color(cgColor: $0.cgColor) }, startPoint: .top, endPoint: .bottom) }
+            .accessibilityLabel(colors.map { UIColor(cgColor: $0.cgColor).accessibilityName }.formatted())
     }
 }
 

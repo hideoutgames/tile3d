@@ -30,7 +30,7 @@ nonisolated final class RenderPipelines: Sendable {
     let shrink: MTLRenderPipelineState
 
     // Pictures are put together from finished layers, so these need no depth.
-    let pictureGradient, pictureGround, piece, pixel, rowDistance, columnDistance, outline, pixelOutline, copy: MTLRenderPipelineState
+    let pictureGradient, pictureBackdrop, pictureGround, piece, pixel, rowDistance, columnDistance, outline, pixelOutline, copy: MTLRenderPipelineState
     let canvasCopy, canvasChecker, enlarge: MTLRenderPipelineState
     let glow: GlowPipelines
     let lights: LightPipelines
@@ -113,6 +113,7 @@ nonisolated final class RenderPipelines: Sendable {
                 try pipeline(vertex, fragment, color: format, samples: 1, hasDepth: false, blends: format == RenderPipelines.colorFormat)
             }
             pictureGradient = try layer("gradientFragment")
+            pictureBackdrop = try layer("backdropFragment")
             pictureGround = try layer("groundFragment", vertex: "groundVertex")
             piece = try layer("pieceFragment")
             pixel = try layer("pixelFragment")

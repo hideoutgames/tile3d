@@ -89,6 +89,8 @@ Lights go into the scene like anything else, with Light in the menu of the scene
 
 Blur makes a scene look like a tiny model on a table. The model is sharp where people look first, or wherever you tap. Fog lets far parts fade into the background, or into a color that you choose.
 
+Behind the model there is nothing at all, a color, a gradient or a picture of your own. A photo fills everything, and a small drawing repeats like tiles, as large as you like. The last few pictures stay in the panel.
+
 ## Starting
 
 A new project starts with a cube in the middle. It comes with a palette of plain colors, with stone tiles by Kenney, or with your own picture of tiles from Photos or Files. The size of the tiles and the gaps between them are recognized. The app brings no models of its own, and every project can become a template to start from.

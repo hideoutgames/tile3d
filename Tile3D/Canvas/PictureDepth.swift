@@ -51,6 +51,8 @@ nonisolated struct PictureDepth: Equatable, Sendable {
         case (let color?, _): colors = (color.vector, color.vector)
         case (nil, .color(let color)): colors = (color.vector, color.vector)
         case (nil, .gradient(let top, let bottom)): colors = (top.vector, bottom.vector)
+        // If far places vanished, everybody could see a photo through the model.
+        case (nil, .picture(let layout)): colors = (layout.picture.color.vector, layout.picture.color.vector)
         }
         return SceneFog(start: start, length: max(middle + reach - start, 0.01), strength: fog * 2, colors: colors)
     }

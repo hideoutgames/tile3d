@@ -9,6 +9,7 @@ nonisolated struct PictureStyle: Equatable, Sendable {
         case color(RGBA)
         /// From top to bottom.
         case gradient(RGBA, RGBA)
+        case picture(BackdropLayout)
     }
 
     struct Outline: Equatable, Sendable {
@@ -178,7 +179,7 @@ extension Renderer {
 
         guard let encoder = commands.makeRenderCommandEncoder(descriptor: pass(target, clears: isFirst)) else { return false }
         encoder.setScissorRect(piece)
-        drawBackground(style, height: height, on: encoder)
+        drawBackground(style, width: width, height: height, on: encoder)
         if picture.hasOwnFog {
             var ground = scene.ground
             encoder.setRenderPipelineState(pipelines.depth.fog)
@@ -310,10 +311,16 @@ extension Renderer {
         picture.outline = uniforms
     }
 
-    private func drawBackground(_ style: PictureStyle, height: Int, on encoder: MTLRenderCommandEncoder) {
+    private func drawBackground(_ style: PictureStyle, width: Int, height: Int, on encoder: MTLRenderCommandEncoder) {
         var gradient: GradientUniforms
         switch style.background {
         case .clear: return
+        case .picture(let backdrop):
+            let place = backdrop.place(width: Float(width), height: Float(height), isPixelated: style.isPixelated)
+            var uniforms = BackdropUniforms(color: backdrop.color.vector, origin: place.origin, size: place.size, hasHardPixels: backdrop.picture.hasHardPixels ? 1 : 0, isTiled: backdrop.isTiled ? 1 : 0)
+            encoder.setRenderPipelineState(pipelines.pictureBackdrop)
+            encoder.setFragmentBytes(&uniforms, length: MemoryLayout<BackdropUniforms>.stride, index: 0)
+            return drawFullscreen(backdrop.picture.texture, on: encoder)
         case .color(let color): gradient = GradientUniforms(top: color.vector, bottom: color.vector, height: Float(height), tones: 0)
         case .gradient(let top, let bottom):
             gradient = GradientUniforms(top: top.vector, bottom: bottom.vector, height: Float(height), tones: style.isPixelated ? 9 : 0)
@@ -504,6 +511,14 @@ private nonisolated struct GradientUniforms {
     var bottom: SIMD4<Float>
     var height: Float
     var tones: Float
+}
+
+private nonisolated struct BackdropUniforms {
+    var color: SIMD4<Float>
+    var origin: SIMD2<Float>
+    var size: SIMD2<Float>
+    var hasHardPixels: Int32
+    var isTiled: Int32
 }
 
 nonisolated extension RGBA {

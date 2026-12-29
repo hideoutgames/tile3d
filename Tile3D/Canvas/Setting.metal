@@ -293,3 +293,28 @@ fragment float4 gradientFragment(FullscreenVaryings in [[stage_in]], constant Gr
     float4 color = mix(gradient.top, gradient.bottom, share);
     return float4(color.rgb + noise * (any(gradient.top != gradient.bottom) ? 1 : 0), 1) * color.a;
 }
+
+struct BackdropUniforms {
+    /// Shows where the picture is see-through.
+    float4 color;
+    /// Where one of its copies is, in pixels of what is made.
+    float2 origin;
+    float2 size;
+    int hasHardPixels;
+    int isTiled;
+};
+
+/// A picture behind the model, which fills everything or repeats.
+fragment float4 backdropFragment(FullscreenVaryings in [[stage_in]], constant BackdropUniforms &backdrop [[buffer(0)]], texture2d<float> picture [[texture(0)]]) {
+    constexpr sampler tiled(filter::linear, mip_filter::linear, address::repeat), full(filter::linear, mip_filter::linear, address::clamp_to_edge);
+    float2 count = float2(picture.get_width(), picture.get_height()), step = count / backdrop.size;
+    float2 at = (in.position.xy - backdrop.origin) * step;
+    if (backdrop.hasHardPixels != 0) {
+        // Large pixels get edges that are one pixel soft, so that they are sharp at every size.
+        float2 seam = floor(at + 0.5), softness = min(step, 1.0);
+        at = seam + clamp((at - seam) / softness, -0.5, 0.5);
+    }
+    gradient2d change(float2(1 / backdrop.size.x, 0), float2(0, 1 / backdrop.size.y));
+    float4 color = backdrop.isTiled != 0 ? picture.sample(tiled, at / count, change) : picture.sample(full, at / count, change);
+    return float4(color.rgb + backdrop.color.rgb * (1 - color.a), 1);
+}

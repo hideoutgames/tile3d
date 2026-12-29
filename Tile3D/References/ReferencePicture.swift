@@ -20,10 +20,11 @@ nonisolated final class ReferencePicture: @unchecked Sendable {
 
     private static let mostHardPixels = 1024
 
-    @concurrent static func open(_ data: Data) async -> ReferencePicture? { PictureFile(data).flatMap(ReferencePicture.init) }
+    /// Large pictures get smaller, so that their longer side has as many pixels as `longest`.
+    @concurrent static func open(_ data: Data, longest: Int = Reference.longest) async -> ReferencePicture? { PictureFile(data).flatMap { ReferencePicture($0, longest) } }
 
-    fileprivate convenience init?(_ file: PictureFile) {
-        guard let image = file.image(longest: Reference.longest) else { return nil }
+    fileprivate convenience init?(_ file: PictureFile, _ longest: Int) {
+        guard let image = file.image(longest: longest) else { return nil }
         self.init(image, isExact: file.isExact)
     }
 
@@ -149,8 +150,8 @@ nonisolated extension Reference {
     static func size(of data: Data) -> PixelSize? { PictureFile(data).map { PixelSize(width: $0.width, height: $0.height) } }
 
     /// Reads a picture in any format. Small ones stay exactly as they are, unless they tell where they were taken. Large ones get smaller.
-    @concurrent static func make(from data: Data) async -> (reference: Reference, picture: ReferencePicture)? {
-        guard let file = PictureFile(data), let picture = ReferencePicture(file) else { return nil }
+    @concurrent static func make(from data: Data, longest: Int = longest) async -> (reference: Reference, picture: ReferencePicture)? {
+        guard let file = PictureFile(data), let picture = ReferencePicture(file, longest) else { return nil }
         if max(file.width, file.height) <= longest, !file.tellsPlace { return (Reference(width: picture.width, height: picture.height, picture: data), picture) }
         let type = file.isExact || picture.hasHoles ? UTType.png : .jpeg, small = NSMutableData()
         guard let target = CGImageDestinationCreateWithData(small, type.identifier as CFString, 1, nil) else { return nil }

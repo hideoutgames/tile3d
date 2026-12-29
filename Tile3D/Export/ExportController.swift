@@ -177,6 +177,7 @@ final class ExportController: CanvasController {
         // By day nobody sees how a lamp on a tile gets darker, but what somebody has put into the scene shines all the same.
         plan.lights = (plan.isNight ? plan.tiles.lights : []).union(render.isLit ? project.lights.filter(\.isVisible).compactMap(\.motion) : [])
         if plan.blur > 0 { plan.focus = focus.map { PictureFocus(place: $0) } ?? focusFinder.focus(of: project) }
+        if plan.backgroundKind == .picture { plan.backdrop = Backdrops.shared.picture(render.backdrop) }
         guard isMoving else { return plan }
         for object in movingObjects { plan.clips[object.id] = editor.animation.clip(of: object) }
         return plan
@@ -193,6 +194,27 @@ final class ExportController: CanvasController {
 
     /// Nothing that belongs to the panel changes then.
     @ObservationIgnored private var isRepeating = false
+
+    // MARK: Background
+
+    /// Whoever wants a picture gets the one from the last time.
+    func setBackground(_ kind: BackgroundKind) {
+        render.background = kind
+        let pictures = Backdrops.shared.all
+        if kind == .picture, render.backdrop.map(pictures.contains) != true { render.backdrop = pictures.first }
+    }
+
+    /// Puts a picture behind the model. A small drawing is most likely meant to repeat.
+    func addBackdrop(_ data: Data?) async {
+        guard let data, let picture = await Backdrops.shared.add(data, inUse: render.backdrop) else {
+            return editor.problem = Editor.Problem(title: "The image can’t be opened.", CocoaError(data == nil ? .fileReadUnknown : .fileReadCorruptFile))
+        }
+        var next = render
+        next.keepBackdrops(Backdrops.shared.all)
+        next.backdrop = picture.id
+        next.tilesBackdrop = picture.isSmall
+        render = next
+    }
 
     // MARK: Focus
 
@@ -528,6 +550,9 @@ final class ExportController: CanvasController {
                 if work == .none { report(nil) }
             }
             do {
+                // Right after Export has been opened, the background may still be on its way.
+                var plan = plan
+                if plan.backgroundKind == .picture, plan.backdrop == nil, let backdrop = plan.settings.backdrop { plan.backdrop = await Backdrops.shared.opened(backdrop) }
                 let folder = try Self.emptyFolder(id, in: isRepeating ? "Export Again" : "Export")
                 var urls: [URL] = []
                 switch plan.kind {

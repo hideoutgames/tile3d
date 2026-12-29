@@ -72,7 +72,7 @@ nonisolated enum VideoFormat: String, CaseIterable, Identifiable, Codable, Senda
 }
 
 nonisolated enum BackgroundKind: String, CaseIterable, Identifiable, Codable, Sendable {
-    case none, color, gradient
+    case none, color, gradient, picture
 
     var id: Self { self }
 
@@ -81,6 +81,7 @@ nonisolated enum BackgroundKind: String, CaseIterable, Identifiable, Codable, Se
         case .none: "None"
         case .color: "Color"
         case .gradient: "Gradient"
+        case .picture: "Picture"
         }
     }
 }
@@ -148,6 +149,32 @@ nonisolated struct RenderSettings: Codable, Equatable, Sendable {
     var plainColor = RGBA.white
     var topColor = RGBA(r: 190, g: 220, b: 255, a: 255)
     var bottomColor = RGBA(r: 250, g: 240, b: 225, a: 255)
+
+    private struct Tiling: Codable, Equatable {
+        var isOn = false
+        var size: Float = 0.25
+    }
+
+    /// The picture behind the model, see `Backdrops`. Settings from before there were any have none of these.
+    var backdrop: UUID?
+    /// Every picture keeps its own, so that a pattern is still one after a look at a photo.
+    private var tilings: [UUID: Tiling]?
+    private var tiling: Tiling {
+        get { backdrop.flatMap { tilings?[$0] } ?? Tiling() }
+        set { if let backdrop { tilings = (tilings ?? [:]).merging([backdrop: newValue]) { $1 } } }
+    }
+    /// Whether the picture repeats, or fills everything.
+    var tilesBackdrop: Bool {
+        get { tiling.isOn }
+        set { tiling.isOn = newValue }
+    }
+    /// How large it is when it repeats, see `BackdropLayout.share`.
+    var backdropSize: Float {
+        get { tiling.size }
+        set { tiling.size = newValue }
+    }
+    /// Forgets pictures that are gone.
+    mutating func keepBackdrops(_ ids: [UUID]) { tilings = tilings?.filter { ids.contains($0.key) } }
 
     /// Settings from before there was any of it have neither of these.
     private var blurStrength: Float?

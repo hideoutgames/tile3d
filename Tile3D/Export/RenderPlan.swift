@@ -20,6 +20,8 @@ struct RenderPlan {
     var turnsStill = true
     /// What stays sharp in a blurred picture. Nil for the middle of the model.
     var focus: PictureFocus?
+    /// The picture for the background. Nil while it is on its way, and when nobody has chosen one.
+    var backdrop: BackdropPicture?
 
     /// The clip that decides about time, or nil when everything is at rest.
     var clip: Clip? { leader.flatMap { clips[$0] } }
@@ -198,6 +200,7 @@ struct RenderPlan {
         case .none: return .white
         case .color: return settings.plainColor
         case .gradient: return settings.topColor.mixed(with: settings.bottomColor, 0.35)
+        case .picture: return backdrop?.color ?? settings.plainColor
         }
     }
 
@@ -205,7 +208,7 @@ struct RenderPlan {
     var backgroundKinds: [BackgroundKind] {
         switch kind {
         case .sprites: [.none]
-        case .video where settings.videoFormat == .mp4: [.color, .gradient]
+        case .video where settings.videoFormat == .mp4: [.color, .gradient, .picture]
         default: BackgroundKind.allCases
         }
     }
@@ -216,7 +219,13 @@ struct RenderPlan {
         let background: PictureStyle.Background = switch backgroundKind {
         case .none: .clear
         case .color: .color(settings.plainColor)
-        case .gradient: .gradient(settings.topColor, settings.bottomColor)
+        // Without a picture, there is what was there before.
+        case .picture, .gradient:
+            if backgroundKind == .picture, let backdrop {
+                .picture(BackdropLayout(picture: backdrop, isTiled: settings.tilesBackdrop, share: settings.backdropSize, color: settings.plainColor))
+            } else {
+                .gradient(settings.topColor, settings.bottomColor)
+            }
         }
         return PictureStyle(
             background: background, outline: settings.hasOutline ? .init(color: settings.outlineColor, width: settings.outlineWidth) : nil,
