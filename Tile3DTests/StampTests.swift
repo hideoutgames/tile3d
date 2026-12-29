@@ -51,6 +51,16 @@ import Testing
         #expect(copies.isEmpty)
     }
 
+    /// The next tap is meant for the canvas, so the choice closes by itself, unless there is more to choose.
+    @Test func choosingAnObjectClosesTheChoice() {
+        for mixes in [false, true] {
+            (modeling.stamp.mixes, modeling.showsStampSources) = (mixes, true)
+            modeling.chooseStampSource(.library("Bush"))
+            #expect(modeling.showsStampSources == mixes)
+        }
+        modeling.showsStampSources = false
+    }
+
     /// A forest takes one row in the list, until somebody wants to see every tree.
     @Test func whatIsPaintedSharesARow() throws {
         editor.inOneStep { modeling.tap(touch(SIMD3(4, 0, 2))) }

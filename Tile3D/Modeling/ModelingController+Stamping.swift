@@ -21,6 +21,8 @@ extension ModelingController {
         if let index = sources.firstIndex(of: source) { sources.remove(at: index) } else { sources.append(source) }
         stamp.sources = sources
         plannedStamp = nil
+        // There is nothing else to choose, and the next tap is meant for the canvas.
+        if !stamp.mixes { showsStampSources = false }
     }
 
     /// Starts to paint with an object, whatever tool was active before.
