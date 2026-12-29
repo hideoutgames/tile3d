@@ -152,7 +152,7 @@ extension Editor {
                 guard let collision = layer.collision else { continue }
                 seen.insert(layer.id)
                 let isActive = mode == .model ? layer.id == activeLayer?.id : mode == .level && levels.tool.isCollision && !layer.isMade, isHeld = object.id == frame.project.activeObjectID
-                let place = (frame.objectTransforms[object.id] ?? .identity) * ((isHeld ? frame.layerTransforms[layer.id] : nil) ?? .identity)
+                let place = (frame.objectTransforms[object.id] ?? .identity) * (frame.layerTransforms[layer.id] ?? .identity)
                 let style = CollisionPicture.Style(color: collision.hue.uiColor.components(traits), isActive: isActive)
                 if isHeld, let bones = frame.bones, layer.ignoresBones != true {
                     let named = Dictionary(uniqueKeysWithValues: zip(object.skeleton.bones.map { Int32($0.id) }, bones))
@@ -186,7 +186,7 @@ struct CollisionShapeMenu: View {
                 Button { editor.addShape(shape, toCollision: layer.id) } label: { Label { Text(shape.title) } icon: { Image(systemName: shape.symbol) } }
             }
         } label: {
-            MenuItemLabel(title: "Add Shape", symbol: "plus", needs: isEmpty ? .objectIsEmpty : nil)
+            MenuItemLabel(title: "Add Shape", symbol: "plus", needs: isEmpty ? .layerIsEmpty : nil)
         }
         .menuOrder(.fixed)
         .disabled(isEmpty)

@@ -36,7 +36,7 @@ extension ModelingController {
     /// Why nobody can change the tiles of the layer in hand. Nil when that is possible, and for folders, which have none.
     var obstacle: Editor.Notice? {
         guard let layer = editor.activeLayer, !layer.isFolder else { return nil }
-        if !editor.project.activeObject.isVisible { return Editor.Notice(text: "This object is hidden", symbol: "eye.slash") }
+        if !editor.project.activeObject.isVisible { return Editor.Notice(text: "This layer is hidden", symbol: "eye.slash") }
         return !layer.isMovable ? .cannotChange(layer) : layer.isMade ? .belongsToLevel : nil
     }
 
@@ -137,7 +137,7 @@ extension ModelingController {
 
     func convertSelection(from old: ElementKind) {
         guard !selection.isEmpty else { return }
-        if !selection.objects.isEmpty || !selection.layers.isEmpty { return selection = wholeObject(as: elementKind) }
+        if selection.isWhole { return selection = wholeObject(as: elementKind) }
         guard let mesh = editor.activeLayer?.mesh, let seen = seenLayer else { return }
         let points = selectedVertices(in: mesh)
         var next = ModelSelection()
@@ -285,7 +285,7 @@ extension ModelingController {
         } else if selectsObjects {
             objectSpots = objectSpots(touch)
             // A box always takes whole objects.
-            stroke = .marquee(from: touch.location, to: touch.location, kept: ModelSelection(objects: selection.objects), map: nil)
+            stroke = .marquee(from: touch.location, to: touch.location, kept: ModelSelection(objects: selection.objects, layers: selection.layers), map: nil)
             return
         }
         // Parts only come from the layer in hand.

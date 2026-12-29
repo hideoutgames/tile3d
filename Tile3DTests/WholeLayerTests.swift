@@ -185,17 +185,17 @@ import UIKit
     /// Showing and hiding does not touch the mesh, but it does change what there is to see.
     @Test func theOutlineFollowsWhatIsVisible() throws {
         let body = layer("Body", at: .zero), arm = layer("Arm", at: SIMD3(1, 0, 0), under: body.id)
-        setLayers([body, arm])
+        setLayers([body, arm, layer("Post", at: SIMD3(-3, 0, 0))])
         let object = project.activeObjectID
         modeling.select(objects: [object])
-        #expect(modeling.objectContours.count == 2)
+        #expect(modeling.objectContours.count == 3)
         inOneStep { editor.toggleLayer(arm.id) }
         #expect(modeling.selection.objects == [object])
-        #expect(modeling.objectContours.count == 1)
+        #expect(modeling.objectContours.count == 2)
         #expect(modeling.objectBounds?.max.x == 1)
         editor.undo()
         #expect(modeling.selection.objects == [object])
-        #expect(modeling.objectContours.count == 2)
+        #expect(modeling.objectContours.count == 3)
         // The same for a layer. When it is locked itself, there is nothing left to take hold of.
         modeling.select(layers: [body.id])
         #expect(modeling.objectContours.count == 2)
@@ -256,21 +256,21 @@ import UIKit
         var body = layer("Body", at: .zero)
         body.mesh.updateVertices(body.mesh.vertices.indices) { _, vertex in vertex.setWeight(1, of: 3) }
         let arm = layer("Arm", at: SIMD3(1, 0, 0), under: body.id)
-        setLayers([body, arm])
+        setLayers([body, arm, layer("Post", at: SIMD3(-3, 0, 0))])
         modeling.select(layers: [body.id])
         modeling.copySelection()
         #expect(editor.canPasteLayers && !editor.canPasteObjects)
-        // Beside the original in the same object.
+        // Beside the original in the same folder.
         inOneStep { modeling.paste() }
-        #expect(project.layers.map(\.name) == ["Body", "Arm", "Body 2", "Arm 2"] || Set(project.layers.map(\.name)) == ["Body", "Arm", "Body 2", "Arm 2"])
+        #expect(Set(project.layers.map(\.name)) == ["Body", "Arm", "Post", "Body 2", "Arm 2"])
         let pasted = try #require(modeling.selection.layers.first)
         #expect(project.followers(ofLayer: pasted).count == 1)
-        // The other object has no bones that these weights could mean.
+        // Beside a layer that stands alone, it does the same, without the bones that these weights mean.
         inOneStep { editor.addObject() }
         inOneStep { modeling.paste() }
-        #expect(project.layers.count == 3)
+        #expect(project.objects.count == 3 && project.layers.count == 2 && project.activeObject.name == "Body" && project.activeObject.onlyLayer?.name == "Body")
         #expect(project.layers.allSatisfy { !$0.mesh.vertices.contains(where: \.isWeighted) })
-        #expect(modeling.selection.layers.isSubset(of: Set(project.layers.map(\.id))))
+        #expect(modeling.selection.objects == [project.activeObjectID])
         UIPasteboard.general.items = []
     }
 
@@ -278,7 +278,7 @@ import UIKit
         let body = layer("Body", at: .zero), sword = layer("Sword", at: SIMD3(2, 0, 0)), gem = layer("Gem", at: SIMD3(2, 1, 0), under: sword.id)
         setLayers([body, sword, gem])
         modeling.select(layers: [sword.id])
-        inOneStep { modeling.moveLayerToNewObject() }
+        inOneStep { editor.standAlone(modeling.selection.layers) }
         #expect(project.objects.map { Set($0.layers.map(\.name)) } == [["Body"], ["Sword", "Gem"]])
         #expect(project.activeObject.name == "Sword")
         #expect(project.activeObject.origin == SIMD3(2.5, 0, 0.5))
@@ -305,13 +305,13 @@ import UIKit
         let body = layer("Body", at: .zero), arm = layer("Arm", at: SIMD3(1, 0, 0), under: body.id)
         var locked = layer("Locked", at: SIMD3(0, 1, 0), under: body.id)
         locked.isLocked = true
-        setLayers([body, arm, locked])
+        setLayers([body, arm, locked, layer("Post", at: SIMD3(-3, 0, 0))])
         modeling.select(layers: [body.id])
         inOneStep { modeling.deleteWhole() }
-        #expect(project.layers.map(\.id) == [locked.id])
+        #expect(project.layers.map(\.name) == ["Locked", "Post"])
         #expect(modeling.selection.isEmpty)
         editor.undo()
-        #expect(project.layers.count == 3)
+        #expect(project.layers.count == 4)
     }
 
     @Test func theLastMovementIsSaved() throws {

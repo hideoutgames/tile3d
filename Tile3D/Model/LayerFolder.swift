@@ -33,12 +33,6 @@ nonisolated extension Project {
         for id in inside { layers[layerIndex(id)!].parent = parent }
     }
 
-    /// Takes a folder away with everything in it, hidden or not. An object always keeps one layer.
-    mutating func removeLayerFolder(_ id: UUID) {
-        for id in followers(ofLayer: id).union([id]) { removeLayer(id) }
-        if !layers.contains(where: { !$0.isFolder && !$0.isCollision }) { layers.append(ModelLayer(name: freeLayerName(like: String(localized: "Layer 1")))) }
-    }
-
     /// Lets folders turn around the middle of what is in them, unless somebody has chosen another point or they are animated.
     mutating func settleFolders() {
         for index in objects.indices where objects[index].layers.contains(where: \.isFolder) { objects[index].settleFolders() }

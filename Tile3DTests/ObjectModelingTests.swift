@@ -462,16 +462,6 @@ import Testing
         #expect(bounds(second).max.y == 1)
     }
 
-    @Test func joinedObjectsAreOne() async throws {
-        let (first, _) = try await twoBoxes()
-        modeling.elementKind = .object
-        modeling.selectAll()
-        modeling.joinObjects()
-        #expect(project.objects.map(\.id) == [first])
-        #expect(project.layers.count == 2)
-        #expect(modeling.selection.objects == [first])
-    }
-
     @Test func mirroringGoesAroundTheOrigin() async throws {
         let (_, second) = try await twoBoxes()
         editor.updateObject(second) { $0.origin = .zero }

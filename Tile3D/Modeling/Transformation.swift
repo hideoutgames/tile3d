@@ -7,8 +7,8 @@ struct Transformation {
         case points(PointMove)
         /// Something new that grows out of the selection.
         case pull(MirroredPull)
-        case objects(Set<UUID>)
-        case layers(Set<UUID>)
+        /// Whole objects and layers.
+        case whole(ModelSelection)
     }
 
     enum Unit { case pixels, degrees, percent }

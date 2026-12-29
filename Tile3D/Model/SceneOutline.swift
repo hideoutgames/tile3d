@@ -1,12 +1,39 @@
 import Foundation
 
-/// The scene as a list: folders and objects, below each object its layers, and below a layer the parts that stand on their own.
+/// People only know layers and folders. Whatever stands on its own in the scene is an object in here: a layer with everything that hangs on it,
+/// or a folder with layers that belong together, such as a body with bones.
+nonisolated extension SceneObject {
+    /// The layer that everything else in the object hangs on, so that people see both as one. Nil for a folder. Collisions do not count, because
+    /// they only come along.
+    var onlyLayer: ModelLayer? {
+        if isFolder == true { return nil }
+        if layers.count == 1 { return layers[0] }
+        let known = Set(layers.map(\.id)), free = layers.filter { layer in layer.parent.map { !known.contains($0) } ?? true }
+        let pictures = free.filter { !$0.isCollision }, all = pictures.isEmpty ? free : pictures
+        return all.count == 1 ? all[0] : nil
+    }
+
+    /// What people see as one thing has a single name, inside and outside.
+    mutating func rename(_ name: String) {
+        self.name = name
+        if let only = onlyLayer, let index = layers.firstIndex(where: { $0.id == only.id }) { layers[index].name = name }
+    }
+
+    /// Whether the list shows it as something that can be seen.
+    var isShown: Bool { isVisible && onlyLayer?.isVisible != false }
+    /// Whether nothing in it can be changed.
+    var isLocked: Bool { layers.allSatisfy { $0.isLocked || $0.isFolder } && layers.contains(where: \.isLocked) }
+}
+
+/// The scene as a list: layers and folders, below each of them what is inside, and below a layer the parts that stand on their own.
 nonisolated extension Project {
     struct OutlineRow: Hashable, Sendable {
         enum Item: Hashable, Sendable {
-            /// Keeps objects together. Folders for layers are layers themselves.
+            /// Keeps objects together. Folders inside of an object are layers themselves.
             case folder(UUID)
+            /// A layer that stands on its own, or a folder with layers that belong together.
             case object(UUID)
+            /// A layer inside of an object that has several.
             case layer(UUID)
             /// One of several parts of a layer that share no point with each other, by its number.
             case part(UUID, Int)
@@ -21,6 +48,8 @@ nonisolated extension Project {
         var item: Item
         /// The object that this is, or that it belongs to. Nil for folders.
         var object: UUID?
+        /// The layer that an object shows as, see `SceneObject.onlyLayer`. It has no row of its own.
+        var layer: UUID?
         /// 0 for everything that is not inside of something else.
         var depth: Int
         /// Whether there are more rows inside, apart from parts.
@@ -56,15 +85,21 @@ nonisolated extension Project {
                     (object, together) = (all.first { $0.id == activeObjectID } ?? object, all.map(\.id))
                 }
             }
-            let head = OutlineRow(item: .object(object.id), object: object.id, depth: depth, hasChildren: !object.layers.isEmpty, copies: copies, together: together)
+            let only = object.onlyLayer
+            var head = OutlineRow(item: .object(object.id), object: object.id, layer: only?.id, depth: depth, hasChildren: only == nil || object.layers.count > 1, copies: copies, together: together)
             guard !folded.contains(object.id) else { return [head] }
-            let view = focusing(on: object.id)
-            return [head] + view.layerTree.flatMap { row -> [OutlineRow] in
-                guard !view.ancestors(ofLayer: row.id).contains(where: folded.contains) else { return [] }
-                let count = row.layer.isFolder ? 1 : parts(row.layer)
-                let layer = OutlineRow(item: .layer(row.id), object: object.id, depth: depth + row.depth + 1, hasChildren: row.hasChildren, parts: count)
-                guard count > 1, openParts.contains(row.id), !folded.contains(row.id) else { return [layer] }
-                return [layer] + (0..<count).map { OutlineRow(item: .part(row.id, $0), object: object.id, depth: layer.depth + 1, hasChildren: false) }
+            func partRows(_ id: UUID, _ count: Int, _ depth: Int) -> [OutlineRow] {
+                guard count > 1, openParts.contains(id), !folded.contains(id) else { return [] }
+                return (0..<count).map { OutlineRow(item: .part(id, $0), object: object.id, depth: depth, hasChildren: false) }
+            }
+            // Counting parts takes a while, so only those count that somebody can get to see.
+            if let only, !only.isFolder { head.parts = parts(only) }
+            let view = alone(object)
+            return [head] + partRows(only?.id ?? object.id, head.parts, depth + 1) + view.layerTree.flatMap { row -> [OutlineRow] in
+                guard row.id != only?.id, !view.ancestors(ofLayer: row.id).contains(where: folded.contains) else { return [] }
+                // Collisions beside the only layer are inside of it as well.
+                let count = row.layer.isFolder ? 1 : parts(row.layer), inside = depth + (only == nil ? row.depth + 1 : max(row.depth, 1))
+                return [OutlineRow(item: .layer(row.id), object: object.id, depth: inside, hasChildren: row.hasChildren, parts: count)] + partRows(row.id, count, inside + 1)
             }
         }
         func rows(of items: [SceneItem], _ depth: Int) -> [OutlineRow] {
@@ -75,6 +110,36 @@ nonisolated extension Project {
             }
         }
         return rows(of: sceneTree, 0)
+    }
+
+    /// Remembers what is a folder right now. Only people take one apart, so it has to stay one with whatever they leave in it.
+    mutating func markFolders() {
+        for index in objects.indices where objects[index].layers.count > 1 && objects[index].isFolder == nil && objects[index].onlyLayer == nil { objects[index].isFolder = true }
+    }
+
+    /// Whole objects and layers the way people see them: a layer that stands on its own is its object, and what is inside of a chosen object does
+    /// not count once more.
+    func settled(objects: Set<UUID>, layers: Set<UUID>) -> (objects: Set<UUID>, layers: Set<UUID>) {
+        var result = (objects: objects, layers: Set<UUID>())
+        for owner in owners(of: layers) where !objects.contains(owner.id) {
+            if let only = owner.onlyLayer, layers.contains(only.id) { result.objects.insert(owner.id) } else { result.layers.formUnion(owner.layers.map(\.id).filter(layers.contains)) }
+        }
+        return result
+    }
+
+    /// Every layer that belongs to some whole things, with everything that follows it.
+    func layers(of things: ModelSelection) -> Set<UUID> { layerIDs(ofObjects: things.objects).union(family(of: things.layers)) }
+
+    /// What the list calls a layer.
+    func title(ofLayer id: UUID) -> String {
+        guard let object = object(ofLayer: id) else { return "" }
+        return object.onlyLayer?.id == id ? object.name : object.layers.first { $0.id == id }?.name ?? ""
+    }
+
+    /// The row that a layer has in the list.
+    func row(ofLayer id: UUID) -> OutlineRow.Item {
+        guard let object = object(ofLayer: id), object.onlyLayer?.id == id else { return .layer(id) }
+        return .object(object.id)
     }
 
     /// Only what a row stands for, right where it is: a folder, an object, a layer with everything attached to it, or a part of a layer.

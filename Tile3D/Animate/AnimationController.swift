@@ -115,6 +115,9 @@ final class AnimationController: CanvasController {
     /// The same, but those that move already come first. In a scene with many things, these are the ones that people look for.
     var objectGroups: [[SceneObject]] { [objects.filter { !$0.clips.isEmpty }, objects.filter(\.clips.isEmpty)].filter { !$0.isEmpty } }
 
+    /// What the timeline is about.
+    var title: String { editor.folderToBind.flatMap { editor.project.folder($0)?.name } ?? editor.project.activeObject.name }
+
     var clipID: UUID? {
         get { clipIDs[editor.project.activeObjectID] }
         set { clipIDs[editor.project.activeObjectID] = newValue }
@@ -173,11 +176,15 @@ final class AnimationController: CanvasController {
         setTime(0)
     }
 
-    func addClip() { add(Clip(name: freeName(String(localized: "Animation"), isNumbered: true))) }
+    func addClip() {
+        takeFolder()
+        add(Clip(name: freeName(String(localized: "Animation"), isNumbered: true)))
+    }
 
     /// Adds ready made motion as a clip like any other, and plays it. The gallery knows the clip already.
     func add(_ motion: Motion, ready: Clip? = nil) {
-        let project = editor.project
+        // What the gallery knows is for the layer in hand alone.
+        let ready = takeFolder() ? nil : ready, project = editor.project
         guard var clip = ready ?? motion.clip(named: "", skeleton: project.skeleton, meshes: project.activeObject.pictureLayers.map(\.mesh)) else { return }
         (clip.id, clip.name) = (UUID(), freeName(String(localized: motion.title)))
         select(nil)

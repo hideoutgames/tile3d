@@ -110,7 +110,7 @@ extension ModelingController {
     private func drawObjects(into frame: inout SceneFrame) {
         let colors = frame.colors, move = objectMove ?? .identity
         if let objectMove {
-            for id in selection.objects { frame.objectTransforms[id] = objectMove }
+            for id in movedObjects { frame.objectTransforms[id] = objectMove }
             for id in movedLayers { frame.layerTransforms[id] = objectMove }
         }
         frame.addOutline(of: objectContours, moved: move, size: canvasSize)

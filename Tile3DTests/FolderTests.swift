@@ -87,11 +87,9 @@ import Testing
         #expect(editor.project.objects.filter { !$0.isVisible }.map(\.name) == ["A", "B"] && !editor.isFolderVisible(folder))
         editor.inOneStep { editor.toggleFolder(folder) }
         #expect(editor.project.objects.allSatisfy { $0.isVisible })
-        editor.inOneStep { editor.joinFolder(folder) }
-        #expect(rows(editor.project) == ["Trees 2", "-A 2", "-B 2", "Trees", "C"] && editor.project.objects.first { $0.name == "Trees" }?.layers.count == 2)
-        editor.inOneStep { editor.deleteFolder(editor.project.folders[0].id) }
-        #expect(rows(editor.project) == ["Trees", "C"])
-        for _ in 0..<5 { editor.undo() }
+        editor.inOneStep { editor.deleteFolder(editor.project.folders.first { $0.name == "Trees 2" }!.id) }
+        #expect(rows(editor.project) == ["Trees", "-A", "-B", "C"])
+        for _ in 0..<4 { editor.undo() }
         #expect(rows(editor.project) == ["Trees", "-A", "-B", "C"])
         editor.inOneStep { editor.deleteFolder(folder) }
         editor.inOneStep { editor.addFolder(with: [id("C", editor.project)]) }
@@ -170,7 +168,7 @@ import Testing
         editor.inOneStep { editor.toggleLayer(folder.id) }
         #expect(editor.project.layers.filter { !$0.isVisible }.count == 3)
         editor.undo()
-        editor.inOneStep { editor.toggleLock(ofLayer: folder.id) }
+        editor.inOneStep { editor.setLocked(true, ModelSelection(layers: [folder.id])) }
         #expect(editor.project.layers.filter { $0.isLocked }.count == 3)
         editor.undo()
         editor.inOneStep { editor.dissolveLayerFolder(folder.id) }
@@ -179,7 +177,7 @@ import Testing
         editor.inOneStep { editor.mergeLayers([folder.id], into: folder.id) }
         #expect(tree(editor.project) == ["D", "Folder", "B"] && editor.activeLayer?.mesh.faces.count == 12)
         editor.undo()
-        editor.inOneStep { editor.deleteLayerFolder(folder.id) }
+        editor.inOneStep { editor.delete(ModelSelection(layers: [folder.id])) }
         #expect(tree(editor.project) == ["D", "B"])
     }
 

@@ -626,7 +626,7 @@ struct LevelControllerTests {
         editor.activateLayer(ground)
         #expect(count == 64)
         levels.tool = .raise(.cell)
-        editor.toggleLock(ofLayer: ground)
+        editor.setLocked(true, ModelSelection(layers: [ground]))
         tap(6.5, 6.5)
         #expect(cell(6, 6).height == 0 && editor.notice != nil)
     }
@@ -743,6 +743,53 @@ struct LevelControllerTests {
         levels.tool = .tile(.free)
         tap(10.5, 10.5)
         #expect(cell(10, 10).exists && editor.project.objects.count == 2 && levels.held == nil)
+    }
+
+    /// A house out of several layers does not fall apart. The first tap takes all of it, and the next one goes inside.
+    @Test func foldersMoveAsAWhole() throws {
+        floor()
+        let level = levels.layer?.id
+        for (place, name) in [(Float(2), "Wall"), (4, "Roof")] {
+            editor.place(crate(), name: name, along: touch(place, 2.5).ray)
+            editor.endMoment()
+        }
+        func object(_ name: String) -> SceneObject { editor.project.objects.first { $0.name == name }! }
+        func left(_ names: String...) -> [Float] { names.map { object($0).bounds!.min.x } }
+        #expect(left("Wall", "Roof") == [1, 3])
+        editor.inOneStep { editor.change { _ = $0.addFolder(with: [object("Wall").id, object("Roof").id], named: "House") } }
+        editor.activateLayer(try #require(level))
+        tap(4, 2.5, y: 1)
+        let house = try #require(editor.project.folders.first?.id)
+        #expect(editor.heldFolder == house && levels.heldModels == [object("Wall").id, object("Roof").id])
+        // The list still shows all of it with another tool, as it does with a single model.
+        #expect(editor.project.outline(folded: []).filter(editor.isMarked).count == 3)
+        levels.tool = .objects
+        #expect(levels.held == nil && editor.project.outline(folded: []).filter(editor.isMarked).count == 3)
+        levels.tool = .select
+        editor.activateLayer(try #require(level))
+        tap(4, 2.5, y: 1)
+        drag(at(4, 2.5, 1), at(8, 2.5, 1))
+        #expect(left("Wall", "Roof") == [5, 7])
+        editor.endMoment()
+        levels.turnModel()
+        #expect(object("Wall").bounds!.min.x == object("Roof").bounds!.min.x && editor.heldFolder == house)
+        editor.undo()
+        levels.duplicateModel()
+        editor.endMoment()
+        #expect(editor.project.folders.map(\.name).sorted() == ["House", "House 2"] && editor.project.objects.count == 5 && levels.heldModels.count == 2 && editor.heldFolder != house)
+        #expect(left("Wall 2", "Roof 2") == [9, 11])
+        levels.deleteSelection()
+        #expect(editor.project.folders.map(\.name) == ["House"] && editor.project.objects.count == 3 && levels.held == nil && editor.activeLayer?.id == level)
+        // Inside of it, a tap means only what is under the finger.
+        tap(8, 2.5, y: 1)
+        tap(8, 2.5, y: 1)
+        #expect(levels.heldModels == [object("Roof").id] && editor.heldFolder == nil)
+        tap(6, 2.5, y: 1)
+        #expect(levels.heldModels == [object("Wall").id])
+        // The same from the list.
+        editor.activateLayer(try #require(level))
+        editor.takeFolder(house)
+        #expect(levels.heldModels.count == 2)
     }
 
     /// Going back to a time without the level leaves the model in the list as the only one. Nobody has taken that in hand.
@@ -866,8 +913,8 @@ struct LevelControllerTests {
         // New tiles go to a layer of their own.
         modeling.tool = .tile
         modeling.tap(touch(3.5, 3.5))
-        #expect(editor.project.layers.count == 2 && editor.project.layers.allSatisfy { !$0.mesh.isEmpty })
-        #expect(editor.project.layers.first { $0.level != nil }?.mesh.faces == mesh.faces)
+        #expect(editor.project.objects.count == 2 && editor.project.allLayers.count == 2 && editor.project.allLayers.allSatisfy { !$0.mesh.isEmpty })
+        #expect(editor.project.allLayers.first { $0.level != nil }?.mesh.faces == mesh.faces)
     }
 
     @Test func levelsCanBecomeModels() {

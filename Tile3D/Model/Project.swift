@@ -22,9 +22,12 @@ nonisolated struct Project: Sendable {
     var activeObjectID: UUID
 
     init(layers: [ModelLayer], sheets: [Sheet], palette: [RGBA]) {
-        let object = SceneObject(name: String(localized: "Object 1"), layers: layers)
+        let object = SceneObject(name: Self.name(for: layers), layers: layers)
         (objects, activeObjectID, self.sheets, self.palette) = ([object], object.id, sheets, palette)
     }
+
+    /// A layer that stands on its own has the same name inside and outside. Several are in a folder.
+    private static func name(for layers: [ModelLayer]) -> String { layers.count > 1 ? String(localized: "Folder") : layers.first?.name ?? String(localized: "Layer 1") }
 
     // MARK: The active object
 
@@ -154,8 +157,8 @@ nonisolated extension Project: Codable {
             objects = stored
             activeObjectID = stored.contains { $0.id == active } ? active! : first.id
         } else {
-            let object = SceneObject(
-                name: String(localized: "Object 1"), layers: try container.decode([ModelLayer].self, forKey: .layers),
+            let layers = try container.decode([ModelLayer].self, forKey: .layers), object = SceneObject(
+                name: Self.name(for: layers), layers: layers,
                 skeleton: try container.decodeIfPresent(Skeleton.self, forKey: .skeleton) ?? Skeleton(),
                 clips: try container.decodeIfPresent([Clip].self, forKey: .clips) ?? [])
             (objects, activeObjectID) = ([object], object.id)

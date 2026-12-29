@@ -117,7 +117,11 @@ struct LibraryView: View {
     /// Save the object that is being edited, or only the tiles of it that are selected.
     @ViewBuilder private var saveButtons: some View {
         let object = editor.project.activeObject
-        if !object.isEmpty { Button("Save \(object.name)", systemImage: "cube") { editor.saveToLibrary(object.id) } }
+        if let folder = editor.folderToBind.flatMap(editor.project.folder) {
+            Button("Save \(folder.name)", systemImage: "folder") { editor.saveToLibrary(.folder(folder.id)) }
+        } else if !object.isEmpty {
+            Button("Save \(object.name)", systemImage: "square.3.layers.3d") { editor.saveToLibrary(object.id) }
+        }
         if !editor.modeling.selection.faces.isEmpty, !editor.modeling.editsCollision { Button("Save Selection", systemImage: "square.dashed") { editor.saveSelectionToLibrary() } }
     }
 
@@ -157,7 +161,7 @@ struct LibraryView: View {
         Task { do { try await editor.modeling.paint(with: item) } catch { tell(error) } }
     }
 
-    private func tell(_ error: any Error) { editor.problem = Editor.Problem(title: "The object can’t be opened.", error) }
+    private func tell(_ error: any Error) { editor.problem = Editor.Problem(title: "The model can’t be opened.", error) }
 
     /// Shows the picture under the finger on the panel, and the object itself everywhere else.
     @ViewBuilder private var pulledPicture: some View {

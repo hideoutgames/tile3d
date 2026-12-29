@@ -7,6 +7,7 @@ extension Editor {
     func activateLayer(_ id: UUID) {
         guard let object = project.object(ofLayer: id) else { return }
         isolation.reach(.layer(id))
+        heldFolder = nil
         if object.id != project.activeObject.id { activate(object.id) }
         if id != activeLayer?.id { modeling.clearSelection() }
         activeLayerID = id
@@ -15,10 +16,13 @@ extension Editor {
         if mode == .animate { animation.select(.layer(id)) }
     }
 
-    /// Continues with an object that was tapped on the canvas, and says which one it is.
+    /// Continues with something that was tapped on the canvas, and says what it is. The first tap means the whole folder that it is in, as long as
+    /// that can have bones and keys of its own.
     func continueWith(_ id: UUID) {
+        let folder = folder(around: id) { project.canJoin([.folder($0)]) }
         activate(id)
-        notice = Notice(text: "\(project.activeObject.name)", symbol: "cube")
+        heldFolder = folder
+        if folder == nil { notice = Notice(text: "\(project.activeObject.name)", symbol: "square.3.layers.3d") } else { tellAboutFolder() }
     }
 
     /// Another object that a ray hits before it hits the active one.
@@ -50,9 +54,10 @@ extension Editor {
         }
     }
 
-    /// The new layer goes above the active one and follows the same parent.
-    func addLayer() {
+    /// The new layer is a neighbor of the one in hand, in the same folder. Inside of a folder whose layers belong together, it belongs to them.
+    func addLayer(inFolder folder: UUID? = nil) {
         if mode == .level { return levels.addLayer() }
+        if folder != nil || project.activeObject.onlyLayer.map({ $0.id == activeLayer?.id && !$0.isFolder || $0.isCollision }) ?? false { return addObject(inFolder: folder) }
         var number = project.layers.count + 1
         let used = Set(project.layers.map(\.name))
         while used.contains(String(localized: "Layer \(number)")) { number += 1 }
@@ -71,28 +76,23 @@ extension Editor {
         if let copy { activateLayer(copy) }
     }
 
-    /// An object always keeps one layer.
-    func deleteLayer(_ id: UUID) {
-        guard let object = project.object(ofLayer: id), object.layers.count > 1 else { return }
-        change(.delete, around: id) { $0.removeLayer(id) }
-        validate()
-    }
-
-    func mergeLayer(_ id: UUID, into target: UUID) {
-        change(.merge, around: id) { $0.mergeLayer(id, into: target) }
-        activateLayer(target)
-        validate()
-    }
-
     /// Makes one layer out of several, wherever they are in the scene, and goes on with it. The given one or the one in hand takes in all others.
     func mergeLayers(_ ids: Set<UUID>, into target: UUID? = nil, inFolder folder: UUID? = nil) {
         guard project.mergeable(ids).count > 1 else { return }
         var result: UUID?
+        let chosen = mode == .model ? modeling.selection.objects : []
         change(.merge) { project in
             result = project.mergeLayers(ids, into: target ?? activeLayer?.id)
-            // A folder with nothing else in it gives way to what it has become.
-            guard let folder, let name = project.folder(folder)?.name, project.objects(inFolder: folder) == [project.activeObjectID] else { return }
-            project.updateObject(project.activeObjectID) { $0.name = name }
+            // A folder that was meant as a whole gives way to what it has become, and leaves its name to that.
+            let home = project.activeObjectID, isAlone = project.layers.allSatisfy { $0.id == result || $0.isCollision }
+            if isAlone, folder != nil || chosen.contains(home) {
+                project.updateObject(home) { object in
+                    object.isFolder = nil
+                    object.rename(object.name)
+                }
+            }
+            guard let folder, let name = project.folder(folder)?.name, project.objects(inFolder: folder) == [home] else { return }
+            project.updateObject(home) { $0.rename(name) }
             project.dissolveFolder(folder)
         }
         modeling.clearSelection()
@@ -102,30 +102,31 @@ extension Editor {
         rigging.updateWeights(onlyMissing: true)
     }
 
-    /// Moves layers of an object in the list, into another object, or lets them follow another layer. They keep their order.
-    func moveLayers(_ ids: [UUID], toObject target: UUID? = nil, under parent: UUID?, above sibling: UUID?) {
-        guard let first = ids.first, let source = project.object(ofLayer: first) else { return }
-        let isInFolder = project.allLayers.first { $0.id == parent }?.isFolder == true, target = target ?? source.id
-        let ids = project.focusing(on: source.id).layerTree.map(\.id).filter(ids.contains)
-        // When that is one of those that move, they go above the next one that stays.
-        let siblings = project.focusing(on: target).layerTree.map(\.layer).filter { $0.parent == parent }.map(\.id), start = siblings.firstIndex { $0 == sibling }
-        let sibling = start.map { siblings[$0...].first { !ids.contains($0) } } ?? sibling
-        change(.reorder) { project in
-            for id in ids {
-                let old = source.layers.first { $0.id == id }?.parent
-                project.moveLayer(id, toObject: target, under: parent, above: sibling)
-                // A hand turns where it meets the arm, not in its own middle.
-                guard let parent, parent != old, !isInFolder else { continue }
-                project.within(target) { project in
-                    guard let index = project.layerIndex(id), project.layers[index].pivot == nil else { return }
-                    project.layers[index].pivot = project.naturalPivot(ofLayer: id, on: parent)
-                }
-            }
-        }
+    /// Moves things to another place in the list: into folders and out of them, and onto layers that they follow from then on.
+    func move(_ items: [Project.OutlineRow.Item], to home: Project.Home, above sibling: UUID?) {
+        guard !items.isEmpty else { return }
+        var next = project
+        next.markFolders()
+        var moved = next.move(items, to: home, above: sibling)
+        // Somebody may have dropped them right where they were.
+        guard !next.hasSameOrder(as: project) else { return }
+        let objects = Set(items.compactMap { if case .object(let id) = $0 { id } else { nil } }), leaves = moved.layers.isEmpty != items.allSatisfy { if case .layer = $0 { false } else { true } }
+        let isLeaving = leaves || !moved.layers.isEmpty && project.owners(of: moved.layers).map(\.id) != next.owners(of: moved.layers).map(\.id)
+        let wasLinked = !moved.layers.isEmpty && !project.linkedCopies(of: objects).isEmpty
+        change(.reorder) { project in moved = project.move(items, to: home, above: sibling) }
         modeling.layersChanged()
-        if target != source.id { if ids.count > 1, mode == .model { modeling.select(layers: Set(ids)) } else { activateLayer(first) } }
+        if isLeaving {
+            if mode == .model { modeling.select(moved) } else if let layer = moved.layers.first { activateLayer(layer) } else if let object = moved.objects.first { activate(object) }
+        }
         validate()
         rigging.updateWeights(onlyMissing: true)
+        if wasLinked { notice = Notice(text: "No longer linked", symbol: "personalhotspot.slash") }
+    }
+
+    /// Moves layers inside of their object, into another one, or lets them follow another layer.
+    func moveLayers(_ ids: [UUID], toObject target: UUID? = nil, under parent: UUID?, above sibling: UUID?) {
+        guard let source = ids.first.flatMap(project.object(ofLayer:)) else { return }
+        move(ids.map { .layer($0) }, to: .object(target ?? source.id, under: parent), above: sibling)
     }
 
     func selectContents(ofLayer id: UUID) {

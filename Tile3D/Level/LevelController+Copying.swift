@@ -14,7 +14,7 @@ extension LevelController {
     var canCopy: Bool { held != nil || !selection.isEmpty }
 
     func copySelected() {
-        if let held { return editor.copyObjects([held]) }
+        if held != nil { return editor.copyObjects(heldModels) }
         guard var layer, let map, !selection.isEmpty, var object else { return }
         (layer.level, layer.parent) = (map.keeping(selection), nil)
         object.layers = [layer]

@@ -19,18 +19,65 @@ extension ModelingController {
         selection = ModelSelection(faces: faces)
     }
 
-    /// Goes one level deeper with every tap on the same thing: the object, the layer under the finger, and the part under the finger. Levels
-    /// with only one thing in them are left out.
-    func goInside(_ hit: Hit) {
-        // Whatever is only there in part cannot be taken as a whole, so the first tap goes deeper right away.
-        let isWhole = editor.isolation.showsAll(ofObject: hit.object)
-        let isInside = hit.object == editor.project.activeObjectID && (!selection.layers.isEmpty || !selection.faces.isEmpty || selection.objects == [hit.object])
-        guard isInside || !isWhole else { return select(objects: [hit.object]) }
-        let hasLayers = !isWhole || editor.project.layers.count { $0.isReachable && !$0.isCollision && !$0.mesh.isEmpty } > 1
-        if hasLayers, !hit.seen.isPart, selection.faces.isEmpty || !isInside, !selection.layers.contains(hit.layer) { return select(layers: [hit.layer]) }
+    /// What a finger has come to, one inside of the other.
+    private enum Level: Equatable { case folder(UUID), object(UUID), layer(UUID), part }
+
+    /// Everything that something on the canvas is inside of, the outermost first. Levels with only one thing in them are left out. So is whatever
+    /// is only there in part, because it cannot be taken as a whole.
+    private func levels(of hit: Hit) -> [Level] {
+        let project = editor.project, isolation = editor.isolation!
+        guard let object = project.objects.first(where: { $0.id == hit.object }) else { return [] }
+        var result: [Level] = [], count = 1
+        // From the inside, because a folder with nothing but another one in it says nothing new.
+        for id in project.folders(around: object.id) {
+            let inside = project.contents(ofFolder: id)
+            guard inside.count > count, inside.allSatisfy(isolation.showsAll(ofObject:)) else { continue }
+            (count, result) = (inside.count, [.folder(id)] + result)
+        }
+        if isolation.showsAll(ofObject: object.id) { result.append(.object(object.id)) }
+        let view = project.alone(object), only = object.onlyLayer?.id, pictures = object.layers.filter { $0.isReachable && !$0.isCollision && !$0.mesh.isEmpty }
+        for id in view.ancestors(ofLayer: hit.layer).reversed() where id != only && object.layers.contains(where: { $0.id == id && $0.isFolder }) {
+            let inside = view.followers(ofLayer: id)
+            if pictures.count(where: { inside.contains($0.id) }) > 1, inside.allSatisfy(isolation.showsAll(ofLayer:)) { result.append(.layer(id)) }
+        }
+        if hit.layer != only, !hit.seen.isPart, pictures.count > 1 || result.isEmpty { result.append(.layer(hit.layer)) }
         // A level has no parts, because the next change makes all of its tiles anew.
-        let isMade = editor.project.layerIndex(hit.layer).map { editor.project.layers[$0].isMade } ?? false, part = isMade ? hit.seen.faces : hit.seen.connected(to: hit.face)
-        if part.count < hit.mesh.faces.count { select(parts: part, of: hit.layer) } else if hasLayers { select(layers: [hit.layer]) } else { select(objects: [hit.object]) }
+        let isMade = object.layers.first { $0.id == hit.layer }?.isMade == true
+        if !isMade, part(under: hit).count < hit.mesh.faces.count || result.isEmpty { result.append(.part) }
+        return result
+    }
+
+    private func part(under hit: Hit) -> Set<Int> { hit.seen.connected(to: hit.face) }
+
+    /// Whether everything that is selected is in something, or is all of it.
+    private func holds(_ level: Level, _ hit: Hit) -> Bool {
+        guard !selection.isEmpty else { return false }
+        let project = editor.project, owners = selection.objects.union(takesParts ? [project.activeObjectID] : project.owners(of: selection.layers).map(\.id))
+        switch level {
+        case .folder(let id): return owners.isSubset(of: project.contents(ofFolder: id))
+        case .object(let id): return owners == [id]
+        case .layer(let id):
+            guard selection.objects.isEmpty, owners == [hit.object] else { return false }
+            let family = project.family(of: [id])
+            return takesParts ? editor.activeLayer.map { family.contains($0.id) } ?? false : selection.layers.isSubset(of: family)
+        case .part: return false
+        }
+    }
+
+    /// Goes one level deeper with every tap on the same thing: a folder, the layer under the finger in there, and the part under the finger. Whoever
+    /// is inside of a folder already goes on with the things in there.
+    func goInside(_ hit: Hit) {
+        let levels = levels(of: hit)
+        guard let level = levels.lastIndex(where: { holds($0, hit) }).map({ levels[min($0 + 1, levels.count - 1)] }) ?? levels.first else { return }
+        switch level {
+        case .folder(let id):
+            select(objects: editor.project.contents(ofFolder: id))
+            editor.heldFolder = id
+            editor.tellAboutFolder()
+        case .object(let id): select(objects: [id])
+        case .layer(let id): select(layers: [id])
+        case .part: select(parts: part(under: hit), of: hit.layer)
+        }
     }
 
     /// Parts that are mostly inside of a box on the screen.

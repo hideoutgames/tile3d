@@ -17,6 +17,7 @@ extension ModelingController {
 
     /// Chooses one thing to paint with, or several when they are mixed.
     func chooseStampSource(_ source: ObjectStamp.Source) {
+        bindFolder(source)
         var sources = stamp.mixes ? stampSources : []
         if let index = sources.firstIndex(of: source) { sources.remove(at: index) } else { sources.append(source) }
         stamp.sources = sources
@@ -25,8 +26,16 @@ extension ModelingController {
         if !stamp.mixes { showsStampSources = false }
     }
 
-    /// Starts to paint with an object, whatever tool was active before.
+    /// Whoever paints with a folder needs all of it as one object. That has the same id.
+    private func bindFolder(_ source: ObjectStamp.Source) {
+        guard case .object(let id) = source, editor.project.folder(id) != nil else { return }
+        editor.heldFolder = id
+        editor.bindHeldFolder(.group)
+    }
+
+    /// Starts to paint with an object or a folder, whatever tool was active before.
     func paint(with source: ObjectStamp.Source) {
+        bindFolder(source)
         stamp.sources = [source]
         plannedStamp = nil
         if editor.mode == .level { editor.levels.tool = .objects } else { tool = .stamp }
@@ -193,7 +202,7 @@ extension ModelingController {
                 let active = project.activeObjectID, isFirst = project.isUntouched
                 guard var object = project.adoptObjects(of: file).first else { return }
                 object.transform(by: matrix(of: plan, from: object.origin, to: place))
-                object.name = project.freeObjectName(like: name)
+                object.rename(project.freeObjectName(like: name))
                 project.add(object)
                 if isFirst { project.removeObject(active) } else { project.activeObjectID = active }
                 id = object.id

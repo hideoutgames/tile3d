@@ -344,14 +344,14 @@ struct OverlapTests {
         let first = editor.project.activeObjectID, upper = editor.project.layers[1].id
         editor.mode = .rig
         modeling.tool = .tile
-        editor.inOneStep { editor.mergeOverlapping(in: .layer(upper)) }
+        editor.inOneStep { editor.mergeOverlapping(in: ModelSelection(layers: [upper])) }
         #expect(counts == [12, 10, 6] && editor.mode == .model && modeling.selection.layers == [upper] && modeling.adjustableMerge != nil)
-        editor.inOneStep { editor.mergeOverlapping(in: .object(first)) }
+        editor.inOneStep { editor.mergeOverlapping(in: ModelSelection(objects: [first])) }
         #expect(counts == [10, 10, 6] && modeling.selection.objects == [first])
         // A locked layer stays the way it is.
         editor.undo()
-        editor.inOneStep { editor.toggleLock(ofLayer: editor.project.layers[0].id) }
-        editor.inOneStep { editor.mergeOverlapping(in: .layer(editor.project.layers[0].id)) }
+        editor.inOneStep { editor.setLocked(true, ModelSelection(layers: [editor.project.layers[0].id])) }
+        editor.inOneStep { editor.mergeOverlapping(in: ModelSelection(layers: [editor.project.layers[0].id])) }
         #expect(counts == [12, 10, 6] && notice == "This layer is locked")
     }
 

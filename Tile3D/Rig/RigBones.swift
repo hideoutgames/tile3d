@@ -28,6 +28,7 @@ extension RigController {
 
     /// Fits a ready made skeleton to the model. It takes the place of the one that is there.
     func fit(_ kind: SkeletonKind, facing: Facing? = nil) {
+        takeFolder()
         let project = editor.project
         guard let fitted = Skeleton.fitted(kind, to: riggedMeshes, pixel: 1 / Float(project.pixelsPerUnit), facing: facing) else { return }
         chainStart = nil
@@ -86,6 +87,7 @@ extension RigController {
 
     /// Adds a bone that hangs from nothing in the middle of the view, ready to be moved.
     func addRoot() {
+        takeFolder()
         let size = editor.project.bounds.map { ($0.max - $0.min).max() } ?? 1, step = max(snapStep, 1 / Float(editor.project.pixelsPerUnit))
         let length = max((size / 4 / step).rounded(), 2) * step
         var head = editor.settledCamera.target.snapped(to: step)

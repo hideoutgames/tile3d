@@ -64,9 +64,9 @@ import Testing
         }
         #expect(object { _ in }.editNeeds == nil && object { _ in }.layers[0].editNeeds == nil)
         let locked = object { $0.layers[0].isLocked = true }, hidden = object { $0.layers[0].isVisible = false }, empty = object { $0.layers[0].mesh = Mesh() }
-        #expect(text(locked.editNeeds) == "This object is locked" && text(locked.layers[0].editNeeds) == "This layer is locked")
-        #expect(text(hidden.editNeeds) == "This object is hidden" && text(hidden.layers[0].editNeeds) == "This layer is hidden")
-        #expect(text(empty.editNeeds) == "This object is empty")
+        #expect(text(locked.editNeeds) == "This layer is locked" && text(locked.layers[0].editNeeds) == "This layer is locked")
+        #expect(text(hidden.editNeeds) == "This layer is hidden" && text(hidden.layers[0].editNeeds) == "This layer is hidden")
+        #expect(text(empty.editNeeds) == "This layer is empty")
         let level = object { $0.layers[0].level = LevelMap() }
         #expect(text(level.editNeeds) == "Not available for levels" && text(level.layers[0].editNeeds) == "Not available for levels")
         // One layer that can be changed is enough.

@@ -138,6 +138,12 @@ nonisolated extension LevelPaint {
 }
 
 nonisolated extension Project {
+    /// Whether there is a level in a folder. Then it is a place, and nothing that somebody could put somewhere.
+    func hasLevel(inFolder id: UUID) -> Bool {
+        let inside = contents(ofFolder: id)
+        return objects.contains { inside.contains($0.id) && $0.isLevel }
+    }
+
     /// Keeps levels and their tiles in step after a change. In the middle of a drag their collisions stay as they are, because nobody needs
     /// them before it is over.
     mutating func updateLevels(since past: Project, using mesher: LevelMesher, withCollisions: Bool = true) {

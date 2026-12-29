@@ -27,7 +27,7 @@ extension ModelingController {
     func mergeOverlapping() {
         guard !selection.isEmpty else { return }
         // Locked layers stay the way they are, and somebody who has chosen one wants to know why.
-        if let layer = editor.project.layers.first(where: { selection.layers.contains($0.id) }), layer.isLocked {
+        if !selection.layers.isEmpty, let layer = editor.project.allLayers.first(where: { selection.layers.contains($0.id) }), layer.isLocked {
             return editor.notice = .cannotChange(layer)
         }
         apply(OverlapMerge(parts: overlapParts))
@@ -115,13 +115,9 @@ extension ModelingController {
 
 extension Editor {
     /// Takes an object or a layer in hand and joins what overlaps in there.
-    func mergeOverlapping(in item: Project.OutlineRow.Item) {
+    func mergeOverlapping(in things: ModelSelection) {
         mode = .model
-        switch item {
-        case .object(let id): modeling.select(objects: [id])
-        case .layer(let id): modeling.select(layers: [id])
-        case .folder, .part: return
-        }
+        modeling.select(things)
         modeling.mergeOverlapping()
     }
 }

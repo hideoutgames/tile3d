@@ -188,15 +188,21 @@ extension ModelingController {
 
     // MARK: Layers and points
 
+    /// Puts the selected tiles into a layer of their own. It is a neighbor of the one that they come from, and stays with it where both have to
+    /// belong together: in a collision, with bones or keys, and in linked copies.
     func moveSelectionToNewLayer() {
         guard let mesh = editor.activeLayer?.mesh, !selection.faces.isEmpty, let index = editor.project.layerIndex(editor.activeLayer?.id) else { return }
+        let object = editor.project.activeObject
+        if object.onlyLayer?.id == editor.activeLayer?.id, !editsCollision, !object.hasRig, object.clips.isEmpty, object.link == nil { return moveSelectionToNewObject() }
         let faces = everywhere.faces
         let name = editsCollision ? editor.project.freeLayerName(like: String(localized: "Collision")) : String(localized: "Layer \(editor.project.layers.count + 1)")
         var layer = ModelLayer(name: name)
         let old = editor.project.layers[index]
         (layer.collision, layer.ignoresBones, layer.modifiers) = (old.collision, old.ignoresBones, old.modifiers)
+        // It hangs on the one that it comes from, because only people make folders.
+        layer.parent = object.onlyLayer?.id == old.id && !editsCollision ? old.id : old.parent
         layer.mesh = mesh.extracting(faces)
-        editor.change(StepName("Move to New Layer", "square.3.layers.3d.top.filled")) { project in
+        editor.change(.newLayer) { project in
             project.layers[index].mesh.removeFaces(faces)
             project.layers.insert(layer, at: index + 1)
         }

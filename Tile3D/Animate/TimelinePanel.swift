@@ -138,19 +138,19 @@ private struct ObjectMenu: View {
         Menu {
             // Only separate lists have a line between them.
             ForEach(animation.objectGroups, id: \.first?.id) { group in
-                Picker("Object", selection: Binding { project.activeObjectID } set: { animation.editor.activate($0) }) {
+                Picker("Layer", selection: Binding { project.activeObjectID } set: { animation.editor.activate($0) }) {
                     ForEach(group) { Text($0.name).tag($0.id) }
                 }
                 .pickerStyle(.inline)
                 .labelsHidden()
             }
         } label: {
-            MenuName(name: project.activeObject.name, symbol: "cube", width: width)
+            MenuName(name: animation.title, symbol: "square.3.layers.3d", width: width)
         }
         .buttonStyle(.plain)
         .menuOrder(.fixed)
-        .accessibilityLabel("Object")
-        .accessibilityValue(project.activeObject.name)
+        .accessibilityLabel("Layer")
+        .accessibilityValue(animation.title)
     }
 }
 
@@ -177,7 +177,7 @@ private struct ClipButtons: View {
                 }
                 .buttonStyle(.plain)
                 .hoverEffect(.highlight)
-                .needs(animation.hasModel ? nil : .objectIsEmpty)
+                .needs(animation.hasModel ? nil : .layerIsEmpty)
                 .opacity(animation.hasModel ? 1 : 0.4)
                 .popover(isPresented: $showsGallery, arrowEdge: .bottom) { gallery }
             }
@@ -305,7 +305,7 @@ private struct KeyButtons: View {
                 AddKeyButton(animation: animation)
                 PoseMenu(animation: animation)
             }
-            .needs(animation.hasModel ? nil : .objectIsEmpty)
+            .needs(animation.hasModel ? nil : .layerIsEmpty)
             BarButton(title: animation.isExpanded ? "Hide Tracks" : "Show Tracks", symbol: animation.isExpanded ? "chevron.down" : "chevron.up") {
                 withAnimation(.snappy(duration: 0.3)) { animation.isExpanded.toggle() }
             }

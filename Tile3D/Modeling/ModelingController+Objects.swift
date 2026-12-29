@@ -59,7 +59,7 @@ extension ModelingController {
         guard hit.object != editor.project.activeObjectID else { return }
         editor.activate(hit.object)
         editor.activeLayerID = hit.layer
-        editor.notice = Editor.Notice(text: LocalizedStringResource(stringLiteral: editor.project.activeObject.name), symbol: "cube")
+        editor.notice = Editor.Notice(text: LocalizedStringResource(stringLiteral: editor.project.activeObject.name), symbol: "square.3.layers.3d")
     }
 
     /// Layers of the whole scene that can be seen, for finding out what hides what.
@@ -74,8 +74,10 @@ extension ModelingController {
     /// Objects that can be selected, with what can be seen of them. Locked things stay out of the way.
     private var reachableObjects: [SceneObject] { editor.visibleProject.objects.filter { $0.isVisible && $0.layers.contains { $0.isReachable && !$0.isCollision && !$0.mesh.isEmpty } } }
     private var chosenObjects: [SceneObject] { editor.project.objects.filter { selection.objects.contains($0.id) } }
-    private var chosenLayers: [ModelLayer] { editor.project.layers.filter { selection.layers.contains($0.id) } }
+    private var chosenLayers: [ModelLayer] { selection.layers.isEmpty ? [] : editor.project.allLayers.filter { selection.layers.contains($0.id) } }
 
+    /// Objects that a drag moves. Locked ones stay where they are.
+    var movedObjects: Set<UUID> { editor.unlocked(selection.objects) }
     /// Layers that a drag moves one by one. Objects move as one thing.
     var movedLayers: Set<UUID> { selection.layers.isEmpty ? [] : editor.project.movable(selection.layers) }
 
@@ -106,32 +108,39 @@ extension ModelingController {
         }
     }
 
-    /// Selects whole objects, whatever tool was active before.
-    func select(objects: Set<UUID>) {
+    func select(objects: Set<UUID>) { select(ModelSelection(objects: objects)) }
+    func select(layers: Set<UUID>) { select(ModelSelection(layers: layers)) }
+
+    /// Selects whole objects and layers, whatever tool was active before.
+    func select(_ things: ModelSelection) {
+        let whole = editor.project.settled(objects: things.objects, layers: things.layers), next = ModelSelection(objects: whole.objects, layers: whole.layers)
         if selection.isEmpty { movesOrigin = false }
-        for id in objects { editor.isolation.show(.object(id)) }
+        for id in next.objects { editor.isolation.show(.object(id)) }
+        for id in next.layers { editor.isolation.show(.layer(id)) }
         tool = .select
         elementKind = .object
-        selection = ModelSelection(objects: objects)
-        followSelection()
+        if !isInHand(next) { takeInHand(next) }
+        // Whoever takes a whole folder says so afterwards.
+        editor.heldFolder = nil
+        if editsCollision { settings.showsCollisions = true }
+        guard selection != next else { return }
+        selection = next
+        guard next.objects.isEmpty, next.layers.count == 1, let name = editor.activeLayer?.name else { return }
+        editor.notice = Editor.Notice(text: LocalizedStringResource(stringLiteral: name), symbol: "square.3.layers.3d")
     }
 
-    /// Selects layers of one object as a whole, whatever tool was active before.
-    func select(layers: Set<UUID>) {
-        // The one in hand stays in hand when it is one of them.
-        guard let object = layers.first.flatMap(editor.project.object(ofLayer:)),
-              let first = layers.first(where: { $0 == editor.activeLayer?.id }) ?? object.layers.last(where: { layers.contains($0.id) })?.id else { return }
-        if selection.isEmpty { movesOrigin = false }
-        for id in layers { editor.isolation.show(.layer(id)) }
-        tool = .select
-        elementKind = .object
-        if object.id != editor.project.activeObjectID { editor.activate(object.id) }
-        editor.activeLayerID = first
-        if editsCollision { settings.showsCollisions = true }
-        guard selection.layers != layers else { return }
-        selection = ModelSelection(layers: layers)
-        guard layers.count == 1, let name = object.layers.first(where: { $0.id == first })?.name else { return }
-        editor.notice = Editor.Notice(text: LocalizedStringResource(stringLiteral: name), symbol: "square.3.layers.3d")
+    /// Whether work goes on with something that is selected.
+    private func isInHand(_ things: ModelSelection) -> Bool {
+        things.objects.contains(editor.project.activeObjectID) || editor.activeLayer.map { things.layers.contains($0.id) } ?? false
+    }
+
+    private func takeInHand(_ things: ModelSelection) {
+        if let owner = editor.project.owners(of: things.layers).first, let layer = owner.layers.last(where: { things.layers.contains($0.id) }) {
+            editor.activate(owner.id)
+            editor.activeLayerID = layer.id
+        } else if let object = editor.project.objects.first(where: { things.objects.contains($0.id) }) {
+            editor.activate(object.id)
+        }
     }
 
     /// Where the points of each object are on the screen, for dragging a box over them.
@@ -161,12 +170,11 @@ extension ModelingController {
         return layers.allSatisfy(isolation.showsAll(ofLayer:)) ? ModelSelection(layers: Set(layers)) : ModelSelection(faces: seenLayer?.faces ?? [])
     }
 
-    /// Work goes on with one of the objects that were selected.
+    /// Work goes on with one of the things that were selected.
     func followSelection() {
-        guard elementKind == .object, !selection.objects.isEmpty, !selection.objects.contains(editor.project.activeObjectID),
-              let next = chosenObjects.first?.id else { return }
+        guard elementKind == .object, selection.isWhole, !isInHand(selection) else { return }
         let chosen = selection
-        editor.activate(next)
+        takeInHand(chosen)
         selection = chosen
     }
 
@@ -193,10 +201,11 @@ extension ModelingController {
 
     /// Keeps what still exists. When another object took over, that one is selected.
     func validateObjects() {
-        let project = editor.project, active = project.activeObjectID, layers = Set(project.layers.map(\.id))
-        var next = ModelSelection(objects: selection.objects.filter { project.objectIndex($0) != nil }, layers: selection.layers.intersection(layers))
+        let project = editor.project, active = project.activeObjectID, layers = selection.layers.isEmpty ? [] : Set(project.allLayers.map(\.id))
+        let known = project.settled(objects: selection.objects.filter { project.objectIndex($0) != nil }, layers: selection.layers.intersection(layers))
+        var next = ModelSelection(objects: known.objects, layers: known.layers)
         // Taking back a copy goes back to what it was made from.
-        if next.layers.isEmpty, !selection.layers.isEmpty { next.layers = copiedLayers.intersection(layers) }
+        if !next.isWhole, !selection.layers.isEmpty { next.layers = copiedLayers.intersection(layers) }
         if tool == .select, active != knownObject, next.layers.isEmpty, !next.objects.contains(active), editor.isolation.showsAll(ofObject: active) { next.objects = [active] }
         knownObject = active
         objectMove = nil
@@ -210,9 +219,9 @@ extension ModelingController {
     private var objectShape: ObjectShape {
         let moved = movedLayers
         // Only what can be seen gets an outline. Hiding a layer changes the key as well.
-        let project = editor.visibleProject, chosen = project.objects.filter { selection.objects.contains($0.id) }
+        let project = editor.visibleProject, chosen = project.objects.filter { selection.objects.contains($0.id) && !$0.isLocked }
         // The outline goes around what everybody sees.
-        let meshes = (moved.isEmpty ? chosen.flatMap { $0.layers.filter(\.isShown) } : project.layers.filter { moved.contains($0.id) }).map {
+        let meshes = (chosen.flatMap { $0.layers.filter(\.isShown) } + (moved.isEmpty ? [] : project.allLayers.filter { moved.contains($0.id) })).map {
             editor.isolation.showsAll(ofLayer: $0.id) ? $0.shape(pixel: project.pixelLength) : $0.mesh
         }
         let key = meshes.map(\.revision)
@@ -308,13 +317,13 @@ extension ModelingController {
 
     /// Moves the origin of objects, and of layers the point that they turn around.
     func setOrigin(_ place: (BoundingBox?) -> SIMD3<Float>?) {
-        let objects = chosenObjects.compactMap { object in place(object.bounds).map { (object.id, $0) } }.filter { id, place in chosenObjects.contains { $0.id == id && $0.origin != place } }
+        let objects = chosenObjects.filter { !$0.isLocked }.compactMap { object in place(object.bounds).map { (object.id, $0) } }.filter { id, place in chosenObjects.contains { $0.id == id && $0.origin != place } }
         let layers = chosenLayers.compactMap { layer in place(layer.mesh.bounds).map { (layer.id, $0) } }.filter { id, place in chosenLayers.contains { $0.id == id && $0.pivot != place } }
         guard !objects.isEmpty || !layers.isEmpty else { return }
         for object in chosenObjects { if let place = objects.first(where: { $0.0 == object.id })?.1 { editor.mirror.keepPlace(of: object, origin: place) } }
         editor.change(StepName("Move Origin", "scope")) { project in
             for (id, place) in objects { project.updateObject(id) { $0.origin = place } }
-            for (id, place) in layers { if let index = project.layerIndex(id) { project.layers[index].pivot = place } }
+            for (id, place) in layers { if let home = project.place(ofLayer: id) { project.objects[home.object].layers[home.layer].pivot = place } }
         }
     }
 
@@ -341,18 +350,15 @@ extension ModelingController {
     // MARK: Actions
 
     func duplicateWhole(linked: Bool = false) {
-        if !selection.layers.isEmpty {
-            let copies = editor.duplicateLayers(selection.layers)
-            guard !copies.isEmpty else { return }
-            copiedLayers = selection.layers
-            select(layers: copies)
-        } else if !selection.objects.isEmpty {
-            selection = ModelSelection(objects: editor.duplicateObjects(selection.objects, linked: linked))
-        }
+        let old = selection
+        var copies = ModelSelection()
+        if !old.objects.isEmpty { copies.objects = editor.duplicateObjects(old.objects, linked: linked) }
+        if !old.layers.isEmpty { (copies.layers, copiedLayers) = (editor.duplicateLayers(old.layers), old.layers) }
+        if copies.isWhole { select(copies) }
     }
 
     /// Edges and points are no things of their own, and a collision has no tiles.
-    var canCopy: Bool { !selection.objects.isEmpty || !selection.layers.isEmpty || !selection.faces.isEmpty && !editsCollision }
+    var canCopy: Bool { selection.isWhole || !selection.faces.isEmpty && !editsCollision }
     var canDuplicate: Bool { canCopy || !selection.faces.isEmpty }
     var canPaste: Bool { pasteNeeds == nil }
     var pasteNeeds: LocalizedStringResource? {
@@ -366,17 +372,15 @@ extension ModelingController {
 
     func copySelection() {
         guard canCopy else { return }
-        if !selection.layers.isEmpty {
-            editor.copyLayers(selection.layers)
-        } else if !selection.objects.isEmpty {
-            editor.copyObjects(selection.objects)
+        if selection.isWhole {
+            editor.copy(selection)
         } else if let layer = editor.activeLayer {
             editor.copyTiles(selection.faces, ofLayer: layer.id)
         }
     }
 
-    /// Adds what is on the clipboard: objects to the scene, layers to the active object, and tiles to the active layer. A picture becomes one
-    /// to build from.
+    /// Adds what is on the clipboard: layers and folders to the scene or to the folder in hand, and tiles to the active layer. A picture becomes
+    /// one to build from.
     func paste() {
         switch Clipboard.content {
         case .objects:
@@ -384,7 +388,7 @@ extension ModelingController {
             if !pasted.isEmpty { select(objects: pasted) }
         case .layers:
             let pasted = editor.pasteLayers()
-            if !pasted.isEmpty { select(layers: pasted) }
+            if pasted.isWhole { select(pasted) }
         case .tiles: pasteTiles()
         case .cells: break
         case nil: editor.references.paste()
@@ -404,8 +408,8 @@ extension ModelingController {
 
     func deleteWhole() {
         guard !selection.isEmpty else { return }
-        if !selection.layers.isEmpty, movedLayers.isEmpty { return editor.notice = .cannotChange(chosenLayers.first) }
-        if selection.layers.isEmpty { editor.deleteObjects(selection.objects) } else { editor.deleteLayers(selection.layers) }
+        if movedObjects.isEmpty, movedLayers.isEmpty { return editor.notice = .cannotChange(chosenLayers.first ?? chosenObjects.first?.layers.first(where: \.isLocked)) }
+        editor.delete(selection)
         // Nothing is selected afterward, so that deleting once more does no harm.
         selection = ModelSelection()
     }
@@ -415,26 +419,10 @@ extension ModelingController {
         guard let origin = objectOrigin else { return }
         var scale = SIMD3<Float>.one
         scale[axis] = -1
-        let matrix = simd_float4x4.around(origin, simd_float4x4(scale: scale))
-        if selection.layers.isEmpty { editor.transformObjects(selection.objects, by: matrix) } else { editor.transformLayers(selection.layers, by: matrix) }
+        editor.transform(selection, by: simd_float4x4.around(origin, simd_float4x4(scale: scale)))
     }
 
-    func moveLayerToNewObject() {
-        guard let layer = selection.layers.first else { return }
-        editor.moveLayerToNewObject(layer)
-        select(objects: [editor.project.activeObjectID])
-    }
-
-    /// Makes one object out of several.
-    func joinObjects() {
-        let ids = chosenObjects.map(\.id)
-        guard ids.count > 1 else { return }
-        editor.change(.join) { $0.joinObjects(ids) }
-        editor.validate()
-        selection = ModelSelection(objects: [editor.project.activeObjectID])
-    }
-
-    /// Makes an object of its own out of the selected tiles, which stands where they were.
+    /// Makes a layer that stands on its own out of the selected tiles, right where they were.
     func moveSelectionToNewObject() {
         guard let layer = editor.activeLayer, let index = editor.project.layerIndex(layer.id), !selection.faces.isEmpty else { return }
         let faces = everywhere.faces
@@ -445,10 +433,11 @@ extension ModelingController {
             for index in vertices.indices { vertices[index] = Vertex(position: vertices[index].position) }
             for index in faces.indices { faces[index].bone = -1 }
         }
-        editor.change(.newObject) { project in
+        editor.change(.newLayer) { project in
             var object = SceneObject.empty(named: project.freeObjectName())
             object.origin = SIMD3((bounds.min.x + bounds.max.x) / 2, bounds.min.y, (bounds.min.z + bounds.max.z) / 2)
-            object.layers[0].mesh = mesh
+            object.folder = project.activeObject.folder
+            (object.layers[0].mesh, object.layers[0].modifiers) = (mesh, layer.modifiers)
             project.layers[index].mesh.removeFaces(faces)
             project.add(object)
         }

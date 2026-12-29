@@ -43,7 +43,9 @@ import Testing
         let source = object(first)
         for id in [second, third] {
             let copy = object(id), way = copy.link!.placement.matrix * source.link!.placement.matrix.inverse
-            #expect(copy.layers.map(\.name) == source.layers.map(\.name) && copy.layers.map(\.isVisible) == source.layers.map(\.isVisible), comment, sourceLocation: sourceLocation)
+            // A copy that is a single layer has the only name of that.
+            let names = [copy, source].map { object in object.layers.map { $0.id == object.onlyLayer?.id ? "" : $0.name } }
+            #expect(names[0] == names[1] && copy.layers.map(\.isVisible) == source.layers.map(\.isVisible), comment, sourceLocation: sourceLocation)
             #expect(simd_distance(copy.origin, way.transform(point: source.origin)) < 1e-3, comment, sourceLocation: sourceLocation)
             #expect(Set(copy.layers.map(\.id)).isDisjoint(with: source.layers.map(\.id)), comment, sourceLocation: sourceLocation)
             for (a, b) in zip(source.layers, copy.layers) {

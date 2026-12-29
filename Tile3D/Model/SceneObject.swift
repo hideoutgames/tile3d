@@ -22,6 +22,8 @@ nonisolated struct SceneObject: Identifiable, Sendable {
     var link: ObjectLink?
     /// The folder that the object is in.
     var folder: UUID?
+    /// Set for a folder with layers that belong together. It stays one when there is only a single layer left in it.
+    var isFolder: Bool?
 
     /// A movement in a form that can be saved.
     struct Movement: Codable, Sendable {
@@ -43,9 +45,8 @@ nonisolated struct SceneObject: Identifiable, Sendable {
         return all.dropFirst().reduce(first) { (simd_min($0.min, $1.min), simd_max($0.max, $1.max)) }
     }
 
-    static func empty(named name: String) -> SceneObject {
-        SceneObject(name: name, layers: [ModelLayer(name: String(localized: "Layer 1"))])
-    }
+    /// A new layer that stands on its own.
+    static func empty(named name: String) -> SceneObject { SceneObject(name: name, layers: [ModelLayer(name: name)]) }
 
     /// Moves, turns or scales everything in the object at once.
     mutating func transform(by matrix: simd_float4x4) {
@@ -65,14 +66,15 @@ nonisolated struct SceneObject: Identifiable, Sendable {
     /// The same object with other ids, so that both can be in one scene.
     func copied(named name: String) -> SceneObject {
         var copy = self
-        (copy.id, copy.name) = (UUID(), name)
+        copy.id = UUID()
+        copy.rename(name)
         copy.rename(layers: Dictionary(copy.layers.map { ($0.id, UUID()) }) { first, _ in first })
         return copy
     }
 }
 
 nonisolated extension SceneObject: Codable {
-    private enum CodingKeys: String, CodingKey { case id, name, isVisible, origin, layers, skeleton, clips, sinceCopy, stance, link, folder }
+    private enum CodingKeys: String, CodingKey { case id, name, isVisible, origin, layers, skeleton, clips, sinceCopy, stance, link, folder, isFolder }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -87,6 +89,7 @@ nonisolated extension SceneObject: Codable {
         stance = try container.decodeIfPresent(Stance.self, forKey: .stance)
         link = try container.decodeIfPresent(ObjectLink.self, forKey: .link)
         folder = try container.decodeIfPresent(UUID.self, forKey: .folder)
+        isFolder = try container.decodeIfPresent(Bool.self, forKey: .isFolder)
     }
 }
 
@@ -199,11 +202,12 @@ nonisolated extension Project {
     /// The space that all visible objects take up.
     var sceneBounds: (min: SIMD3<Float>, max: SIMD3<Float>)? { merged().bounds }
 
-    /// A name that no object has yet.
-    func freeObjectName(like name: String? = nil) -> String {
-        let names = Set(objects.map(\.name))
+    /// A name that nothing on its own and no folder in the scene has yet, apart from the folders that it is for. Without one to begin with, it is
+    /// the next number for a layer.
+    func freeObjectName(like name: String? = nil, inside homes: Set<UUID> = []) -> String {
+        let names = Set(objects.map(\.name)).union(folders.lazy.filter { !homes.contains($0.id) }.map(\.name))
         if let name, !names.contains(name) { return name }
-        let stem = name.map { $0.replacing(/\s\d+$/, with: "") } ?? String(localized: "Object")
+        let stem = name.map { $0.replacing(/\s\d+$/, with: "") } ?? String(localized: "Layer")
         var number = name == nil ? objects.count + 1 : 2
         while names.contains("\(stem) \(number)") { number += 1 }
         return "\(stem) \(number)"

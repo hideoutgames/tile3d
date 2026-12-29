@@ -56,11 +56,16 @@ struct ImportFolderTests {
         _ = model.addFolder(with: [plants], named: "Garden")
         _ = model.addFolder(with: [model.objects[3].id], named: "Empty")
         let editor = Editor(document: ProjectDocument(project: .starter()))
-        editor.inOneStep { editor.place(model, name: "Garden") }
-        #expect(rows(editor.project.sceneTree, in: editor.project) == ["Garden:", "- Plants:", "- - Tree", "- - Bush", "Stone"])
-        // A second one is another garden.
-        editor.inOneStep { editor.place(model, name: "Garden") }
-        #expect(editor.project.folders.map(\.name).sorted() == ["Garden", "Garden 2", "Plants", "Plants 2"] && editor.project.objects.count == 6)
+        editor.inOneStep { editor.place(model, name: "Park") }
+        // The stone is in none of them, so all of it gets a folder with the name of the file.
+        #expect(rows(editor.project.sceneTree, in: editor.project) == ["Park:", "- Garden:", "- - Plants:", "- - - Tree", "- - - Bush", "- Stone"])
+        // A second one is another park.
+        editor.inOneStep { editor.place(model, name: "Park") }
+        #expect(editor.project.folders.map(\.name).sorted() == ["Garden", "Garden 2", "Park", "Park 2", "Plants", "Plants 2"] && editor.project.objects.count == 6)
+        // A single folder is enough.
+        model.removeObjects([model.objects.first { $0.name == "Stone" }!.id])
+        editor.inOneStep { editor.place(model, name: "Park") }
+        #expect(editor.project.folders.count == 8 && !editor.project.folders.contains { $0.name == "Park 3" })
     }
 
     @Test(arguments: Format.allCases) func layersComeBackInTheirFolders(format: Format) async throws {

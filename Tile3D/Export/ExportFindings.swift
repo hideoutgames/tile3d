@@ -71,7 +71,7 @@ extension Finding {
         return switch kind {
         case .doubled: count == 1 ? "1 overlapping tile" : "\(count) overlapping tiles"
         case .missing: count == 1 ? "1 missing tile" : "\(count) missing tiles"
-        case .empty: count == 1 ? "1 empty object" : "\(count) empty objects"
+        case .empty: count == 1 ? "1 empty layer" : "\(count) empty layers"
         }
     }
 }

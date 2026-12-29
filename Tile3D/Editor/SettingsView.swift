@@ -37,7 +37,7 @@ struct SettingsView: View {
                     Toggle("Shadows", isOn: $settings.showsShadows)
                     Toggle("Night", isOn: $settings.showsNight)
                 }
-                Section("Objects") {
+                Section("Layers") {
                     Toggle("Repeat Movement When Duplicating", isOn: $settings.repeatsMovement)
                 }
                 Section("Modes") {

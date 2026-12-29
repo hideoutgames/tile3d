@@ -249,8 +249,16 @@ final class RigController: CanvasController {
 
     func volume(_ touch: CanvasTouch) -> VolumeHit? { VolumeHit(touch.ray, layers: editor.project.layers, pieces: pieces) }
 
+    /// Bones for a folder are for everything in it. Before the first one is there, a finger that comes to something else means that instead.
+    func takeFolder(_ touch: CanvasTouch? = nil) {
+        guard skeleton.isEmpty, let folder = editor.heldFolder else { return }
+        if let other = touch.flatMap({ editor.object(inFrontOfActive: $0.ray) }), !editor.project.objects(inFolder: folder).contains(other) { return }
+        editor.bindHeldFolder(.addBone)
+    }
+
     func tap(_ touch: CanvasTouch) {
         ghost = nil
+        if tool == .add { takeFolder(touch) }
         if let other = otherObject(touch) { return editor.continueWith(other) }
         switch tool {
         // Without bones to tap on, the tile under the finger tells which bone is meant.
@@ -284,6 +292,7 @@ final class RigController: CanvasController {
 
     func beginStroke(_ touch: CanvasTouch) {
         ghost = nil
+        if tool == .add { takeFolder(touch) }
         switch tool {
         case .select: beginMove(touch)
         case .add: beginPlacing(touch)

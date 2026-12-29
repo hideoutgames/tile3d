@@ -116,7 +116,7 @@ struct HomeView: View {
         .fileImporter(isPresented: $isImporting, allowedContentTypes: ModelDrop.choices, allowsMultipleSelection: true, onCompletion: importer.add)
         .fullScreenCover(isPresented: $isInStudio) {
             ImportStudioView { project, name in
-                Task { do { try await importer.save(project, name: name) } catch { failure = "The object can’t be saved." } }
+                Task { do { try await importer.save(project, name: name) } catch { failure = "The model can’t be saved." } }
             }
         }
     }

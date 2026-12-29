@@ -1,26 +1,47 @@
 import UIKit
 import simd
 
-/// Working with whole layers of the active object, the way one works with whole objects.
+/// Working with whole layers, whether they stand on their own or are inside of a folder with others that belong together.
 extension Editor {
     /// Whether the list of the scene selects objects and layers as a whole, instead of only going on with them.
     var selectsWhole: Bool { mode == .model && modeling.tool == .select && modeling.elementKind == .object }
     private var hasWhole: Bool { mode == .model && modeling.selectsObjects }
 
-    /// Whether the list marks an object or a layer: the one that is selected as a whole, or else the layer in hand.
-    func isMarked(_ id: UUID) -> Bool {
-        hasWhole ? modeling.selection.objects.contains(id) || modeling.selection.layers.contains(id) : id == activeLayer?.id
+    /// What the list marks as a whole: everything that is selected, or a folder that the next bone or key is for.
+    var markedObjects: Set<UUID> {
+        switch mode {
+        case .model: hasWhole ? modeling.selection.objects : []
+        case .rig, .animate: folderToBind.map(project.contents) ?? []
+        case .level: modelsInHand
+        case .pixel, .export: []
+        }
     }
 
-    /// Whether everything in a folder is selected.
+    /// Everything in the folder in hand, as long as work goes on with something in there. A folder with a level in it is only a place in the list.
+    var modelsInHand: Set<UUID> {
+        guard let folder = heldFolder, case let inside = project.contents(ofFolder: folder), inside.contains(project.activeObjectID), !project.hasLevel(inFolder: folder) else { return [] }
+        return inside
+    }
+
+    /// Whether the list marks an object or a layer: the one that is selected as a whole, or else the layer in hand.
+    func isMarked(_ id: UUID) -> Bool {
+        let whole = markedObjects
+        return hasWhole ? whole.contains(id) || modeling.selection.layers.contains(id) : whole.isEmpty ? id == activeLayer?.id : whole.contains(id)
+    }
+
+    /// Whether everything in a folder is marked.
     func isFolderMarked(_ id: UUID) -> Bool {
-        guard hasWhole, !modeling.selection.objects.isEmpty else { return false }
-        let inside = project.objects(inFolder: id)
-        return !inside.isEmpty && modeling.selection.objects.isSuperset(of: inside)
+        let whole = markedObjects
+        guard !whole.isEmpty, case let inside = project.contents(ofFolder: id) else { return false }
+        return !inside.isEmpty && whole.isSuperset(of: inside)
     }
 
     /// The row that the list keeps in sight.
     var markedRow: Project.OutlineRow.Item? {
+        if case .layer(let id) = markedItem { project.row(ofLayer: id) } else { markedItem }
+    }
+
+    private var markedItem: Project.OutlineRow.Item? {
         guard hasWhole else {
             if mode == .level, let shape = levels.heldShape, let layer = project.object(ofLayer: shape.layer)?.layers.first(where: { $0.id == shape.layer }),
                let part = parts(of: layer).firstIndex(where: { $0.first.map(shape.faces.contains) ?? false }) { return .part(layer.id, part) }
@@ -30,9 +51,9 @@ extension Editor {
             return .layer(layer.id)
         }
         // Of several, that is the one in hand, or the list would go to another one with every row that joins them.
+        if modeling.selection.objects.contains(project.activeObjectID) { return .object(project.activeObjectID) }
         let layers = modeling.selection.layers
-        if !layers.isEmpty { return .layer(activeLayer.flatMap { layers.contains($0.id) ? $0.id : nil } ?? project.layers.last { layers.contains($0.id) }?.id ?? layers.first!) }
-        return modeling.selection.objects.contains(project.activeObjectID) ? .object(project.activeObjectID) : nil
+        return activeLayer.flatMap { layers.contains($0.id) ? .layer($0.id) : nil } ?? layers.first.map { .layer($0) }
     }
 
     // MARK: Parts
@@ -125,18 +146,31 @@ extension Editor {
         if mode == .model { modeling.select(parts: Set(place.first..<place.first + mesh.faces.count), of: place.layer) }
     }
 
-    /// Moves, turns or scales layers and everything that follows them, in one undoable step.
-    func transformLayers(_ ids: Set<UUID>, by matrix: simd_float4x4, _ name: StepName = .move) {
-        guard matrix != .identity, !project.movable(ids).isEmpty else { return }
-        change(name) { $0.transformLayers(ids, by: matrix) }
+    // MARK: Whole things
+
+    /// The objects among some that are not locked as a whole.
+    func unlocked(_ objects: Set<UUID>) -> Set<UUID> { objects.isEmpty ? [] : Set(project.objects.filter { objects.contains($0.id) && !$0.isLocked }.map(\.id)) }
+
+    /// Moves, turns or scales whole objects and layers in one undoable step. Locked ones stay where they are.
+    func transform(_ things: ModelSelection, by matrix: simd_float4x4, _ name: StepName = .move) {
+        let objects = unlocked(things.objects)
+        guard matrix != .identity, !objects.isEmpty || !project.movable(things.layers).isEmpty else { return }
+        change(name) { project in
+            for id in objects { project.updateObject(id) { $0.transform(by: matrix) } }
+            project.transformLayers(things.layers, by: matrix)
+        }
     }
 
-    /// Makes copies that go on the way the last one was moved, and returns their ids.
+    func transformLayers(_ ids: Set<UUID>, by matrix: simd_float4x4, _ name: StepName = .move) { transform(ModelSelection(layers: ids), by: matrix, name) }
+
+    /// Makes copies that go on the way the last one was moved, and returns their ids. They are in the same folders as the originals.
     func duplicateLayers(_ ids: Set<UUID>) -> Set<UUID> {
         var copies: Set<UUID> = []
         change(.duplicate) { project in
-            for id in project.layers.map(\.id) where ids.contains(id) {
-                if let copy = project.copyLayer(id, repeatsMovement: CanvasSettings.shared.repeatsMovement) { copies.insert(copy) }
+            project.withinOwners(of: ids) { project in
+                for id in project.layers.map(\.id) where ids.contains(id) {
+                    if let copy = project.copyLayer(id, repeatsMovement: CanvasSettings.shared.repeatsMovement) { copies.insert(copy) }
+                }
             }
         }
         return copies
@@ -148,40 +182,72 @@ extension Editor {
         validate()
     }
 
-    /// Makes an object of its own out of a layer and everything that follows it.
-    func moveLayerToNewObject(_ id: UUID) {
-        guard let layer = project.layerIndex(id).map({ project.layers[$0] }) else { return }
-        change(.newObject) { project in
-            var object = SceneObject(name: project.freeObjectName(like: layer.name), origin: layer.foot ?? .zero, layers: [])
-            object.stance = layer.stance
-            project.add(object)
-            project.moveLayer(id, toObject: object.id, under: nil, above: nil)
+    /// Deletes whole things, apart from locked ones. A folder goes along when everything in it does.
+    func delete(_ things: ModelSelection) {
+        let layers = project.owners(of: things.layers).flatMap(\.layers).filter { things.layers.contains($0.id) }, objects = unlocked(things.objects)
+        guard !objects.isEmpty || layers.contains(where: { !$0.isLocked }) else { return notice = .cannotChange(layers.first ?? project.objects.first { things.objects.contains($0.id) }?.layers.first(where: \.isLocked)) }
+        if !layers.isEmpty {
+            change(.delete) { $0.removeLayers(things.layers, evenHidden: true) }
+            validate()
         }
-        activeLayerID = id
+        guard !objects.isEmpty else { return }
+        let folders = project.folders.map(\.id).filter { folder in
+            let inside = project.objects(inFolder: folder)
+            return inside.count > 1 && objects.isSuperset(of: inside)
+        }
+        deleteObjects(objects)
+        if !folders.isEmpty { change(.delete) { project in for id in folders { project.dissolveFolder(id) } } }
+    }
+
+    /// Lets layers stand on their own that were in a folder with others that belong together. Returns their objects.
+    @discardableResult
+    func liftLayers(_ ids: Set<UUID>) -> Set<UUID> {
+        var lifted: Set<UUID> = []
+        change(StepName("Move Out of Folder", "arrow.up.left")) { project in lifted = Set(project.topmost(of: ids).compactMap { project.liftLayer($0) }) }
         validate()
+        return lifted
     }
 
     // MARK: Clipboard
 
+    /// Copies whole things with their sheets, also for other projects.
+    func copy(_ things: ModelSelection) {
+        guard !things.layers.isEmpty else { return copyObjects(things.objects) }
+        if things.objects.isEmpty, project.owners(of: things.layers).count == 1 { return copyLayers(things.layers) }
+        // Those that come from different places are on their own.
+        var copy = project
+        let lifted = copy.topmost(of: things.layers).compactMap { copy.liftLayer($0) }
+        copyObjects(things.objects.union(lifted), of: copy)
+    }
+
+    /// Copies layers of one object. They keep their bones when they go into another one with the same.
     func copyLayers(_ ids: Set<UUID>) {
-        let copy = project.extracting(layers: ids)
+        guard let owner = project.owners(of: ids).first else { return }
+        let copy = project.focusing(on: owner.id).extracting(layers: ids)
         if !copy.layers.isEmpty { putOnClipboard(copy, as: .layers) }
     }
 
     var canPasteLayers: Bool { Clipboard.content == .layers }
 
-    /// Adds the copied layers to the active object and returns their ids. They appear where they were, or one tile beside
-    /// it when that place is taken.
-    func pasteLayers() -> Set<UUID> {
-        guard let copied = Clipboard.take(.layers) else { return [] }
-        var pasted: Set<UUID> = []
+    /// Adds the copied layers. With a folder in hand whose layers belong together they go in there, and everywhere else they stand on their own.
+    /// They appear where they were, or one tile beside it when that place is taken.
+    func pasteLayers() -> ModelSelection {
+        guard let copied = Clipboard.take(.layers) else { return ModelSelection() }
+        var pasted = ModelSelection()
         change(.paste) { project in
             guard var next = project.adoptObjects(of: copied).first else { return }
-            let places = project.layers.compactMap(\.mesh.bounds), step = activeSheet.map(project.tileLength) ?? 1
+            let home = project.activeObject, isInside = home.onlyLayer == nil
+            let places = (isInside ? home.layers : project.allLayers).compactMap(\.mesh.bounds), step = activeSheet.map(project.tileLength) ?? 1
             while let bounds = next.bounds, places.contains(where: { $0.min == bounds.min && $0.max == bounds.max }) {
                 next.transform(by: simd_float4x4(translation: .right * step))
             }
-            pasted = project.insertLayers(of: next, above: activeLayer?.id)
+            guard !isInside else { return pasted.layers = project.insertLayers(of: next, above: activeLayer?.id) }
+            (next.skeleton, next.folder) = (Skeleton(), home.folder)
+            for index in next.layers.indices { next.layers[index].mesh.removeWeights() }
+            next.rename(project.freeObjectName(like: next.onlyLayer?.name ?? next.name))
+            if let foot = next.onlyLayer?.foot { next.origin = foot }
+            project.add(next)
+            pasted.objects = Set(project.takeApart(next.id))
         }
         return pasted
     }

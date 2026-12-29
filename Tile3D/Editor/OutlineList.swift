@@ -31,9 +31,9 @@ struct OutlineList: UIViewRepresentable {
             case between(Int, Place)
         }
 
-        /// Above a sibling, or below everything else in the same folder, layer, object or scene.
+        /// Above a sibling, or below everything else in the same place.
         private struct Place: Equatable {
-            var home: UUID?
+            var home: Project.Home
             var sibling: UUID?
             var depth: Int
         }
@@ -103,9 +103,11 @@ struct OutlineList: UIViewRepresentable {
         private func row(of item: Project.OutlineRow.Item?) -> Int? {
             guard let item else { return nil }
             if let index = rows.firstIndex(where: { $0.item == item }) { return index }
-            if case .part(let id, _) = item { return rows.firstIndex { $0.item == .layer(id) } }
+            if case .part(let id, _) = item { return row(ofLayer: id) }
             return nil
         }
+
+        private func row(ofLayer id: UUID) -> Int? { rows.firstIndex { $0.item == .layer(id) || $0.layer == id } }
 
         /// Scrolls to something, together with the name of its object if there is room for both.
         private func reveal(_ item: Project.OutlineRow.Item?, in view: UICollectionView, animated: Bool) {
@@ -143,20 +145,15 @@ struct OutlineList: UIViewRepresentable {
             lastTap = (item, .now)
             editor.isolation.show(item)
             switch item {
-            case .folder(let id):
-                let inside = Set(editor.project.objects(inFolder: id))
-                if editor.selectsWhole, !inside.isEmpty { editor.modeling.select(objects: inside) }
-                // The selection moves the mark in the list, and only then this folder is the one in hand.
-                Task { [list] in list.folder = id }
-                return
+            case .folder(let id): return editor.takeFolder(id)
             case .object(let id):
                 // A row that several copies share stands for all of them.
-                let members = rows.first { $0.item == item }?.members ?? [id]
-                if editor.selectsWhole { editor.modeling.select(objects: Set(members)) } else { editor.activate(id) }
+                let row = rows.first { $0.item == item }
+                if editor.selectsWhole { editor.modeling.select(objects: Set(row?.members ?? [id])) } else if let layer = row?.layer { editor.activateLayer(layer) } else { editor.activate(id) }
             case .layer(let id): if editor.selectsWhole { editor.modeling.select(layers: [id]) } else { editor.activateLayer(id) }
             case .part(let id, let number): editor.selectPart(number, of: id)
             }
-            list.folder = nil
+            editor.heldFolder = nil
         }
 
         // MARK: Selecting several
@@ -217,7 +214,7 @@ struct OutlineList: UIViewRepresentable {
             lastTap = nil
             editor.isolation.show(item)
             action()
-            Task { [list] in list.folder = nil }
+            editor.heldFolder = nil
         }
 
         // MARK: Dragging
@@ -255,12 +252,7 @@ struct OutlineList: UIViewRepresentable {
         }
 
         private func follow(_ session: UIDropSession, in view: UICollectionView) {
-            let items = dragged(session), next: Drop? = switch items.first {
-            case .folder, .object: place(at: session.location(in: view), forObjects: items)
-            case .layer: place(at: session.location(in: view), forLayers: items.map(\.id))
-            case .part(let id, _): place(at: session.location(in: view), forPartsOf: id)
-            case nil: nil
-            }
+            let items = dragged(session), spot = session.location(in: view), next: Drop? = if case .part(let id, _) = items.first { place(at: spot, forPartsOf: id) } else { place(at: spot, for: items) }
             show(next, in: view)
         }
 
@@ -282,83 +274,66 @@ struct OutlineList: UIViewRepresentable {
             return row..<end
         }
 
-        /// What a row is in: a folder, or the layer that it follows.
-        private func home(of row: Int) -> UUID? {
-            guard case .layer(let id) = rows[row].item else { return editor.project.home(of: rows[row].item.id) }
-            return editor.project.object(ofLayer: id)?.layers.first { $0.id == id }?.parent
-        }
-
-        private func above(_ row: Int) -> Drop { .between(row, Place(home: home(of: row), sibling: rows[row].anchor, depth: rows[row].depth)) }
+        private func above(_ row: Int) -> Drop { .between(row, Place(home: editor.project.home(of: rows[row].item), sibling: rows[row].anchor, depth: rows[row].depth)) }
 
         /// Whatever goes below something also goes into the same folder, even when nothing else follows there.
         private func below(_ row: Int) -> Drop {
             // Everything deeper is left out, so the next row is either in the same folder or outside of it.
             let end = extent(of: row).upperBound, sibling = end < rows.count && rows[end].depth == rows[row].depth ? rows[end].anchor : nil
-            return .between(end, Place(home: home(of: row), sibling: sibling, depth: rows[row].depth))
+            return .between(end, Place(home: editor.project.home(of: rows[row].item), sibling: sibling, depth: rows[row].depth))
         }
 
-        /// The middle of a row takes the layer in. Close to its edges the layer goes above or below it.
-        /// Folders are there to take things in, so only little is left of their edges.
-        private func place(at point: CGPoint, forLayers ids: [UUID]) -> Drop? {
-            guard !rows.isEmpty, let object = ids.first.flatMap(editor.project.object(ofLayer:))?.id else { return nil }
-            let project = editor.project.focusing(on: object), family = ids.reduce(into: Set(ids)) { $0.formUnion(project.followers(ofLayer: $1)) }
-            let id = ids.count == 1 ? ids[0] : nil, (row, share) = position(of: point)
-            switch rows[row].item {
-            case .folder: return nil
+        private func isFolder(_ row: Project.OutlineRow) -> Bool {
+            switch row.item {
+            case .folder: true
+            case .object(let id): editor.project.objects.first { $0.id == id }.map { $0.onlyLayer?.isFolder ?? true } ?? false
+            case .layer(let id): editor.project.object(ofLayer: id)?.layers.first { $0.id == id }?.isFolder == true
+            case .part: false
+            }
+        }
+
+        /// The middle of a row takes things in, and close to its edges they go above or below it. Folders are there to take things in, so only
+        /// little is left of their edges.
+        private func place(at point: CGPoint, for items: [Project.OutlineRow.Item]) -> Drop? {
+            guard !rows.isEmpty, !items.isEmpty else { return nil }
+            // Below everything is outside of all folders.
+            if point.y / OutlineCell.height > CGFloat(rows.count) { return .between(rows.count, Place(home: .scene(nil), depth: 0)) }
+            var (row, share) = position(of: point)
+            // Something with bones of its own only goes above or below others that belong together.
+            if case .object = editor.project.home(of: rows[row].item), !editor.project.canJoin(items), let object = rows[row].object, let head = rows.firstIndex(where: { $0.item == .object(object) }) {
+                (row, share) = (head, (point.y / OutlineCell.height - CGFloat(head)) / CGFloat(extent(of: head).count) < 0.5 ? 0 : 1)
+            }
             // Between the parts of a layer there is no place for another layer.
-            case .part(let owner, _): return family.contains(owner) ? nil : rows.firstIndex { $0.item == .layer(owner) }.map { .onto($0) }
-            case .object:
-                if share > 0.7, row + 1 < rows.count, case .layer(let first) = rows[row + 1].item { return first == id ? nil : above(row + 1) }
-                // Close to its upper edge is the end of the object above, if there is one.
-                guard share < 0.3, row > 0, rows[row - 1].object != nil else { return .onto(row) }
-                return .between(row, Place(depth: rows[row].depth + 1))
-            case .layer(let target):
-                if family.contains(target) { return nil }
-                let isFolder = editor.project.object(ofLayer: target)?.layers.first { $0.id == target }?.isFolder == true
-                let zone = OutlineZone(share: share, isFolder: isFolder)
-                if zone == .inside { return .onto(row) }
-                if zone == .above { return above(row) }
-                if extent(of: row).count > 1, case .layer(let first) = rows[row + 1].item { return first == id ? nil : above(row + 1) }
+            if case .part(let owner, _) = rows[row].item, let own = self.row(ofLayer: owner) { (row, share) = (own, 0.5) }
+            // Nothing goes into itself, and a single thing is there already.
+            let own = items.compactMap { item in rows.firstIndex { $0.item == item } }.filter { extent(of: $0).contains(row) }
+            guard own.isEmpty || items.count > 1 && own == [row] else { return nil }
+            let zone = own.isEmpty ? OutlineZone(share: share, isFolder: isFolder(rows[row])) : share < 0.5 ? .above : .below
+            switch zone {
+            case .above: return above(row)
+            case .inside: return canTake(items, rows[row]) ? .onto(row) : share < 0.5 ? above(row) : below(row)
+            case .below:
+                // Below something open is the first place inside of it.
+                let next = row + 1
+                if own.isEmpty, next < rows.count, rows[next].depth > rows[row].depth, !isPart(rows[next]), canTake(items, rows[row]) { return items.contains(rows[next].item) ? nil : above(next) }
                 return below(row)
             }
         }
 
-        /// Parts only go into other layers, or into a new one of an object.
+        private func isPart(_ row: Project.OutlineRow) -> Bool { if case .part = row.item { true } else { false } }
+
+        /// Folders that keep things together take everything. Others belong to a body, which only has room for its own bones and keys.
+        private func canTake(_ items: [Project.OutlineRow.Item], _ row: Project.OutlineRow) -> Bool { if case .folder = row.item { true } else { editor.project.canJoin(items) } }
+
+        /// Parts only go into other layers, or into a new one of a folder whose layers belong together.
         private func place(at point: CGPoint, forPartsOf id: UUID) -> Drop? {
             guard !rows.isEmpty else { return nil }
             var row = position(of: point).row
-            if case .part(let owner, _) = rows[row].item { row = rows.firstIndex { $0.item == .layer(owner) } ?? row }
-            switch rows[row].item {
-            case .layer(let target):
-                guard target != id, let layers = editor.project.object(ofLayer: target)?.layers, let layer = layers.first(where: { $0.id == target }) else { return nil }
-                let isCollision = editor.project.allLayers.first { $0.id == id }?.isCollision
-                return layer.isFolder || layer.isMovable && layer.isCollision == isCollision ? .onto(row) : nil
-            case .object: return .onto(row)
-            case .folder, .part: return nil
-            }
-        }
-
-        /// Objects and folders go between others, or into a folder.
-        private func place(at point: CGPoint, forObjects items: [Project.OutlineRow.Item]) -> Drop? {
-            guard !rows.isEmpty else { return nil }
-            // Below everything is outside of all folders.
-            if point.y / OutlineCell.height > CGFloat(rows.count) { return .between(rows.count, Place(depth: 0)) }
-            var (row, share) = position(of: point)
-            if let object = rows[row].object { row = rows.firstIndex { $0.item == .object(object) } ?? row }
-            // A folder cannot go into itself, and a single object is there already.
-            for item in items {
-                if case .object = item, items.count > 1 { continue }
-                if let own = rows.firstIndex(where: { $0.item == item }), extent(of: own).contains(row) { return nil }
-            }
-            let extent = extent(of: row)
-            if case .folder = rows[row].item {
-                switch OutlineZone(share: share, isFolder: true) {
-                case .above: return above(row)
-                case .inside: return .onto(row)
-                case .below: return extent.count > 1 ? .onto(row) : below(row)
-                }
-            }
-            return point.y / OutlineCell.height < CGFloat(extent.lowerBound + extent.upperBound) / 2 ? above(row) : below(row)
+            if case .part(let owner, _) = rows[row].item { row = self.row(ofLayer: owner) ?? row }
+            guard let object = rows[row].object.flatMap({ id in editor.project.objects.first { $0.id == id } }) else { return nil }
+            guard let layer = object.layers.first(where: { $0.id == rows[row].layer ?? rows[row].item.id }) else { return .onto(row) }
+            let isCollision = editor.project.allLayers.first { $0.id == id }?.isCollision
+            return layer.id != id && (layer.isFolder || layer.isMovable && layer.isCollision == isCollision) ? .onto(row) : nil
         }
 
         private func show(_ next: Drop?, in view: UICollectionView) {
@@ -392,30 +367,24 @@ struct OutlineList: UIViewRepresentable {
             let items = dragged(coordinator.session)
             guard let first = items.first, let drop else { return }
             // Copies that share a row all go along with it.
-            let members = items.flatMap { item in rows.first { $0.item == item }?.members ?? [item.id] }
+            let members = items.flatMap { item in rows.first { $0.item == item }.map { row in row.together.isEmpty ? [item] : row.together.map { .object($0) } } ?? [item] }
             show(nil, in: view)
             switch (first, drop) {
-            case (.folder, .onto(let row)), (.object, .onto(let row)):
-                guard case .folder(let folder) = rows[row].item else { return }
-                list.setFolded(false, rows[row].item)
-                editor.place(members, inFolder: folder, above: editor.project.firstItem(inFolder: folder))
-            case (.folder, .between(_, let place)), (.object, .between(_, let place)):
-                editor.place(members, inFolder: place.home, above: place.sibling)
             case (.part(let id, _), .onto(let row)):
-                editor.moveParts(items.compactMap { if case .part(_, let number) = $0 { number } else { nil } }, of: id, to: rows[row].item)
+                editor.moveParts(items.compactMap { if case .part(_, let number) = $0 { number } else { nil } }, of: id, to: rows[row].layer.map { .layer($0) } ?? rows[row].item)
             case (.part, .between): break
-            case (.layer, .onto(let row)):
+            case (_, .onto(let row)):
                 let target = rows[row]
-                guard let object = target.object else { return }
-                let tree = editor.project.focusing(on: object).layerTree, isObject = target.item == .object(object)
-                // An object unfolds by itself, because it is the one in hand from now on.
-                if !isObject { list.setFolded(false, target.item) }
-                let parent: UUID? = isObject ? nil : target.item.id
-                editor.moveLayers(members, toObject: object, under: parent, above: tree.first { $0.layer.parent == parent && !members.contains($0.id) }?.id)
-            case (.layer(let id), .between(let gap, let place)):
-                // At the end of an object, the row above is a part of it.
-                guard members != [place.sibling], let object = editor.project.object(ofLayer: place.sibling ?? id)?.id, let above = rows[max(gap - 1, 0)].object else { return }
-                editor.moveLayers(members, toObject: place.sibling == nil ? above : object, under: place.home, above: place.sibling)
+                // Something that takes others in unfolds, so that people see where they are.
+                list.setFolded(false, target)
+                let moving = Set(members.map(\.id))
+                if case .folder(let folder) = target.item {
+                    editor.move(members, to: .scene(folder), above: editor.project.firstItem(inFolder: folder))
+                } else if let object = editor.project.objects.first(where: { $0.id == target.object }) {
+                    let parent = target.layer ?? (target.item == .object(object.id) ? nil : target.item.id)
+                    editor.move(members, to: .object(object.id, under: parent), above: editor.project.alone(object).layerTree.first { $0.layer.parent == parent && !moving.contains($0.id) }?.id)
+                }
+            case (_, .between(_, let place)): editor.move(members, to: place.home, above: place.sibling)
             }
         }
     }

@@ -48,7 +48,7 @@ import simd
             #expect(simd_distance(center, gizmo.center - way * side) < 1e-5)
         }
         // Typing a number does the same.
-        var typed = Transformation(.objects([]), .stretch(axis), gizmo(.scale), camera, pixelsPerUnit: 16, earlier: nil)
+        var typed = Transformation(.whole(ModelSelection()), .stretch(axis), gizmo(.scale), camera, pixelsPerUnit: 16, earlier: nil)
         typed.set(48, at: 0)
         #expect(abs(typed.change.scale[axis] - 1.5) < 1e-5 && simd_distance(typed.center, SIMD3(0, 1, 0) - way) < 1e-5)
     }

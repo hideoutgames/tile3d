@@ -120,31 +120,60 @@ import UIKit
 
     // MARK: Layers
 
-    @Test func layersOfOneObjectGoTogether() {
+    @Test func layersFromAnywhereGoTogether() {
         toggle("Apple")
-        // Whoever has the object in hand goes on inside of it.
+        // Whoever has a folder in hand goes on inside of it.
         toggle("Stem")
         #expect(chosen.isEmpty && chosenLayers == ["Stem"] && editor.activeLayer?.name == "Stem")
         toggle("Leaf")
         #expect(chosenLayers == ["Leaf", "Stem"] && editor.activeLayer?.name == "Stem" && editor.markedRow == .layer(id("Stem")))
-        for (name, reason) in [("Fig Layer", "Pick layers of the same object"), ("Fig", "Pick objects or layers, not both")] {
-            editor.notice = nil
-            toggle(name)
-            #expect(chosenLayers == ["Leaf", "Stem"] && note == reason)
-        }
+        // Others join them, wherever they are.
+        toggle("Fig")
+        toggle("Date")
+        #expect(chosen == ["Date", "Fig"] && chosenLayers == ["Leaf", "Stem"] && marked == ["Leaf", "Stem", "Date", "Fig"] && editor.activeLayer?.name == "Stem" && note == "Stem")
         toggle("Stem")
         #expect(chosenLayers == ["Leaf"] && editor.activeLayer?.name == "Leaf")
-        extend(to: "Body")
-        #expect(chosenLayers == ["Body", "Leaf", "Stem"])
-        // Their object takes their place, and so do several objects when the range goes on beyond it.
+        // The folder takes the place of what was selected in it.
         toggle("Apple")
-        #expect(chosen == ["Apple"] && chosenLayers.isEmpty)
+        #expect(chosen == ["Apple", "Date", "Fig"] && chosenLayers.isEmpty)
+        toggle("Body")
+        #expect(chosen == ["Date", "Fig"] && chosenLayers == ["Body"])
+    }
+
+    @Test func aRangeTakesWhatIsInBetween() {
         modeling.select(layers: [id("Leaf")])
         extend(to: "Bowl")
+        #expect(chosen == ["Bowl"] && chosenLayers == ["Body", "Leaf", "Stem"])
+        modeling.select(objects: [id("Bowl")])
+        extend(to: "Stem")
+        #expect(chosen == ["Bowl"] && chosenLayers == ["Body", "Stem"])
+        modeling.select(objects: [id("Bowl")])
+        extend(to: "Apple")
         #expect(chosen == ["Apple", "Bowl"] && chosenLayers.isEmpty)
-        editor.notice = nil
-        toggle("Leaf")
-        #expect(chosen == ["Apple", "Bowl"] && note == "Pick objects or layers, not both")
+    }
+
+    /// What belongs to different things moves, copies and goes away in one step.
+    @Test func aMixIsOneThing() {
+        func left(_ name: String) -> Float { (editor.project.allLayers.first { $0.name == name }?.mesh.bounds?.min.x)! }
+        modeling.select(ModelSelection(objects: [id("Fig")], layers: [id("Leaf"), id("Stem"), id("Cherry Layer")]))
+        // A layer that stands on its own is the same as its object.
+        #expect(chosen == ["Cherry", "Fig"] && chosenLayers == ["Leaf", "Stem"])
+        let before = ["Leaf", "Stem", "Body", "Cherry Layer", "Fig Layer"].map(left), steps = editor.changeCount
+        editor.inOneStep { editor.transform(modeling.selection, by: simd_float4x4(translation: .right * 2)) }
+        #expect(zip(["Leaf", "Stem", "Body", "Cherry Layer", "Fig Layer"].map(left), before).map { $0 - $1 } == [2, 2, 0, 2, 2] && editor.changeCount == steps + 1)
+        #expect(editor.project.objects.first { $0.name == "Fig" }?.origin.x == 27 && editor.project.objects.first { $0.name == "Apple" }?.origin.x == 0)
+        editor.inOneStep { modeling.duplicateSelection() }
+        #expect(chosen == ["Cherry 2", "Fig 2"] && chosenLayers == ["Leaf 2", "Stem 2"] && editor.project.objects.count == 8)
+        editor.inOneStep { modeling.deleteSelection() }
+        #expect(editor.project.objects.count == 6 && editor.project.allLayers.count == 8 && modeling.selection.isEmpty)
+        editor.undo()
+        editor.undo()
+        #expect(editor.project.objects.count == 6 && editor.project.allLayers.count == 8)
+        // Away from here, all of them stand on their own.
+        modeling.select(ModelSelection(objects: [id("Fig")], layers: [id("Leaf"), id("Stem")]))
+        modeling.copySelection()
+        let other = Editor(document: ProjectDocument(project: .starter()))
+        #expect(other.pasteObjects().count == 3 && other.project.objects.map(\.name).sorted() == ["Fig", "Layer 1", "Leaf", "Stem"])
     }
 
     /// With another tool, or while somebody works on points, the layer in hand is the first one.
@@ -156,7 +185,7 @@ import UIKit
         modeling.clearSelection()
         modeling.tool = .paint
         toggle("Bowl")
-        #expect(modeling.tool == .select && chosen == ["Apple", "Bowl"])
+        #expect(modeling.tool == .select && chosen == ["Bowl"] && chosenLayers == ["Leaf"])
     }
 
     @Test func attachedLayersDoNotBringTheirNeighbors() {

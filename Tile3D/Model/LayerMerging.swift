@@ -34,13 +34,20 @@ nonisolated extension Project {
         return target
     }
 
-    /// Adds the tiles of a layer to another one of the same object.
-    mutating func mergeLayer(_ id: UUID, into target: UUID) {
-        guard id != target, layerIndex(id) != nil, layerIndex(target) != nil else { return }
-        merge([id, target], into: target)
+    /// The layer that the list shows right below another one, in the same folder, or else the one that it hangs on. Nil when they cannot become one.
+    func mergeTarget(below id: UUID) -> UUID? {
+        guard let owner = object(ofLayer: id) else { return nil }
+        var target: UUID?
+        if owner.onlyLayer?.id == id {
+            let siblings = items(besides: owner.id), next = siblings.firstIndex { $0.id == owner.id }.map { $0 + 1 } ?? siblings.count
+            if next < siblings.count, let only = objects.first(where: { $0.id == siblings[next].id })?.onlyLayer, !only.isFolder { target = only.id }
+        } else {
+            target = alone(owner).mergeTarget(ofLayer: id)
+        }
+        return target.flatMap { mergeable([id, $0]).count == 2 ? $0 : nil }
     }
 
-    /// The layer that takes in the tiles of another one: the next one below with the same parent, or else the parent.
+    /// The layer that takes in the tiles of another one of the same object: the next one below with the same parent, or else the parent.
     func mergeTarget(ofLayer id: UUID) -> UUID? {
         guard let index = layerIndex(id) else { return nil }
         // A collision never becomes a part of the picture, or the other way around. Folders have no tiles to add to.

@@ -204,8 +204,10 @@ extension LevelController {
 
     /// A box around the model, with a mark on the ground that it stands on. That can be read from above as well.
     private func drawHeldModel(into frame: inout SceneFrame) {
-        guard let held, let bounds = editor.project.objects.first(where: { $0.id == held })?.bounds else { return }
-        if let carried { frame.objectTransforms[held] = carried }
+        let models = heldModels, boxes = editor.project.objects.filter { models.contains($0.id) }.compactMap(\.bounds)
+        guard let first = boxes.first else { return }
+        let bounds = boxes.dropFirst().reduce(first) { (simd_min($0.min, $1.min), simd_max($0.max, $1.max)) }
+        if let carried { for id in models { frame.objectTransforms[id] = carried } }
         let way = carried?.translation ?? .zero, low = bounds.min + way - 0.02, high = bounds.max + way + 0.02, color = frame.colors.selection, halo = frame.colors.halo.opacity(0.7)
         func ring(_ height: Float) -> [SIMD3<Float>] { [SIMD3(low.x, height, high.z), SIMD3(high.x, height, high.z), SIMD3(high.x, height, low.z), SIMD3(low.x, height, low.z)] }
         let below = ring(bounds.min.y + way.y + 0.01), above = ring(high.y)

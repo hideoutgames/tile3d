@@ -6,14 +6,16 @@ extension Editor {
     /// Continues with another object.
     func activate(_ id: UUID) {
         isolation.reach(.object(id))
+        heldFolder = nil
         guard id != project.activeObjectID, project.objectIndex(id) != nil else { return }
         modeling.clearSelection()
         document.project.activate(id)
         selectTopLayer()
     }
 
+    /// Adds a layer that stands on its own.
     func addObject(inFolder folder: UUID? = nil) {
-        change(StepName("Add Object", "cube")) { project in
+        change(.addLayer) { project in
             var object = SceneObject.empty(named: project.freeObjectName())
             // It belongs to the folder of the object in hand, or to the one that was chosen.
             object.folder = folder ?? project.activeObject.folder
@@ -25,7 +27,7 @@ extension Editor {
     func deleteObjects(_ ids: Set<UUID>) {
         change(.delete) { project in
             // The last one stays, but empty.
-            if ids.count >= project.objects.count { project.add(SceneObject.empty(named: String(localized: "Object 1"))) }
+            if ids.count >= project.objects.count { project.add(SceneObject.empty(named: String(localized: "Layer 1"))) }
             project.removeObjects(ids)
         }
         selectTopLayer()
@@ -36,17 +38,32 @@ extension Editor {
     /// Shows or hides objects. Together they can be seen for as long as one of them can, like a folder.
     func toggleObjects(_ ids: Set<UUID>) {
         let isVisible = !isAnyVisible(ids)
-        change(.show) { project in for index in project.objects.indices where ids.contains(project.objects[index].id) { project.objects[index].isVisible = isVisible } }
+        change(.show) { project in
+            for index in project.objects.indices where ids.contains(project.objects[index].id) {
+                project.objects[index].isVisible = isVisible
+                // The layer that people take for the whole may have been hidden by itself.
+                guard isVisible, let only = project.objects[index].onlyLayer, !only.isVisible else { continue }
+                let shown = project.alone(project.objects[index]).family(of: [only.id])
+                for layer in project.objects[index].layers.indices where shown.contains(project.objects[index].layers[layer].id) { project.objects[index].layers[layer].isVisible = true }
+            }
+        }
         if ids.contains(project.activeObjectID) { modeling.layersChanged() }
     }
 
-    func isAnyVisible(_ ids: Set<UUID>) -> Bool { project.objects.contains { $0.isVisible && ids.contains($0.id) } }
+    func isAnyVisible(_ ids: Set<UUID>) -> Bool { project.objects.contains { ids.contains($0.id) && $0.isShown } }
+
+    /// Gives a layer or a folder another name. What people see as one thing has a single name, inside and outside.
+    func rename(_ item: Project.OutlineRow.Item, _ name: String) {
+        switch item {
+        case .folder(let id): updateFolder(id, .rename) { $0.name = name }
+        case .object(let id): updateObject(id, .rename) { $0.rename(name) }
+        case .layer(let id): updateLayer(id, .rename) { $0.name = name }
+        case .part: break
+        }
+    }
 
     /// Moves, turns or scales whole objects in one undoable step.
-    func transformObjects(_ ids: Set<UUID>, by matrix: simd_float4x4, _ name: StepName = .move) {
-        guard matrix != .identity else { return }
-        change(name) { project in for id in ids { project.updateObject(id) { $0.transform(by: matrix) } } }
-    }
+    func transformObjects(_ ids: Set<UUID>, by matrix: simd_float4x4, _ name: StepName = .move) { transform(ModelSelection(objects: ids), by: matrix, name) }
 
     /// Makes copies and returns their ids. A copy that was moved since it was made passes its movement on to the next copy,
     /// so that petals go around a flower and steps go up a stair. Linked copies follow every change of the others from then on. Unlinked ones
@@ -99,8 +116,8 @@ extension Editor {
     // MARK: Clipboard
 
     /// Copies objects with their sheets, also for other projects.
-    func copyObjects(_ ids: Set<UUID>) {
-        var copy = project
+    func copyObjects(_ ids: Set<UUID>, of source: Project? = nil) {
+        var copy = source ?? project
         copy.objects.removeAll { !ids.contains($0.id) }
         guard let first = copy.objects.first else { return }
         copy.activeObjectID = first.id
@@ -116,7 +133,7 @@ extension Editor {
         var pasted: Set<UUID> = []
         change(.paste) { project in
             for var next in project.adoptObjects(of: copied) {
-                next.name = project.freeObjectName(like: next.name)
+                next.rename(project.freeObjectName(like: next.name))
                 while project.objects.contains(where: { $0.origin == next.origin && $0.bounds?.min == next.bounds?.min }) {
                     next.transform(by: simd_float4x4(translation: .right * (activeSheet.map(project.tileLength) ?? 1)))
                 }

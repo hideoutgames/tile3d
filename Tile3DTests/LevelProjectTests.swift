@@ -208,7 +208,7 @@ struct LevelProjectTests {
         #expect(!layers[0].isEditable && layers[0].isMovable && !layers[2].isEditable)
         #expect(editor.parts(of: layers[0]).isEmpty)
         // Put together with another layer, it becomes tiles like all others.
-        editor.mergeLayer(layers[1].id, into: layers[0].id)
+        editor.mergeLayers([layers[0].id, layers[1].id], into: layers[0].id)
         #expect(layers[0].level == nil && layers[0].isEditable && layers[0].mesh.faces.count > mesh.faces.count)
         // Nothing is left that the collision could follow.
         #expect(layers[1].collision?.followsLevel == nil && layers[1].isEditable)

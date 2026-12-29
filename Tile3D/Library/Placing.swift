@@ -10,6 +10,17 @@ extension Editor {
         save(project.piece(id), name: object.name)
     }
 
+    /// Saves whatever a row stands for.
+    func saveToLibrary(_ item: Project.OutlineRow.Item) {
+        var copy = project
+        switch item {
+        case .object(let id): saveToLibrary(id)
+        case .layer(let id): if let object = copy.liftLayer(id) { save(copy.piece(object), name: project.title(ofLayer: id)) }
+        case .folder(let id): save(project.piece(id), name: project.folder(id)?.name ?? "")
+        case .part: break
+        }
+    }
+
     /// Saves the selected tiles as an object of their own. Its name comes from the layer when somebody chose one.
     func saveSelectionToLibrary() {
         guard let mesh = modeling.selectedMesh, let layer = activeLayer else { return }
@@ -25,16 +36,17 @@ extension Editor {
                 try await LibraryImport.shared.save(piece, name: name.replacing(/\s\d+$/, with: ""))
                 notice = Notice(text: "Saved", symbol: "checkmark")
             } catch {
-                problem = Problem(title: "The object can’t be saved.", error)
+                problem = Problem(title: "The model can’t be saved.", error)
             }
         }
     }
 }
 
 nonisolated extension Project {
-    /// One object alone in the middle of a scene, with only the sheets it uses. Nil for an empty one.
+    /// One object alone in the middle of a scene, with only the sheets it uses, or a folder as one. Nil for an empty one.
     func piece(_ id: UUID) -> Project? {
-        guard let index = objectIndex(id), !objects[index].isEmpty else { return nil }
+        guard let index = objectIndex(id) else { return bound(folder: id).flatMap { alone($0).piece(id) } }
+        guard !objects[index].isEmpty else { return nil }
         var piece = self
         piece.objects[index].isVisible = true
         piece.objects[index].unlink()
@@ -158,13 +170,16 @@ extension Editor {
             for var object in project.adoptObjects(of: model) where !object.isEmpty {
                 object.folder = object.folder.flatMap { folders[$0] }
                 // A model with several objects keeps their names.
-                object.name = project.freeObjectName(like: model.objects.count == 1 ? name : object.name)
+                object.rename(project.freeObjectName(like: model.objects.count == 1 ? name : object.name, inside: Set(folders.values)))
                 object.transform(by: move)
                 object.settleOrigin()
                 project.add(object)
                 placed.insert(object.id)
             }
             if let unused { project.removeObject(unused) }
+            // What comes from one file stays together, unless it is in a single folder already.
+            let items = project.wholeItems(placed)
+            if items.count > 1 { _ = project.addFolder(with: items, named: project.freeFolderName(like: name, around: placed.union(folders.values))) }
         }
         // In a level, the models stand there and the level stays in hand. Whole levels are built on where they belong.
         if isLevel, CanvasSettings.shared.showsLevels { mode = .level }
@@ -324,7 +339,7 @@ nonisolated extension Project {
     }
 
     /// Whether this is a new project in which nothing has happened yet.
-    var isUntouched: Bool { objects.count == 1 && isSceneEmpty && !hasCollisions && objects[0].name == String(localized: "Object 1") }
+    var isUntouched: Bool { objects.count == 1 && isSceneEmpty && !hasCollisions && [String(localized: "Layer 1"), "Object 1"].contains(objects[0].name) }
 
     /// Adds the folders of another project that something to see is in. Returns what has become of each.
     mutating func adoptFolders(of other: Project) -> [UUID: UUID] {

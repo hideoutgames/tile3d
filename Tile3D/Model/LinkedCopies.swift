@@ -56,7 +56,8 @@ nonisolated extension SceneObject {
         next.rename(layers: ids)
         if other.skeleton == past.skeleton { next.skeleton = skeleton } else { next.skeleton.transform(by: way) }
         if other.clips == past.clips { next.clips = clips } else { for index in next.clips.indices { next.clips[index].transform(by: way) } }
-        (next.id, next.name, next.isVisible, next.sinceCopy, next.stance, next.link, next.folder) = (id, name, isVisible, sinceCopy, stance, link, folder)
+        (next.id, next.isVisible, next.sinceCopy, next.stance, next.link, next.folder) = (id, isVisible, sinceCopy, stance, link, folder)
+        next.rename(name)
         self = next
     }
 

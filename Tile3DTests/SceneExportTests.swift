@@ -66,6 +66,29 @@ struct SceneExportTests {
         #expect(try names("animations", in: alone[0]) == ["Move"])
     }
 
+    /// A house in a folder is one model with an origin of its own, and the scene stays the way it is.
+    @Test func everyFolderIsAFile() async throws {
+        var project = Project.starter()
+        let sheet = project.sheets[0].id
+        project.objects = ["Wall", "Roof", "Rock"].enumerated().map { number, name in
+            var layer = ModelLayer(name: name)
+            layer.mesh.addBlock(at: SIMD3(Float(number) * 2 + 4, 0, 0), size: 1, uv: { _ in [SIMD2(0, 16), SIMD2(16, 16), SIMD2(16, 0), .zero] }, sheet: sheet)
+            return SceneObject(name: name, layers: [layer])
+        }
+        project.activeObjectID = project.objects[0].id
+        let folder = project.addFolder(with: Set(project.objects.prefix(2).map(\.id)), named: "House"), editor = Editor(document: ProjectDocument(project: project)), before = editor.project
+        editor.export.destination = .godot
+        // The next export takes the files of the last one away.
+        let each = try await files(editor, .each).map(\.lastPathComponent), folders = try await files(editor, .folders), nodes = try folders.map { try names("nodes", in: $0) }
+        #expect(each == ["Wall.glb", "Roof.glb", "Rock.glb"] && folders.map(\.lastPathComponent) == ["House.glb", "Rock.glb"])
+        #expect(nodes == [["Roof", "Wall"], ["Rock"]])
+        let house = try await files(editor, .object(folder))
+        #expect(try house.map(\.lastPathComponent) == ["House.glb"] && names("nodes", in: house[0]) == nodes[0])
+        // It stands in the middle of its own file.
+        #expect(editor.export.project.activeObject.origin == SIMD3(5.5, 0, 0.5))
+        #expect(editor.project.hasSameOrder(as: before) && editor.project.folders.map(\.name) == ["House"])
+    }
+
     @Test func theChoiceFollowsTheScene() {
         let editor = editor(), export = editor.export!, dog = editor.project.objects[1].id
         export.subject = .object(dog)

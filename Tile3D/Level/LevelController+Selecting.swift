@@ -124,15 +124,17 @@ extension LevelController {
         return best.flatMap { $0.distance < ground + 1e-3 ? $0.id : nil }
     }
 
-    /// Takes a model in hand, here and in the list of the scene.
+    /// Takes a model in hand, here and in the list of the scene. The first tap means the whole folder that it is in, and the next one goes inside.
     private func hold(_ id: UUID) {
+        let folder = editor.folder(around: id) { !editor.project.hasLevel(inFolder: $0) }
         clearSelection()
         editor.activate(id)
         held = id
+        editor.heldFolder = folder
     }
 
     func grip(at touch: CanvasTouch) -> Grip? {
-        if held != nil { return model(at: touch) == held ? .model : nil }
+        if held != nil { return model(at: touch).map(heldModels.contains) == true ? .model : nil }
         guard !selection.isEmpty else { return nil }
         // On the map, the cells themselves are easier to take than any handle.
         if isMapInFront { return [hit(touch), thing(at: touch)].contains { $0.map { selection.contains($0.cell) } == true } ? .cells : nil }
@@ -336,12 +338,13 @@ extension LevelController {
 
     // MARK: Models
 
-    private var heldObject: SceneObject? { editor.project.objects.first { $0.id == held } }
+    private func objects(_ ids: Set<UUID>) -> [SceneObject] { editor.project.objects.filter { ids.contains($0.id) } }
 
-    private func piece(of object: SceneObject) -> PlacedObject? {
+    private func piece(of objects: [SceneObject]) -> PlacedObject? {
+        guard let first = objects.first else { return nil }
         var project = editor.project
-        (project.objects, project.activeObjectID) = ([object], object.id)
-        project.objects[0].isVisible = true
+        (project.objects, project.activeObjectID) = (objects, first.id)
+        for index in project.objects.indices { project.objects[index].isVisible = true }
         return PlacedObject(project, pixelsPerUnit: project.pixelsPerUnit)
     }
 
@@ -356,7 +359,7 @@ extension LevelController {
     }
 
     private func beginCarrying(_ touch: CanvasTouch) {
-        guard let object = heldObject, let piece = piece(of: object), let spot = spot(touch, height: piece.low.y) else { return }
+        guard let piece = piece(of: objects(heldModels)), let spot = spot(touch, height: piece.low.y) else { return }
         let foot = SIMD3((piece.low.x + piece.high.x) / 2, piece.low.y, (piece.low.z + piece.high.z) / 2)
         stroke = .carry(CarryStroke(piece: piece, grip: SIMD3(foot.x - spot.x, 0, foot.z - spot.z), spot: spot))
         carried = .identity
@@ -364,52 +367,56 @@ extension LevelController {
 
     /// The place below a finger that a model can stand on. In front of a wall, that is a place at the same height as before.
     private func spot(_ touch: CanvasTouch, height: Float) -> SIMD3<Float>? {
-        if let held, let place = editor.visibleProject.ground(touch.ray, ignoring: [held]) { return place }
+        if held != nil, let place = editor.visibleProject.ground(touch.ray, ignoring: heldModels) { return place }
         return touch.ray.distance(toPlaneAt: SIMD3(0, height, 0), normal: .up).map(touch.ray.point)
     }
 
     private func move(_ carry: CarryStroke, _ touch: CanvasTouch) {
-        guard let held, let spot = spot(touch, height: carry.spot.y), simd_distance(spot, carry.spot) < 1000 else { return }
+        guard held != nil, let spot = spot(touch, height: carry.spot.y), simd_distance(spot, carry.spot) < 1000 else { return }
         var next = carry
         next.spot = spot
         stroke = .carry(next)
-        carried = simd_float4x4(translation: offset(of: carry.piece, to: spot + carry.grip, ignoring: [held]))
+        carried = simd_float4x4(translation: offset(of: carry.piece, to: spot + carry.grip, ignoring: heldModels))
     }
 
     private func endCarrying() {
-        guard let held, let way = carried else { return }
+        guard held != nil, let way = carried else { return }
         carried = nil
-        editor.transformObjects([held], by: way)
+        editor.transformObjects(heldModels, by: way)
     }
 
     /// A quarter turn clockwise, seen from above. The model stays in its cells.
     func turnModel() {
-        guard let object = heldObject, let piece = piece(of: object) else { return }
+        let models = heldModels
+        guard let piece = piece(of: objects(models)) else { return }
         let foot = SIMD3((piece.low.x + piece.high.x) / 2, piece.low.y, (piece.low.z + piece.high.z) / 2)
         let turn = simd_float4x4.around(foot, simd_float4x4(simd_quatf(angle: -.pi / 2, axis: .up)))
-        var turned = object
-        turned.transform(by: turn)
+        var turned = objects(models)
+        for index in turned.indices { turned[index].transform(by: turn) }
         guard let next = self.piece(of: turned) else { return }
-        editor.transformObjects([object.id], by: simd_float4x4(translation: offset(of: next, to: foot, ignoring: [object.id])) * turn, .turn)
+        editor.transformObjects(models, by: simd_float4x4(translation: offset(of: next, to: foot, ignoring: models)) * turn, .turn)
     }
 
     /// A copy right beside the model.
     func duplicateModel() {
-        guard let object = heldObject, let piece = piece(of: object) else { return }
+        let models = heldModels, folder = models.count > 1 ? editor.heldFolder : nil
+        guard let piece = piece(of: objects(models)) else { return }
         let cell = editor.gridLength, width = max((piece.size.x / cell - 0.01).rounded(.up), 1) * cell
         editor.beginChange(.duplicate)
         defer { editor.endChange() }
-        guard let copy = editor.duplicateObjects([object.id], linked: true).first, let made = editor.project.objects.first(where: { $0.id == copy }), let piece = self.piece(of: made) else { return }
+        let copies = folder.map { editor.duplicateFolder($0, linked: true).map(editor.project.contents) ?? [] } ?? editor.duplicateObjects(models, linked: true)
+        guard let piece = self.piece(of: objects(copies)), let copy = objects(copies).first?.id else { return }
         let foot = SIMD3((piece.low.x + piece.high.x) / 2 + width, piece.low.y, (piece.low.z + piece.high.z) / 2)
-        editor.transformObjects([copy], by: simd_float4x4(translation: offset(of: piece, to: foot, ignoring: [copy])))
+        editor.transformObjects(copies, by: simd_float4x4(translation: offset(of: piece, to: foot, ignoring: copies)))
         hold(copy)
     }
 
     func deleteModel() {
-        guard let held else { return }
+        let models = heldModels, folder = models.count > 1 ? editor.heldFolder : nil
+        guard !models.isEmpty else { return }
         takeLevel()
-        self.held = nil
-        editor.deleteObjects([held])
+        held = nil
+        if let folder { editor.deleteFolder(folder) } else { editor.deleteObjects(models) }
         takeLevel()
     }
 

@@ -46,19 +46,23 @@ final class Isolation {
         let modeling = editor.modeling!, selection = modeling.selection, project = editor.project
         guard !selection.isEmpty else { return false }
         func isSeen(_ layer: ModelLayer) -> Bool { layer.isVisible && !layer.mesh.isEmpty }
-        let chosen = selection.objects.isEmpty ? [project.activeObjectID] : selection.objects
-        if project.objects.contains(where: { !chosen.contains($0.id) && $0.isVisible && $0.layers.contains(where: isSeen) }) { return true }
-        guard selection.objects.isEmpty else { return false }
-        let shown = shownLayers
-        if project.layers.contains(where: { !shown.contains($0.id) && isSeen($0) }) { return true }
-        return selection.layers.isEmpty && modeling.touchedTiles.count < editor.activeLayer?.mesh.faces.count ?? 0
+        let shown = shownLayers, owners = shownObjects
+        for object in project.objects where !selection.objects.contains(object.id) && object.isVisible {
+            if !owners.contains(object.id) ? object.layers.contains(where: isSeen) : object.layers.contains(where: { !shown.contains($0.id) && isSeen($0) }) { return true }
+        }
+        return !selection.isWhole && modeling.touchedTiles.count < editor.activeLayer?.mesh.faces.count ?? 0
     }
 
-    /// The layers that the selection belongs to, with everything that follows them.
+    /// The layers that the selection belongs to, with everything that follows them. Those of whole objects are not among them.
     private var shownLayers: Set<UUID> {
-        let chosen = editor.modeling.selection.layers
-        guard !chosen.isEmpty else { return Set([editor.activeLayer?.id].compactMap(\.self)) }
-        return chosen.reduce(into: chosen) { $0.formUnion(editor.project.followers(ofLayer: $1)) }
+        let selection = editor.modeling.selection
+        return selection.isWhole ? editor.project.family(of: selection.layers) : Set([editor.activeLayer?.id].compactMap(\.self))
+    }
+
+    /// The objects that something is selected in, or that are selected themselves.
+    private var shownObjects: Set<UUID> {
+        let selection = editor.modeling.selection
+        return selection.isWhole ? selection.objects.union(editor.project.owners(of: selection.layers).map(\.id)) : [editor.project.activeObjectID]
     }
 
     func toggle() { if isOn { end() } else { begin() } }
@@ -94,16 +98,12 @@ final class Isolation {
     /// Hides everything that is not selected.
     func begin() {
         guard !isOn, canBegin else { return }
-        let modeling = editor.modeling!, selection = modeling.selection, project = editor.project, all = Set(project.objects.map(\.id))
-        if !selection.objects.isEmpty {
-            objects = all.subtracting(selection.objects)
-        } else {
-            objects = all.subtracting([project.activeObjectID])
-            layers = Set(project.layers.map(\.id)).subtracting(shownLayers)
-            if selection.layers.isEmpty, let layer = editor.activeLayer {
-                let shown = modeling.touchedTiles
-                hide(layer.mesh.faces.indices.map { !shown.contains($0) }, of: layer)
-            }
+        let modeling = editor.modeling!, selection = modeling.selection, project = editor.project, owners = shownObjects
+        objects = Set(project.objects.map(\.id)).subtracting(owners)
+        layers = Set(project.objects.filter { owners.contains($0.id) && !selection.objects.contains($0.id) }.flatMap { $0.layers.map(\.id) }).subtracting(shownLayers)
+        if !selection.isWhole, let layer = editor.activeLayer {
+            let shown = modeling.touchedTiles
+            hide(layer.mesh.faces.indices.map { !shown.contains($0) }, of: layer)
         }
         (isOn, version) = (true, version + 1)
     }

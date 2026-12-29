@@ -20,7 +20,7 @@ extension View {
 }
 
 extension LocalizedStringResource {
-    static var objectIsEmpty: Self { "This object is empty" }
+    static var layerIsEmpty: Self { "This layer is empty" }
 }
 
 extension ModelLayer {
@@ -34,10 +34,10 @@ extension SceneObject {
     /// Why tools cannot change any of its tiles. Nil when they can.
     var editNeeds: LocalizedStringResource? {
         let layers = layers.filter { !$0.mesh.isEmpty }
-        if isEmpty { return .objectIsEmpty }
+        if isEmpty { return .layerIsEmpty }
         if layers.contains(where: \.isEditable) { return nil }
         if layers.allSatisfy(\.isMade) { return "Not available for levels" }
-        return layers.contains { $0.isVisible } ? "This object is locked" : "This object is hidden"
+        return layers.contains { $0.isVisible } ? "This layer is locked" : "This layer is hidden"
     }
 }
 

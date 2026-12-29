@@ -1,7 +1,6 @@
 import Foundation
 
-/// Several rows of the scene list at once. What is selected together is always of one kind: objects, layers of one object, or parts of one
-/// layer, because everything that can be done with them works on one of these.
+/// Several rows of the scene list at once: layers and folders from anywhere in the scene, or else parts of one layer.
 extension Editor {
     /// Whether the list takes more than one thing in hand. Other modes only ever go on with one.
     var selectsRows: Bool { mode == .model }
@@ -11,13 +10,24 @@ extension Editor {
         switch row.item {
         case .folder(let id): isFolderMarked(id)
         // Linked copies share a row, and any of them can be the one.
-        case .object: row.members.contains(where: isMarked)
-        case .layer(let id): isMarked(id) && layer(id).map(hasMarkedPart) == false
+        case .object: !markedObjects.isDisjoint(with: row.members) || row.layer.map(isWholeMarked) ?? false
+        case .layer(let id): isWholeMarked(id)
         case .part(let id, let number): layer(id).map { isPartMarked(number, of: $0) } ?? false
         }
     }
 
+    private func isWholeMarked(_ id: UUID) -> Bool { isMarked(id) && layer(id).map(hasMarkedPart) == false }
     private func layer(_ id: UUID) -> ModelLayer? { project.object(ofLayer: id)?.layers.first { $0.id == id } }
+
+    /// What a row stands for, as a selection. Parts are none, because they only make sense in the layer in hand.
+    func things(of row: Project.OutlineRow) -> ModelSelection {
+        switch row.item {
+        case .folder(let id): ModelSelection(objects: project.contents(ofFolder: id))
+        case .object: ModelSelection(objects: Set(row.members))
+        case .layer(let id): ModelSelection(layers: [id])
+        case .part: ModelSelection()
+        }
+    }
 
     // MARK: Selecting
 
@@ -25,12 +35,7 @@ extension Editor {
     func toggleRow(_ row: Project.OutlineRow) {
         guard selectsRows else { return }
         let adds = !isMarked(row)
-        switch row.item {
-        case .folder(let id): choose(objects: Set(project.objects(inFolder: id)), adds: adds)
-        case .object: choose(objects: Set(row.members), adds: adds)
-        case .layer(let id): choose(layers: [id], adds: adds)
-        case .part(let id, let number): choose(parts: [number], of: id, adds: adds)
-        }
+        if case .part(let id, let number) = row.item { choose(parts: [number], of: id, adds: adds) } else { choose(things(of: row), adds: adds) }
     }
 
     /// Selects everything from the closest row that is selected already to another one. Whatever was selected before stays that way.
@@ -38,60 +43,58 @@ extension Editor {
         guard selectsRows, rows.indices.contains(index) else { return }
         // With nothing to start from, it is like any other tap.
         guard let start = rows.indices.filter({ isMarked(rows[$0]) }).min(by: { abs($0 - index) < abs($1 - index) }) else { return toggleRow(rows[index]) }
-        let range = min(start, index)...max(start, index), target = rows[index]
-        var objects: Set<UUID> = [], layers: Set<UUID> = [], parts: Set<Int> = []
-        for place in range {
-            if let object = rows[place].object { objects.insert(object) }
-            switch rows[place].item {
-            case .folder(let id):
-                // What is in an open folder has rows of its own, and those further down are not meant.
-                let isOpen = place + 1 < rows.count && rows[place + 1].depth > rows[place].depth
-                if !isOpen || place == index { objects.formUnion(project.objects(inFolder: id)) }
-            case .object: objects.formUnion(rows[place].members)
-            case .layer(let id): layers.insert(id)
-            case .part(let id, let number):
-                layers.insert(id)
-                parts.insert(number)
+        let range = min(start, index)...max(start, index)
+        if case .part(let id, _) = rows[index].item {
+            let numbers = range.compactMap { if case .part(id, let number) = rows[$0].item { number } else { nil } }
+            // The layer may be the row to begin with.
+            if range.allSatisfy({ rows[$0].item == .layer(id) || rows[$0].layer == id || rows[$0].item.id == id }) { return choose(parts: Set(numbers), of: id, adds: true) }
+        }
+        var things = ModelSelection(), place = range.lowerBound
+        while range.contains(place) {
+            let row = rows[place], end = rows[(place + 1)...].firstIndex { $0.depth <= row.depth } ?? rows.count
+            if case .part(let id, _) = row.item {
+                things.layers.insert(id)
+            } else if place == index || end - 1 <= range.upperBound {
+                // Everything inside comes along.
+                let own = self.things(of: row)
+                things.objects.formUnion(own.objects)
+                things.layers.formUnion(own.layers)
+                place = end
+                continue
             }
+            // Of something open that goes on beyond the last row, only the rows in between are meant.
+            place += 1
         }
-        switch target.item {
-        case .part(let id, _) where objects.count == 1 && layers.count == 1: choose(parts: parts, of: id, adds: true)
-        case .part(let id, _) where objects.count == 1, .layer(let id) where objects.count == 1:
-            // Others may hang on the layers that this one hangs on, and those are not meant either.
-            choose(layers: layers.subtracting(project.focusing(on: target.object!).ancestors(ofLayer: id)), adds: true)
-        default: choose(objects: objects, adds: true)
-        }
+        choose(things, adds: true)
     }
 
-    private func choose(objects ids: Set<UUID>, adds: Bool) {
-        guard !ids.isEmpty else { return }
-        var next: Set<UUID> = [project.activeObjectID]
-        if selectsWhole {
-            // Something inside of an object gives way to the whole object, but it does not go together with others.
-            if !modeling.selection.layers.isEmpty || modeling.takesParts, !ids.contains(project.activeObjectID) { return refuse("Pick objects or layers, not both") }
-            next = modeling.selection.objects
-        }
-        if adds { next.formUnion(ids) } else { next.subtract(ids) }
-        if next.isEmpty { modeling.clearSelection() } else { modeling.select(objects: next) }
-    }
-
-    private func choose(layers ids: Set<UUID>, adds: Bool) {
-        guard let object = ids.first.flatMap(project.object(ofLayer:))?.id else { return }
-        let chosen = modeling.selection, isInHand = object == project.activeObjectID
-        var next = chosen.layers
+    private func choose(_ things: ModelSelection, adds: Bool) {
+        guard things.isWhole else { return }
+        var next = ModelSelection()
         if !selectsWhole {
-            guard isInHand else { return refuse("Pick layers of the same object") }
-            next = Set([activeLayer?.id].compactMap(\.self))
-        } else if !chosen.layers.isEmpty {
-            guard isInHand else { return refuse("Pick layers of the same object") }
-        } else if !chosen.objects.isEmpty {
-            // Whoever has an object in hand goes on with something inside of it, but not with several of them.
-            guard chosen.objects == [object] else { return refuse("Pick objects or layers, not both") }
+            // The layer in hand is the first one.
+            if let layer = activeLayer { next.layers = [layer.id] }
         } else if modeling.takesParts {
-            guard let layer = activeLayer?.id, ids.contains(layer) else { return refuse("Pick layers or parts, not both") }
+            // A part gives way to its layer, but it does not go together with others.
+            guard things.objects.contains(project.activeObjectID) || activeLayer.map({ things.layers.contains($0.id) }) ?? false else { return refuse("Pick layers or parts, not both") }
+        } else {
+            next = modeling.selection
         }
-        if adds { next.formUnion(ids) } else { next.subtract(ids) }
-        if next.isEmpty { modeling.clearSelection() } else { modeling.select(layers: next) }
+        let whole = project.settled(objects: next.objects, layers: next.layers)
+        (next.objects, next.layers) = (whole.objects, whole.layers)
+        if adds {
+            // Whoever has a folder in hand goes on with something inside of it.
+            for owner in project.owners(of: things.layers) where !things.objects.contains(owner.id) {
+                next.objects.remove(owner.id)
+                next.layers.subtract(things.layers.flatMap(project.alone(owner).ancestors(ofLayer:)))
+            }
+            next.objects.formUnion(things.objects)
+            next.layers.formUnion(things.layers)
+        } else {
+            next.objects.subtract(things.objects)
+            next.layers.subtract(things.layers)
+        }
+        if next.isEmpty { modeling.clearSelection() } else { modeling.select(next) }
     }
 
     private func choose(parts numbers: Set<Int>, of id: UUID, adds: Bool) {
@@ -129,35 +132,34 @@ extension Editor {
     /// The rows that move along when one of them is dragged: all that are selected together with it. The one that is dragged comes first.
     func companions(of row: Project.OutlineRow, in rows: [Project.OutlineRow]) -> [Project.OutlineRow.Item] {
         guard selectsRows, isMarked(row) else { return [row.item] }
+        if case .part(let id, _) = row.item {
+            let parts = layer(id).map { layer in parts(of: layer).indices.filter { isPartMarked($0, of: layer) }.map { Project.OutlineRow.Item.part(id, $0) } } ?? []
+            return [row.item] + parts.filter { $0 != row.item }
+        }
+        if case .folder = row.item, modeling.selection.objects == project.contents(ofFolder: row.item.id), modeling.selection.layers.isEmpty { return [row.item] }
+        let chosen = modeling.selection
         var result: [Project.OutlineRow.Item] = []
-        switch row.item {
-        case .folder: break
-        case .object:
-            let chosen = modeling.selection.objects
-            func visit(_ items: [Project.SceneItem]) {
-                for item in items {
-                    if let children = item.children {
-                        // A folder goes as a whole when everything in it is selected, unless somebody takes something out of it.
-                        let isWhole = isFolderMarked(item.id) && item.objects.allSatisfy { !row.members.contains($0) }
-                        if isWhole { result.append(.folder(item.id)) } else { visit(children) }
-                    } else if chosen.contains(item.id) {
-                        result.append(.object(item.id))
-                    }
+        func visit(_ items: [Project.SceneItem]) {
+            for item in items {
+                if let children = item.children {
+                    // A folder goes as a whole when everything in it is selected, unless somebody takes something out of it.
+                    let isWhole = isFolderMarked(item.id) && item.objects.allSatisfy { !row.members.contains($0) }
+                    if isWhole { result.append(.folder(item.id)) } else { visit(children) }
+                } else if chosen.objects.contains(item.id) {
+                    result.append(.object(item.id))
+                } else if !chosen.layers.isEmpty, let object = project.objects.first(where: { $0.id == item.id }) {
+                    // Whatever hangs on another layer comes along with that one.
+                    let view = project.alone(object)
+                    result += view.layerTree.map(\.id).filter { chosen.layers.contains($0) && chosen.layers.isDisjoint(with: view.ancestors(ofLayer: $0)) }.map { .layer($0) }
                 }
             }
-            visit(project.sceneTree)
-            // Copies that share a row are one thing here.
-            let shared = rows.filter { !$0.together.isEmpty }
-            result = result.reduce(into: []) { all, item in
-                let item = shared.first { $0.members.contains(item.id) }?.item ?? item
-                if !all.contains(item) { all.append(item) }
-            }
-        case .layer:
-            // Whatever hangs on another layer comes along with that one.
-            let chosen = modeling.selection.layers
-            result = project.layerTree.map(\.id).filter { id in chosen.contains(id) && !project.ancestors(ofLayer: id).contains(where: chosen.contains) }.map { .layer($0) }
-        case .part(let id, _):
-            if let layer = layer(id) { result = parts(of: layer).indices.filter { isPartMarked($0, of: layer) }.map { .part(id, $0) } }
+        }
+        visit(project.sceneTree)
+        // Copies that share a row are one thing here.
+        let shared = rows.filter { !$0.together.isEmpty }
+        result = result.reduce(into: []) { all, item in
+            let item = shared.first { $0.members.contains(item.id) }?.item ?? item
+            if !all.contains(item) { all.append(item) }
         }
         return [row.item] + result.filter { $0 != row.item }
     }

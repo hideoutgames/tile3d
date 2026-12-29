@@ -31,6 +31,9 @@ extension SceneFrame {
                     body.joints = object.skeleton.skinMatrices { pose(.bone($0)) }
                     for index in body.layers.indices { body.layers[index].mesh = RigidParts.mesh(of: body.layers[index]) }
                 }
+            } else {
+                // Layers of several objects can be on their way at once.
+                body.moves = layerTransforms
             }
             if let move = objectTransforms[object.id] {
                 for layer in body.layers { body.moves[layer.id] = move * (body.moves[layer.id] ?? .identity) }

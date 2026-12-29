@@ -68,7 +68,7 @@ import UIKit
         modeling.copySelection()
         inOneStep { editor.addLayer() }
         inOneStep { modeling.paste() }
-        #expect(project.layers.count == 2 && places(project.layers[1].mesh) == [1.5] && project.layers[0].mesh.faces.count == 3)
+        #expect(project.objects.map(\.layers.count) == [1, 1] && places(project.layers[0].mesh) == [1.5] && project.objects[0].layers[0].mesh.faces.count == 3)
     }
 
     /// Walls that look into opposite directions are no obstacle, so a block stands right beside its copy.

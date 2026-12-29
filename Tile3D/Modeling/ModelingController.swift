@@ -428,11 +428,7 @@ final class ModelingController: CanvasController {
             guard canPaste else { return nil }
             return UIMenu(children: [UIAction(title: String(localized: "Paste"), image: UIImage(systemName: "doc.on.clipboard")) { [weak self] _ in self?.paste() }])
         }
-        if !selection.layers.isEmpty, hit.object == editor.project.activeObjectID {
-            if !movedLayers.contains(hit.layer) { select(layers: [hit.layer]) }
-        } else if !selection.objects.contains(hit.object) {
-            goInside(hit)
-        }
+        if !selection.objects.contains(hit.object), !movedLayers.contains(hit.layer) { goInside(hit) }
         let duplicate = UIAction(title: String(localized: "Duplicate"), image: UIImage(systemName: "plus.square.on.square")) { [weak self] _ in self?.duplicateSelection() }
         let alone = UIAction(title: String(localized: "Unlinked Copy"), image: UIImage(systemName: "square.on.square.dashed")) { [weak self] _ in self?.duplicateWhole() }
         let copy = UIAction(title: String(localized: "Copy"), image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in self?.copySelection() }

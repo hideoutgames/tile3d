@@ -75,8 +75,9 @@ extension ModelingController {
     /// How the only object or layer in the selection stands.
     private var ownStance: Stance? {
         guard selectsObjects, selection.objects.count + selection.layers.count == 1 else { return nil }
-        if let id = selection.layers.first { return editor.project.layerIndex(id).flatMap { editor.project.layers[$0].stance } }
-        return editor.project.objectIndex(selection.objects.first).flatMap { editor.project.objects[$0].stance }
+        let project = editor.project
+        if let place = selection.layers.first.flatMap(project.place(ofLayer:)) { return project.objects[place.object].layers[place.layer].stance }
+        return project.objectIndex(selection.objects.first).flatMap { project.objects[$0].stance }
     }
 
     /// The next number that is typed starts from how things are now, and is a step of its own.
@@ -116,13 +117,14 @@ extension ModelingController {
         }
         let way = simd_float4x4(translation: next.center - start.center) * start.stance.way(to: next.stance, around: start.center)
         guard selectsObjects else { return movePoints(by: way, name, row, next) }
-        let objects = selection.objects, layers = selection.layers, isAlone = objects.count + layers.count == 1
+        let objects = movedObjects, layers = selection.layers, isAlone = objects.count + layers.count == 1
         editor.change(name) { project in
-            if !layers.isEmpty { project.transformLayers(layers, by: way) } else { for id in objects { project.updateObject(id) { $0.transform(by: way) } } }
+            for id in objects { project.updateObject(id) { $0.transform(by: way) } }
+            project.transformLayers(layers, by: way)
             // What was typed is what stands there, whatever else would be the same turn, and without tiny errors.
             guard isAlone else { return }
             let stance = next.stance == Stance() ? nil : next.stance
-            if let id = layers.first, let index = project.layerIndex(id) { project.layers[index].stance = stance }
+            if let place = layers.first.flatMap(project.place(ofLayer:)) { project.objects[place.object].layers[place.layer].stance = stance }
             if let id = objects.first { project.updateObject(id) { ($0.origin, $0.stance) = (next.center, stance) } }
         }
         return next

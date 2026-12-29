@@ -9,6 +9,9 @@ nonisolated enum ExportSubject: Hashable, Codable, Sendable {
     case scene
     /// Every object in a file of its own.
     case each
+    /// Every folder in a file of its own, and so is each object outside of them.
+    case folders
+    /// An object, or a folder as one.
     case object(UUID)
 }
 
@@ -105,13 +108,46 @@ final class ExportController: CanvasController {
     /// With a single object there is nothing to choose.
     var hasChoice: Bool { objects.count > 1 }
 
+    /// What people can choose from: everything in the scene the way the list shows it, and folders as one thing.
+    struct Choice: Identifiable {
+        var id: UUID
+        var name: String
+        var isFolder = false
+    }
+
+    var choices: [Choice] {
+        let project = editor.project, known = Dictionary(objects.map { ($0.id, $0) }) { first, _ in first }
+        func visit(_ items: [Project.SceneItem]) -> [Choice] {
+            items.flatMap { item -> [Choice] in
+                guard let children = item.children else { return known[item.id].map { [Choice(id: $0.id, name: $0.name, isFolder: $0.onlyLayer?.isFolder ?? true)] } ?? [] }
+                let isWhole = item.objects.count { known[$0] != nil } > 1 && project.canJoin([.folder(item.id)])
+                return (isWhole ? [Choice(id: item.id, name: project.folder(item.id)?.name ?? "", isFolder: true)] : []) + visit(children)
+            }
+        }
+        return visit(project.sceneTree)
+    }
+
+    /// Whether some of these are folders that can be taken as one. All others are one thing anyway.
+    func hasFolders(_ choices: [Choice]) -> Bool { choices.contains { editor.project.folder($0.id) != nil } }
+
+    /// Folders that are joined for their files, for as long as nothing has changed.
+    @ObservationIgnored private var bound: (step: Int, subject: ExportSubject, project: Project?)?
+
+    private func binding(_ subject: ExportSubject) -> Project? {
+        if let bound, bound.step == editor.changeCount, bound.subject == subject { return bound.project }
+        let scene = editor.project, project = if case .object(let id) = subject { scene.bound(folder: id).map(scene.alone) } else { scene.bindingFolders() }
+        bound = (editor.changeCount, subject, project)
+        return project
+    }
+
     private var chosenSubject = ExportSubject.scene
     var subject: ExportSubject {
         get {
             switch chosenSubject {
-            case .object(let id) where !hasChoice || !objects.contains { $0.id == id }: .scene
+            case .object(let id) where !hasChoice || !objects.contains { $0.id == id } && !(editor.project.folder(id) != nil && editor.project.canJoin([.folder(id)])): .scene
             // Pictures show a single object or everything.
-            case .each where !hasChoice || tab == .render: .scene
+            case .each where !hasChoice || tab == .render, .folders where !hasChoice || tab == .render: .scene
+            case .folders where editor.project.folders.isEmpty: .each
             default: chosenSubject
             }
         }
@@ -125,8 +161,8 @@ final class ExportController: CanvasController {
 
     /// The part of the scene that is exported, right where it is. The animation of its active object decides about time.
     var project: Project {
-        let project = editor.project
-        if case .object(let id) = subject { return project.focusing(on: id).solo }
+        let subject = subject, project = (subject == .folders ? binding(subject) : nil) ?? editor.project
+        if case .object(let id) = subject { return project.folder(id) == nil ? project.focusing(on: id).solo : binding(subject) ?? project }
         if project.activeObject.hasVisibleTiles, !project.clips.isEmpty { return project }
         return objects.first { !$0.clips.isEmpty }.map { project.focusing(on: $0.id) } ?? project
     }
@@ -625,7 +661,7 @@ final class ExportController: CanvasController {
         if kind == .sheets { return Project.fileNames(of: exportedSheets).map { ($0, nil) } }
         switch subject {
         case .scene: return [file(name)]
-        case .each: return objects.map { file($0.name, $0.id) }
+        case .each, .folders: return exportedObjects.map { file($0.name, $0.id) }
         case .object(let id): return [file(project.activeObject.name, id)]
         }
     }

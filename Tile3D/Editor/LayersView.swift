@@ -1,7 +1,7 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The scene as an outline that can stay open while people work: folders and objects, below each object its layers, and below a layer the
+/// The scene as an outline that can stay open while people work: layers and folders, below each of them what is inside, and below a layer the
 /// parts that stand on their own. It fills the space it is given.
 ///
 /// The last 44 points of the header belong to the button that closes the panel around it.
@@ -35,8 +35,6 @@ struct LayersView: View {
         .frame(minWidth: 220, idealWidth: Metrics.panelWidth, minHeight: 140, idealHeight: 400)
         .onChange(of: rows.count, initial: true) { count = rows.count }
         .onChange(of: editor.project.activeObjectID) { list.open(editor.project.activeObjectID, in: editor.project) }
-        // Whatever is taken in hand on the canvas goes before a folder in the list.
-        .onChange(of: editor.markedRow) { list.folder = nil }
     }
 
     private var rows: [Project.OutlineRow] {
@@ -49,17 +47,15 @@ struct LayersView: View {
 final class OutlineState {
     /// The layer, object or folder whose name is being edited.
     var renaming: UUID?
-    /// The folder for objects that was tapped last. New objects go into it.
-    var folder: UUID?
-    /// Objects whose layers somebody wants to see.
+    /// Objects that somebody wants to see the inside of.
     private var unfoldedObjects: Set<UUID> = []
     /// Layers and folders that hide what is inside of them.
     private var folded: Set<UUID> = []
     /// Layers that show their parts.
     private(set) var openParts: Set<UUID> = []
-    /// The object that only shows its layers because it is in hand. The next one takes its place, which keeps big scenes short.
+    /// The object that only shows what is inside because it is in hand. The next one takes its place, which keeps big scenes short.
     private var opened: UUID?
-    var canPaste: Bool { ClipboardWatch.shared.content == .objects }
+    var canPaste: Bool { [.objects, .layers].contains(ClipboardWatch.shared.content) }
     var isAtTop = true
     var isAtEnd = true
 
@@ -75,14 +71,14 @@ final class OutlineState {
     /// Layers with others attached to them show those from the start, and their parts only when somebody opens them.
     func isFolded(_ row: Project.OutlineRow) -> Bool {
         switch row.item {
-        case .object(let id): !isUnfolded(id)
+        case .object(let id): if let layer = row.layer, !row.hasChildren { !openParts.contains(layer) } else { !isUnfolded(id) }
         case .folder(let id): folded.contains(id)
         case .layer(let id): row.hasChildren ? folded.contains(id) : !openParts.contains(id)
         case .part: false
         }
     }
 
-    /// Shows the layers of an object, wherever it is.
+    /// Shows what is inside of an object, wherever it is.
     func open(_ object: UUID, in project: Project) {
         opened = object
         var next = project.objects.first { $0.id == object }?.folder, seen: Set<UUID> = []
@@ -92,11 +88,15 @@ final class OutlineState {
         }
     }
 
-    func setFolded(_ isFolded: Bool, _ item: Project.OutlineRow.Item) {
-        switch item {
+    func setFolded(_ isFolded: Bool, _ row: Project.OutlineRow) {
+        switch row.item {
         case .object(let id):
-            if id == opened { opened = nil }
+            // The one in hand still has to know how many parts there are.
+            if id == opened, row.hasChildren { opened = nil }
             if isFolded { unfoldedObjects.remove(id) } else { unfoldedObjects.insert(id) }
+            guard let layer = row.layer else { return }
+            folded.remove(layer)
+            if isFolded { openParts.remove(layer) } else { openParts.insert(layer) }
         case .folder(let id): if isFolded { folded.insert(id) } else { folded.remove(id) }
         case .layer(let id):
             if isFolded { folded.insert(id) } else { folded.remove(id) }
@@ -121,8 +121,7 @@ private struct OutlineHeader: View {
                 .padding(.leading, 18)
             Spacer()
             Menu {
-                Button("New Layer", systemImage: "square.3.layers.3d") { editor.addLayer() }
-                Button("New Object", systemImage: "cube") { editor.addObject(inFolder: list.folder) }
+                Button("New Layer", systemImage: "square.3.layers.3d") { editor.addLayer(inFolder: editor.heldFolder) }
                 if CanvasSettings.shared.showsLevels {
                     Button("New Level", systemImage: "map") {
                         editor.mode = .level
@@ -134,17 +133,20 @@ private struct OutlineHeader: View {
                 if CanvasSettings.shared.showsImportStudio { Button("Import Studio", systemImage: "puzzlepiece.extension") { isInStudio = true } }
                 Section {
                     // A folder is of no use before it has a name, so that comes first.
-                    Button("Layer Folder", systemImage: "folder") { list.renaming = editor.addLayerFolder() }
-                    Button("Object Folder", systemImage: "folder") { rename(editor.addFolder()) }
+                    Button("New Folder", systemImage: "folder") {
+                        let folder = editor.addEmptyFolder()
+                        if editor.project.folder(folder) != nil { editor.heldFolder = folder }
+                        list.renaming = folder
+                    }
                 }
                 Section {
-                    MenuItem(title: "Collision", symbol: "cube.transparent", needs: editor.project.activeObject.isEmpty ? .objectIsEmpty : nil) {
+                    MenuItem(title: "Collision", symbol: "cube.transparent", needs: editor.project.activeObject.isEmpty ? .layerIsEmpty : nil) {
                         editor.addCollision(to: editor.project.activeObjectID)
                     }
                     Button("Empty Collision", systemImage: "square.dashed") { editor.addCollision(nil, to: editor.project.activeObjectID) }
                 }
                 Section { MenuItem(title: "Light", symbol: "lightbulb", needs: editor.lights.canShow ? nil : "Only available in the 3D view") { editor.lights.add() } }
-                if list.canPaste { Button("Paste Object", systemImage: "document.on.clipboard") { editor.pasteObjects() } }
+                if list.canPaste { Button("Paste", systemImage: "document.on.clipboard") { editor.pasteWhole() } }
             } label: {
                 Image(systemName: "plus")
                     .font(.body.weight(.medium))
@@ -166,8 +168,6 @@ private struct OutlineHeader: View {
             ImportStudioView(sheets: editor.project.sheets, sheetID: editor.activeSheet?.id, pixelsPerUnit: editor.project.pixelsPerUnit) { project, name in editor.place([ImportedModel(name: name, project: project)]) }
         }
     }
-
-    private func rename(_ folder: UUID) { (list.folder, list.renaming) = (folder, folder) }
 }
 
 // MARK: Rows
@@ -200,18 +200,29 @@ struct OutlineCell: View {
     }
 
     private func folderRow(_ folder: SceneFolder) -> some View {
-        let isActive = list.folder == folder.id, isVisible = editor.isFolderVisible(folder.id)
+        let isActive = editor.heldFolder == folder.id, isVisible = editor.isFolderVisible(folder.id)
         return content(isVisible: isVisible, isActive: isActive || editor.isFolderMarked(folder.id)) {
             FolderPicture(isActive: isActive)
         } name: {
-            OutlineName(editor: editor, list: list, id: folder.id, name: folder.name, isStrong: true, isVisible: isVisible) { name in editor.updateFolder(folder.id, .rename) { $0.name = name } }
+            name(folder.name, isStrong: true, isVisible: isVisible)
         } options: {
-            if isActive, list.renaming != folder.id { options("Folder Options") { OutlineFolderMenu(editor: editor, list: list, id: folder.id) } }
+            if editor.isFolderLocked(folder.id) { unlock(editor.things(of: row)) }
+            if isActive, !isRenaming { options("Folder Options") { OutlineFolderMenu(editor: editor, list: list, row: row) } }
         } toggle: {
             editor.toggleFolder(folder.id)
         }
         .accessibilityLabel(folder.name)
         .accessibilityAddTraits(isActive ? .isSelected : [])
+    }
+
+    private var isRenaming: Bool { list.renaming == row.item.id }
+
+    private func name(_ name: String, isStrong: Bool, isVisible: Bool) -> some View {
+        OutlineName(editor: editor, list: list, id: row.item.id, name: name, isStrong: isStrong, isVisible: isVisible) { editor.rename(row.item, $0) }
+    }
+
+    private func unlock(_ things: ModelSelection) -> some View {
+        button("Unlock", "lock.fill", size: .caption, width: 26) { editor.setLocked(false, things) }.foregroundStyle(.secondary)
     }
 
     /// One of several parts of a layer. It has no name of its own, because nobody can say which one it is after the next change.
@@ -229,17 +240,23 @@ struct OutlineCell: View {
         .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 
+    /// Something that stands on its own: a layer, or a folder with several that belong together.
     private func objectRow(_ object: SceneObject) -> some View {
-        let isActive = object.id == editor.project.activeObjectID, isVisible = object.isVisible || !row.together.isEmpty && editor.isAnyVisible(Set(row.together))
-        return content(isVisible: isVisible, isActive: editor.isMarked(row)) {
-            OutlinePicture(layers: object.layers.filter(\.isShown).map { $0.finished(pixel: editor.project.pixelLength) }, sheets: editor.project.sheets, isActive: isActive)
-        } name: {
-            OutlineName(editor: editor, list: list, id: object.id, name: object.name, isStrong: true, isVisible: isVisible) { name in
-                editor.updateObject(object.id, .rename) { $0.name = name }
+        let layer = object.onlyLayer, isInHand = object.id == editor.project.activeObjectID, isActive = layer.map(isActive) ?? false || editor.isMarked(row)
+        let isVisible = row.together.isEmpty ? object.isShown : editor.isAnyVisible(Set(row.together))
+        return content(isVisible: isVisible, isActive: isActive) {
+            if let layer, layer.isFolder || layer.isCollision {
+                picture(of: layer, isInHand: isInHand)
+            } else {
+                OutlinePicture(layers: object.layers.filter(\.isShown).map { $0.finished(pixel: editor.project.pixelLength) }, sheets: editor.project.sheets, isActive: isInHand)
+                    .overlay(alignment: .bottomTrailing) { if layer == nil { FolderSign() } }
             }
+        } name: {
+            name(object.name, isStrong: isActive || layer?.isFolder != false, isVisible: isVisible)
         } options: {
+            if layer?.isLocked ?? object.isLocked { unlock(editor.things(of: row)) }
             if row.copies > 1, let link = object.link { linkMenu(link.group, folder: object.folder) }
-            if isActive, list.renaming != object.id { options("Object Options") { OutlineObjectMenu(editor: editor, list: list, row: row) } }
+            if isInHand || isActive, !isRenaming { options(layer?.isFolder == false ? "Layer Options" : "Folder Options") { OutlineMenu(editor: editor, list: list, row: row) } }
         } toggle: {
             editor.toggleObjects(Set(row.members))
         }
@@ -247,31 +264,32 @@ struct OutlineCell: View {
         .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 
+    /// Whether a layer is in hand. With one of its parts in hand, the row of that part is marked instead, as long as it is there.
+    private func isActive(_ layer: ModelLayer) -> Bool { editor.isMarked(layer.id) && (!list.openParts.contains(layer.id) || !editor.hasMarkedPart(layer)) }
+
+    @ViewBuilder private func picture(of layer: ModelLayer, isInHand: Bool = false) -> some View {
+        if layer.isFolder {
+            FolderPicture(isActive: isInHand)
+        } else if let collision = layer.collision {
+            Image(systemName: "cube.transparent")
+                .font(.system(size: 17, weight: .medium))
+                .foregroundStyle(Color(uiColor: collision.hue.uiColor))
+                .frame(width: 32, height: 32)
+                .background(Color(uiColor: collision.hue.uiColor).opacity(0.14), in: .rect(cornerRadius: 9))
+        } else {
+            OutlinePicture(layers: [layer.finished(pixel: editor.project.pixelLength)], sheets: editor.project.sheets)
+        }
+    }
+
     private func layerRow(_ layer: ModelLayer) -> some View {
-        // With one of its parts in hand, the row of that part is marked instead, as long as it is there.
-        let isActive = editor.isMarked(layer.id) && (list.isFolded(row) || !editor.hasMarkedPart(layer))
+        let isActive = isActive(layer)
         return content(isVisible: layer.isVisible, isActive: isActive) {
-            if layer.isFolder {
-                FolderPicture()
-            } else if let collision = layer.collision {
-                Image(systemName: "cube.transparent")
-                    .font(.system(size: 17, weight: .medium))
-                    .foregroundStyle(Color(uiColor: collision.hue.uiColor))
-                    .frame(width: 32, height: 32)
-                    .background(Color(uiColor: collision.hue.uiColor).opacity(0.14), in: .rect(cornerRadius: 9))
-            } else {
-                OutlinePicture(layers: [layer.finished(pixel: editor.project.pixelLength)], sheets: editor.project.sheets)
-            }
+            picture(of: layer)
         } name: {
-            OutlineName(editor: editor, list: list, id: layer.id, name: layer.name, isStrong: isActive, isVisible: layer.isVisible) { name in
-                editor.updateLayer(layer.id, .rename) { $0.name = name }
-            }
+            name(layer.name, isStrong: isActive || layer.isFolder, isVisible: layer.isVisible)
         } options: {
-            if layer.isLocked {
-                button("Unlock", "lock.fill", size: .caption, width: 26) { editor.toggleLock(ofLayer: layer.id) }
-                    .foregroundStyle(.secondary)
-            }
-            if isActive, list.renaming != layer.id { options("Layer Options") { OutlineLayerMenu(editor: editor, list: list, id: layer.id) } }
+            if layer.isLocked { unlock(editor.things(of: row)) }
+            if isActive, !isRenaming { options(layer.isFolder ? "Folder Options" : "Layer Options") { OutlineMenu(editor: editor, list: list, row: row) } }
         } toggle: {
             editor.toggleLayer(layer.id)
         }
@@ -362,7 +380,7 @@ struct OutlineCell: View {
     private var foldButton: some View {
         let isFolded = list.isFolded(row)
         return Button {
-            withAnimation(.snappy(duration: 0.2)) { list.setFolded(!isFolded, row.item) }
+            withAnimation(.snappy(duration: 0.2)) { list.setFolded(!isFolded, row) }
         } label: {
             Image(systemName: "chevron.right")
                 .font(.system(size: 9, weight: .bold))
@@ -490,6 +508,19 @@ private struct FolderPicture: View {
             .frame(width: 32, height: 32)
             .background(.tint.opacity(0.14), in: .rect(cornerRadius: 9))
             .overlay { if isActive { RoundedRectangle(cornerRadius: 9).strokeBorder(.tint, lineWidth: 1.5) } }
+            .accessibilityHidden(true)
+    }
+}
+
+/// Tells that a picture shows everything in a folder.
+private struct FolderSign: View {
+    var body: some View {
+        Image(systemName: "folder.fill")
+            .font(.system(size: 8, weight: .bold))
+            .foregroundStyle(.white)
+            .frame(width: 16, height: 16)
+            .background(.tint, in: .circle)
+            .offset(x: 4, y: 3)
             .accessibilityHidden(true)
     }
 }

@@ -211,7 +211,7 @@ enum ElementKind: String, CaseIterable, Identifiable, Codable {
         case .point: "Points"
         case .edge: "Edges"
         case .face: "Faces"
-        case .object: "Objects"
+        case .object: "Layers"
         }
     }
 
@@ -220,20 +220,21 @@ enum ElementKind: String, CaseIterable, Identifiable, Codable {
         case .point: "smallcircle.filled.circle"
         case .edge: "line.diagonal"
         case .face: "square"
-        case .object: "cube"
+        case .object: "square.3.layers.3d"
         }
     }
 }
 
-struct ModelSelection: Equatable {
+nonisolated struct ModelSelection: Equatable {
     var faces: Set<Int> = []
     var edges: Set<Edge> = []
     var points: Set<Int> = []
+    /// What is selected as a whole: objects, and layers inside of others. Both can come from anywhere in the scene.
     var objects: Set<UUID> = []
-    /// Layers of the active object that are selected as a whole, one level below objects.
     var layers: Set<UUID> = []
 
-    var isEmpty: Bool { faces.isEmpty && edges.isEmpty && points.isEmpty && objects.isEmpty && layers.isEmpty }
+    var isEmpty: Bool { faces.isEmpty && edges.isEmpty && points.isEmpty && !isWhole }
+    var isWhole: Bool { !objects.isEmpty || !layers.isEmpty }
 
     /// The points of everything that is selected.
     func vertices(in mesh: Mesh) -> Set<Int> {

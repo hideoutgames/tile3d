@@ -77,6 +77,9 @@ final class Editor {
     var activeSheetID: UUID?
     /// Linked copies that share one row in the list of the scene. All others have a row of their own.
     var sharedLinks: Set<UUID> { didSet { if sharedLinks != oldValue { changed?() } } }
+    /// The folder in hand. Everything in it is an object of its own, so only the list knows that they belong together, until bones or keys need all
+    /// of it to be one, see `bindHeldFolder`.
+    var heldFolder: UUID?
     /// A library object that is being dragged over the canvas.
     var placing: PlacingPreview?
     /// Where the canvas is in the window.
@@ -156,6 +159,7 @@ final class Editor {
     func change(_ name: StepName? = nil, _ body: (inout Project) -> Void) {
         let before = document.project
         var next = before
+        next.markFolders()
         body(&next)
         next.updatePictures(since: before)
         next.updateLevels(since: before, using: levelMesher, withCollisions: openChange == nil)
@@ -246,7 +250,10 @@ final class Editor {
         let project = step(&document.history, document.project)
         refreshUndoState()
         guard let project else { return false }
+        // Bones and keys make one object out of a folder. Without them it is a folder again, and stays in hand.
+        let inHand = document.project.activeObjectID
         document.project = project
+        if project.folder(inHand) != nil { heldFolder = inHand }
         changeCount += 1
         validate()
         changed?()
@@ -347,6 +354,7 @@ final class Editor {
         defer { isValidating = false }
         isolation.validate()
         modeling.scope.follow()
+        if let folder = heldFolder, project.folder(folder) == nil { heldFolder = nil }
         if project.layerIndex(activeLayerID) == nil { activeLayerID = project.topLayer?.id }
         if project.sheetIndex(activeSheetID) == nil { activeSheetID = project.sheets.first?.id }
         modeling.validate()

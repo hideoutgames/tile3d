@@ -55,7 +55,7 @@ struct StampBar: View {
 extension Editor {
     fileprivate func stampName(_ source: ObjectStamp.Source) -> String {
         switch source {
-        case .object(let id): project.objects.first { $0.id == id }?.name ?? ""
+        case .object(let id): project.objects.first { $0.id == id }?.name ?? project.folder(id)?.name ?? ""
         case .library(let name): name
         }
     }
@@ -69,17 +69,22 @@ private struct StampGallery: View {
     /// The same as in the main menu, where it can be changed.
     @AppStorage("library.order") private var order = ProjectOrder.date
 
-    /// Linked copies all look the same, so one of them is enough.
-    private var objects: [ObjectStamp.Source] {
+    /// Folders as a whole, and then everything by itself. Linked copies all look the same, so one of them is enough.
+    private var things: [ObjectStamp.Source] {
+        let project = editor.project, folders = project.folders.map(\.id).filter { id in
+            let inside = project.contents(ofFolder: id)
+            return project.objects.count { inside.contains($0.id) && !$0.isEmpty } > 1 && project.canJoin([.folder(id)])
+        }
         var groups: Set<UUID> = []
-        return editor.project.objects.filter { object in
+        let objects = project.objects.filter { object in
             guard !object.isEmpty else { return false }
             return object.link.map { groups.insert($0.group).inserted } ?? true
-        }.map { .object($0.id) }
+        }
+        return (folders + objects.map(\.id)).map { .object($0) }
     }
 
     var body: some View {
-        let scene = objects, library = shelf.items(in: order).map { ObjectStamp.Source.library($0.name) }
+        let scene = things, library = shelf.items(in: order).map { ObjectStamp.Source.library($0.name) }
         VStack(alignment: .leading, spacing: 10) {
             HStack {
                 Text("Paint with").font(.headline).accessibilityAddTraits(.isHeader)
@@ -90,7 +95,7 @@ private struct StampGallery: View {
                     .controlSize(.small)
             }
             if scene.isEmpty, library.isEmpty {
-                Text("Build something first, or save objects to the library.")
+                Text("Build something first, or save models to the library.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
                     .frame(maxWidth: .infinity, minHeight: 90)
@@ -143,12 +148,13 @@ private struct StampPicture: View {
     let source: ObjectStamp.Source
     @State private var image: UIImage?
 
-    private var object: SceneObject? {
-        guard case .object(let id) = source else { return nil }
-        return editor.project.objects.first { $0.id == id }
+    private var layers: [ModelLayer] {
+        guard case .object(let id) = source else { return [] }
+        let inside = editor.project.contents(ofFolder: id)
+        return editor.project.objects.filter { $0.id == id || inside.contains($0.id) }.flatMap(\.layers)
     }
 
-    private var key: [AnyHashable] { [source] + (object?.layers.flatMap { [$0.mesh.revision, $0.isVisible] as [AnyHashable] } ?? []) }
+    private var key: [AnyHashable] { [source] + layers.flatMap { [$0.mesh.revision, $0.isVisible] as [AnyHashable] } }
 
     /// Files have one already.
     private var savedImage: UIImage? {

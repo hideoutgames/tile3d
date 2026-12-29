@@ -211,7 +211,23 @@ extension AnimationController {
 
     // MARK: Touches
 
+    /// Keys for a folder are for everything in it. Returns whether that has just become one thing.
+    @discardableResult
+    func takeFolder(_ touch: CanvasTouch? = nil) -> Bool {
+        guard let folder = editor.heldFolder else { return false }
+        if let touch {
+            let hit: UUID? = switch find(touch) {
+            case .part: editor.project.activeObjectID
+            case .object(let id): id
+            case nil: nil
+            }
+            guard let hit, editor.project.objects(inFolder: folder).contains(hit) else { return false }
+        }
+        return editor.bindHeldFolder(.animation)
+    }
+
     func tap(_ touch: CanvasTouch) {
+        takeFolder(touch)
         // A tap means the part, unless it lands right on a handle.
         let nearest = nearestHandle(touch)
         selectedKeys = []

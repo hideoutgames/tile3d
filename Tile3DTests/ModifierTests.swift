@@ -252,7 +252,7 @@ import UIKit
             project.layers.append(second)
             (project.layers[0].modifiers, project.layers[1].modifiers) = (a, b)
             var copy = project
-            copy.mergeLayer(second.id, into: first.id)
+            copy.mergeLayers([first.id, second.id], into: first.id)
             let shown = project.finished().layers.reduce(0) { $0 + $1.mesh.faces.count }
             #expect(copy.layers.count == 1 && copy.finished().layers[0].mesh.faces.count == shown)
             return copy.layers[0]

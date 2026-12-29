@@ -434,7 +434,7 @@ private struct SelectionBar: View {
 
     var body: some View {
         HStack(spacing: 4) {
-            Text(items.isEmpty ? tab == .library ? "Select Objects" : "Select Projects" : "\(items.count) Selected")
+            Text(items.isEmpty ? tab == .library ? "Select Models" : "Select Projects" : "\(items.count) Selected")
                 .font(.callout.weight(.medium))
                 .monospacedDigit()
                 .contentTransition(.numericText())
@@ -465,7 +465,7 @@ private struct SelectionBar: View {
     }
 
     private var question: LocalizedStringKey {
-        if tab == .library { return items.count == 1 ? "Delete 1 Object?" : "Delete \(items.count) Objects?" }
+        if tab == .library { return items.count == 1 ? "Delete 1 Model?" : "Delete \(items.count) Models?" }
         return items.count == 1 ? "Delete 1 Project?" : "Delete \(items.count) Projects?"
     }
 }

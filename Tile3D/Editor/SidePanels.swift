@@ -115,7 +115,7 @@ struct SidePanels: View {
             let rows = editor.mode == .pixel ? editor.pixels.sheet?.layers.count ?? 1 : sceneRows
             let ideal = editor.mode == .pixel ? CGFloat(rows) * 44 + 108 : CGFloat(rows) * 44 + 54 + SceneExtras.height(for: SceneExtras.count(in: editor))
             // With many rows it takes what the others leave. The model moves aside for a second column, so a short list is better than a new column.
-            return PanelLayout.Height(least: Self.leastLayers, ideal: min(max(ideal, 170), 640))
+            return PanelLayout.Height(least: Self.leastLayers, ideal: min(max(ideal, 150), 640))
         case .library:
             return PanelLayout.Height(least: 230, ideal: min(max(LibraryView.height(for: Shelf.objects.items.count), 230), 460))
         case .history:

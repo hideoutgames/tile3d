@@ -23,7 +23,7 @@ struct ExportView: View {
                 ScrollView {
                     VStack(spacing: 0) {
                         if export.hasChoice, export.kind != .sheets {
-                            OptionRow("Objects") { SubjectChoice(export: export) }
+                            OptionRow("Layers") { SubjectChoice(export: export) }
                                 // In line with what is below, which is a list for models.
                                 .padding(.horizontal, export.kind == .model ? 8 : 0)
                                 .padding(.bottom, 6)

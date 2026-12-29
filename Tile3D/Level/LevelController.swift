@@ -86,6 +86,12 @@ final class LevelController: CanvasController {
         set { chosenModel = newValue }
     }
     private var chosenModel: UUID?
+    /// Everything that moves along with the model in hand: the whole folder that it is in, when that was taken.
+    var heldModels: Set<UUID> {
+        guard let held else { return [] }
+        let folder = editor.modelsInHand
+        return folder.isEmpty ? [held] : folder
+    }
     /// How far that has been dragged. It only really moves when the finger lifts.
     var carried: simd_float4x4?
 
@@ -212,10 +218,11 @@ final class LevelController: CanvasController {
     /// Adds a level to the scene and goes on with it. The cube that new projects begin with makes way for it.
     func addLevel() {
         let project = editor.project, name = project.freeObjectName(like: String(localized: "Level"))
-        var ground = ModelLayer(name: String(localized: "Ground"))
+        var ground = ModelLayer(name: name)
         (ground.level, ground.ignoresBones) = (emptyMap, true)
         var object = SceneObject(name: name, layers: [ground])
-        object.folder = project.activeObject.folder
+        // It is the ground itself, and no part of a thing that stands on it.
+        object.folder = project.activeObject.isLevel ? project.activeObject.folder : nil
         editor.change(StepName("Add Level", "map")) { project in
             if project.firstCubeTile != nil || project.isUntouched {
                 (project.objects, project.activeObjectID) = ([object], object.id)
@@ -223,7 +230,7 @@ final class LevelController: CanvasController {
                 project.add(object)
             }
         }
-        editor.activeLayerID = ground.id
+        editor.activateLayer(ground.id)
     }
 
     /// Another layer of the level in hand. It lies on top of the others.
@@ -232,7 +239,9 @@ final class LevelController: CanvasController {
         var next = ModelLayer(name: editor.project.freeLayerName(like: String(localized: "Layer \(editor.project.layers.count + 1)")))
         var level = LevelMap(cell: map.cell, tile: map.tile, step: map.step, density: map.density)
         (level.placement, level.hasShades) = (map.placement, map.hasShades)
-        (next.level, next.ignoresBones, next.parent) = (level, layer.ignoresBones, layer.parent)
+        (next.level, next.ignoresBones) = (level, layer.ignoresBones)
+        // The first floor is the level itself, and all others hang on it.
+        next.parent = layer.parent ?? (editor.project.activeObject.onlyLayer?.id == layer.id ? layer.id : nil)
         editor.change(.addLayer) { $0.layers.insert(next, at: index + 1) }
         clearSelection()
         editor.activeLayerID = next.id

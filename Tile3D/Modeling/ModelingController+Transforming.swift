@@ -55,7 +55,7 @@ extension ModelingController {
     private func transformation(_ handle: TransformGizmo.Handle, _ gizmo: TransformGizmo, _ camera: OrbitCamera) -> Transformation? {
         let subject: Transformation.Subject
         if selectsObjects {
-            subject = selection.layers.isEmpty ? .objects(selection.objects) : .layers(selection.layers)
+            subject = .whole(selection)
         } else {
             guard let mesh = editor.activeLayer?.mesh else { return nil }
             if case .pull(let index) = handle {
@@ -96,7 +96,7 @@ extension ModelingController {
     /// Shows a change, starting from how things were before it.
     private func show(_ transformation: Transformation) {
         switch transformation.subject {
-        case .objects, .layers: objectMove = transformation.matrix
+        case .whole: objectMove = transformation.matrix
         case .points(let move):
             let change = transformation.change, center = transformation.center
             show(move, isNewCopy: transformation.earlier == .identity) { change.apply(to: $0, around: center, axes: [.right, .up, .forward]) }
@@ -122,12 +122,9 @@ extension ModelingController {
     /// Makes a change that is shown a step of its own.
     func finishTransforming(_ transformation: Transformation) {
         switch transformation.subject {
-        case .objects(let ids):
+        case .whole(let things):
             objectMove = nil
-            editor.transformObjects(ids, by: transformation.matrix, transformation.stepName)
-        case .layers(let ids):
-            objectMove = nil
-            editor.transformLayers(ids, by: transformation.matrix, transformation.stepName)
+            editor.transform(things, by: transformation.matrix, transformation.stepName)
         case .points, .pull:
             guard transformation.isApplied else { return editor.cancelChange() }
             if case .points(let move) = transformation.subject {

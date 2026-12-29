@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Which objects of the scene are exported. A few of them fit into a menu. Many get a list where people can search, which only makes the rows that
+/// Which layers of the scene are exported. A few of them fit into a menu. Many get a list where people can search, which only makes the rows that
 /// are in sight, because a menu with hundreds of entries would hold up the whole panel.
 struct SubjectChoice: View {
     @Bindable var export: ExportController
@@ -8,15 +8,20 @@ struct SubjectChoice: View {
     static let most = 20
 
     var body: some View {
-        let objects = export.objects
-        if objects.count > Self.most {
+        let choices = export.choices
+        if choices.count > Self.most {
             SubjectButton(export: export)
         } else {
-            Picker("Objects", selection: $export.subject) {
+            Picker("Layers", selection: $export.subject) {
                 Text("All Together").tag(ExportSubject.scene)
-                if export.kind == .model { Text("One File Each").tag(ExportSubject.each) }
+                if export.kind == .model {
+                    Text("One File Each").tag(ExportSubject.each)
+                    if export.hasFolders(choices) { Text("One File per Folder").tag(ExportSubject.folders) }
+                }
                 Divider()
-                ForEach(objects) { Text($0.name).tag(ExportSubject.object($0.id)) }
+                ForEach(choices) { choice in
+                    if choice.isFolder { Label(choice.name, systemImage: "folder").tag(ExportSubject.object(choice.id)) } else { Text(choice.name).tag(ExportSubject.object(choice.id)) }
+                }
             }
             .fixedSize()
         }
@@ -31,7 +36,8 @@ private struct SubjectButton: View {
         switch export.subject {
         case .scene: Text("All Together")
         case .each: Text("One File Each")
-        case .object(let id): Text(verbatim: export.objects.first { $0.id == id }?.name ?? "")
+        case .folders: Text("One File per Folder")
+        case .object(let id): Text(verbatim: export.choices.first { $0.id == id }?.name ?? "")
         }
     }
 
@@ -49,7 +55,7 @@ private struct SubjectButton: View {
         .popover(isPresented: $isOpen, arrowEdge: .trailing) {
             SubjectList(export: export) { isOpen = false }.presentationCompactAdaptation(.popover)
         }
-        .accessibilityLabel("Objects")
+        .accessibilityLabel("Layers")
         .accessibilityValue(title)
     }
 }
@@ -60,7 +66,7 @@ private struct SubjectList: View {
     @State private var search = ""
 
     var body: some View {
-        let objects = search.isEmpty ? export.objects : export.objects.filter { $0.name.localizedStandardContains(search) }, chosen = export.subject
+        let choices = search.isEmpty ? export.choices : export.choices.filter { $0.name.localizedStandardContains(search) }, chosen = export.subject
         VStack(spacing: 0) {
             HStack(spacing: 8) {
                 Image(systemName: "magnifyingglass").foregroundStyle(.secondary).accessibilityHidden(true)
@@ -78,26 +84,30 @@ private struct SubjectList: View {
                     LazyVStack(spacing: 0) {
                         if search.isEmpty {
                             row(Text("All Together"), .scene, chosen)
-                            if export.kind == .model { row(Text("One File Each"), .each, chosen) }
+                            if export.kind == .model {
+                                row(Text("One File Each"), .each, chosen)
+                                if export.hasFolders(choices) { row(Text("One File per Folder"), .folders, chosen) }
+                            }
                             Divider().padding(.horizontal, 16).padding(.vertical, 4)
                         }
-                        ForEach(objects) { row(Text(verbatim: $0.name), .object($0.id), chosen) }
+                        ForEach(choices) { row(Text(verbatim: $0.name), .object($0.id), chosen, isFolder: $0.isFolder) }
                     }
                     .padding(.bottom, 8)
                 }
-                .overlay { if objects.isEmpty { Text("No Results").foregroundStyle(.secondary) } }
+                .overlay { if choices.isEmpty { Text("No Results").foregroundStyle(.secondary) } }
                 .onAppear { if case .object = chosen { reader.scrollTo(chosen, anchor: .center) } }
             }
         }
         .frame(width: 290, height: 420)
     }
 
-    private func row(_ title: Text, _ subject: ExportSubject, _ chosen: ExportSubject) -> some View {
+    private func row(_ title: Text, _ subject: ExportSubject, _ chosen: ExportSubject, isFolder: Bool = false) -> some View {
         Button {
             export.subject = subject
             close()
         } label: {
             HStack {
+                if isFolder { Image(systemName: "folder").foregroundStyle(.secondary).accessibilityHidden(true) }
                 title.lineLimit(1)
                 Spacer(minLength: 8)
                 if subject == chosen { Image(systemName: "checkmark").fontWeight(.semibold).foregroundStyle(.tint) }

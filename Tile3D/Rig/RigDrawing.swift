@@ -89,9 +89,10 @@ extension RigController {
 
     /// With several objects, nobody could tell which one gets the bones. From the first bone on, those show it.
     private func drawOutline(into frame: inout SceneFrame, size: CGSize) {
-        let object = frame.project.activeObject
-        guard object.hasVisibleTiles, frame.project.objects.contains(where: { $0.id != object.id && $0.hasVisibleTiles }) else { return }
-        let meshes = object.layers.filter(\.isShown).map(\.mesh).filter { !$0.isEmpty }, key = meshes.map(\.revision)
+        let project = frame.project, folder = editor.folderToBind.map { Set(project.objects(inFolder: $0)) } ?? []
+        let ids = folder.isEmpty ? [project.activeObjectID] : folder, objects = project.objects.filter { ids.contains($0.id) && $0.hasVisibleTiles }
+        guard !objects.isEmpty, project.objects.contains(where: { !ids.contains($0.id) && $0.hasVisibleTiles }) else { return }
+        let meshes = objects.flatMap(\.layers).filter(\.isShown).map(\.mesh).filter { !$0.isEmpty }, key = meshes.map(\.revision)
         if outlined?.key != key { outlined = ObjectShape(key: key, meshes: meshes) }
         frame.addOutline(of: outlined?.contours ?? [], size: size)
     }

@@ -97,8 +97,48 @@ nonisolated extension Project {
         return nil
     }
 
-    /// Every object in a folder and in the folders inside of it.
+    /// Everything in the same folder as something else, that included, from top to bottom.
+    func items(besides id: UUID) -> [SceneItem] {
+        let tree = sceneTree
+        return home(of: id).map { item($0, in: tree)?.children ?? [] } ?? tree
+    }
+
+    /// Some objects as the list would move them: a folder when everything in it is among them, and otherwise the objects themselves.
+    func wholeItems(_ objects: Set<UUID>) -> Set<UUID> {
+        func visit(_ items: [SceneItem]) -> [UUID] {
+            items.flatMap { item -> [UUID] in
+                guard let children = item.children else { return objects.contains(item.id) ? [item.id] : [] }
+                return !item.objects.isEmpty && objects.isSuperset(of: item.objects) ? [item.id] : visit(children)
+            }
+        }
+        return Set(visit(sceneTree))
+    }
+
+    /// Every object in a folder and in the folders inside of it, in the order of the list.
     func objects(inFolder id: UUID) -> [UUID] { item(id, in: sceneTree)?.objects ?? [] }
+
+    /// The same in no order. This is much faster, and the list asks for every row.
+    func contents(ofFolder id: UUID) -> Set<UUID> {
+        let homes = family(ofFolder: id)
+        return Set(objects.lazy.filter { $0.folder.map(homes.contains) == true }.map(\.id))
+    }
+
+    /// A folder and all folders inside of it.
+    func family(ofFolder id: UUID) -> Set<UUID> {
+        var family: Set<UUID> = [id], count = 0
+        while count != family.count {
+            count = family.count
+            for folder in folders where folder.parent.map(family.contains) == true { family.insert(folder.id) }
+        }
+        return family
+    }
+
+    /// The folders that an object is in, the innermost first.
+    func folders(around id: UUID) -> [UUID] {
+        var result: [UUID] = [], next = objects.first { $0.id == id }?.folder
+        while let id = next, !result.contains(id), let folder = folder(id) { (result, next) = (result + [id], folder.parent) }
+        return result
+    }
 
     /// The topmost thing in a folder.
     func firstItem(inFolder id: UUID) -> UUID? { item(id, in: sceneTree)?.children?.first?.id }
@@ -139,7 +179,7 @@ nonisolated extension Project {
     /// Takes a folder away with everything in it. A scene always keeps one object.
     mutating func removeFolder(_ id: UUID) {
         let inside = Set(objects(inFolder: id))
-        if inside.count >= objects.count { add(SceneObject.empty(named: String(localized: "Object 1"))) }
+        if inside.count >= objects.count { add(SceneObject.empty(named: String(localized: "Layer 1"))) }
         arrange(Self.removing([id], from: sceneTree))
         removeObjects(inside)
     }
@@ -177,8 +217,9 @@ nonisolated extension Project {
 
     var freeFolderName: String { freeFolderName(like: String(localized: "Folder")) }
 
-    func freeFolderName(like name: String) -> String {
-        let names = Set(folders.map(\.name))
+    /// A folder may well be called like something inside of it.
+    func freeFolderName(like name: String, around inside: Set<UUID> = []) -> String {
+        let names = Set(folders.lazy.filter { !inside.contains($0.id) }.map(\.name)).union(objects.lazy.filter { !inside.contains($0.id) }.map(\.name))
         guard names.contains(name) else { return name }
         let stem = name.replacing(/\s\d+$/, with: "")
         var number = 2

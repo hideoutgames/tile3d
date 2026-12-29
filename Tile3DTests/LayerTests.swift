@@ -95,11 +95,14 @@ struct LayerTreeTests {
         }
     }
 
-    @Test func theOutlineListsObjectsAndTheirLayers() {
+    /// The body is the person, and the hat is all that is in the wardrobe, so each of them has a single row.
+    @Test func theOutlineOnlyHasLayers() {
         let (project, ids) = scene()
-        #expect(rows(project) == ["Person", "-Body", "--Arm", "---Hand", "Wardrobe", "-Hat"])
-        #expect(rows(project, folded: [ids["Body"]!, ids["Wardrobe"]!]) == ["Person", "-Body", "Wardrobe"])
-        #expect(project.outline(folded: []).map(\.object) == Array(repeating: ids["Person"]!, count: 4) + Array(repeating: ids["Wardrobe"]!, count: 2))
+        #expect(rows(project) == ["Person", "-Arm", "--Hand", "Wardrobe"])
+        #expect(rows(project, folded: [ids["Arm"]!]) == ["Person", "-Arm", "Wardrobe"] && rows(project, folded: [ids["Person"]!]) == ["Person", "Wardrobe"])
+        #expect(project.outline(folded: []).map(\.object) == Array(repeating: ids["Person"]!, count: 3) + [ids["Wardrobe"]!])
+        #expect(project.outline(folded: []).map(\.layer) == [ids["Body"]!, nil, nil, ids["Hat"]!])
+        #expect(project.row(ofLayer: ids["Body"]!) == .object(ids["Person"]!) && project.row(ofLayer: ids["Arm"]!) == .layer(ids["Arm"]!))
         // Looking at an object does not take it in hand.
         #expect(project.activeObjectID == ids["Person"])
     }
@@ -111,7 +114,7 @@ struct LayerTreeTests {
         clip.setPose(Pose(translation: .up), of: .layer(ids["Body"]!), at: 4)
         project.clips = [clip]
         project.moveLayer(ids["Arm"]!, toObject: ids["Wardrobe"]!, under: ids["Hat"], above: nil)
-        #expect(rows(project) == ["Person", "-Body", "Wardrobe", "-Hat", "--Arm", "---Hand"])
+        #expect(rows(project) == ["Person", "Wardrobe", "-Arm", "--Hand"])
         // The motion of the arm belongs to the object it came from.
         #expect(project.clips[0].tracks.map(\.target) == [.layer(ids["Body"]!)])
         // A layer alone in its object takes the object with it, and the place it goes to takes over.
@@ -151,7 +154,7 @@ struct LayerTreeTests {
         editor.toggleLayer(ids["Arm"]!)
         #expect(editor.project.allLayers.filter { !$0.isVisible }.map(\.name).sorted() == ["Arm", "Hand"])
         editor.moveLayers([ids["Hand"]!], toObject: ids["Wardrobe"]!, under: ids["Hat"], above: nil)
-        #expect(rows(editor.project) == ["Person", "-Body", "--Arm", "Wardrobe", "-Hat", "--Hand"])
+        #expect(rows(editor.project) == ["Person", "-Arm", "Wardrobe", "-Hand"])
         #expect(editor.activeLayer?.id == ids["Hand"] && editor.activeLayer?.pivot != nil)
     }
 
@@ -164,7 +167,7 @@ struct LayerTreeTests {
         #expect(other.mergeTarget(ofLayer: ids["Arm"]!) == ids["Body"])
         #expect(other.mergeTarget(ofLayer: ids["Body"]!) == nil)
         let faces = other.layers.reduce(0) { $0 + $1.mesh.faces.count }
-        other.mergeLayer(ids["Arm"]!, into: ids["Body"]!)
+        other.mergeLayers([ids["Arm"]!, ids["Body"]!], into: ids["Body"]!)
         #expect(outline(other) == ["Hat", "Body", "-Hand"])
         #expect(other.layers.reduce(0) { $0 + $1.mesh.faces.count } == faces)
     }

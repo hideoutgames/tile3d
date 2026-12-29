@@ -30,9 +30,7 @@ extension Editor {
 extension ModelingController {
     /// The layers that belong to what is selected as a whole, with everything that follows them.
     var modifiedLayers: Set<UUID> {
-        let project = editor.project
-        if !selection.objects.isEmpty { return project.layerIDs(ofObjects: selection.objects) }
-        return selection.layers.reduce(into: selection.layers) { $0.formUnion(project.followers(ofLayer: $1)) }
+        editor.project.layerIDs(ofObjects: selection.objects).union(editor.project.family(of: selection.layers))
     }
 }
 

@@ -383,20 +383,12 @@ private struct SelectionBar: View {
             if !room.showsModifiers {
                 Button { modeling.showsModifiers = true } label: { Label { Text(ModifierButton.title) } icon: { Image(systemName: ModifierButton.symbol) } }
             }
-            Button("Group in Folder", systemImage: "folder.badge.plus") {
-                if modeling.selection.layers.isEmpty { editor.addFolder(with: modeling.selection.objects) } else { editor.addLayerFolder(with: modeling.selection.layers) }
-            }
+            Button("Group in Folder", systemImage: "folder.badge.plus") { editor.group(modeling.selection) }
             Section {
                 flipMenu { modeling.flipWhole(axis: $0) }
                 MergeOverlappingButton { modeling.mergeOverlapping() }
-                let layers = modeling.selection.layers.isEmpty ? editor.project.layerIDs(ofObjects: modeling.selection.objects) : modeling.selection.layers
+                let layers = editor.project.layers(of: modeling.selection)
                 if editor.project.mergeable(layers).count > 1 { MergeLayersButton(editor: editor, layers: layers) }
-                if modeling.selection.objects.count > 1 {
-                    Button("Join", systemImage: "arrow.triangle.merge") { modeling.joinObjects() }
-                }
-                if !modeling.selection.layers.isEmpty {
-                    Button("Move to New Object", systemImage: "cube") { modeling.moveLayerToNewObject() }
-                }
             }
             Section("Origin") {
                 Button("To Middle", systemImage: "dot.square") { modeling.moveOriginToMiddle() }
@@ -440,7 +432,6 @@ private struct SelectionBar: View {
             }
             if !modeling.selection.faces.isEmpty {
                 Button("Move to New Layer", systemImage: "square.3.layers.3d.top.filled") { modeling.moveSelectionToNewLayer() }
-                if !modeling.editsCollision { Button("Move to New Object", systemImage: "cube") { modeling.moveSelectionToNewObject() } }
             }
         } label: {
             BarSymbol(symbol: "ellipsis")

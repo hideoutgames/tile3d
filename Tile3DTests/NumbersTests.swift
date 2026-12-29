@@ -176,6 +176,8 @@ struct StanceTests {
     @Test func layersHaveNumbersToo() async throws {
         editor.activate(second)
         let layer = project.layers[0].id
+        // On its own, it would be the same as its object.
+        editor.inOneStep { editor.change { $0.layers.append(ModelLayer(name: "Neighbor")) } }
         modeling.select(layers: [layer])
         #expect(shown(.location) == [72, 0, 8])
         try await type("90", .rotation, 0)
@@ -187,7 +189,7 @@ struct StanceTests {
         #expect(project.layers[0].mesh.bounds!.min == SIMD3(4, 2, 0) && object(second).origin == SIMD3(4.5, 0, 0.5))
         // As an object of its own, it stands the same way.
         try await type("90", .rotation, 1)
-        editor.inOneStep { editor.moveLayerToNewObject(layer) }
+        editor.inOneStep { editor.standAlone([layer]) }
         #expect(project.activeObject.stance?.turn == SIMD3(0, 90, 0))
     }
 

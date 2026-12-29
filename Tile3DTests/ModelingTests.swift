@@ -498,7 +498,7 @@ import UIKit
         #expect(draw() == "This layer is hidden" && mesh.faces.count == count)
         inOneStep { editor.updateLayer(layer) { $0.isVisible = true } }
         inOneStep { editor.updateObject(object) { $0.isVisible = false } }
-        #expect(draw() == "This object is hidden" && mesh.faces.count == count)
+        #expect(draw() == "This layer is hidden" && mesh.faces.count == count)
         // None of that is a step, and neither is something that cannot be pasted.
         modeling.tool = .select
         inOneStep { editor.updateObject(object) { $0.isVisible = true } }
@@ -558,7 +558,7 @@ import UIKit
         editor.activateLayer(folder)
         inOneStep { editor.updateObject(editor.project.activeObjectID) { $0.isVisible = false } }
         tap(SIMD3(1.5, 0, 1.5))
-        #expect(note == "This object is hidden" && editor.project.layers.count == layers && editor.document.history.past.count == steps + 1)
+        #expect(note == "This layer is hidden" && editor.project.layers.count == layers && editor.document.history.past.count == steps + 1)
     }
 
     /// Parts of a locked layer cannot be taken, so nothing can happen to them. As a whole it can still be chosen in the list.
@@ -567,7 +567,7 @@ import UIKit
         let layer = editor.activeLayer!.id
         modeling.select(faces: [0])
         inOneStep { editor.updateObject(editor.project.activeObjectID, .rename) { $0.name = "Crate" } }
-        inOneStep { editor.toggleLock(ofLayer: layer) }
+        inOneStep { editor.setLocked(true, ModelSelection(layers: [layer])) }
         #expect(modeling.selection.isEmpty)
         for kind in [ElementKind.face, .edge, .point] {
             modeling.elementKind = kind
@@ -590,8 +590,8 @@ import UIKit
         modeling.select(layers: [layer])
         editor.notice = nil
         inOneStep { modeling.deleteSelection() }
-        #expect(note == "This layer is locked" && mesh.faces.count == 6 && modeling.selection.layers == [layer])
-        inOneStep { editor.toggleLock(ofLayer: layer) }
+        #expect(note == "This layer is locked" && mesh.faces.count == 6 && modeling.selection.objects == [editor.project.activeObjectID])
+        inOneStep { editor.setLocked(false, ModelSelection(layers: [layer])) }
         modeling.elementKind = .face
         modeling.select(faces: [0])
         inOneStep { modeling.deleteSelection() }
@@ -613,7 +613,7 @@ import UIKit
         modeling.tool = .select
         editor.notice = nil
         modeling.selectAll()
-        #expect(note == "This object is hidden" && modeling.selection.isEmpty)
+        #expect(note == "This layer is hidden" && modeling.selection.isEmpty)
         #expect(modeling.shownPoints == 0)
         inOneStep { editor.toggleObjects([object]) }
         tap(SIMD3(0.4, 0.4, 1))
