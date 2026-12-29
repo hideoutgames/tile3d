@@ -6,6 +6,7 @@ struct ViewOptions: View {
     let offersHistory: Bool
     let hideTools: () -> Void
     @Bindable private var settings = CanvasSettings.shared
+    @State private var showsGestures = false
     @Environment(\.dismiss) private var dismiss
 
     init(editor: Editor, offersHistory: Bool, hideTools: @escaping () -> Void) {
@@ -31,7 +32,20 @@ struct ViewOptions: View {
                 if editor.offersCollisions { row { Toggle("Collisions", isOn: $settings.showsCollisions) } }
                 if offersHistory { row { Toggle("History", isOn: $settings.showsHistory) } }
                 row { Toggle("Draw with Finger", isOn: $settings.drawsWithFinger) }
-                row(isLast: true) { Toggle("Joystick", isOn: $settings.showsJoystick) }
+                row { Toggle("Joystick", isOn: $settings.showsJoystick) }
+                row(isLast: true) {
+                    Button { showsGestures = true } label: {
+                        HStack {
+                            Text("Gestures")
+                            Spacer()
+                            Image(systemName: "chevron.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
+                        }
+                        .frame(minHeight: 48)
+                        .contentShape(.rect)
+                    }
+                    .buttonStyle(.plain)
+                    .hoverEffect(.highlight)
+                }
             }
             VStack(spacing: 10) {
                 HStack(spacing: 10) {
@@ -46,6 +60,14 @@ struct ViewOptions: View {
         }
         .padding(20)
         .frame(width: 340)
+        .sheet(isPresented: $showsGestures) {
+            NavigationStack {
+                GesturesView()
+                    .navigationTitle("Gestures")
+                    .navigationBarTitleDisplayMode(.inline)
+                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { showsGestures = false } } }
+            }
+        }
     }
 
     private func row(isLast: Bool = false, @ViewBuilder content: () -> some View) -> some View {
