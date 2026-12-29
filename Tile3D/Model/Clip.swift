@@ -262,3 +262,8 @@ nonisolated extension Skeleton {
         return result
     }
 }
+
+nonisolated extension [Clip] {
+    /// All names in a row. Linked copies have the same animations, so each name counts once.
+    var names: String { map(\.name).reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.formatted(.list(type: .and, width: .narrow)) }
+}

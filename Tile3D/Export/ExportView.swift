@@ -606,7 +606,7 @@ private struct RenderOptions: View {
                 .labelsVisibility(.visible)
             }
         } label: {
-            MenuLabel(clips.isEmpty ? String(localized: "None") : objects.compactMap { clips[$0.id]?.name }.formatted(.list(type: .and, width: .narrow)))
+            MenuLabel(clips.isEmpty ? String(localized: "None") : objects.compactMap { clips[$0.id] }.names)
         }
         .menuOrder(.fixed)
         .buttonStyle(.plain)

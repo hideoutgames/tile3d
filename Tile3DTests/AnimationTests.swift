@@ -20,6 +20,12 @@ private func clip(_ frames: [TrackTarget: [Int]]) -> Clip {
 private func frames(_ clip: Clip, _ target: TrackTarget) -> [Int] { clip.track(target)?.keys.map(\.frame) ?? [] }
 
 struct ClipEditingTests {
+    /// Three linked houses play "Wave" together, and Export says so once.
+    @Test func namesOfClipsCountOnce() {
+        let clips = ["Wave", "Wave", "Turn", "Wave"].map { Clip(name: $0) }
+        #expect([Clip](clips.prefix(2)).names == "Wave" && clips.names.components(separatedBy: "Wave").count == 2 && clips.names.contains("Turn"))
+    }
+
     @Test func firstLateKeyKeepsTheStartAtRest() {
         var clip = Clip(name: "Test")
         clip.setPose(Pose(translation: .up), of: left, at: 12)
