@@ -100,6 +100,8 @@ final class RigController: CanvasController {
     /// The object that everything here is about.
     @ObservationIgnored private var object: UUID
     @ObservationIgnored var cachedPieces: [UUID: (revision: Revision, pieces: [[Int]])] = [:]
+    /// The object that waits for bones, see `drawOutline`.
+    @ObservationIgnored var outlined: ObjectShape?
     @ObservationIgnored var cachedColors: [UUID: (key: [AnyHashable], mesh: Mesh)] = [:]
 
     init(editor: Editor) {

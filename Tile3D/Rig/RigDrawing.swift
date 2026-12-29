@@ -74,6 +74,7 @@ extension RigController {
                 bones[index].tail = matrix.transform(point: bones[index].tail)
             }
         }
+        if bones.isEmpty { drawOutline(into: &frame, size: size) }
         if settings.showsBones { draw(bones, into: &frame, size: size) }
         if tool == .add { drawChain(into: &frame, size: size) }
         if tool == .paint { drawRing(into: &frame, size: size) }
@@ -85,6 +86,15 @@ extension RigController {
     }
 
     private var settings: CanvasSettings { .shared }
+
+    /// With several objects, nobody could tell which one gets the bones. From the first bone on, those show it.
+    private func drawOutline(into frame: inout SceneFrame, size: CGSize) {
+        let object = frame.project.activeObject
+        guard object.hasVisibleTiles, frame.project.objects.contains(where: { $0.id != object.id && $0.hasVisibleTiles }) else { return }
+        let meshes = object.layers.filter(\.isShown).map(\.mesh).filter { !$0.isEmpty }, key = meshes.map(\.revision)
+        if outlined?.key != key { outlined = ObjectShape(key: key, meshes: meshes) }
+        frame.addOutline(of: outlined?.contours ?? [], size: size)
+    }
 
     private func showBoneColors(in frame: inout SceneFrame) {
         frame.project.sheets.append(BoneColors.sheet)

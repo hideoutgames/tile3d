@@ -113,16 +113,7 @@ extension ModelingController {
             for id in selection.objects { frame.objectTransforms[id] = objectMove }
             for id in movedLayers { frame.layerTransforms[id] = objectMove }
         }
-        for contour in objectContours {
-            let paths = contour.paths(frame.camera, in: canvasSize, moved: move)
-            // The light rim comes first, so that it never covers a line.
-            for path in paths { frame.overlay.path(path, colors.halo.opacity(0.7), width: 6) }
-            for path in paths {
-                frame.overlay.path(path, colors.selection, width: 3.5)
-                // Hidden parts shine through a little.
-                frame.overlay.path(path, colors.selection.opacity(0.3), width: 2, onTop: true)
-            }
-        }
+        frame.addOutline(of: objectContours, moved: move, size: canvasSize)
         guard let origin = objectOrigin, let bounds = objectBounds else { return }
         if any(origin .< bounds.min - 0.01) || any(origin .> bounds.max + 0.01) {
             // An origin on its own needs something that shows where it belongs.

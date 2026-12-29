@@ -94,3 +94,19 @@ nonisolated struct Contour: Sendable {
         }
     }
 }
+
+nonisolated extension SceneFrame {
+    /// Draws the line around objects that are in hand.
+    mutating func addOutline(of contours: [Contour], moved: simd_float4x4 = .identity, size: CGSize) {
+        for contour in contours {
+            let paths = contour.paths(camera, in: size, moved: moved)
+            // The light rim comes first, so that it never covers a line.
+            for path in paths { overlay.path(path, colors.halo.opacity(0.7), width: 6) }
+            for path in paths {
+                overlay.path(path, colors.selection, width: 3.5)
+                // Hidden parts shine through a little.
+                overlay.path(path, colors.selection.opacity(0.3), width: 2, onTop: true)
+            }
+        }
+    }
+}

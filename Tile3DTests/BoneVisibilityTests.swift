@@ -39,6 +39,28 @@ struct BoneVisibilityTests {
         #expect(shown > 10 && hidden == 0)
     }
 
+    /// With several objects, the one that gets the bones has a line around it. As soon as it has some, they show which one it is.
+    @Test func anOutlineShowsWhoGetsTheBones() throws {
+        let editor = Editor(document: ProjectDocument(project: Look.cube())), first = editor.project.activeObjectID, sheet = editor.project.sheets[0].id
+        func outline(_ editor: Editor) -> [SIMD3<Float>] {
+            let frame = editor.sceneFrame(camera: editor.camera, colors: CanvasColors(.current), size: size, isPreview: false)
+            return frame.overlay.lines.filter { $0.color == frame.colors.selection }.map(\.start)
+        }
+        // Alone, it can only be this one.
+        editor.mode = .rig
+        #expect(outline(editor).isEmpty)
+        editor.mode = .model
+        editor.inOneStep { editor.addObject() }
+        editor.inOneStep { editor.changeMesh { $0.addBlock(at: SIMD3(4, 0, 0), size: 1, uv: { _ in Look.tile(1, 2) }, sheet: sheet) } }
+        let second = editor.project.activeObjectID
+        editor.mode = .rig
+        #expect(first != second && !outline(editor).isEmpty && outline(editor).allSatisfy { $0.x > 3.9 })
+        editor.activate(first)
+        #expect(!outline(editor).isEmpty && outline(editor).allSatisfy { $0.x < 1 })
+        editor.inOneStep { editor.change { $0.replaceSkeleton(with: Skeleton(bones: [Bone(id: 0, name: "Bone", head: .zero, tail: SIMD3(0, 1, 0))])) } }
+        #expect(outline(editor).isEmpty)
+    }
+
     @Test func aTapOnTheModelStillChoosesAPartToPose() throws {
         editor.mode = .animate
         let animation = editor.animation!
