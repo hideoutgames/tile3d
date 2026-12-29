@@ -176,7 +176,7 @@ import Testing
         editor.inOneStep { editor.dissolveLayerFolder(folder.id) }
         #expect(tree(editor.project) == ["D", "C", "A", "B"])
         editor.undo()
-        editor.inOneStep { editor.mergeLayerFolder(folder.id) }
+        editor.inOneStep { editor.mergeLayers([folder.id], into: folder.id) }
         #expect(tree(editor.project) == ["D", "Folder", "B"] && editor.activeLayer?.mesh.faces.count == 12)
         editor.undo()
         editor.inOneStep { editor.deleteLayerFolder(folder.id) }

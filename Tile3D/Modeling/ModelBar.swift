@@ -389,6 +389,8 @@ private struct SelectionBar: View {
             Section {
                 flipMenu { modeling.flipWhole(axis: $0) }
                 MergeOverlappingButton { modeling.mergeOverlapping() }
+                let layers = modeling.selection.layers.isEmpty ? editor.project.layerIDs(ofObjects: modeling.selection.objects) : modeling.selection.layers
+                if editor.project.mergeable(layers).count > 1 { MergeLayersButton(editor: editor, layers: layers) }
                 if modeling.selection.objects.count > 1 {
                     Button("Join", systemImage: "arrow.triangle.merge") { modeling.joinObjects() }
                 }

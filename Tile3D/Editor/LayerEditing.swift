@@ -84,6 +84,24 @@ extension Editor {
         validate()
     }
 
+    /// Makes one layer out of several, wherever they are in the scene, and goes on with it. The given one or the one in hand takes in all others.
+    func mergeLayers(_ ids: Set<UUID>, into target: UUID? = nil, inFolder folder: UUID? = nil) {
+        guard project.mergeable(ids).count > 1 else { return }
+        var result: UUID?
+        change(.merge) { project in
+            result = project.mergeLayers(ids, into: target ?? activeLayer?.id)
+            // A folder with nothing else in it gives way to what it has become.
+            guard let folder, let name = project.folder(folder)?.name, project.objects(inFolder: folder) == [project.activeObjectID] else { return }
+            project.updateObject(project.activeObjectID) { $0.name = name }
+            project.dissolveFolder(folder)
+        }
+        modeling.clearSelection()
+        activeLayerID = result
+        validate()
+        if mode == .model { if project.layers.count > 1 { modeling.select(layers: Set([result].compactMap(\.self))) } else { modeling.select(objects: [project.activeObjectID]) } }
+        rigging.updateWeights(onlyMissing: true)
+    }
+
     /// Moves layers of an object in the list, into another object, or lets them follow another layer. They keep their order.
     func moveLayers(_ ids: [UUID], toObject target: UUID? = nil, under parent: UUID?, above sibling: UUID?) {
         guard let first = ids.first, let source = project.object(ofLayer: first) else { return }
@@ -127,29 +145,6 @@ extension Editor {
 }
 
 nonisolated extension Project {
-    /// The layer that takes in the tiles of another one: the next one below with the same parent, or else the parent.
-    func mergeTarget(ofLayer id: UUID) -> UUID? {
-        guard let index = layerIndex(id) else { return nil }
-        // A collision never becomes a part of the picture, or the other way around. Folders have no tiles to add to.
-        let layer = layers[index], siblings = layerTree.map(\.layer).filter { $0.parent == layer.parent && $0.isCollision == layer.isCollision && !$0.isFolder }
-        guard let place = siblings.firstIndex(where: { $0.id == id }) else { return nil }
-        if place + 1 < siblings.count { return siblings[place + 1].id }
-        return layerIndex(layer.parent).flatMap { layers[$0].isCollision == layer.isCollision && !layers[$0].isFolder ? layer.parent : nil }
-    }
-
-    mutating func mergeLayer(_ id: UUID, into target: UUID) {
-        guard let from = layerIndex(id), let to = layerIndex(target), from != to else { return }
-        // Whatever is put together by hand is no level any more.
-        layers[to].level = nil
-        layers[to].collision?.followsLevel = nil
-        let merged = merging([layers[to], layers[from]])
-        (layers[to].mesh, layers[to].modifiers) = (merged.meshes[0], merged.modifiers)
-        layers[to].mesh.append(merged.meshes[1])
-        layers[to].mesh.weld(keepsPartsApart: layers[to].isCollision)
-        for index in layers.indices where layers[index].parent == id { layers[index].parent = target }
-        removeLayer(id)
-    }
-
     /// Where a layer most likely turns when it follows another one: in the middle of the place where they touch.
     /// Something that hangs beside its parent, like an arm, turns at its upper end.
     func naturalPivot(ofLayer id: UUID, on parent: UUID) -> SIMD3<Float>? {

@@ -39,23 +39,6 @@ nonisolated extension Project {
         if !layers.contains(where: { !$0.isFolder && !$0.isCollision }) { layers.append(ModelLayer(name: freeLayerName(like: String(localized: "Layer 1")))) }
     }
 
-    /// Makes one layer out of everything in a folder. Collisions stay beside it, because they are no part of the picture. Returns its id.
-    mutating func mergeLayerFolder(_ id: UUID) -> UUID? {
-        guard let index = layerIndex(id), layers[index].isFolder else { return nil }
-        let inside = followers(ofLayer: id), merged = layers.filter { inside.contains($0.id) && !$0.isFolder && !$0.isCollision }
-        guard !merged.isEmpty else { return nil }
-        var result = ModelLayer(name: layers[index].name)
-        (result.parent, result.ignoresBones) = (layers[index].parent, merged.allSatisfy { $0.ignoresBones == true } ? true : nil)
-        let parts = merging(merged)
-        for mesh in parts.meshes { result.mesh.append(mesh) }
-        result.modifiers = parts.modifiers
-        result.mesh.weld()
-        layers.insert(result, at: index + 1)
-        for other in layers.indices where inside.contains(layers[other].id) && layers[other].isCollision { layers[other].parent = result.parent }
-        for old in merged.map(\.id) + inside.filter({ layerIndex($0).map { layers[$0].isFolder } ?? false }) + [id] { removeLayer(old) }
-        return result.id
-    }
-
     /// Lets folders turn around the middle of what is in them, unless somebody has chosen another point or they are animated.
     mutating func settleFolders() {
         for index in objects.indices where objects[index].layers.contains(where: \.isFolder) { objects[index].settleFolders() }

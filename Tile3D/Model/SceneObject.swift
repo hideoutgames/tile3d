@@ -162,8 +162,10 @@ nonisolated extension Project {
         let joined = objects.filter { ids.contains($0.id) }
         guard joined.count > 1, let first = joined.first, let target = objectIndex(first.id) else { return }
         for other in joined.dropFirst() {
-            objects[target].layers += other.layers
-            if objects[target].skeleton.isEmpty { objects[target].skeleton = other.skeleton }
+            var layers = other.layers
+            // The bones of another skeleton have the same numbers, but they are somewhere else.
+            if objects[target].hasRig { for index in layers.indices { layers[index].mesh.removeWeights() } } else { objects[target].skeleton = other.skeleton }
+            objects[target].layers += layers
             if objects[target].clips.isEmpty { objects[target].clips = other.clips }
         }
         // Its linked copies stay what they were.

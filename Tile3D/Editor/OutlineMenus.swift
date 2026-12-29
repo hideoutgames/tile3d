@@ -26,6 +26,7 @@ struct OutlineObjectMenu: View {
             let folder = editor.addFolder(with: chosen)
             (list.folder, list.renaming) = (folder, folder)
         }
+        MergeLayersButton(editor: editor, layers: editor.project.layerIDs(ofObjects: chosen))
         let object = editor.project.objects.first { $0.id == id }, isEmpty = object?.isEmpty != false
         MergeOverlappingButton(needs: object?.editNeeds) {
             editor.mergeOverlapping(in: .object(id))
@@ -114,13 +115,11 @@ struct OutlineLayerMenu: View {
     }
 
     @ViewBuilder private func folder(_ layer: ModelLayer) -> some View {
-        let project = editor.project, inside = project.followers(ofLayer: id)
         Button("Rename", systemImage: "pencil") { list.renaming = id }
         Button("Duplicate", systemImage: "plus.square.on.square") { editor.duplicateLayer(id) }
         Section {
             Button("Ungroup", systemImage: "folder.badge.minus") { editor.dissolveLayerFolder(id) }
-            let count = project.layers.count { inside.contains($0.id) && !$0.isFolder && !$0.isCollision }
-            MenuItem(title: "Merge into One Layer", symbol: "arrow.triangle.merge", needs: count < 2 ? "Needs at least two layers" : nil) { editor.mergeLayerFolder(id) }
+            MergeLayersButton(editor: editor, layers: chosen, target: id)
         }
         Section { lockButton(layer) }
         Section { Button("Delete", systemImage: "trash", role: .destructive) { editor.deleteLayerFolder(id) } }
@@ -158,7 +157,9 @@ struct OutlineLayerMenu: View {
                 if let parent = project.layerIndex(layer.parent).map({ project.layers[$0] }) {
                     Button("Detach from \(parent.name)", systemImage: "arrow.up.left") { editor.moveLayers([id], under: parent.parent, above: parent.id) }
                 }
-                if let target = project.mergeTarget(ofLayer: id), let below = project.layerIndex(target) {
+                if chosen.count > 1 {
+                    MergeLayersButton(editor: editor, layers: chosen, target: id)
+                } else if let target = project.mergeTarget(ofLayer: id), let below = project.layerIndex(target) {
                     Button("Merge into \(project.layers[below].name)", systemImage: "arrow.down.to.line") { editor.mergeLayer(id, into: target) }
                 }
                 if layer.isEditable, !layer.mesh.isEmpty { MergeOverlappingButton { editor.mergeOverlapping(in: .layer(id)) } }
@@ -170,6 +171,23 @@ struct OutlineLayerMenu: View {
                     }
                 }
             }
+        }
+    }
+}
+
+/// Makes one layer out of several, and out of everything in objects and folders.
+struct MergeLayersButton: View {
+    let editor: Editor
+    let layers: Set<UUID>
+    /// The one that takes in all others, or a folder with one that does. Nil for the one in hand.
+    var target: UUID?
+    /// The folder for objects that they are in, when all of it becomes one.
+    var folder: UUID?
+
+    var body: some View {
+        let count = editor.project.mergeable(layers).count
+        MenuItem(title: count > 1 ? "Merge \(count) Layers" : "Merge Layers", symbol: "arrow.triangle.merge", needs: count > 1 ? nil : "Needs at least two layers") {
+            editor.mergeLayers(layers, into: target, inFolder: folder)
         }
     }
 }
@@ -227,6 +245,7 @@ struct OutlineFolderMenu: View {
         Section {
             Button("Ungroup", systemImage: "folder.badge.minus") { editor.dissolveFolder(id) }
             MenuItem(title: "Join into One Object", symbol: "arrow.triangle.merge", needs: inside.count < 2 ? "Needs at least two objects" : nil) { editor.joinFolder(id) }
+            MergeLayersButton(editor: editor, layers: editor.project.layerIDs(ofObjects: Set(inside)), folder: id)
         }
         Section {
             MenuItem(title: "Copy", symbol: "document.on.document", needs: inside.isEmpty ? "This folder is empty" : nil) { editor.copyObjects(Set(inside)) }

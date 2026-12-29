@@ -24,12 +24,6 @@ extension Editor {
     func dissolveLayerFolder(_ id: UUID) { change(.ungroup, inObjectOf: id) { $0.dissolveLayerFolder(id) } }
     func deleteLayerFolder(_ id: UUID) { change(.delete, inObjectOf: id) { $0.removeLayerFolder(id) } }
 
-    func mergeLayerFolder(_ id: UUID) {
-        var merged: UUID?
-        change(.merge, inObjectOf: id) { merged = $0.mergeLayerFolder(id) }
-        if let merged { activateLayer(merged) }
-    }
-
     /// Locks a layer, or everything in a folder.
     func toggleLock(ofLayer id: UUID) {
         change(.lock, inObjectOf: id) { project in
