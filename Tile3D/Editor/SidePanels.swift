@@ -17,6 +17,10 @@ struct SidePanels: View {
 
     private enum Kind { case layers, library, history }
 
+    /// The title, one row, and what stands below the list. On a small iPad this still fits below the tiles of a selected face, and below the
+    /// colors with those that were used last.
+    static let leastLayers: CGFloat = 140
+
     init(editor: Editor, modePanel: CGRect?) {
         self.editor = editor
         self.modePanel = modePanel
@@ -110,8 +114,8 @@ struct SidePanels: View {
         case .layers:
             let rows = editor.mode == .pixel ? editor.pixels.sheet?.layers.count ?? 1 : sceneRows
             let ideal = editor.mode == .pixel ? CGFloat(rows) * 44 + 108 : CGFloat(rows) * 44 + 54 + SceneExtras.height(for: SceneExtras.count(in: editor))
-            // With many rows it takes what the others leave.
-            return PanelLayout.Height(least: 170, ideal: min(max(ideal, 170), 640))
+            // With many rows it takes what the others leave. The model moves aside for a second column, so a short list is better than a new column.
+            return PanelLayout.Height(least: Self.leastLayers, ideal: min(max(ideal, 170), 640))
         case .library:
             return PanelLayout.Height(least: 230, ideal: min(max(LibraryView.height(for: Shelf.objects.items.count), 230), 460))
         case .history:

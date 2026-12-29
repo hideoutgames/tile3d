@@ -138,6 +138,14 @@ struct PanelTests {
         #expect(PanelLayout.lifted(frame, above: 150) == CGRect(x: 800, y: 0, width: 272, height: 150))
     }
 
+    /// An iPad with 11 inches. A tap on a face brings its tiles along, and the first stroke with a new color a row of colors. The model and the
+    /// pixels would jump if the list below moved to a column of its own each time.
+    @Test(arguments: [(CGFloat(539), CGFloat(363)), (478, 324)]) func aShortListStaysInItsColumn(bottom: CGFloat, mode: CGFloat) {
+        let area = CGRect(x: 0, y: 0, width: 1186, height: bottom), panel = CGRect(x: 914, y: 0, width: 272, height: mode)
+        let result = PanelLayout.frames(for: [PanelLayout.Height(least: SidePanels.leastLayers, ideal: 330)], width: 272, in: area, below: panel)
+        #expect(result == [CGRect(x: 914, y: mode + 12, width: 272, height: bottom - mode - 12)])
+    }
+
     @Test func aFullColumnStartsANewOne() {
         let result = frames([small, tall], below: CGRect(x: 828, y: 0, width: 272, height: 480))
         #expect(result.map(\.minX) == [544, 544])
