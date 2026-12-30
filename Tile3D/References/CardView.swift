@@ -152,7 +152,7 @@ final class CardCanvasView: UIView {
         return gaps[closest] < Self.cornerReach ? closest : nil
     }
 
-    private var pixels: PixelController? { references.editor.mode == .pixel && !references.editor.hidesTools ? references.editor.pixels : nil }
+    private var pixels: PixelController? { references.editor.mode == .pixel ? references.editor.pixels : nil }
 
     override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent?) {
         grip.mostFingers = max(grip.mostFingers, grip.active.count + touches.count)

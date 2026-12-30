@@ -111,7 +111,6 @@ struct ReferenceControls: View {
         .animation(.easeOut(duration: 0.15), value: isMoving)
         .modifier(ReferencePickers(references: references))
         .onChange(of: editor.mode) { _ = references.putAway() }
-        .onChange(of: editor.hidesTools) { _ = references.putAway() }
         .onChange(of: editor.changeCount) { _ = references.putAway() }
         // The model may take another tool when it comes to the front, and nobody has chosen that.
         .onChange(of: Choice(all: choices, isOnModel: editor.pixels.paintsOnModel)) { if $0.isOnModel == $1.isOnModel { _ = references.putAway() } }

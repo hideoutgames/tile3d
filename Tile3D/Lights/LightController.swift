@@ -204,7 +204,7 @@ final class LightController: CanvasController {
 
     /// Whether a tap was meant for a light. Their marks only show where models are built.
     func takes(_ touch: CanvasTouch) -> Bool {
-        guard editor.mode == .model, let light = pick(touch) else { return false }
+        guard editor.mode == .model, !editor.hidesTools, let light = pick(touch) else { return false }
         select(light.id)
         return true
     }

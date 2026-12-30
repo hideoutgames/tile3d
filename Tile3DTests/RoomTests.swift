@@ -181,9 +181,13 @@ struct ToolRoomTests {
 
     /// The system hides what does not fit at the top. That must not happen on any iPad, whatever a project has.
     @Test func everythingFitsAtTheTop() {
-        for width in [744, 820, 834, 1024, 1032, 1133, 1180, 1210, 1366, 1376] as [CGFloat] {
+        for width in [744, 810, 820, 834, 1024, 1032, 1080, 1133, 1180, 1210, 1366, 1376] as [CGFloat] {
+            // The button for Focus Mode is always there. The one that repeats an export gives way first, because it is in the menu beside the name too.
             #expect(TopBarRoom(width: width).fits(switches: 6, buttons: 1), "\(width)")
+            #expect(TopBarRoom(width: width).fits(switches: 5, buttons: 2), "\(width)")
         }
+        // With the modes in the same row there is less room than in a window that is a little narrower.
+        #expect(TopBarRoom.isNarrow(1032) && !TopBarRoom.isNarrow(1080) && !TopBarRoom(width: 1080).fits(switches: 6, buttons: 2) && TopBarRoom(width: 1032).fits(switches: 6, buttons: 2))
         // The controls of a window need some of the room.
         let window = TopBarRoom(width: 679, controls: 66)
         #expect(window.fits(switches: 5) && !window.fits(switches: 6) && !window.fits(switches: 5, buttons: 1))

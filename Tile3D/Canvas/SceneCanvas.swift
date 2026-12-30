@@ -142,10 +142,9 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
         set { if isMap { editor.levels.mapCamera = newValue } else { editor.camera = newValue } }
     }
 
-    /// Without tools on screen, touches only move the view.
     private var controller: (any CanvasController)? {
         // A picture, a light or the camera in the scene has all touches for itself while it is being adjusted.
-        if isPreview || editor.hidesTools { return nil }
+        if isPreview { return nil }
         if editor.references.adjusted != nil { return editor.references }
         return editor.lights.adjusted != nil ? editor.lights : editor.pictureCamera.adjusted != nil ? editor.pictureCamera : editor.canvasController
     }

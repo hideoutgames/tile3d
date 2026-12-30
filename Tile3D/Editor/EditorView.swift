@@ -15,6 +15,10 @@ struct EditorView: View {
     @State private var templateName = ""
     @State private var showsOptions = false
     @State private var titleField = TitleField()
+    /// How far the middle of the button for Focus Mode is from the trailing edge and from the top of the window.
+    @State private var focusPlace = CGSize(width: 38, height: 54)
+    /// Whether that button still stands on the canvas, because the bar is on its way back.
+    @State private var isBarComing = false
     @Environment(\.preferredPencilDoubleTapAction) private var pencilTap
 
     init(editor: Editor, share: URL, warn: (() -> Void)? = nil, close: @escaping () -> Void) {
@@ -22,11 +26,13 @@ struct EditorView: View {
     }
 
     /// Without room for everything in one row, the modes get a row of their own.
-    private var isNarrow: Bool { width < 1000 }
+    private var isNarrow: Bool { TopBarRoom.isNarrow(width) }
     /// The system hides the switches in a menu when they do not fit. They stand beside the modes then, which fold into a menu instead.
     private var isSmall: Bool { !barRoom.fits(switches: switchCount) }
     /// In the mode that has the most of them, so that nothing changes its place with the mode.
     private var switchCount: Int { editor.project.hasCollisions ? 6 : 5 }
+    /// Whether the button for Focus Mode is always there. A tiny window only has it under View.
+    private var hasFocusButton: Bool { barRoom.fits(switches: isSmall ? 0 : switchCount, buttons: 1) }
     private var width: CGFloat { barRoom.width }
 
     var body: some View {
@@ -90,7 +96,15 @@ struct EditorView: View {
         .background { TitleField.Finder(field: titleField) }
         .background { NightLook(isDark: editor.isInTheDark) }
         .overlay(alignment: .top) { CanvasLabel(editor: editor).padding(.top, (isNarrow ? 70 : 12) + editor.topInset) }
+        .overlay { loneFocusButton }
+        .task(id: editor.hidesTools) {
+            guard !editor.hidesTools else { return isBarComing = true }
+            try? await Task.sleep(for: .milliseconds(450))
+            if !Task.isCancelled { isBarComing = false }
+        }
         .toolbar { toolbar }
+        // Without the status bar above it, the bar would move up, and with it the button that somebody has just tapped.
+        .toolbarVisibility(editor.hidesTools ? .hidden : .automatic, for: .navigationBar)
         .toolbarRole(.editor)
         .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         .toolbar(removing: editor.hidesTools ? .title : nil)
@@ -135,6 +149,22 @@ struct EditorView: View {
     private var repeatablePlace: String? { editor.lastExport(of: name) == nil ? nil : ExportPlaces.shared.place(editor.exportPlace)?.name }
 
     private func setToolsHidden(_ isHidden: Bool) { withAnimation(.snappy(duration: 0.3)) { editor.hidesTools = isHidden } }
+
+    /// Whether the button for Focus Mode stands on the canvas, and not in the bar.
+    private var standsAlone: Bool { editor.hidesTools || isBarComing }
+
+    /// All that is left in Focus Mode. It takes the place of the button in the bar, so a second tap at the same place brings everything back.
+    private var loneFocusButton: some View {
+        GeometryReader { geometry in
+            FocusModeButton(isOn: editor.hidesTools) { setToolsHidden(!editor.hidesTools) }.position(x: geometry.size.width - focusPlace.width, y: focusPlace.height)
+        }
+        .ignoresSafeArea()
+        // It is always there, because glass takes a moment to appear.
+        .opacity(standsAlone ? 1 : 0)
+        .animation(nil, value: standsAlone)
+        .allowsHitTesting(standsAlone)
+        .accessibilityHidden(!standsAlone)
+    }
 
     private func saveTemplate() {
         let project = editor.project, name = templateName
@@ -218,7 +248,9 @@ struct EditorView: View {
             }
             if editor.references.isAllowed { ReferenceSwitch(references: editor.references) }
             Toggle("View", systemImage: "slider.horizontal.3", isOn: $showsOptions)
-                .popover(isPresented: $showsOptions, arrowEdge: .top) { ViewOptions(editor: editor, offersHistory: isSmall) { setToolsHidden(true) }.presentationCompactAdaptation(.popover) }
+                .popover(isPresented: $showsOptions, arrowEdge: .top) {
+                    ViewOptions(editor: editor, offersHistory: isSmall, hideTools: hasFocusButton ? nil : { setToolsHidden(true) }).presentationCompactAdaptation(.popover)
+                }
         }
         .toggleStyle(BarToggleStyle(height: height))
         .padding(.horizontal, 5)
@@ -226,20 +258,28 @@ struct EditorView: View {
     }
 
     @ToolbarContentBuilder private var toolbar: some ToolbarContent {
-        if editor.hidesTools {
-            ToolbarItem(placement: .topBarTrailing) {
-                Button("Show Tools", systemImage: "eye") { setToolsHidden(false) }
-            }
-        } else {
+        ToolbarItem(placement: .topBarLeading) {
+            Button("Projects", systemImage: "chevron.backward", action: close)
+        }
+        if let warn {
             ToolbarItem(placement: .topBarLeading) {
-                Button("Projects", systemImage: "chevron.backward", action: close)
+                Button("Not Saved", systemImage: "exclamationmark.triangle.fill", action: warn).tint(.orange)
             }
-            if let warn {
-                ToolbarItem(placement: .topBarLeading) {
-                    Button("Not Saved", systemImage: "exclamationmark.triangle.fill", action: warn).tint(.orange)
-                }
+        }
+        tools
+        if hasFocusButton {
+            ToolbarSpacer(.fixed, placement: .topBarTrailing)
+            ToolbarItem(placement: .topBarTrailing) {
+                FocusModeButton(isOn: false) { setToolsHidden(true) }
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { place in
+                        if !standsAlone { focusPlace = CGSize(width: width - place.midX, height: place.midY) }
+                    }
+                    // Nobody should see two of them while the bar moves.
+                    .opacity(standsAlone ? 0 : 1)
+                    .animation(nil, value: standsAlone)
+                    .accessibilityHidden(standsAlone)
             }
-            tools
+            .sharedBackgroundVisibility(.hidden)
         }
     }
 
@@ -250,7 +290,7 @@ struct EditorView: View {
                 .sharedBackgroundVisibility(.hidden)
         }
         // The Export mode has a larger one. In a narrow window it is only in the menu beside the name.
-        if repeatablePlace != nil, barRoom.fits(switches: switchCount, buttons: 1), editor.mode != .export {
+        if repeatablePlace != nil, barRoom.fits(switches: switchCount, buttons: 2), editor.mode != .export {
             ToolbarItem(placement: .topBarTrailing) { ExportAgainButton(editor: editor, name: name) }
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
         }
@@ -271,8 +311,36 @@ nonisolated struct TopBarRoom: Equatable {
     /// The part that belongs to the controls of a window. There are none in full screen.
     var controls: CGFloat = 0
 
-    /// Whether all of that fits beside the way back, Undo, Redo and a name that can still be read.
-    func fits(switches: Int, buttons: Int = 0) -> Bool { width >= controls + 362 + 48 * CGFloat(switches) + 60 * CGFloat(buttons) }
+    /// Whether the modes need a row of their own.
+    static func isNarrow(_ width: CGFloat) -> Bool { width < 1060 }
+
+    /// Whether all of that fits beside the way back, Undo, Redo and a name that can still be read, and the modes when they are in the same row.
+    func fits(switches: Int, buttons: Int = 0) -> Bool {
+        width >= controls + 362 + 48 * CGFloat(switches) + 60 * CGFloat(buttons) + (Self.isNarrow(width) ? 0 : 357)
+    }
+}
+
+/// Hides everything but the canvas and itself, and brings it back.
+struct FocusModeButton: View {
+    let isOn: Bool
+    let action: () -> Void
+
+    static func symbol(isOn: Bool) -> String { isOn ? "arrow.down.right.and.arrow.up.left" : "arrow.up.left.and.arrow.down.right" }
+
+    var body: some View {
+        Button(action: action) {
+            Image(systemName: Self.symbol(isOn: isOn))
+                .font(.system(size: 17, weight: .medium))
+                .contentTransition(.symbolEffect(.replace))
+                .frame(width: 44, height: 44)
+                .contentShape(.circle)
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .circle)
+        .hoverEffect(.highlight)
+        .accessibilityLabel("Focus Mode")
+        .accessibilityAddTraits(isOn ? .isSelected : [])
+    }
 }
 
 private struct UndoButtons: View {

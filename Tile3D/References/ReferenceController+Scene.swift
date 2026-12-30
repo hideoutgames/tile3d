@@ -128,7 +128,7 @@ extension ReferenceController {
 
     /// Resting a finger on a picture offers to take it in hand, after everything else that the mode offers there.
     func menu(_ touch: CanvasTouch, after menu: UIMenu?) -> UIMenu? {
-        guard editor.mode != .pixel, adjusted == nil, let hit = hit(touch), (editor.modeling.sceneHit(touch)?.distance ?? .infinity) > hit.distance else { return menu }
+        guard editor.mode != .pixel, !editor.hidesTools, adjusted == nil, let hit = hit(touch), (editor.modeling.sceneHit(touch)?.distance ?? .infinity) > hit.distance else { return menu }
         let action = UIAction(title: String(localized: "Adjust Picture"), image: UIImage(systemName: "photo")) { [weak self] _ in self?.adjust(hit.reference.id) }
         return UIMenu(children: (menu?.children ?? []) + [action])
     }

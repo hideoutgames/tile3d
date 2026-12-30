@@ -4,12 +4,13 @@ import SwiftUI
 struct ViewOptions: View {
     let editor: Editor
     let offersHistory: Bool
-    let hideTools: () -> Void
+    /// Where the bar has no room for that button. Nil when it has one.
+    let hideTools: (() -> Void)?
     @Bindable private var settings = CanvasSettings.shared
     @State private var showsGestures = false
     @Environment(\.dismiss) private var dismiss
 
-    init(editor: Editor, offersHistory: Bool, hideTools: @escaping () -> Void) {
+    init(editor: Editor, offersHistory: Bool, hideTools: (() -> Void)?) {
         self.editor = editor
         self.offersHistory = offersHistory
         self.hideTools = hideTools
@@ -50,9 +51,11 @@ struct ViewOptions: View {
             VStack(spacing: 10) {
                 HStack(spacing: 10) {
                     action("Zoom to Fit", symbol: "arrow.up.left.and.down.right.magnifyingglass") { editor.focus() }
-                    action("Hide Tools", symbol: "eye.slash") {
-                        dismiss()
-                        hideTools()
+                    if let hideTools {
+                        action("Focus Mode", symbol: FocusModeButton.symbol(isOn: false)) {
+                            dismiss()
+                            hideTools()
+                        }
                     }
                 }
                 action("Reset Camera Focus", symbol: "scope") { editor.resetFocus() }

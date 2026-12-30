@@ -142,6 +142,8 @@ The map of a level never turns. One finger draws there, and two fingers move and
 
 The grid for new tiles follows the view, or stays on the floor, the front or the side when you choose one. Plus and minus move it, and it stays where you put it. Grid Size, under View in the bar at the top, makes its cells smaller or larger than a tile, such as half of one. New things land on it and tiles keep their size. In a level, walls get as thin as that, and everything can be moved and raised by as little. View also has Zoom to Fit for the whole model, and Reset Camera Focus, which lets the view turn around the middle of the world again.
 
+The button at the end of the bar at the top turns on Focus Mode. Everything goes away but the canvas and this button, and the tool in hand goes on working. A second tap at the same place brings it all back.
+
 A button that is greyed out says what is missing when you tap it.
 
 In portrait, panels without room fold up to their titles. A tap on a title opens one instead of another.

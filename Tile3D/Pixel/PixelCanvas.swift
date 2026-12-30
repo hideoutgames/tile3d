@@ -123,12 +123,12 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
         turnPage(to: focus.map(sheet.wayHome(fromTile:)) ?? .zero)
         arrange(sheet)
         if let focus { brightArea = sheet.workArea(ofTile: focus) } else if dimming == 0 { brightArea = nil }
-        let isClean = editor.hidesTools || cornerScale != nil, time = CACurrentMediaTime(), night = nightfall.amount(isNight: editor.needsNight, at: time)
+        let isClean = cornerScale != nil, time = CACurrentMediaTime(), night = nightfall.amount(isNight: editor.needsNight, at: time)
         // Light can only be seen at night here, and whoever paints with it wants to see all of it.
         let movesLights = editor.movesLights && night > 0 && !controller.isDrawing
         renderer?.draw(SheetScene(
             sheet: sheet, offset: offset, scale: scale, focus: brightArea, dimming: dimming, repeating: repeating,
-            barHeight: isClean ? 0 : barInsets.top, showsGrid: CanvasSettings.shared.showsGrid && !isClean,
+            barHeight: isClean || editor.hidesTools ? 0 : barInsets.top, showsGrid: CanvasSettings.shared.showsGrid && !isClean,
             showsFrame: !isClean, shownScale: cornerScale ?? 1, night: night, levels: movesLights ? LightLevels(at: time) : .full, picture: focus == nil ? ShownPicture() : controller.shownPicture(at: time),
             traits: dayTraits), in: self)
         let tile = controller.playsPictures ? controller.focusedPicture?.tile.nextChange(after: time) : nil

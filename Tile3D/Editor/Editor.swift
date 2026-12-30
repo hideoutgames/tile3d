@@ -50,8 +50,16 @@ final class Editor {
 
     /// The upper edge of the keyboard in the window, or nil without one.
     var keyboardEdge: CGFloat?
-    /// Leaves nothing but the canvas on screen.
-    var hidesTools = false
+    /// Focus Mode: nothing but the canvas is on the screen, and the button that brings the rest back. The tool in hand goes on working.
+    var hidesTools = false {
+        didSet {
+            guard hidesTools, !oldValue else { return }
+            // These have controls of their own, and nobody would see them now.
+            _ = references.putAway()
+            _ = lights.putAway()
+            _ = pictureCamera.putAway()
+        }
+    }
 
     /// How the next single picture becomes a body, see `FromViewsView`.
     var bodyDepth = BodyDepth()
@@ -437,12 +445,8 @@ final class Editor {
         frame.showsVerticalGrid = settings.showsVerticalGrid
         if isPreview { pixels.decoratePreview(&frame, size: size) }
         if !isPreview { canvasController?.decorate(&frame, size: size) }
-        if hidesTools {
-            frame.overlay = SceneOverlay()
-            frame.edgeOpacity = 0
-        }
         // Somebody who draws shapes on the map wants to see in the corner how high they are.
-        if !hidesTools, !isPreview || mode == .level { addCollisions(to: &frame) }
+        if !isPreview || mode == .level { addCollisions(to: &frame) }
         if !isPreview {
             frame.lights += lights.shining
             lights.show(in: &frame, size: size)

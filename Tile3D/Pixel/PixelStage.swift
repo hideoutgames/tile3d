@@ -16,7 +16,7 @@ struct PixelStage: UIViewRepresentable {
     /// Room for the bar with tool options that runs along the bottom of a narrow window.
     static let barHeight: CGFloat = 62
 
-    static func isNarrow(_ width: CGFloat) -> Bool { width < 1000 }
+    static func isNarrow(_ width: CGFloat) -> Bool { TopBarRoom.isNarrow(width) }
 
     /// How much smaller than the window its content looks in the corner.
     static func cornerScale(for size: CGSize) -> CGFloat {

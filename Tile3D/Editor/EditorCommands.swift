@@ -53,7 +53,7 @@ struct EditorCommands: Commands {
                 Button("Zoom to Fit", systemImage: "arrow.up.left.and.down.right.magnifyingglass") { editor?.focus() }
                     .keyboardShortcut("f", modifiers: [])
                 Button("Reset Camera Focus", systemImage: "scope") { editor?.resetFocus() }
-                Toggle("Hide Tools", isOn: Binding { editor?.hidesTools ?? false } set: { editor?.hidesTools = $0 })
+                Toggle("Focus Mode", isOn: Binding { editor?.hidesTools ?? false } set: { editor?.hidesTools = $0 })
                     .keyboardShortcut("\\")
             }
             .disabled(editor == nil)
