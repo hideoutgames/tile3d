@@ -237,9 +237,19 @@ extension ModelingController {
     /// The point that sticks out farthest in some direction.
     private func tip(_ direction: SIMD3<Float>) -> SIMD3<Float>? { objectShape.points.max { dot($0, direction) < dot($1, direction) } }
 
-    /// The point that the selected objects or layers turn around. Several share the middle between their origins.
+    /// The folder that is selected as a whole, with everything in it and nothing else.
+    var chosenFolder: UUID? {
+        guard selectsObjects, selection.layers.isEmpty, let first = selection.objects.first else { return nil }
+        let project = editor.project
+        if let held = editor.heldFolder, project.contents(ofFolder: held) == selection.objects { return held }
+        // One thing on its own is itself, even when nothing else is in its folder.
+        return selection.objects.count == 1 ? nil : project.folders(around: first).last { project.contents(ofFolder: $0) == selection.objects }
+    }
+
+    /// The point that the selected objects or layers turn around. A folder has one of its own, and others share the middle between their origins.
     var objectOrigin: SIMD3<Float>? {
         if let movedOrigin { return movedOrigin }
+        if let chosenFolder { return editor.project.origin(ofFolder: chosenFolder) }
         let origins = chosenObjects.map(\.origin) + chosenLayers.compactMap(\.foot)
         guard let first = origins.first, origins.contains(where: { simd_distance($0, first) > 1e-4 }) else { return origins.first }
         return (origins.reduce(.zero, +) / Float(origins.count)).snapped(to: 1 / Float(editor.project.pixelsPerUnit))
@@ -278,6 +288,7 @@ extension ModelingController {
             if let bounds = object.bounds { add((bounds.min + bounds.max) / 2, isMiddle: true) }
             if !selection.objects.contains(object.id), !object.isEmpty { add(object.origin, isMiddle: true) }
         }
+        if let bounds = chosenFolder.flatMap(editor.project.bounds(ofFolder:)) { add((bounds.min + bounds.max) / 2, isMiddle: true) }
         let layers = visibleLayers, map = ScreenMap(layers, active: nil, camera: touch.camera, size: touch.size)
         for layer in layers { for vertex in layer.mesh.vertices where map.isVisible(vertex.position) { add(vertex.position, isMiddle: false) } }
         return targets
@@ -315,10 +326,22 @@ extension ModelingController {
         setOrigin { _ in place }
     }
 
-    /// Moves the origin of objects, and of layers the point that they turn around.
+    /// Moves the origin of objects or of a folder, and of layers the point that they turn around.
     func setOrigin(_ place: (BoundingBox?) -> SIMD3<Float>?) {
+        let project = editor.project
+        if let chosenFolder {
+            // What is in there keeps its own.
+            guard !movedObjects.isEmpty, let next = place(project.bounds(ofFolder: chosenFolder)), next != project.origin(ofFolder: chosenFolder) else { return }
+            return editor.updateFolder(chosenFolder, StepName("Move Origin", "scope")) { $0.origin = next }
+        }
+        /// A folder inside of an object has no tiles of its own.
+        func bounds(_ layer: ModelLayer) -> BoundingBox? {
+            guard layer.isFolder, let owner = project.object(ofLayer: layer.id), case let inside = project.alone(owner).followers(ofLayer: layer.id) else { return layer.mesh.bounds }
+            let boxes = owner.layers.filter { inside.contains($0.id) }.compactMap(\.mesh.bounds)
+            return boxes.first.map { first in boxes.dropFirst().reduce(first) { (simd_min($0.min, $1.min), simd_max($0.max, $1.max)) } }
+        }
         let objects = chosenObjects.filter { !$0.isLocked }.compactMap { object in place(object.bounds).map { (object.id, $0) } }.filter { id, place in chosenObjects.contains { $0.id == id && $0.origin != place } }
-        let layers = chosenLayers.compactMap { layer in place(layer.mesh.bounds).map { (layer.id, $0) } }.filter { id, place in chosenLayers.contains { $0.id == id && $0.pivot != place } }
+        let layers = chosenLayers.compactMap { layer in place(bounds(layer)).map { (layer.id, $0) } }.filter { id, place in chosenLayers.contains { $0.id == id && $0.pivot != place } }
         guard !objects.isEmpty || !layers.isEmpty else { return }
         for object in chosenObjects { if let place = objects.first(where: { $0.0 == object.id })?.1 { editor.mirror.keepPlace(of: object, origin: place) } }
         editor.change(StepName("Move Origin", "scope")) { project in
@@ -350,11 +373,13 @@ extension ModelingController {
     // MARK: Actions
 
     func duplicateWhole(linked: Bool = false) {
-        let old = selection
+        let old = selection, isFolder = chosenFolder != nil
         var copies = ModelSelection()
         if !old.objects.isEmpty { copies.objects = editor.duplicateObjects(old.objects, linked: linked) }
         if !old.layers.isEmpty { (copies.layers, copiedLayers) = (editor.duplicateLayers(old.layers), old.layers) }
         if copies.isWhole { select(copies) }
+        // The copy of a folder is in hand as a folder, also when there is only one thing in it.
+        if isFolder, let first = copies.objects.first { editor.heldFolder = editor.project.folders(around: first).first { editor.project.contents(ofFolder: $0) == copies.objects } }
     }
 
     /// Edges and points are no things of their own, and a collision has no tiles.

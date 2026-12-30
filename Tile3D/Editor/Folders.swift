@@ -240,10 +240,16 @@ extension Editor {
 
     /// Makes copies of a folder and of everything in it, and returns the id of the new folder.
     @discardableResult
-    func duplicateFolder(_ id: UUID, linked: Bool = false) -> UUID? {
+    func duplicateFolder(_ id: UUID, linked: Bool = false, repeatsMovement: Bool = false) -> UUID? {
         var copy: UUID?
-        change(linked ? .duplicate : .unlinkedCopy) { copy = $0.duplicateFolder(id, linked: linked) }
+        change(linked ? .duplicate : .unlinkedCopy) { copy = $0.duplicateFolder(id, linked: linked, repeatsMovement: repeatsMovement) }
         return copy
+    }
+
+    /// The folders that are taken as a whole when some objects are. The only thing in a folder does not stand for it, unless that folder is selected.
+    func wholeFolders(in objects: Set<UUID>) -> [UUID] {
+        if let chosen = modeling.chosenFolder, project.contents(ofFolder: chosen) == objects { return [chosen] }
+        return project.wholeItems(objects).filter { project.folder($0) != nil && project.contents(ofFolder: $0).count > 1 }
     }
 
     /// Moves objects or folders in the list.

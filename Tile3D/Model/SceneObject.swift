@@ -26,7 +26,7 @@ nonisolated struct SceneObject: Identifiable, Sendable {
     var isFolder: Bool?
 
     /// A movement in a form that can be saved.
-    struct Movement: Codable, Sendable {
+    struct Movement: Codable, Equatable, Sendable {
         private var columns: [SIMD4<Float>]
 
         init(_ matrix: simd_float4x4) { columns = [matrix.columns.0, matrix.columns.1, matrix.columns.2, matrix.columns.3] }

@@ -156,7 +156,7 @@ extension Editor {
         let objects = unlocked(things.objects)
         guard matrix != .identity, !objects.isEmpty || !project.movable(things.layers).isEmpty else { return }
         change(name) { project in
-            for id in objects { project.updateObject(id) { $0.transform(by: matrix) } }
+            project.transformObjects(objects, by: matrix)
             project.transformLayers(things.layers, by: matrix)
         }
     }
@@ -191,10 +191,8 @@ extension Editor {
             validate()
         }
         guard !objects.isEmpty else { return }
-        let folders = project.folders.map(\.id).filter { folder in
-            let inside = project.objects(inFolder: folder)
-            return inside.count > 1 && objects.isSuperset(of: inside)
-        }
+        // Somebody who deletes the only thing in a folder may still need the folder, unless that is what was in hand.
+        let folders = wholeFolders(in: objects).reduce(into: Set<UUID>()) { $0.formUnion(project.family(ofFolder: $1)) }
         deleteObjects(objects)
         if !folders.isEmpty { change(.delete) { project in for id in folders { project.dissolveFolder(id) } } }
     }

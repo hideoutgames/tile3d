@@ -123,7 +123,7 @@ nonisolated extension Project {
         guard let folder = folder(id), let goal = objects.first(where: { $0.id == target }), let first = firstItem(inFolder: id) else { return nil }
         // It stays the same row in the list.
         var head = ModelLayer(id: id, name: alone(goal).freeLayerName(like: folder.name))
-        (head.folder, head.parent) = (LayerFolder(), parent)
+        (head.folder, head.parent, head.pivot) = (LayerFolder(), parent, folder.origin)
         updateObject(target) { goal in goal.layers.insert(head, at: sibling.flatMap { id in goal.layers.firstIndex { $0.id == id } }.map { $0 + 1 } ?? 0) }
         for item in items(besides: first) {
             if item.isFolder { _ = joinFolder(item.id, into: target, under: head.id, above: nil) } else { _ = join(item.id, into: target, under: head.id, above: nil) }
@@ -140,20 +140,16 @@ nonisolated extension Project {
         // To the list, it is still the same thing afterwards.
         defer { if let index = objectIndex(activeObjectID) { (objects[index].id, activeObjectID) = (id, id) } }
         guard inside.count > 1 else {
-            updateObject(home.id) { ($0.name, $0.isFolder) = (folder.name, true) }
+            updateObject(home.id) { ($0.name, $0.isFolder, $0.origin) = (folder.name, true, folder.origin ?? $0.origin) }
             dissolveFolder(id)
             activeObjectID = home.id
             return id
         }
-        var object = SceneObject(name: folder.name, origin: home.origin, layers: [])
-        let boxes = objects.filter { inside.contains($0.id) }.compactMap(\.bounds)
-        if let first = boxes.first {
-            let box = boxes.dropFirst().reduce(first) { (simd_min($0.min, $1.min), simd_max($0.max, $1.max)) }
-            object.origin = SIMD3((box.min.x + box.max.x) / 2, box.min.y, (box.min.z + box.max.z) / 2)
-        }
+        var object = SceneObject(name: folder.name, origin: origin(ofFolder: id) ?? home.origin, layers: [])
         (object.folder, object.isFolder) = (id, true)
         objects.insert(object, at: objectIndex(home.id)!)
-        for item in items(besides: home.id) where item.id != object.id {
+        // The first thing in there may be in a folder of its own, but this one is right inside.
+        for item in items(besides: object.id) where item.id != object.id {
             if item.isFolder { _ = joinFolder(item.id, into: object.id, under: nil, above: nil) } else { _ = join(item.id, into: object.id, under: nil, above: nil) }
         }
         dissolveFolder(id)

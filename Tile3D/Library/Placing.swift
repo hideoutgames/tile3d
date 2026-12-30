@@ -51,7 +51,10 @@ nonisolated extension Project {
         piece.objects[index].isVisible = true
         piece.objects[index].unlink()
         piece.objects[index].settleOrigin()
+        // The folder that it was in stays behind.
+        piece.objects[index].folder = nil
         piece = piece.isolating(id)
+        piece.folders = []
         let used = piece.usedSheets
         piece.sheets.removeAll { !used.contains($0.id) }
         return piece
@@ -166,7 +169,8 @@ extension Editor {
             // The empty object that a new project starts with makes room, and leaves its name to others. A cube has no place in a level.
             let unused = project.isUntouched || isLevel && project.firstCubeTile != nil ? project.activeObjectID : nil
             if unused != nil { project.objects[0].name = "" }
-            let folders = project.adoptFolders(of: model)
+            // A single thing needs none, although some of them were saved together with theirs.
+            let folders = model.objects.count == 1 ? [:] : project.adoptFolders(of: model)
             for var object in project.adoptObjects(of: model) where !object.isEmpty {
                 object.folder = object.folder.flatMap { folders[$0] }
                 // A model with several objects keeps their names.
@@ -177,6 +181,7 @@ extension Editor {
                 placed.insert(object.id)
             }
             if let unused { project.removeObject(unused) }
+            project.moveFolders(with: placed, by: move)
             // What comes from one file stays together, unless it is in a single folder already.
             let items = project.wholeItems(placed)
             if items.count > 1 { _ = project.addFolder(with: items, named: project.freeFolderName(like: name, around: placed.union(folders.values))) }
@@ -345,7 +350,10 @@ nonisolated extension Project {
     mutating func adoptFolders(of other: Project) -> [UUID: UUID] {
         let used = other.folders.filter { folder in other.objects(inFolder: folder.id).contains { id in other.objects.contains { $0.id == id && !$0.isEmpty } } }
         let ids = Dictionary(uniqueKeysWithValues: used.map { ($0.id, UUID()) })
-        for folder in used { folders.append(SceneFolder(id: ids[folder.id]!, name: freeFolderName(like: folder.name), parent: folder.parent.flatMap { ids[$0] })) }
+        let scale = Float(other.pixelsPerUnit) / Float(pixelsPerUnit)
+        for folder in used {
+            folders.append(SceneFolder(id: ids[folder.id]!, name: freeFolderName(like: folder.name), parent: folder.parent.flatMap { ids[$0] }, origin: folder.origin.map { $0 * scale }))
+        }
         return ids
     }
 

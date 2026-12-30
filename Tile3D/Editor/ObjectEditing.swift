@@ -68,11 +68,17 @@ extension Editor {
     /// Makes copies and returns their ids. A copy that was moved since it was made passes its movement on to the next copy,
     /// so that petals go around a flower and steps go up a stair. Linked copies follow every change of the others from then on. Unlinked ones
     /// never change with an original, but those that are made together stay linked with each other when the originals are.
+    ///
+    /// Copies are in the same folder as their original. Of a whole folder, they are in a new one.
     @discardableResult
     func duplicateObjects(_ ids: Set<UUID>, linked: Bool = false) -> Set<UUID> {
         var copies: Set<UUID> = []
+        let folders = wholeFolders(in: ids), inside = folders.reduce(into: Set<UUID>()) { $0.formUnion(project.contents(ofFolder: $1)) }
         change(linked ? .duplicate : .unlinkedCopy) { project in
-            let originals = project.objects.filter { ids.contains($0.id) }, links = Project.newLinks(for: originals)
+            for folder in folders {
+                if let copy = project.duplicateFolder(folder, linked: linked, repeatsMovement: CanvasSettings.shared.repeatsMovement) { copies.formUnion(project.contents(ofFolder: copy)) }
+            }
+            let originals = project.objects.filter { ids.contains($0.id) && !inside.contains($0.id) }, links = Project.newLinks(for: originals)
             for object in originals {
                 if linked { project.prepareLink(of: object.id) }
                 guard let index = project.objectIndex(object.id) else { continue }

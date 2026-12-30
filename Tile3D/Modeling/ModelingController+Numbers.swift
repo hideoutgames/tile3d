@@ -74,7 +74,7 @@ extension ModelingController {
 
     /// How the only object or layer in the selection stands.
     private var ownStance: Stance? {
-        guard selectsObjects, selection.objects.count + selection.layers.count == 1 else { return nil }
+        guard selectsObjects, selection.objects.count + selection.layers.count == 1, chosenFolder == nil else { return nil }
         let project = editor.project
         if let place = selection.layers.first.flatMap(project.place(ofLayer:)) { return project.objects[place.object].layers[place.layer].stance }
         return project.objectIndex(selection.objects.first).flatMap { project.objects[$0].stance }
@@ -117,9 +117,9 @@ extension ModelingController {
         }
         let way = simd_float4x4(translation: next.center - start.center) * start.stance.way(to: next.stance, around: start.center)
         guard selectsObjects else { return movePoints(by: way, name, row, next) }
-        let objects = movedObjects, layers = selection.layers, isAlone = objects.count + layers.count == 1
+        let objects = movedObjects, layers = selection.layers, isAlone = objects.count + layers.count == 1 && chosenFolder == nil
         editor.change(name) { project in
-            for id in objects { project.updateObject(id) { $0.transform(by: way) } }
+            project.transformObjects(objects, by: way)
             project.transformLayers(layers, by: way)
             // What was typed is what stands there, whatever else would be the same turn, and without tiny errors.
             guard isAlone else { return }

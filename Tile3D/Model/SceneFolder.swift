@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 /// Keeps objects together in the list of the scene. Each of them still stands on its own.
 nonisolated struct SceneFolder: Codable, Identifiable, Equatable, Sendable {
@@ -8,6 +9,10 @@ nonisolated struct SceneFolder: Codable, Identifiable, Equatable, Sendable {
     var parent: UUID?
     /// What comes right below it. A folder with something in it is where its objects are, and an empty one keeps its place by this.
     var next: UUID?
+    /// The point that everything in it stands on and turns around when it is taken as a whole. Nil until somebody has chosen one.
+    var origin: SIMD3<Float>?
+    /// How it has been moved as a whole since it was copied from another one. Nil for folders that are no copies.
+    var sinceCopy: SceneObject.Movement?
 }
 
 /// The scene the way its list shows it.
@@ -185,26 +190,31 @@ nonisolated extension Project {
     }
 
     /// A copy of a folder with copies of everything in it, right above it. Either all of them are linked, or none is linked with an original.
-    /// Returns its id.
-    mutating func duplicateFolder(_ id: UUID, linked: Bool = false) -> UUID? {
+    /// When asked to, it goes on the way that this one was moved since it was copied itself. Returns its id.
+    mutating func duplicateFolder(_ id: UUID, linked: Bool = false, repeatsMovement: Bool = false) -> UUID? {
         let tree = sceneTree
         guard let original = item(id, in: tree) else { return nil }
+        let movement = repeatsMovement ? folder(id)?.sinceCopy?.matrix : nil
+        var copies: Set<UUID> = []
         if linked { for object in original.objects { prepareLink(of: object) } }
         let inside = Set(original.objects), links = linked ? [:] : Self.newLinks(for: objects.filter { inside.contains($0.id) })
         func copy(_ item: SceneItem) -> SceneItem {
             if let children = item.children, let folder = folder(item.id) {
-                let next = SceneFolder(name: item.id == id ? freeFolderName(like: folder.name) : folder.name)
+                let next = SceneFolder(name: item.id == id ? freeFolderName(like: folder.name) : folder.name, origin: folder.origin, sinceCopy: SceneObject.Movement(.identity))
                 folders.append(next)
                 return SceneItem(id: next.id, children: children.map(copy))
             }
             guard let object = objects.first(where: { $0.id == item.id }) else { return item }
             var next = object.copied(named: freeObjectName(like: object.name))
+            next.sinceCopy = SceneObject.Movement(.identity)
             if !linked { next.unlink(into: links) }
             objects.append(next)
+            copies.insert(next.id)
             return SceneItem(id: next.id)
         }
         let result = copy(original)
         arrange(Self.inserting([result], into: tree, folder: Self.home(of: id, in: tree) ?? nil, above: id))
+        if let movement, movement != .identity { transformObjects(copies, by: movement) }
         return result.id
     }
 
@@ -225,6 +235,39 @@ nonisolated extension Project {
         var number = 2
         while names.contains("\(stem) \(number)") { number += 1 }
         return "\(stem) \(number)"
+    }
+
+    // MARK: Origin
+
+    /// The space that everything in a folder takes up.
+    func bounds(ofFolder id: UUID) -> BoundingBox? {
+        let inside = contents(ofFolder: id), boxes = objects.lazy.filter { inside.contains($0.id) }.compactMap(\.bounds)
+        return boxes.first.map { first in boxes.dropFirst().reduce(first) { (simd_min($0.min, $1.min), simd_max($0.max, $1.max)) } }
+    }
+
+    /// Where a folder is held as a whole. As long as nobody has chosen another point, that is the middle of its bottom. The only thing in a folder
+    /// has a point of its own already.
+    func origin(ofFolder id: UUID) -> SIMD3<Float>? {
+        if let chosen = folder(id)?.origin { return chosen }
+        let inside = contents(ofFolder: id)
+        if inside.count == 1 { return objects.first { inside.contains($0.id) }?.origin }
+        return bounds(ofFolder: id).map { SIMD3(($0.min.x + $0.max.x) / 2, $0.min.y, ($0.min.z + $0.max.z) / 2) }
+    }
+
+    /// Moves, turns or scales objects.
+    mutating func transformObjects(_ ids: Set<UUID>, by matrix: simd_float4x4) {
+        for index in objects.indices where ids.contains(objects[index].id) { objects[index].transform(by: matrix) }
+        moveFolders(with: ids, by: matrix)
+    }
+
+    /// Tells folders when everything in them has been moved. Whatever is locked has stayed where it was.
+    mutating func moveFolders(with ids: Set<UUID>, by matrix: simd_float4x4) {
+        for index in folders.indices where folders[index].origin != nil || folders[index].sinceCopy != nil {
+            let inside = contents(ofFolder: folders[index].id), loose = objects.filter { inside.contains($0.id) && !$0.isLocked }
+            guard !loose.isEmpty, loose.allSatisfy({ ids.contains($0.id) }) else { continue }
+            folders[index].origin = folders[index].origin.map { matrix.transform(point: $0).settled }
+            folders[index].sinceCopy = folders[index].sinceCopy.map { SceneObject.Movement(matrix * $0.matrix) }
+        }
     }
 
     // MARK: Trees

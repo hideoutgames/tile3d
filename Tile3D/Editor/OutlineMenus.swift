@@ -111,7 +111,7 @@ struct OutlineFolderMenu: View {
     }
 
     private func duplicate(linked: Bool) {
-        guard let copy = editor.duplicateFolder(row.item.id, linked: linked) else { return }
+        guard let copy = editor.duplicateFolder(row.item.id, linked: linked, repeatsMovement: CanvasSettings.shared.repeatsMovement) else { return }
         let objects = Set(editor.project.objects(inFolder: copy))
         if editor.selectsRows, !objects.isEmpty { editor.modeling.select(objects: objects) }
         editor.heldFolder = copy
