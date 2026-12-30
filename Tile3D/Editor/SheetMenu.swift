@@ -16,7 +16,7 @@ struct SheetMenu: View {
             .pickerStyle(.inline)
             Section {
                 Button("Add Sheet", systemImage: "plus") { isAdding = true }
-                Menu("Color Palettes", systemImage: "swatchpalette") { PaletteChoices { editor.use($0) } }
+                Menu("Add Color Palette", systemImage: "swatchpalette") { PaletteChoices(current: .current(in: editor.project)) { editor.use($0) } }
                 Button("Edit Sheet", systemImage: "pencil") { isEditing = true }
                 if editor.mode == .pixel {
                     Button("Adjust Colors", systemImage: "slider.horizontal.3") { editor.pixels.beginAdjusting() }
@@ -35,6 +35,7 @@ struct SheetMenu: View {
                 Menu("Replace Picture", systemImage: "photo.badge.arrow.down") {
                     Button("Photos", systemImage: "photo.on.rectangle") { asksForPhoto = true }
                     Button("Files", systemImage: "folder") { asksForFiles = true }
+                    Menu("Color Palette", systemImage: "swatchpalette") { PaletteChoices(current: .current(in: editor.project)) { editor.replaceSheet(with: $0) } }
                 }
             }
             Section {

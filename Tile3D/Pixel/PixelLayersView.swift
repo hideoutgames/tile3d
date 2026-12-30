@@ -12,7 +12,15 @@ struct PixelLayersView: View {
     var body: some View {
         let layers = pixels.sheet?.layers ?? []
         PanelContent(title: "Layers") {
-            Button("Add Layer", systemImage: "plus", action: add)
+            Menu {
+                Button("New Layer", systemImage: "square.3.layers.3d", action: add)
+                Menu("Color Palette", systemImage: "swatchpalette") { PaletteChoices(current: .current(in: editor.project)) { editor.addPixelLayer(with: $0) } }
+            } label: {
+                Image(systemName: "plus").frame(width: 44, height: 46).contentShape(.rect)
+            }
+            .menuOrder(.fixed)
+            .padding(.horizontal, -12)
+            .accessibilityLabel("Add Layer")
         } content: {
             List {
                 ForEach(layers.reversed()) { layer in

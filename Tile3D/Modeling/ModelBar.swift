@@ -128,7 +128,7 @@ nonisolated struct BarRoom {
 
 /// What can be done with a selection, in the order of the bar.
 private enum BarTool: CaseIterable {
-    case extrude, divide, bridge, fill, bevel, merge, modifiers, links, origin, isolate
+    case extrude, divide, bridge, fill, bevel, merge, paint, modifiers, links, origin, isolate
 
     /// Extrude has a word instead of its symbol where there is room for it.
     static let extrudeWord: CGFloat = 84
@@ -141,7 +141,7 @@ private enum BarTool: CaseIterable {
         case .fill: 47
         case .bevel: 67
         case .merge: 74
-        case .extrude, .modifiers, .links, .origin, .isolate: 42
+        case .extrude, .paint, .modifiers, .links, .origin, .isolate: 42
         }
     }
 }
@@ -395,10 +395,11 @@ private struct SelectionBar: View {
         case .object:
             guard !modeling.takesParts else {
                 if modeling.canExtrude { tools.append(.extrude) }
+                if !modeling.editsCollision { tools.append(.paint) }
                 break
             }
             if !editor.project.linkedCopies(of: linkable).isEmpty { tools.append(.links) }
-            tools += [.modifiers, .origin]
+            tools += [.paint, .modifiers, .origin]
         }
         return tools + [.isolate]
     }
@@ -434,6 +435,7 @@ private struct SelectionBar: View {
         case .fill: BarTextButton("Fill") { modeling.fillSelection() }.needs(modeling.fillNeeds)
         case .bevel: BarTextButton("Bevel") { modeling.bevelSelection() }
         case .merge: BarTextButton("Merge") { modeling.mergeSelection() }
+        case .paint: BarButton(title: "Paint", symbol: ModelingController.paintSymbol, isOn: modeling.editsTexture) { modeling.togglePainting() }.needs(modeling.paintNeeds)
         case .modifiers: ModifierButton(modeling: modeling)
         case .links: LinkButton(editor: editor, objects: linkable)
         case .origin: BarButton(title: "Move Origin", symbol: "scope", isOn: modeling.movesOrigin) { modeling.movesOrigin.toggle() }
@@ -450,6 +452,9 @@ private struct SelectionBar: View {
         case .fill: Button { modeling.fillSelection() } label: { MenuItemLabel(title: "Fill", symbol: ModelingController.fill.symbol, needs: modeling.fillNeeds) }.disabled(modeling.fillNeeds != nil)
         case .bevel: Button("Bevel", systemImage: "skew") { modeling.bevelSelection() }
         case .merge, .origin: EmptyView()
+        case .paint:
+            Toggle(isOn: Binding { modeling.editsTexture } set: { _ in modeling.togglePainting() }) { MenuItemLabel(title: "Paint", symbol: ModelingController.paintSymbol, needs: modeling.paintNeeds) }
+                .disabled(modeling.paintNeeds != nil)
         case .modifiers: Button { modeling.showsModifiers = true } label: { Label { Text(ModifierButton.title) } icon: { Image(systemName: ModifierButton.symbol) } }
         case .links: Menu("Linked Copies", systemImage: "link") { LinkItems(editor: editor, objects: linkable) }
         case .isolate:

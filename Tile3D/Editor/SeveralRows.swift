@@ -31,6 +31,26 @@ extension Editor {
 
     // MARK: Selecting
 
+    /// Goes on with what a row stands for. With points, edges or faces in hand, that means all of those in the layer or the part.
+    func take(_ row: Project.OutlineRow) {
+        isolation.show(row.item)
+        switch row.item {
+        case .folder(let id): return takeFolder(id)
+        // A row that several copies share stands for all of them.
+        case .object(let id): if selectsWhole { modeling.select(objects: Set(row.members)) } else if let layer = row.layer { takeContents(ofLayer: layer) } else { activate(id) }
+        case .layer(let id): if selectsWhole { modeling.select(layers: [id]) } else { takeContents(ofLayer: id) }
+        case .part(let id, let number):
+            selectPart(number, of: id)
+            if modeling.scope.heldLayer == id { modeling.takeContents() }
+        }
+        heldFolder = nil
+    }
+
+    private func takeContents(ofLayer id: UUID) {
+        activateLayer(id)
+        if mode == .model, layer(id)?.isFolder == false { modeling.takeContents() }
+    }
+
     /// Adds a row to what is selected, or takes it out again.
     func toggleRow(_ row: Project.OutlineRow) {
         guard selectsRows else { return }

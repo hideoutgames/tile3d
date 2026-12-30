@@ -40,6 +40,7 @@ nonisolated extension StepName {
     static let addLayer = StepName("Add Layer", "square.3.layers.3d")
     static let addSheet = StepName("Add Sheet", "square.grid.3x3")
     static let exchangeSheet = StepName("Exchange Sheet", "square.grid.3x3.square")
+    static let replacePicture = StepName("Replace Picture", "photo.badge.arrow.down")
     static let glow = StepName("Glow", "lightbulb")
     static let camera = StepName("Move Camera", "camera")
     static let modifiers = StepName("Modifiers", "wrench.adjustable")

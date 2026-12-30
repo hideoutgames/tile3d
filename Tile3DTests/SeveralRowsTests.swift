@@ -53,6 +53,51 @@ import UIKit
     private func order(in object: String) -> [String] { editor.project.focusing(on: id(object)).layerTree.map(\.layer.name) }
     private var note: String? { editor.notice.map { String(localized: $0.text) } }
 
+    // MARK: Points, edges and faces
+
+    /// With faces in hand, a layer in the list stands for all of its faces, and the same goes for points and edges.
+    @Test func aTapSelectsEverythingInALayer() {
+        func tap(_ name: String) { let rows = rows(showsParts: true); editor.take(rows[index(name, in: rows)]) }
+        for (kind, count) in [(ElementKind.face, 6), (.edge, 12), (.point, 8)] {
+            modeling.elementKind = kind
+            tap("Bowl")
+            let chosen = modeling.selection
+            #expect(chosen.faces.count + chosen.edges.count + chosen.points.count == count && editor.project.activeObjectID == id("Bowl") && modeling.elementKind == kind, "\(kind)")
+            // Going on with another one leaves nothing behind.
+            tap("Leaf")
+            #expect(modeling.selection.faces.count + modeling.selection.edges.count + modeling.selection.points.count == count && editor.activeLayer?.name == "Leaf", "\(kind)")
+        }
+        // Whole layers are still whole.
+        modeling.elementKind = .object
+        tap("Fig")
+        #expect(chosen == ["Fig"])
+    }
+
+    /// The next tap on the canvas starts with what is under the finger, instead of taking that away from everything else.
+    @Test func aTapOnTheCanvasBeginsAnewAfterThat() {
+        modeling.elementKind = .face
+        let rows = rows()
+        editor.take(rows[index("Bowl", in: rows)])
+        #expect(modeling.selection.faces.count == 6)
+        editor.camera = OrbitCamera(target: SIMD3(5.5, 0.5, 0.5), yaw: 0.4, pitch: 0.6, distance: 8)
+        let size = CGSize(width: 1000, height: 800), spot = editor.camera.project(SIMD3(5.5, 1, 0.5), in: size)!
+        modeling.tap(CanvasTouch(location: spot, size: size, camera: editor.camera))
+        #expect(modeling.selection.faces.count == 1 && editor.activeLayer?.name == "Bowl Layer")
+    }
+
+    /// A part stands for its own faces, and what is locked says so.
+    @Test func partsAndLockedLayersAreTakenTheSameWay() {
+        modeling.elementKind = .face
+        let rows = rows(showsParts: true), part = rows.first { if case .part(_, 1) = $0.item { true } else { false } }!
+        editor.take(part)
+        #expect(modeling.selection.faces.count == 6 && modeling.scope.heldLayer == id("Fig Layer"))
+        editor.take(rows[index("Fig", in: rows)])
+        #expect(modeling.selection.faces.count == 18 && modeling.scope.heldLayer == nil)
+        editor.setLocked(true, ModelSelection(objects: [id("Bowl")]))
+        editor.take(self.rows()[index("Bowl", in: self.rows())])
+        #expect(modeling.selection.isEmpty && editor.project.activeObjectID == id("Bowl") && note?.contains("locked") == true, "\(note ?? "")")
+    }
+
     // MARK: Objects
 
     @Test func aSwipeAddsAndRemoves() {

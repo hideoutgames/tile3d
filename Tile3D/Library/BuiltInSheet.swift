@@ -40,27 +40,6 @@ nonisolated extension Project {
 }
 
 extension Editor {
-    /// Gives a palette to build with. It takes the place of colors that nothing uses yet, or becomes a sheet of its own. The cube of a new
-    /// project changes along with it.
-    func use(_ palette: BuiltInPalette) {
-        let sheet = Sheet.starter(palette: palette.colors, name: palette.id == BuiltInPalette.standard.id ? String(localized: "Colors") : String(localized: palette.name))
-        if let known = project.sheet(like: sheet) { return showSheet(known.id) }
-        let isNew = project.firstCubeTile.map { $0 == project.sheets.first?.tileForCube } ?? false, used = isNew ? [] : project.usedSheets
-        let plain = Set(BuiltInPalette.all.map { Sheet.starter(palette: $0.colors).composite.pixels })
-        // Colors that somebody has chosen for painting stay.
-        let isUntouched = BuiltInPalette.all.contains { $0.colors == project.palette }
-        let old = activeSheet.flatMap { used.contains($0.id) || !plain.contains($0.composite.pixels) ? nil : project.sheetIndex($0.id) }
-        change(.addSheet) { project in
-            if isUntouched { project.palette = palette.colors }
-            guard let old else { return project.sheets.append(sheet) }
-            let isOnCube = isNew && project.usedSheets.contains(project.sheets[old].id)
-            project.sheets[old] = sheet
-            if isOnCube { project.addFirstCube(on: sheet) }
-        }
-        showSheet(sheet.id)
-        modeling.brush = TileBrush()
-    }
-
     /// Adds a sheet that comes with the app, or goes to it when the project has it already.
     func add(_ sheet: BuiltInSheet) {
         guard let sheet = sheet.open() else { return }

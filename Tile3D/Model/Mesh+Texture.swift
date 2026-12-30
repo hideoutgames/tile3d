@@ -15,17 +15,17 @@ nonisolated struct TextureArea: Sendable, Equatable {
     }
 }
 
-nonisolated extension Mesh {
-    /// The part of the sheet that faces show together.
-    func textureArea(of selected: some Sequence<Int>) -> TextureArea? {
-        var result: TextureArea?
-        for index in selected where faces.indices.contains(index) {
-            let area = faces[index].uvBounds
-            result = TextureArea(min: simd_min(result?.min ?? area.min, area.min), max: simd_max(result?.max ?? area.max, area.max))
-        }
-        return result
+nonisolated extension TextureArea {
+    /// What some faces show together. Nil without any.
+    init?(of faces: some Sequence<Face>) {
+        var iterator = faces.makeIterator()
+        guard let first = iterator.next()?.uvBounds else { return nil }
+        self.init(min: first.min, max: first.max)
+        while let area = iterator.next()?.uvBounds { (min, max) = (simd_min(min, area.min), simd_max(max, area.max)) }
     }
+}
 
+nonisolated extension Mesh {
     private mutating func updateTextures(of selected: some Sequence<Int>, _ change: (Int, inout Face) -> Void) {
         edit { _, faces in
             for index in selected where faces.indices.contains(index) { change(index, &faces[index]) }

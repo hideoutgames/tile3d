@@ -23,6 +23,9 @@ private func quad(_ mesh: inout Mesh, _ x: Float = 0) {
 }
 
 extension Mesh {
+    /// The part of the sheet that some tiles show together.
+    func textureArea(of tiles: some Sequence<Int>) -> TextureArea? { TextureArea(of: tiles.map { faces[$0] }) }
+
     /// Every edge has exactly one face on each side, and both run along it in opposite directions.
     var isClosed: Bool {
         var uses: [SIMD2<Int>: Int] = [:]

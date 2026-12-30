@@ -62,6 +62,7 @@ final class ModelingController: CanvasController {
             // Otherwise the numbers would come back with the next selection, without anybody asking.
             if showsNumbers, selection.isEmpty { showsNumbers = false }
             if showsModifiers, modifiedLayers.isEmpty { showsModifiers = false }
+            if paintsWhole, selection.isEmpty { paintsWhole = false }
             // What is selected in the middle of a drag is of no use later.
             if !isDrawing { remember() }
             noteSelection()
@@ -97,6 +98,8 @@ final class ModelingController: CanvasController {
     /// The panel with the numbers of the selection is open.
     var showsNumbers = false
     var showsModifiers = false
+    /// Whether the tiles are open for whole layers and parts, so that all of their tiles can get another picture or color at once.
+    var paintsWhole = false
     /// What somebody types there, see `numbers`.
     var typedNumbers: TypedNumbers?
     /// The next tap starts a new selection, because something was done with this one.

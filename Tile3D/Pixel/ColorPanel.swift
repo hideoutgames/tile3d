@@ -213,12 +213,13 @@ private struct PaletteMenu: View {
     private static let types: [UTType] = [.image, .plainText] + PaletteFile.extensions.compactMap { UTType(filenameExtension: $0) }
 }
 
-/// All palettes that come with the app, for a menu.
+/// All palettes that come with the app, for a menu, with the one that somebody has put together above them.
 struct PaletteChoices: View {
+    var current: BuiltInPalette?
     let choose: (BuiltInPalette) -> Void
 
     var body: some View {
-        ForEach([[BuiltInPalette.standard], BuiltInPalette.popular, BuiltInPalette.own], id: \.first?.id) { group in
+        ForEach([[current, BuiltInPalette.standard].compactMap(\.self), BuiltInPalette.popular, BuiltInPalette.own], id: \.first?.id) { group in
             Section {
                 ForEach(group) { palette in
                     Button { choose(palette) } label: {

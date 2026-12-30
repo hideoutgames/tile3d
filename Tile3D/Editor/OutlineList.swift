@@ -143,17 +143,7 @@ struct OutlineList: UIViewRepresentable {
                 return
             }
             lastTap = (item, .now)
-            editor.isolation.show(item)
-            switch item {
-            case .folder(let id): return editor.takeFolder(id)
-            case .object(let id):
-                // A row that several copies share stands for all of them.
-                let row = rows.first { $0.item == item }
-                if editor.selectsWhole { editor.modeling.select(objects: Set(row?.members ?? [id])) } else if let layer = row?.layer { editor.activateLayer(layer) } else { editor.activate(id) }
-            case .layer(let id): if editor.selectsWhole { editor.modeling.select(layers: [id]) } else { editor.activateLayer(id) }
-            case .part(let id, let number): editor.selectPart(number, of: id)
-            }
-            editor.heldFolder = nil
+            if let row = rows.first(where: { $0.item == item }) { editor.take(row) }
         }
 
         // MARK: Selecting several

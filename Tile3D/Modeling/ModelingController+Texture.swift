@@ -6,31 +6,60 @@ extension ModelingController {
     /// Collisions have no picture, so there is nothing to choose for them.
     var showsTiles: Bool { !editsCollision && (tool.usesBrush || editsTexture) }
 
-    /// Selected tiles show their place on the sheet, where it can be moved. Parts are taken as they are, like objects.
-    var editsTexture: Bool { tool == .select && !selection.faces.isEmpty && !takesParts }
+    /// Selected tiles show their place on the sheet, where it can be moved. Whole layers and parts do that when somebody asks for it.
+    var editsTexture: Bool { tool == .select && !selection.isEmpty && (elementKind == .face || paintsWhole && paintNeeds == nil) }
 
-    private var texturedFaces: [Int] {
-        guard editsTexture, let mesh = editor.activeLayer?.mesh, let sheet = editor.activeSheet?.id else { return [] }
-        return selection.faces.filter { $0 < mesh.faces.count && mesh.faces[$0].sheet == sheet }
+    // MARK: Whole layers
+
+    static let paintSymbol = "paintbrush"
+
+    /// Opens the tiles for everything that is in hand as a whole, or closes them.
+    func togglePainting() {
+        paintsWhole.toggle()
+        guard paintsWhole, takesWhole, let sheet = editor.project.mostUsedSheet(ofLayers: Set(wholeTiles.map(\.layer.id))) else { return }
+        editor.activeSheetID = sheet
+    }
+
+    /// Why whole layers cannot be painted.
+    var paintNeeds: LocalizedStringResource? {
+        guard takesWhole else { return obstacle?.text }
+        let layers = editor.project.layers(of: selection), all = editor.project.allLayers.filter { layers.contains($0.id) && !$0.isFolder && !$0.isCollision }
+        if all.contains(where: { $0.isEditable && !$0.mesh.isEmpty }) { return nil }
+        return all.lazy.compactMap(\.editNeeds).first ?? .layerIsEmpty
+    }
+
+    /// Everything in whole layers that can be seen and changed.
+    private var wholeTiles: [(layer: ModelLayer, faces: Set<Int>)] {
+        let chosen = editor.project.layers(of: selection)
+        return editor.project.objects.flatMap { object in
+            object.layers.filter { chosen.contains($0.id) && $0.isEditable && !$0.isCollision && !$0.mesh.isEmpty }.map { ($0, editor.isolation.seen($0, of: object.id).faces) }
+        }
+    }
+
+    // MARK: Showing
+
+    /// What the selected tiles show of the active sheet.
+    private var texturedFaces: [Face] {
+        guard editsTexture, let sheet = editor.activeSheet?.id else { return [] }
+        if takesWhole { return wholeTiles.flatMap { layer, faces in layer.mesh.faces.indices.lazy.filter(faces.contains).map { layer.mesh.faces[$0] }.filter { $0.sheet == sheet } } }
+        guard let mesh = editor.activeLayer?.mesh else { return [] }
+        return selection.faces.filter(mesh.faces.indices.contains).map { mesh.faces[$0] }.filter { $0.sheet == sheet }
     }
 
     /// The part of the active sheet that the selected tiles show together.
-    var textureArea: TextureArea? { editor.activeLayer?.mesh.textureArea(of: texturedFaces) }
+    var textureArea: TextureArea? { TextureArea(of: texturedFaces) }
 
     /// The tiles of the sheet that the selected ones show.
     var texturedTiles: Set<PixelPoint> {
-        guard let mesh = editor.activeLayer?.mesh, let sheet = editor.activeSheet else { return [] }
-        return Set(texturedFaces.flatMap { sheet.tiles(in: mesh.faces[$0].pixelArea) })
+        guard let sheet = editor.activeSheet else { return [] }
+        return Set(Set(texturedFaces.map(\.pixelArea)).flatMap(sheet.tiles))
     }
 
     /// What each selected tile shows, without repeating the same place. The pieces of a sprite have one outline together.
     var textureOutlines: [[SIMD2<Float>]] {
-        guard let mesh = editor.activeLayer?.mesh, let size = editor.activeSheet?.tileSize else { return [] }
-        var seen: Set<SIMD8<Float>> = [], lines: [SIMD4<Float>: Int] = [:]
-        let outlines = texturedFaces.prefix(2000).compactMap { index -> [SIMD2<Float>]? in
-            let face = mesh.faces[index]
-            return seen.insert(face.uv).inserted ? (0..<face.count).map { face.uv(at: $0) } : nil
-        }
+        guard let size = editor.activeSheet?.tileSize else { return [] }
+        var seen: Set<SIMD8<Float>> = [], lines: [SIMD4<Float>: Int] = [:], outlines: [[SIMD2<Float>]] = []
+        for face in texturedFaces where outlines.count < 2000 && seen.insert(face.uv).inserted { outlines.append((0..<face.count).map { face.uv(at: $0) }) }
         func line(_ outline: [SIMD2<Float>], _ corner: Int) -> SIMD4<Float> {
             let a = outline[corner], b = outline[(corner + 1) % outline.count]
             return (a.x, a.y) < (b.x, b.y) ? SIMD4(lowHalf: a, highHalf: b) : SIMD4(lowHalf: b, highHalf: a)
@@ -47,12 +76,27 @@ extension ModelingController {
 
     // MARK: Changing
 
-    private func changeTexture(_ name: StepName, _ body: (inout Mesh, Set<Int>) -> Void) {
-        let faces = leading.faces, mirror = mirror
-        guard !faces.isEmpty else { return }
-        editor.changeMesh(name) { mesh in
-            body(&mesh, faces)
-            if let mirror { mesh.reflectTextures(of: faces, across: mirror) }
+    /// The tiles that a change begins with, by layer. The other sides of a mirror follow them.
+    private var changedTiles: [UUID: Set<Int>] {
+        if takesWhole { return Dictionary(uniqueKeysWithValues: wholeTiles.map { ($0.layer.id, $0.faces) }) }
+        guard let layer = editor.activeLayer, layer.isEditable, case let faces = leading.faces, !faces.isEmpty else { return [:] }
+        return [layer.id: faces]
+    }
+
+    /// Changes what the selected tiles show. In the middle of a drag, it starts from how everything was before.
+    private func changeTexture(_ name: StepName? = nil, since start: Project? = nil, _ body: (inout Mesh, Set<Int>) -> Void) {
+        let tiles = changedTiles, mirror = mirror
+        guard !tiles.isEmpty else { return }
+        editor.change(name) { project in
+            for object in project.objects.indices {
+                for layer in project.objects[object].layers.indices {
+                    guard let faces = tiles[project.objects[object].layers[layer].id] else { continue }
+                    var mesh = (start ?? project).objects[object].layers[layer].mesh
+                    body(&mesh, faces)
+                    if let mirror { mesh.reflectTextures(of: faces, across: mirror) }
+                    project.objects[object].layers[layer].mesh = mesh
+                }
+            }
         }
         remember()
     }
@@ -83,23 +127,23 @@ extension ModelingController {
     /// Lays the selected tiles side by side on their sheet, so that one picture runs around the edges between them. A sheet that is too small
     /// for that gets larger.
     func unfoldTexture() {
-        let faces = leading.faces
-        guard let layer = editor.activeLayer, layer.isEditable, !faces.isEmpty else { return }
-        var next = editor.project, mesh = layer.mesh
-        for (id, faces) in Dictionary(grouping: faces, by: { layer.mesh.faces[$0].sheet }) {
-            guard let index = next.sheetIndex(id) else { continue }
-            let sheet = next.sheets[index], net = TextureNet(Set(faces), of: layer.mesh, pixelsPerUnit: Float(next.pixelsPerUnit), tileSize: sheet.tileSize, columns: sheet.columns)
-            guard let place = net.place(on: PixelSize(width: sheet.width, height: sheet.height)) ?? next.makeRoom(for: net, of: layer.mesh, onSheet: index) else {
-                return editor.notice = .sheetIsTooSmall
+        var next = editor.project
+        for (layer, faces) in changedTiles.sorted(by: { $0.key.uuidString < $1.key.uuidString }) {
+            guard let place = next.place(ofLayer: layer), case let old = next.objects[place.object].layers[place.layer].mesh else { continue }
+            var mesh = old
+            for (id, faces) in Dictionary(grouping: faces, by: { old.faces[$0].sheet }) {
+                guard let index = next.sheetIndex(id) else { continue }
+                let sheet = next.sheets[index], net = TextureNet(Set(faces), of: old, pixelsPerUnit: Float(next.pixelsPerUnit), tileSize: sheet.tileSize, columns: sheet.columns)
+                guard let place = net.place(on: PixelSize(width: sheet.width, height: sheet.height)) ?? next.makeRoom(for: net, of: old, onSheet: index) else {
+                    return editor.notice = .sheetIsTooSmall
+                }
+                net.apply(to: &mesh, at: place)
             }
-            net.apply(to: &mesh, at: place)
+            if let mirror { mesh.reflectTextures(of: faces, across: mirror) }
+            next.objects[place.object].layers[place.layer].mesh = mesh
         }
-        if let mirror { mesh.reflectTextures(of: faces, across: mirror) }
         let isLarger = zip(next.sheets, editor.project.sheets).contains { $0.height != $1.height || $0.width != $1.width }
-        editor.change(StepName("Unfold", "rectangle.split.3x1")) { project in
-            project = next
-            if let index = project.layerIndex(layer.id) { project.layers[index].mesh = mesh }
-        }
+        editor.change(StepName("Unfold", "rectangle.split.3x1")) { $0 = next }
         remember()
         if isLarger { editor.notice = .sheetHasGrown }
     }
@@ -116,24 +160,18 @@ extension ModelingController {
 
     /// Moves or stretches what the selected tiles show, starting from how it was when the drag began.
     func dragTexture(from old: TextureArea, to new: TextureArea) {
-        guard let index = editor.project.layerIndex(editor.activeLayer?.id), let sheet = editor.activeSheet?.id else { return }
-        var mesh = editor.projectBeforeChange.layers[index].mesh
-        let faces = leading.faces.filter { mesh.faces[$0].sheet == sheet }
-        mesh.moveTexture(of: faces, from: old, to: new)
-        if let mirror { mesh.reflectTextures(of: faces, across: mirror) }
-        editor.changeMesh { $0 = mesh }
+        guard let sheet = editor.activeSheet?.id else { return }
+        changeTexture(since: editor.projectBeforeChange) { mesh, faces in mesh.moveTexture(of: faces.filter { mesh.faces[$0].sheet == sheet }, from: old, to: new) }
         dragLabel = new.size == old.size ? nil : "\(Int(new.size.x.rounded())) × \(Int(new.size.y.rounded())) px"
     }
 
     /// Moves the corners of the selected tiles that were at one place of the sheet when the drag began.
     func dragTextureCorner(from old: SIMD2<Float>, to new: SIMD2<Float>) {
-        guard let index = editor.project.layerIndex(editor.activeLayer?.id), let sheet = editor.activeSheet?.id else { return }
-        var mesh = editor.projectBeforeChange.layers[index].mesh
-        let faces = leading.faces.filter { mesh.faces[$0].sheet == sheet }, everywhere = everywhere.faces
-        mesh.moveTextureCorners(of: faces, at: old, to: new)
-        if let mirror { mesh.reflectTextures(of: faces, across: mirror) }
-        mesh.chooseDiagonals(of: everywhere)
-        editor.changeMesh { $0 = mesh }
+        guard let sheet = editor.activeSheet?.id else { return }
+        changeTexture(since: editor.projectBeforeChange) { mesh, faces in
+            mesh.moveTextureCorners(of: faces.filter { mesh.faces[$0].sheet == sheet }, at: old, to: new)
+            mesh.chooseDiagonals(of: faces)
+        }
         dragLabel = "\(Int(new.x)), \(Int(new.y)) px"
     }
 

@@ -333,6 +333,14 @@ extension ModelingController {
         selection = ModelSelection(faces: faces)
     }
 
+    /// Selects all points, edges or faces of the layer or the part in hand. A tap on the canvas begins anew after that, so nobody has to take
+    /// everything else out again to go on with a single one.
+    func takeContents() {
+        guard tool == .select, elementKind != .object, canChange() else { return }
+        selectAll()
+        isSelectionUsed = true
+    }
+
     func selectAll() {
         guard let seen = seenLayer, elementKind == .object && !editsCollision || canChange() else { return }
         tool = .select
