@@ -57,6 +57,42 @@ struct ProjectWindowTests {
         #expect(last.session == nil)
     }
 
+    /// Whoever edits something from the library comes back to the project where they were.
+    @Test func editingSomethingFromTheLibraryLeadsBack() async throws {
+        let window = start(), third = try store.create(.starter(), name: "Third")
+        func reach(_ item: ProjectItem?) async throws -> Bool {
+            let start = ContinuousClock.now
+            while window.session?.item != item, start.duration(to: .now) < .milliseconds(1200) { try await Task.sleep(for: .milliseconds(20)) }
+            return window.session?.item == item
+        }
+        // Without a project there is nothing to come back to.
+        window.visit(second)
+        #expect(window.session == nil)
+        window.open(first)
+        #expect(try await reach(first))
+        window.visit(second)
+        #expect(try await reach(second))
+        // The library is there as well, so somebody can go on to something else.
+        window.visit(second)
+        window.visit(third)
+        #expect(try await reach(third))
+        window.close()
+        #expect(try await reach(second))
+        window.close()
+        #expect(try await reach(first))
+        window.close()
+        #expect(window.session == nil)
+        // Opening something from the main menu or from Files is no visit.
+        window.open(first)
+        #expect(try await reach(first))
+        window.visit(second)
+        #expect(try await reach(second))
+        window.open(third)
+        #expect(try await reach(third))
+        window.close()
+        #expect(window.session == nil)
+    }
+
     /// Otherwise nobody could ever get out of a project that takes the app down.
     @Test func aProjectThatCrashesRightAwayStaysClosed() async throws {
         let window = start()

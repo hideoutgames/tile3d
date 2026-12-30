@@ -15,6 +15,8 @@ struct LibraryView: View {
     @State private var pulled: PulledObject?
     @State private var size = CGSize.zero
     @FocusState private var isSearchFocused: Bool
+    /// Leads to something in here and back. Nil when this is not in a window of the app.
+    @Environment(ProjectWindow.self) private var window: ProjectWindow?
 
     private var shown: [ProjectItem] {
         let words = search.split(separator: " "), all = shelf.items(in: order)
@@ -37,6 +39,7 @@ struct LibraryView: View {
                             LibraryCard(item: item, shelf: shelf, isPulled: pulled?.item == item) { place(item) } pull: { move(item, $0) } drop: { drop(at: $0) }
                                 .onAppear { shelf.preparePictures(after: item, in: shown) }
                                 .shelfMenu(item, in: shelf) { editor.problem = $0 } actions: {
+                                    if let window { Button("Edit", systemImage: "square.and.pencil") { window.visit(item) } }
                                     if !shelf.isEmpty(item) { Button("Paint with It", systemImage: "tree") { paint(with: item) } }
                                 }
                         }

@@ -16,6 +16,8 @@ final class ProjectWindow {
     @ObservationIgnored private var wanted: ProjectItem.ID?
     /// Whether nobody has asked for it, because it was open the last time.
     @ObservationIgnored private var isReturning = false
+    /// The projects that somebody has left for a while, to change something in the library. The last one comes last.
+    @ObservationIgnored private var left: [ProjectItem] = []
     /// What the system calls the window.
     @ObservationIgnored private var id: String?
     /// The place of the project that was open when the app stopped.
@@ -43,6 +45,23 @@ final class ProjectWindow {
     // MARK: Opening
 
     func open(_ item: ProjectItem) {
+        left = []
+        load(item)
+    }
+
+    /// Opens something from the library, and comes back to this project when that is closed.
+    func visit(_ item: ProjectItem) {
+        guard let session, session.item.id != item.id else { return }
+        left.append(session.item)
+        load(item)
+    }
+
+    /// Closes the project on the screen.
+    func close() {
+        if let last = left.popLast() { load(last) } else { session = nil }
+    }
+
+    private func load(_ item: ProjectItem) {
         guard wanted != item.id else { return }
         (wanted, isReturning) = (item.id, false)
         Task {
@@ -52,7 +71,8 @@ final class ProjectWindow {
                 return
             }
             (wanted, isReturning) = (nil, false)
-            if isOpen { session = ProjectSession(file: file, item: item, store: Shelf.store(of: item)) } else { failed = true }
+            // Whoever cannot go on somewhere else stays where they are. The main menu is always there.
+            if isOpen { session = ProjectSession(file: file, item: item, store: Shelf.store(of: item)) } else { (failed, left) = (true, []) }
         }
     }
 

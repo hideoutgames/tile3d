@@ -110,7 +110,7 @@ A collision is a layer inside of another one that games bump into and that no pi
 The library keeps models for use in all of your projects. It has a tab in the main menu, and a panel in Model and Level mode.
 
 * Save layers and folders from your projects, or import 3D files and tile maps from other apps. Several files, whole folders and ZIP files can be imported at once. They can also be dropped onto the library, or opened with Tile3D from Files and other apps.
-* In the panel, tap a model to place it, pull it out to where it belongs, or paint with it.
+* In the panel, tap a model to place it, pull it out to where it belongs, or paint with it. Hold it for its menu, where Edit opens it for changes. Closing it leads back to your project.
 * In the main menu, tap a model to look at it from all sides and to change it. Its menu starts a project with a copy of it.
 
 Models can go right into a scene as well, with Import in the menu of the scene list, or by dropping them there. Whole kits go into the library.

@@ -3,6 +3,8 @@ import SwiftUI
 /// The main menu, with the open project on top of it.
 struct RootView: View {
     @State private var front = ProjectWindow()
+    /// The project that is still on the screen while it goes away.
+    @State private var last: ProjectSession?
     /// What the system calls this window.
     @State private var window: String?
     /// A project that was closed and could not be saved. It stays alive until somebody has decided what happens to it.
@@ -15,19 +17,30 @@ struct RootView: View {
             .environment(\.isCovered, front.session != nil)
             .gesture(TouchWatch { if $0 { front.stayInMenu() } })
             .modifier(unsavedAlert(isActive: front.session == nil))
-            .fullScreenCover(item: $front.session) { session in
-                EditorScreen(session: session) { front.session = nil }
+            // With the project itself as its item, the way from one to another would lead through the main menu.
+            .fullScreenCover(isPresented: Binding { front.session != nil } set: { if !$0 { front.session = nil } }, onDismiss: { last = front.session }) {
+                if let session = front.session ?? last {
+                    ZStack {
+                        // Nothing of one project may stay there for the next one.
+                        EditorScreen(session: session, close: front.close).id(session.id).transition(.opacity)
+                    }
+                    .animation(.easeInOut(duration: 0.25), value: session.id)
+                    .environment(front)
                     .navigationTransition(.zoom(sourceID: session.source, in: namespace))
                     // Drags belong to the canvas.
                     .interactiveDismissDisabled()
                     .background { DismissGuard() }
                     .modifier(unsavedAlert(isActive: true))
+                }
             }
             // The menus and shortcuts for a keyboard only hear what the window itself says, and nothing from a view that covers it.
             .focusedSceneValue(\.editor, front.session?.editor)
             .focusedSceneValue(\.projectName, front.session?.item.name)
             // The system can take the editor away as well, so closing happens here and nowhere else.
-            .onChange(of: front.session) { old, _ in if let old { leave(old) } }
+            .onChange(of: front.session) { old, new in
+                last = new ?? old
+                if let old { leave(old) }
+            }
             .onOpenURL { url in
                 front.session = nil
                 // The main menu turns pictures into new projects, and takes 3D files into the library.
