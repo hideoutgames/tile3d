@@ -87,7 +87,7 @@ nonisolated enum FinishedMeshes {
         let mesh = layer.mesh.revision
         if let found = known.withLock({ $0.find(layer.id) { $0.mesh == mesh && $0.modifiers == modifiers && $0.pixel == pixel } }) { return found }
         let isRound = modifiers.smooth > 0 && modifiers.changesShape
-        let result = isRound ? layer.shape(pixel: pixel).smoothed(upTo: Float(modifiers.smooth)) : modifiers.finish(layer.mesh, pixel: pixel)
+        let result = isRound ? layer.visibleMesh(pixel: pixel).smoothed(upTo: Float(modifiers.smooth)) : modifiers.finish(layer.mesh, pixel: pixel)
         known.withLock { $0.add(Entry(mesh: mesh, modifiers: modifiers, pixel: pixel, result: result), of: layer.id) }
         return result
     }
@@ -99,7 +99,7 @@ nonisolated extension ModelLayer {
     var isModified: Bool { canBeModified && modifiers?.isEmpty == false && !mesh.isEmpty }
 
     /// The tiles that everybody sees, no matter how smooth they look.
-    func shape(pixel: Float) -> Mesh {
+    func visibleMesh(pixel: Float) -> Mesh {
         guard isModified, var modifiers, modifiers.changesShape else { return mesh }
         modifiers.smooth = 0
         return FinishedMeshes.result(of: self, modifiers, pixel: pixel)
@@ -144,7 +144,7 @@ nonisolated extension Project {
 
     /// The tiles of a layer with every piece as a tile of its own.
     private func applied(_ layer: ModelLayer) -> Mesh {
-        var mesh = layer.shape(pixel: pixelLength)
+        var mesh = layer.visibleMesh(pixel: pixelLength)
         if layer.modifiers?.changesShape == true { mesh.updateFaces { $1.innerSides = 0 } }
         return mesh
     }

@@ -81,6 +81,13 @@ nonisolated extension Project {
                     // Pictures of several cells find room on a single tile.
                     (paint.x, paint.y, paint.size) = (tile.x, tile.y, max(new.tileSize / max(paint.width, paint.height), 1))
                 }
+                if var shape = objects[object].layers[layer].shape, shape.sheet == old.id, shape.solid.kind != .sprite {
+                    let size = shape.tileSize, area = shape.brush.area
+                    let color = tile(for: PixelRect(x: area.x * size, y: area.y * size, width: area.width * size, height: area.height * size))
+                    shape.show(PixelRect(x: color.x / new.tileSize, y: color.y / new.tileSize, width: 1, height: 1), of: new)
+                    (objects[object].layers[layer].shape, objects[object].layers[layer].mesh) = (shape, shape.mesh(on: new))
+                    continue
+                }
                 guard objects[object].layers[layer].mesh.faces.contains(where: { $0.sheet == old.id }) else { continue }
                 objects[object].layers[layer].mesh.updateFaces { _, face in
                     guard face.sheet == old.id else { return }

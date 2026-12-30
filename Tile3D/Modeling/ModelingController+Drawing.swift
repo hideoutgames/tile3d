@@ -278,7 +278,7 @@ extension ModelingController {
         if let kind = tool.solid {
             guard let solid = solid(kind, for: touch) else { return nil }
             let mesh = solid.mesh(brush: brush, sheet: sheet, tileLength: tileLength)
-            return (mirror(for: solid, over: editor.activeLayer?.mesh)?.others(of: solid.origin, size: solid.size * tileLength) ?? []).reduce(into: mesh) { $0.append(mesh.reflected($1.reflection)) }
+            return (mirror(for: solid)?.others(of: solid.origin, size: solid.size * tileLength) ?? []).reduce(into: mesh) { $0.append(mesh.reflected($1.reflection)) }
         }
         guard let footing = footing(for: touch, staysUpright: false) else { return nil }
         var builder = MeshBuilder()

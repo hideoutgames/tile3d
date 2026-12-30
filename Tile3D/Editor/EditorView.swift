@@ -126,6 +126,7 @@ struct EditorView: View {
             }
             Button("Save as Template", systemImage: "doc.badge.plus") { isSavingTemplate = true }
         }
+        .sheet(item: Binding { editor.convertQuestion } set: { editor.convertQuestion = $0 }) { ConvertQuestionView(editor: editor, question: $0).id($0.id) }
         .alert("Save as Template", isPresented: $isSavingTemplate) {
             TextField("Name", text: $templateName)
             Button("Cancel", role: .cancel) {}

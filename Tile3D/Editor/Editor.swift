@@ -78,8 +78,11 @@ final class Editor {
             guard activeLayerID != oldValue else { return }
             modeling?.scope.end()
             levels?.activeLayerChanged(isChosen: !isValidating)
+            if !isValidating { modeling?.followShape() }
         }
     }
+    /// What was in hand before a layer was added, so that undo goes back to that and not to any other one.
+    @ObservationIgnored var layersBefore: [UUID: UUID] = [:]
     /// Whether something else takes the place of what is gone, without anybody having chosen it.
     @ObservationIgnored private var isValidating = false
     var activeSheetID: UUID?
@@ -172,6 +175,7 @@ final class Editor {
         body(&next)
         next.updatePictures(since: before)
         next.updateLevels(since: before, using: levelMesher, withCollisions: openChange == nil)
+        if next.dropLostShapes(since: before) { notice = .converted }
         next.followLinks(since: before)
         // In the middle of a drag nobody turns a folder.
         if openChange == nil, next.hasLayerFolders { next.settleFolders() }
@@ -232,7 +236,8 @@ final class Editor {
         changeCount += 1
         rigging?.forgetStart()
         let start = momentStart ?? before
-        momentName = momentName ?? name
+        // Whatever a shape was converted for says more.
+        momentName = momentName == .convert ? name ?? momentName : momentName ?? name
         let step = ProjectMemory(start, comparedTo: document.project), called = momentName ?? StepName(from: start, to: document.project)
         if momentStart != nil {
             document.history.replaceLast(with: step, called)
@@ -313,6 +318,8 @@ final class Editor {
     @ObservationIgnored var canvasFingers = 0
     /// Whether somebody is in the middle of something.
     var isBusy: Bool { canvasFingers > 0 || openChange != nil || pixels.live != nil || pixels.adjustment != nil }
+    /// Asks whether shapes may become ordinary tiles, see `canEditTiles`.
+    var convertQuestion: ConvertQuestion?
     /// The folder that this project is exported into, see `ExportPlaces`.
     var exportPlace: UUID? { didSet { if exportPlace != oldValue { changed?() } } }
     /// The one that repeats an export from before.
@@ -376,7 +383,10 @@ final class Editor {
         isolation.validate()
         modeling.scope.follow()
         if let folder = heldFolder, project.folder(folder) == nil { heldFolder = nil }
-        if project.layerIndex(activeLayerID) == nil { activeLayerID = project.topLayer?.id }
+        if project.layerIndex(activeLayerID) == nil {
+            let before = activeLayerID.flatMap { layersBefore[$0] }
+            activeLayerID = project.layerIndex(before) == nil ? project.topLayer?.id : before
+        }
         if project.sheetIndex(activeSheetID) == nil { activeSheetID = project.sheets.first?.id }
         modeling.validate()
         pixels.validate()
@@ -651,6 +661,8 @@ final class CanvasSettings {
     var linksScale = CanvasSettings.stored("modeling.linksScale", false) { didSet { store("modeling.linksScale", linksScale) } }
     /// A duplicate is moved the way the object before it was moved.
     var repeatsMovement = CanvasSettings.stored("objects.repeatsMovement", true) { didSet { store("objects.repeatsMovement", repeatsMovement) } }
+    /// Whether people are asked before a shape becomes ordinary tiles.
+    var asksToConvert = CanvasSettings.stored("shapes.asksToConvert", true) { didSet { store("shapes.asksToConvert", asksToConvert) } }
     /// Panels that stay open next to the work.
     var showsLayers = CanvasSettings.stored("panel.layers", true) { didSet { store("panel.layers", showsLayers) } }
     var showsLibrary = CanvasSettings.stored("panel.library", false) { didSet { store("panel.library", showsLibrary) } }

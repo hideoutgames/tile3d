@@ -19,7 +19,7 @@ import simd
     @Test(arguments: [0, 1, 2]) func itStandsInTheMiddle(kind: Int) throws {
         let project = try #require(kind == 2 ? Self.photo.start().project : [Starter.empty, .stone][kind].project), mesh = project.layers[0].mesh
         #expect(project.objects.count == 1 && project.layers.count == 1 && project.sheets.count == 1)
-        #expect(project.objects[0].name == "Layer 1" && project.layers[0].name == "Layer 1" && project.objects[0].origin == .zero)
+        #expect(project.objects[0].name == "Box" && project.layers[0].name == "Box" && project.objects[0].origin == .zero)
         #expect(mesh.bounds?.min == SIMD3(-1, 0, -1) && mesh.bounds?.max == SIMD3(1, 2, 1))
         // Four tiles on each of its sides, and nothing is open.
         #expect(mesh.faces.count == 24 && mesh.vertices.count == 26 && mesh.pieces.count == 1)
@@ -76,7 +76,10 @@ import simd
     /// Painting the whole cube is a change as well.
     @Test func aPaintedCubeKeepsItsColor() throws {
         let editor = Editor(document: ProjectDocument(project: try #require(Starter.empty.project))), sheet = editor.project.sheets[0]
-        editor.change { project in project.layers[0].mesh.edit { _, faces in for index in faces.indices { faces[index].uv += SIMD8(repeating: 0).replacing(with: 16, where: SIMD8<Int32>(1, 0, 1, 0, 1, 0, 1, 0) .== 1) } } }
+        editor.modeling.select(objects: [editor.project.activeObjectID])
+        editor.modeling.brush.area = PixelRect(x: 1, y: 0, width: 1, height: 1)
+        editor.modeling.togglePainting()
+        editor.modeling.paintSelection()
         #expect(editor.project.firstCubeTile == PixelPoint(x: 1, y: 0))
         editor.use(BuiltInPalette.all.first { $0.id != BuiltInPalette.standard.id }!)
         #expect(editor.project.sheets.count == 2 && editor.project.usedSheets == [sheet.id])
@@ -89,7 +92,7 @@ import simd
         editor.place([file], in: folder)
         while editor.changeCount == steps { try await Task.sleep(for: .milliseconds(10)) }
         try await Task.sleep(for: .milliseconds(20))
-        #expect(editor.project.objects.map(\.name) == ["Layer 1", "Crate"] && editor.modeling.selection.objects == [editor.project.objects[1].id])
+        #expect(editor.project.objects.map(\.name) == ["Box", "Crate"] && editor.modeling.selection.objects == [editor.project.objects[1].id])
         let bounds = try editor.project.objects.map { try #require($0.bounds) }
         #expect((simd_min(bounds[0].max, bounds[1].max) - simd_max(bounds[0].min, bounds[1].min)).min() < 0.01)
         // The first model from elsewhere is what people want to work on.

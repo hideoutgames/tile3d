@@ -112,6 +112,7 @@ extension ModelingController {
         if let objectMove {
             for id in movedObjects { frame.objectTransforms[id] = objectMove }
             for id in movedLayers { frame.layerTransforms[id] = objectMove }
+            showGrowingShapes(by: objectMove, in: &frame)
         }
         frame.addOutline(of: objectContours, moved: move, size: canvasSize)
         guard let origin = objectOrigin, let bounds = objectBounds else { return }
@@ -131,6 +132,30 @@ extension ModelingController {
             return origin + (frame.camera.right * cos(angle) + frame.camera.up * sin(angle)) * 17 * unit
         }
         frame.overlay.path(ring, colors.selection, width: 3, halo: colors.halo)
+    }
+
+    /// Shapes get more tiles right while they are made larger, and not only when the finger lifts.
+    private func showGrowingShapes(by move: simd_float4x4, in frame: inout SceneFrame) {
+        let lengths = [move.columns.0, move.columns.1, move.columns.2].map { simd_length($0.xyz) }, moved = (objects: movedObjects, layers: movedLayers), project = editor.project
+        guard lengths.contains(where: { abs($0 - 1) > 1e-4 }) else { return }
+        if cache.grownShapes?.move != move { cache.grownShapes = (move, [:]) }
+        for object in frame.project.objects.indices {
+            let id = frame.project.objects[object].id
+            for index in frame.project.objects[object].layers.indices {
+                let layer = frame.project.objects[object].layers[index].id
+                guard moved.objects.contains(id) || moved.layers.contains(layer), let shape = frame.project.objects[object].layers[index].shape, shape.solid.kind != .sprite else { continue }
+                let mesh = cache.grownShapes?.meshes[layer] ?? project.place(ofLayer: layer).map { place in
+                    var grown = project.objects[place.object].layers[place.layer]
+                    grown.transform(by: move, isAnimated: false)
+                    return grown.finished(pixel: project.pixelLength).mesh
+                }
+                guard let mesh else { continue }
+                cache.grownShapes?.meshes[layer] = mesh
+                frame.project.objects[object].layers[index].mesh = mesh
+                // It is there already, so it must not move once more.
+                frame.layerTransforms[layer] = moved.objects.contains(id) ? move.inverse : .identity
+            }
+        }
     }
 
     private var isTurning: Bool {
@@ -169,7 +194,7 @@ extension ModelingController {
             let tip = place(of: handle, on: draft, frame.camera, size), unit = frame.camera.unitsPerPoint(at: tip, in: size)
             let color = frame.colors.selection
             frame.overlay.arrow(
-                from: tip - handle.direction * 30 * unit, to: tip, unit: unit, camera: frame.camera, color, width: 6, head: 24, halo: frame.colors.halo)
+                from: tip - direction(of: handle, on: draft) * 30 * unit, to: tip, unit: unit, camera: frame.camera, color, width: 6, head: 24, halo: frame.colors.halo)
         }
     }
 

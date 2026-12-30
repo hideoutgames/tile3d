@@ -30,6 +30,7 @@ extension ModelingController {
         if !selection.layers.isEmpty, let layer = editor.project.allLayers.first(where: { selection.layers.contains($0.id) }), layer.isLocked {
             return editor.notice = .cannotChange(layer)
         }
+        guard takesWhole || canEdit(then: { self.mergeOverlapping() }) else { return }
         apply(OverlapMerge(parts: overlapParts))
     }
 

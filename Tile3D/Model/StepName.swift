@@ -44,6 +44,7 @@ nonisolated extension StepName {
     static let glow = StepName("Glow", "lightbulb")
     static let camera = StepName("Move Camera", "camera")
     static let modifiers = StepName("Modifiers", "wrench.adjustable")
+    static let convert = StepName("Convert to Tiles", "square.grid.2x2")
     static let movingTile = StepName("Moving Tile", "film")
     static let pose = StepName("Pose", "figure.walk")
     static let moveKeys = StepName("Move Keys", "diamond")

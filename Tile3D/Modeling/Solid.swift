@@ -64,7 +64,7 @@ nonisolated enum SolidKind: String, CaseIterable, Sendable, Codable {
 }
 
 /// A shape with its size in tiles, ready to become a mesh.
-nonisolated struct Solid: Sendable, Equatable {
+nonisolated struct Solid: Codable, Equatable, Sendable {
     var kind: SolidKind
     /// The corner with the lowest coordinates, in space.
     var origin: SIMD3<Float>
@@ -87,10 +87,15 @@ nonisolated struct Solid: Sendable, Equatable {
     }
 
     func mesh(brush: TileBrush, sheet: Sheet, tileLength: Float) -> Mesh {
+        mesh(brush: brush, sheet: sheet.id, tileSize: sheet.tileSize, tileLength: tileLength) { sheet.body(of: brush, depth: $0) }
+    }
+
+    /// The same without the pixels of the sheet, which only matter for a shape that is cut out of them.
+    func mesh(brush: TileBrush, sheet: UUID, tileSize: Int, tileLength: Float, body: (Float) -> Mesh = { _ in Mesh() }) -> Mesh {
         // Shapes are built standing, with their front toward the viewer. Then they are turned and put on their side.
         let standing = facing.standing(size)
         let local = turns % 2 == 0 ? standing : SIMD3(standing.z, standing.y, standing.x)
-        var builder = SolidBuilder(brush: brush, sheet: sheet.id, tileSize: sheet.tileSize)
+        var builder = SolidBuilder(brush: brush, sheet: sheet, tileSize: tileSize)
         switch kind {
         case .sprite: break
         case .plane: builder.addPlane(local)
@@ -113,7 +118,7 @@ nonisolated struct Solid: Sendable, Equatable {
         case .arch: builder.addArch(local, segments: detail)
         case .frame: builder.addFrame(local)
         }
-        var mesh = kind == .sprite ? sheet.body(of: brush, depth: local.z) : builder.finished
+        var mesh = kind == .sprite ? body(local.z) : builder.finished
         let turns = (turns % 4 + 4) % 4, size = size, origin = origin, facing = facing
         mesh.updateVertices(mesh.vertices.indices) { _, vertex in
             // Quarter turns by hand keep every coordinate exact.

@@ -107,11 +107,17 @@ nonisolated extension Project {
         if clips.contains(where: { $0.tracks.contains { $0.target == .layer(target) } }) { result.pivot = result.pivotPoint }
         let all = merging(parts)
         result.mesh = Mesh()
-        for mesh in all.meshes { result.mesh.append(mesh) }
+        for (part, mesh) in zip(parts, all.meshes) {
+            guard let shape = part.shape, shape.solid.kind != .sprite else { result.mesh.append(mesh); continue }
+            // Shapes grow together where they touch, and nothing stays inside.
+            var builder = MeshBuilder(result.mesh)
+            builder.join(mesh)
+            result.mesh = builder.mesh
+        }
         result.mesh.weld(keepsPartsApart: result.isCollision)
         result.modifiers = all.modifiers
-        // Whatever is put together by hand is no level any more.
-        result.level = nil
+        // Whatever is put together by hand is no level any more, and no shape.
+        (result.level, result.shape) = (nil, nil)
         result.collision?.followsLevel = nil
         result.ignoresBones = parts.allSatisfy { $0.ignoresBones == true } ? true : nil
         if let name { result.name = name }

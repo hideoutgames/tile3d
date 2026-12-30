@@ -38,19 +38,27 @@ struct Footing {
     var drawn: BlockSide { wall ?? side }
 }
 
-/// A shape that was just placed, with the model as it was before.
+/// A shape that can be adjusted.
 struct SolidDraft {
-    var solid: Solid
-    /// Where the shape grows when it is pulled up.
-    var side: BlockSide
-    var base: Mesh
-    var brush: TileBrush
-    var sheet: Sheet
-    var tileLength: Float
-    /// Where it was mirrored when it was placed.
-    var mirror: Mirror?
+    var shape: LayerShape
+    /// What it was added to. A layer that is a shape has nothing else in it.
+    var base = Mesh()
     /// The footprint was drawn or fitted for this one place. Shapes placed with a tap stand for the next ones too.
     var isDrawn = false
+
+    var solid: Solid { shape.solid }
+    var tileLength: Float { shape.tileLength }
+    /// The part of the space that it takes up, from corner to corner.
+    var extent: SIMD3<Float> { solid.size * tileLength }
+
+    /// Where a point of its own space is in the scene.
+    func place(_ point: SIMD3<Float>) -> SIMD3<Float> { shape.placement.matrix.transform(point: point) }
+    /// Where one of its axes points in the scene, and how much longer things are along it there.
+    func way(_ axis: Int) -> (direction: SIMD3<Float>, stretch: Float) {
+        let column = shape.placement.matrix[axis].xyz, length = max(simd_length(column), 1e-6)
+        // Turning leaves tiny errors behind, and whole tiles have to stay whole.
+        return (column / length, abs(length - 1) < 1e-5 ? 1 : length)
+    }
 }
 
 /// A side of a shape that can be dragged.
@@ -58,9 +66,11 @@ struct SolidHandle: Equatable {
     var axis: Int
     var isUpper: Bool
 
+    var sign: Float { isUpper ? 1 : -1 }
+    /// Where it points on something that stands along the axes.
     var direction: SIMD3<Float> {
         var result = SIMD3<Float>.zero
-        result[axis] = isUpper ? 1 : -1
+        result[axis] = sign
         return result
     }
 }
@@ -177,26 +187,56 @@ extension ModelingController {
 
     // MARK: Placing
 
+    /// Whether the tool in hand gives every shape a layer of its own. All shapes of a collision are in the same one.
+    var makesShapeLayers: Bool { tool.solid != nil && !editsCollision }
+
+    /// The shape that has handles right now: the layer in hand, as long as the tool for it is in hand as well, or the last one in a collision.
+    var draft: SolidDraft? {
+        guard let kind = tool.solid else { return nil }
+        guard makesShapeLayers else { return placedShape }
+        guard let layer = editor.activeLayer, layer.isEditable, layer.id != restingShape, let shape = layer.shape, shape.solid.kind == kind, editor.project.activeObject.isVisible,
+              // Pixels that are cut out have to be there for that.
+              kind != .sprite || editor.project.sheet(shape.sheet)?.tileSize == shape.tileSize else { return nil }
+        return SolidDraft(shape: shape, isDrawn: layer.id == drawnShape)
+    }
+
+    /// The tool for the shape in hand, or else for the kind that was used last.
+    var nextShape: ModelTool {
+        guard let layer = editor.activeLayer, layer.isEditable, !layer.isCollision, let shape = layer.shape else { return shape }
+        return .solid(shape.solid.kind)
+    }
+
+    /// With the tool for shapes in hand, another shape that somebody goes on with has its handles right away.
+    func followShape() {
+        restingShape = nil
+        if makesShapeLayers, !editor.isInsideChange, case let next = nextShape, editor.activeLayer?.shape != nil, next != tool { tool = next }
+    }
+
     func beginSolid(_ kind: SolidKind, _ touch: CanvasTouch) {
-        guard canChange() else { return }
+        guard makesShapeLayers || canChange() else { return }
+        // Nobody would see a new layer in there.
+        if makesShapeLayers, !editor.project.activeObject.isVisible, !editor.addsOnItsOwn, editor.heldFolder == nil { return editor.notice = Editor.Notice(text: "This layer is hidden", symbol: "eye.slash") }
         if let draft, let handle = solidHandle(at: touch) {
             editor.beginChange(tool.stepName)
             stroke = .resize(
                 handle, start: place(of: handle, on: draft, touch.camera, touch.size), ray: touch.ray, draft: draft, builder(on: draft.base))
             return
         }
-        draft = nil
-        guard let footing = footing(for: touch, staysUpright: kind.staysUpright), let sheet = editor.activeSheet,
-              let layer = editor.activeLayer, layer.isEditable else { return }
+        placedShape = nil
+        guard let footing = footing(for: touch, staysUpright: kind.staysUpright), let sheet = editor.activeSheet else { return }
         if kind == .sprite, sheet.body(of: brush, depth: 1).isEmpty { return editor.notice = .emptyTile }
         editor.beginChange(tool.stepName)
         noteTile()
         drawingPlane.lastPlace = footing.place * tileLength
-        let roof = roof(kind, touch), builder = builder(on: layer.mesh)
+        // All of this looks at what was in hand before.
+        let roof = roof(kind, touch), solid = roof ?? solid(kind, at: footing, touch.camera), isFirst = editor.projectBeforeChange.activeObject.isEmpty, mirror = mirror
+        if makesShapeLayers { editor.addShapeLayer(named: String(localized: kind.title)) }
+        guard let layer = editor.activeLayer, layer.isEditable else { return }
+        var shape = LayerShape(solid, side: footing.side, brush: brush, sheet: sheet, tileLength: tileLength, mirror: mirror)
+        if let mirror, isFirst, mirror.axes.contains(1), solid.size.y > 0 { shape.carry(mirror) }
+        let builder = builder(on: layer.mesh)
         stroke = .footprint(footing, builder)
-        show(SolidDraft(
-            solid: roof ?? solid(kind, at: footing, touch.camera), side: footing.side, base: layer.mesh, brush: brush, sheet: sheet,
-            tileLength: tileLength, mirror: mirror, isDrawn: roof != nil), over: builder)
+        show(SolidDraft(shape: shape, base: layer.mesh, isDrawn: roof != nil), over: builder)
     }
 
     /// Draws the shape from the first cell to the one under the finger.
@@ -211,61 +251,42 @@ extension ModelingController {
         if kind != .sprite, dragLabel == nil, (0..<3).allSatisfy({ $0 == given || next.size[$0] <= footing.grid.size * 1.01 }) { return }
         if kind != .sprite { dragLabel = label(for: next.size, without: given) }
         guard next != draft.solid else { return }
-        draft.solid = next
+        draft.shape.change { $0 = next }
         draft.isDrawn = true
         show(draft, over: builder)
     }
 
-    /// Puts a shape into the model it was placed in, instead of what it looked like before.
+    /// Makes the tiles of a shape anew. In a collision, they are added to the others that were there before.
     func show(_ draft: SolidDraft, over builder: MeshBuilder) {
-        var builder = builder, draft = draft
-        if draft.mirror != nil { draft.mirror = mirror(for: draft.solid, over: draft.base) ?? draft.mirror }
-        let others = draft.mirror?.others(of: draft.solid.origin, size: draft.solid.size * draft.tileLength) ?? []
-        if draft.solid.kind == .sprite {
-            // It never melts into something else, so it can be taken as a whole later.
-            builder.place(draft.solid.mesh(brush: draft.brush, sheet: draft.sheet, tileLength: draft.tileLength).joined(with: others.map(\.reflection)))
-        } else {
-            for (reflection, origin) in others { add(draft, at: origin, reflection, to: &builder) }
-            add(draft, at: draft.solid.origin, nil, to: &builder)
+        let shape = draft.shape, sheet = editor.project.sheet(shape.sheet)
+        if editsCollision {
+            var builder = builder
+            shape.add(to: &builder, on: sheet, staysApart: true)
+            show(builder)
+            placedShape = draft
+        } else if let id = editor.activeLayer?.id {
+            let mesh = shape.mesh(on: sheet)
+            editor.isolation.tell(mesh.faces.map { _ in false }, about: mesh)
+            editor.change { project in
+                guard let index = project.layerIndex(id) else { return }
+                (project.layers[index].shape, project.layers[index].mesh) = (shape, mesh)
+            }
+            (drawnShape, restingShape) = (draft.isDrawn ? id : nil, nil)
         }
-        show(builder)
-        self.draft = draft
+        // The mirror that people see goes up along with the top that it sits on.
+        if editor.mirror.isOn, shape.carriesMirror, shape.placement.matrix == .identity, let mirror = shape.mirror { _ = editor.mirror.rest(at: mirror.place.y) }
         if !isDrawing { remember() }
 
         var options = options(for: draft.solid.kind)
         guard draft.solid.kind != .sprite else {
             options.detail = draft.solid.detail
             // Small tiles start thinner, so only what somebody has changed counts for the next sheet.
-            return solidOptions[.sprite] = options == SolidOptions(.sprite, tileSize: draft.sheet.tileSize) ? nil : options
+            return solidOptions[.sprite] = options == SolidOptions(.sprite, tileSize: shape.tileSize) ? nil : options
         }
-        let size = draft.solid.kind == .wall ? SIMD3(max(draft.solid.size.x, draft.solid.size.z), draft.solid.size.y, 0) : draft.side.standing(draft.solid.size)
+        let size = draft.solid.kind == .wall ? SIMD3(max(draft.solid.size.x, draft.solid.size.z), draft.solid.size.y, 0) : shape.side.standing(draft.solid.size)
         if draft.isDrawn { options.height = max(size.y, options.height > 0 ? 1 : 0) } else { (options.size, options.turns) = (size, draft.solid.turns) }
         options.detail = draft.solid.detail
         solidOptions[draft.solid.kind] = options
-    }
-
-    /// Adds a shape where it was placed, or on another side of the mirror.
-    private func add(_ draft: SolidDraft, at origin: SIMD3<Float>, _ reflection: Reflection?, to builder: inout MeshBuilder) {
-        let solid = draft.solid, length = draft.tileLength, corner = solid.origin / length
-        if editsCollision {
-            // Games know shapes and not tiles. Each stays one of its own that can be taken and changed, even where it touches others.
-            let mesh = solid.mesh(brush: draft.brush, sheet: draft.sheet, tileLength: length).withoutSeams()
-            return builder.place(reflection.map { mesh.reflected($0) } ?? mesh)
-        }
-        func isWhole(_ value: SIMD3<Float>) -> Bool { simd_distance(value, value.rounded(.toNearestOrAwayFromZero)) < 1e-3 }
-        guard solid.kind == .box, isWhole(solid.size), isWhole(origin / length) else {
-            let mesh = solid.mesh(brush: draft.brush, sheet: draft.sheet, tileLength: length)
-            return builder.join(reflection.map { mesh.reflected($0) } ?? mesh)
-        }
-        // Boxes of whole tiles melt into other blocks.
-        let brush = draft.brush, tileSize = draft.sheet.tileSize, count = SIMD3<Int>(solid.size.rounded(.toNearestOrAwayFromZero))
-        func pattern(_ side: BlockSide, _ cell: SIMD2<Int>) -> [SIMD2<Float>] {
-            let noise = brush.noise(at: SIMD3(Float(cell.x), Float(cell.y), 0) + side.direction * 100 + corner)
-            return brush.corners(cell: brush.cell(cell, on: side), tileSize: tileSize, noise: noise)
-        }
-        builder.addBlocks(at: origin, count: count, size: length, uv: { side, cell in
-            reflection?.pattern(side, cell, in: count, from: pattern) ?? pattern(side, cell)
-        }, sheet: draft.sheet.id)
     }
 
     // MARK: Adjusting
@@ -273,27 +294,32 @@ extension ModelingController {
     /// The way up, and the sides that face the viewer. Walls can be made longer at both ends.
     func solidHandles(_ camera: OrbitCamera) -> [SolidHandle] {
         guard let draft else { return [] }
-        let size = draft.solid.size, viewer = camera.directionToViewer(from: draft.solid.origin + size * draft.tileLength / 2)
+        let size = draft.solid.size, side = draft.shape.side, viewer = camera.directionToViewer(from: draft.place(draft.solid.origin + draft.extent / 2))
         return (0..<3).filter { size[$0] > 0 && (draft.solid.kind != .sprite || $0 == draft.solid.depthAxis) }.flatMap { axis -> [SolidHandle] in
-            if axis == draft.side.axis { return [SolidHandle(axis: axis, isUpper: draft.side.isPositive)] }
+            if axis == side.axis { return [SolidHandle(axis: axis, isUpper: side.isPositive)] }
             if draft.solid.kind == .wall { return [SolidHandle(axis: axis, isUpper: false), SolidHandle(axis: axis, isUpper: true)] }
-            return abs(viewer[axis]) > 0.2 ? [SolidHandle(axis: axis, isUpper: viewer[axis] > 0)] : []
+            let share = dot(draft.way(axis).direction, viewer)
+            return abs(share) > 0.2 ? [SolidHandle(axis: axis, isUpper: share > 0)] : []
         }
     }
 
     /// Handles float in front of the sides they belong to.
     func place(of handle: SolidHandle, on draft: SolidDraft, _ camera: OrbitCamera, _ size: CGSize) -> SIMD3<Float> {
-        let extent = draft.solid.size * draft.tileLength
-        let side = draft.solid.origin + extent / 2 + handle.direction * extent / 2
-        return side + handle.direction * 40 * camera.unitsPerPoint(at: side, in: size)
+        var middle = draft.solid.origin + draft.extent / 2
+        middle[handle.axis] += draft.extent[handle.axis] / 2 * handle.sign
+        let side = draft.place(middle)
+        return side + direction(of: handle, on: draft) * 40 * camera.unitsPerPoint(at: side, in: size)
     }
+
+    /// Where a handle points in the scene.
+    func direction(of handle: SolidHandle, on draft: SolidDraft) -> SIMD3<Float> { draft.way(handle.axis).direction * handle.sign }
 
     func solidHandle(at touch: CanvasTouch) -> SolidHandle? {
         guard let draft else { return nil }
         var best: (handle: SolidHandle, gap: CGFloat)?
         for handle in solidHandles(touch.camera) {
             let tip = place(of: handle, on: draft, touch.camera, touch.size)
-            let side = tip - handle.direction * 40 * touch.camera.unitsPerPoint(at: tip, in: touch.size)
+            let side = tip - direction(of: handle, on: draft) * 40 * touch.camera.unitsPerPoint(at: tip, in: touch.size)
             for share in [Float(0.5), 1, 1.4] {
                 guard let place = touch.camera.project(simd_mix(side, tip, SIMD3(repeating: share)), in: touch.size) else { continue }
                 let gap = hypot(place.x - touch.location.x, place.y - touch.location.y)
@@ -304,15 +330,17 @@ extension ModelingController {
     }
 
     func resize(_ handle: SolidHandle, from start: SIMD3<Float>, ray: Ray, draft old: SolidDraft, over builder: MeshBuilder, _ touch: CanvasTouch) {
-        let direction = handle.direction, length = old.tileLength
+        let direction = direction(of: handle, on: old), length = old.tileLength * old.way(handle.axis).stretch
         guard let a = ray.parameter(alongAxis: direction, through: start), let b = touch.ray.parameter(alongAxis: direction, through: start) else { return }
-        let isSprite = old.solid.kind == .sprite, step = isSprite ? 1 / Float(old.sheet.tileSize) : placingStep / length
+        let isSprite = old.solid.kind == .sprite, step = isSprite ? 1 / Float(old.shape.tileSize) : placingStep / length
         var size = old.solid.size[handle.axis] + (b - a) / length
-        size = min(max(step > 0 ? (size / step).rounded() * step : size, step > 0 ? step : 0.05), isSprite ? 64 * step : 48)
+        size = min(max(step > 0 ? (size / step).rounded() * step : size, step > 0 ? step : 0.05), isSprite ? 64 * step : max(48, old.solid.size[handle.axis]))
         var next = old
-        next.solid.size[handle.axis] = size
-        if !handle.isUpper { next.solid.origin[handle.axis] -= (size - old.solid.size[handle.axis]) * length }
-        if isSprite { next.solid.detail = Int((size / step).rounded()) }
+        next.shape.change { solid in
+            solid.size[handle.axis] = size
+            if !handle.isUpper { solid.origin[handle.axis] -= (size - old.solid.size[handle.axis]) * old.tileLength }
+            if isSprite { solid.detail = Int((size / step).rounded()) }
+        }
         dragLabel = isSprite ? "\(next.solid.detail) px" : label(for: next.solid.size)
         guard next.solid != draft?.solid else { return }
         show(next, over: builder)
@@ -327,13 +355,21 @@ extension ModelingController {
     /// Changes the shape that was just placed, or how the next one will look.
     private func adjust(_ kind: SolidKind, _ change: (inout Solid) -> Void) {
         if var draft, draft.solid.kind == kind {
-            change(&draft.solid)
-            show(draft, over: builder(on: draft.base))
+            draft.shape.change(change)
+            adjust(to: draft)
         } else {
             var options = options(for: kind), solid = Solid(kind: kind, origin: .zero, size: options.size, detail: options.detail, turns: options.turns)
             change(&solid)
             (options.size, options.detail, options.turns) = (solid.size, solid.detail, solid.turns)
             solidOptions[kind] = options
+        }
+    }
+
+    /// Shows the shape in hand in another way, as a step of its own.
+    func adjust(to draft: SolidDraft) {
+        inOneStep {
+            show(draft, over: builder(on: draft.base))
+            settleOrigin()
         }
     }
 
@@ -349,7 +385,7 @@ extension ModelingController {
     func setDetail(_ detail: Int, of kind: SolidKind) {
         guard let range = kind.detail else { return }
         let detail = min(max(detail, range.lowerBound), range.upperBound)
-        let tileSize = draft?.sheet.tileSize ?? editor.activeSheet?.tileSize ?? 16, length = draft?.tileLength ?? tileLength
+        let tileSize = draft?.shape.tileSize ?? editor.activeSheet?.tileSize ?? 16, length = draft?.tileLength ?? tileLength
         adjust(kind) { if kind == .sprite { $0.setDepth(detail, tileSize: tileSize, tileLength: length) } else { $0.detail = detail } }
     }
 
@@ -359,9 +395,17 @@ extension ModelingController {
         return (draft?.solid ?? Solid(kind: kind, origin: .zero, size: options.size, detail: options.detail)).count
     }
 
+    /// Takes the shape away that has handles right now. After that no other one has any, so that deleting once more does no harm.
     func removeDraft() {
-        guard let draft else { return }
-        self.draft = nil
-        editor.changeMesh(.delete) { $0 = draft.base }
+        guard let draft, let layer = editor.activeLayer else { return }
+        guard makesShapeLayers else {
+            placedShape = nil
+            return editor.changeMesh(.delete) { $0 = draft.base }
+        }
+        let tool = tool
+        editor.delete(editor.project.activeObject.onlyLayer?.id == layer.id ? ModelSelection(objects: [editor.project.activeObjectID]) : ModelSelection(layers: [layer.id]))
+        // Another kind of shape may be in hand now, and nobody has asked for that one.
+        self.tool = tool
+        restingShape = editor.activeLayer?.id
     }
 }

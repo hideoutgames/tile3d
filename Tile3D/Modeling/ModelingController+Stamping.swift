@@ -109,7 +109,7 @@ extension ModelingController {
         } else {
             return nil
         }
-        object.transform(by: matrix(of: plan, from: object.origin, to: .zero, density: density))
+        object.transform(by: matrix(of: plan, from: object.origin, to: .zero, density: density), .stretches)
         return object.bounds.map { PlacedObject(low: $0.min, high: $0.max) }
     }
 
@@ -125,10 +125,10 @@ extension ModelingController {
         if let id = original(plan.source), let known = editor.project.objects.first(where: { $0.id == id }) {
             object = known
             let relative = self.relative(plan)
-            object.transform(by: matrix(of: relative, from: object.origin, to: place))
+            object.transform(by: matrix(of: relative, from: object.origin, to: place), .stretches)
         } else if case .library(let name) = plan.source, let file = file(name) {
             (object, sheets) = (file.objects[0], file.sheets)
-            object.transform(by: matrix(of: plan, from: object.origin, to: place, density: Float(file.pixelsPerUnit) / Float(editor.project.pixelsPerUnit)))
+            object.transform(by: matrix(of: plan, from: object.origin, to: place, density: Float(file.pixelsPerUnit) / Float(editor.project.pixelsPerUnit)), .stretches)
         } else {
             return nil
         }
@@ -201,7 +201,7 @@ extension ModelingController {
             editor.change { project in
                 let active = project.activeObjectID, isFirst = project.isUntouched
                 guard var object = project.adoptObjects(of: file).first else { return }
-                object.transform(by: matrix(of: plan, from: object.origin, to: place))
+                object.transform(by: matrix(of: plan, from: object.origin, to: place), .stretches)
                 object.rename(project.freeObjectName(like: name))
                 project.add(object)
                 if isFirst { project.removeObject(active) } else { project.activeObjectID = active }

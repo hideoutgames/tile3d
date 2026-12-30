@@ -119,6 +119,10 @@ nonisolated extension Project {
         let offset = SIMD2(Float(second.x - first.x), Float(second.y - first.y))
         for object in objects.indices {
             for layer in objects[object].layers.indices {
+                if let shape = objects[object].layers[layer].shape, shape.sheet == sheet.id, shape.tileSize == sheet.tileSize, shape.brush.area.width * shape.brush.area.height == 1 {
+                    let tile = PixelPoint(x: shape.brush.area.x, y: shape.brush.area.y), other = tile == a ? b : tile == b ? a : tile
+                    objects[object].layers[layer].shape?.brush.area = PixelRect(x: other.x, y: other.y, width: 1, height: 1)
+                }
                 for (index, face) in objects[object].layers[layer].mesh.faces.enumerated() where face.sheet == sheet.id {
                     let area = face.pixelArea
                     // Faces that show more than one tile have no other place to go.

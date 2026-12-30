@@ -16,7 +16,7 @@ struct ModelingView: View {
     /// Choosing shapes once more opens their gallery.
     private var tool: Binding<ModelTool> {
         Binding { modeling.tool } set: { tool in
-            if tool == modeling.tool, tool.isShape { modeling.showsShapes = true } else { modeling.tool = tool }
+            if tool.isShape, modeling.tool.isShape { modeling.showsShapes = true } else { modeling.tool = tool }
         }
     }
 
@@ -65,7 +65,7 @@ struct ModelingView: View {
     var body: some View {
         ZStack {
             ToolPalette(
-                groups: ModelTool.groups(shape: modeling.shape).map { $0.map { ToolItem(value: $0, title: $0.title, symbol: $0.symbol) } },
+                groups: ModelTool.groups(shape: modeling.tool.isShape ? modeling.tool : modeling.nextShape).map { $0.map { ToolItem(value: $0, title: $0.title, symbol: $0.symbol) } },
                 selection: tool, latest: $modeling.latestTools)
                 .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { toolHeight = $0 }
                 .offset(y: -toolLift)

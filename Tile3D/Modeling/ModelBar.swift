@@ -71,6 +71,7 @@ struct ModelBar: View {
             ShapeButton(editor: editor, modeling: modeling)
             if kind == .plane || kind == .wall { DirectionPicker(modeling: modeling) }
             SolidBar(kind: kind, modeling: modeling)
+            if modeling.makesShapeLayers, modeling.draft != nil, let layer = editor.activeLayer?.id { BarTextButton("Convert to Tiles") { editor.convertShapes([layer]) }.glassBar() }
         case .cut: HStack(spacing: 0) { SnapButton(editor: editor); ModelMirrorButton(editor: editor) }.glassBar()
         case .shade(.glow): GlowSlider(pixels: editor.pixels)
         case .shade(let style):
@@ -522,6 +523,7 @@ private struct SelectionBar: View {
                 MergeOverlappingButton { modeling.mergeOverlapping() }
                 let layers = editor.project.layers(of: modeling.selection)
                 if editor.project.mergeable(layers).count > 1 { MergeLayersButton(editor: editor, layers: layers) }
+                ConvertButton(editor: editor, layers: layers)
             }
             Section("Origin") {
                 if !shown.contains(.origin) { Toggle("Move Origin", systemImage: "scope", isOn: $modeling.movesOrigin) }

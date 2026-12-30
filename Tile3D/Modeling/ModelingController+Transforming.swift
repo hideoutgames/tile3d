@@ -71,6 +71,7 @@ extension ModelingController {
     }
 
     func beginTransforming(_ handle: TransformGizmo.Handle, _ gizmo: TransformGizmo, _ touch: CanvasTouch) {
+        guard selectsObjects || canEdit() else { return }
         var gizmo = gizmo
         if handle == .scale { gizmo.heldKnob = gizmo.scaleKnob(touch.camera, touch.size)?.place }
         guard let transformation = transformation(handle, gizmo, touch.camera) else { return }
@@ -123,7 +124,7 @@ extension ModelingController {
     func finishTransforming(_ transformation: Transformation) {
         switch transformation.subject {
         case .whole(let things):
-            objectMove = nil
+            (objectMove, cache.grownShapes) = (nil, nil)
             editor.transform(things, by: transformation.matrix, transformation.stepName)
         case .points, .pull:
             guard transformation.isApplied else { return editor.cancelChange() }

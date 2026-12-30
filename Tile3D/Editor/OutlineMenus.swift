@@ -23,6 +23,7 @@ struct OutlineMenu: View {
                 if let layer, !layer.mesh.isEmpty, !layer.isMade {
                     Button("Select Contents", systemImage: "checkmark.square") { editor.selectContents(ofLayer: id) }
                 }
+                ConvertButton(editor: editor, layers: layers)
                 FocusButton(editor: editor, item: row.item)
                 LockButton(editor: editor, things: chosen, isLocked: layer?.isLocked ?? object.isLocked)
                 if let layer, !layer.isFolder, object.hasRig {
@@ -226,6 +227,17 @@ struct MergeLayersButton: View {
         MenuItem(title: count > 1 ? "Merge \(count) Layers" : "Merge Layers", symbol: "arrow.triangle.merge", needs: count > 1 ? nil : "Needs at least two layers") {
             editor.mergeLayers(layers, into: target, inFolder: folder)
         }
+    }
+}
+
+/// Makes ordinary tiles out of shapes. Not there without any.
+struct ConvertButton: View {
+    let editor: Editor
+    let layers: Set<UUID>
+
+    var body: some View {
+        let shapes = editor.shapes(among: layers)
+        if !shapes.isEmpty { Button("Convert to Tiles", systemImage: StepName.convert.symbol) { editor.convertShapes(shapes) } }
     }
 }
 

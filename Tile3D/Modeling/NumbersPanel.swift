@@ -7,7 +7,7 @@ struct NumbersButton: View {
     static let title: LocalizedStringResource = "Location, Rotation, Scale", symbol = "numbers.rectangle"
 
     var body: some View {
-        BarButton(title: Self.title, symbol: Self.symbol) { modeling.showsNumbers = true }.showsNumbers(of: modeling)
+        BarButton(title: Self.title, symbol: Self.symbol) { modeling.showNumbers() }.showsNumbers(of: modeling)
     }
 }
 

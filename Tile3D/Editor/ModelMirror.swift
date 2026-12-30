@@ -86,6 +86,12 @@ final class ModelMirror {
         if let offset = found[object.id] { found[object.id] = offset + way }
     }
 
+    /// What is built beside something else on both sides of its mirror goes on with the same one.
+    func pass(from old: SceneObject, to new: SceneObject) {
+        let place = place(of: old) - new.origin
+        if chosen[old.id] != nil { chosen[new.id] = place } else { found[new.id] = place }
+    }
+
     /// Everything of the active object was moved, and the mirror goes with it. Without a way it looks for its place again.
     func follow(_ way: SIMD3<Float>?) {
         let id = editor.project.activeObjectID

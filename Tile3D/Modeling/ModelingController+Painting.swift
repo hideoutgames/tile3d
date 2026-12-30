@@ -62,7 +62,8 @@ extension ModelingController {
             let seen = editor.isolation.seen(layer)
             if let hit = seen.hit(touch.ray), hit.shows(over: best?.hit) { best = (index, seen, hit) }
         }
-        guard let best else { return }
+        // A finger that goes on over a shape leaves it alone, unless nobody has to be asked.
+        guard let best, before.layers[best.layer].shape == nil || !settings.asksToConvert else { return }
         let layer = before.layers[best.layer].id, mesh = before.layers[best.layer].mesh
         guard case .faces(var done) = stroke, !(done[layer]?.contains(best.hit.face) ?? false) else { return }
         let scope: FillScope

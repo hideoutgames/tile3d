@@ -196,7 +196,7 @@ extension ModelingController {
     func layersChanged() {
         if selectsObjects { validateObjects() } else { clearSelection() }
         // A shape that nobody can change any more is done.
-        if obstacle != nil { draft = nil }
+        if obstacle != nil { placedShape = nil }
     }
 
     /// Keeps what still exists. When another object took over, that one is selected.
@@ -222,7 +222,7 @@ extension ModelingController {
         let project = editor.visibleProject, chosen = project.objects.filter { selection.objects.contains($0.id) && !$0.isLocked }
         // The outline goes around what everybody sees.
         let meshes = (chosen.flatMap { $0.layers.filter(\.isShown) } + (moved.isEmpty ? [] : project.allLayers.filter { moved.contains($0.id) })).map {
-            editor.isolation.showsAll(ofLayer: $0.id) ? $0.shape(pixel: project.pixelLength) : $0.mesh
+            editor.isolation.showsAll(ofLayer: $0.id) ? $0.visibleMesh(pixel: project.pixelLength) : $0.mesh
         }
         let key = meshes.map(\.revision)
         if let known = cache.objectShape, known.key == key { return known }
@@ -353,21 +353,28 @@ extension ModelingController {
     func moveOriginToMiddle() { setOrigin { $0.map { ($0.min + $0.max) / 2 } } }
     func moveOriginToBottom() { setOrigin { $0.map { SIMD3(($0.min.x + $0.max.x) / 2, $0.min.y, ($0.min.z + $0.max.z) / 2) } } }
 
-    /// A new object stands where its first part was placed. The first one of a scene belongs to the middle of the scene, as
-    /// long as it is built around it.
+    /// A new object stands where its first part was placed. A shape that is all there is of it takes the place along when it grows, unless
+    /// somebody has put that somewhere else.
     func settleOrigin() {
-        let project = editor.project, object = project.activeObject
+        let project = editor.project, object = project.activeObject, old = editor.projectBeforeChange.objects.first { $0.id == object.id }
         // Shapes of a collision come to an object that has its place already.
-        guard !editsCollision else { return }
-        let isOnlyDraft = draft?.base.isEmpty == true && object.pictureLayers.count { !$0.mesh.isEmpty } == 1
-        guard editor.projectBeforeChange.activeObject.isEmpty || isOnlyDraft, let bounds = object.bounds else { return }
-        var place = SIMD3((bounds.min.x + bounds.max.x) / 2, bounds.min.y, (bounds.min.z + bounds.max.z) / 2)
-        if project.objects.count == 1, all(bounds.min .<= tileLength), all(bounds.max .>= -tileLength) { place = .zero }
-        // What is built on both sides of a mirror stands in its middle, but never inside of itself.
-        for axis in mirror?.axes ?? [] where axis != 1 { place[axis] = mirror!.place[axis] }
+        guard !editsCollision, let place = naturalOrigin(of: object, isAlone: project.objects.count == 1) else { return }
+        if let old, !old.isEmpty {
+            guard draft != nil, object.pictureLayers.count(where: { !$0.mesh.isEmpty }) == 1, old.origin == naturalOrigin(of: old, isAlone: project.objects.count == 1) else { return }
+        }
         guard place != object.origin else { return }
         editor.mirror.keepPlace(of: object, origin: place)
         editor.updateObject(object.id) { $0.origin = place }
+    }
+
+    /// The middle of the bottom. The only object of a scene belongs to the middle of the scene, as long as it is built around it.
+    private func naturalOrigin(of object: SceneObject, isAlone: Bool) -> SIMD3<Float>? {
+        guard let bounds = object.bounds else { return nil }
+        var place = SIMD3((bounds.min.x + bounds.max.x) / 2, bounds.min.y, (bounds.min.z + bounds.max.z) / 2)
+        if isAlone, all(bounds.min .<= tileLength), all(bounds.max .>= -tileLength) { place = .zero }
+        // What is built on both sides of a mirror stands in its middle, but never inside of itself.
+        for axis in mirror?.axes ?? [] where axis != 1 { place[axis] = mirror!.place[axis] }
+        return place
     }
 
     // MARK: Actions

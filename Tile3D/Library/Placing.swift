@@ -366,8 +366,9 @@ nonisolated extension Project {
             for layer in copy.layers.indices {
                 copy.layers[layer].mesh.updateFaces { $1.sheet = sheets[$1.sheet] ?? $1.sheet }
                 copy.layers[layer].level?.updatePaints { $0.sheet = sheets[$0.sheet] ?? $0.sheet }
+                if let sheet = copy.layers[layer].shape.flatMap({ sheets[$0.sheet] }) { copy.layers[layer].shape?.sheet = sheet }
             }
-            if scale != 1 { copy.transform(by: simd_float4x4(scale: SIMD3(repeating: scale))) }
+            if scale != 1 { copy.transform(by: simd_float4x4(scale: SIMD3(repeating: scale)), .stretches) }
             return copy
         }
     }

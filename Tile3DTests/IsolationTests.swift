@@ -420,7 +420,8 @@ import UIKit
         #expect(shown == ["Block": 5] && editor.changeCount == before)
     }
 
-    /// Inside of a hidden block there is room for something new, because nobody can know that it is there.
+    /// Inside of a hidden block there is room for something new, because nobody can know that it is there. A shape is a layer of its own, which can
+    /// be seen from the start.
     @Test func shapesAreWholeWhereverTheyAre() {
         let part = faces { place, normal in normal.y < -0.5 && place.x < 1 }
         isolate(ModelSelection(faces: part), .face)
@@ -428,7 +429,7 @@ import UIKit
         modeling.tool = .solid(.box)
         tap(SIMD3(2.5, 0, 2.5))
         #expect(modeling.draft?.solid.origin == SIMD3(2, 0, 2))
-        #expect(shown == ["Block": 10])
+        #expect(shown == ["Block": 4, "Box": 6])
         // Pulled up through the hidden top it is still whole.
         let grip = editor.camera.project(modeling.place(of: SolidHandle(axis: 1, isUpper: true), on: modeling.draft!, editor.camera, Self.size), in: Self.size)!
         editor.inOneStep {
@@ -441,11 +442,10 @@ import UIKit
             modeling.endStroke()
         }
         let height = Int(modeling.draft?.solid.size.y ?? 0)
-        #expect(height > 2 && shown == ["Block": 4 + 2 + 4 * height], "\(height)")
+        #expect(height > 2 && shown == ["Block": 4, "Box": 2 + 4 * height], "\(height)")
         editor.undo()
         isolation.end()
-        // Its bottom took the place of the one that was there.
-        #expect(mesh.faces.count == 69)
+        #expect(mesh.faces.count == 6)
         editor.undo()
         #expect(mesh.faces.count == 64)
     }

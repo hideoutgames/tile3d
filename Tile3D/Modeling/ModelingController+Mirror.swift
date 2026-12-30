@@ -6,9 +6,9 @@ extension ModelingController {
     /// The mirror that all tools follow. Whole objects are moved as they are.
     var mirror: Mirror? { selectsObjects ? nil : editor.mirror.current }
 
-    /// The mirror for a shape that is added to a model. When it is the first one, a flat mirror sits on top of it.
-    func mirror(for solid: Solid, over base: Mesh?) -> Mirror? {
-        guard let mirror, mirror.axes.contains(1), solid.size.y > 0, base?.isEmpty ?? true, editor.projectBeforeChange.activeObject.isEmpty || draft?.base.isEmpty == true else { return mirror }
+    /// The mirror for the next shape. When it is the first one, a flat mirror sits on top of it.
+    func mirror(for solid: Solid) -> Mirror? {
+        guard let mirror, mirror.axes.contains(1), solid.size.y > 0, editor.project.activeObject.isEmpty else { return mirror }
         return editor.mirror.rest(at: solid.origin.y + solid.size.y * tileLength)
     }
 
@@ -111,7 +111,7 @@ extension ModelingController {
 
     /// Replaces one side of the active layer by a copy of the other one.
     func copySide(_ side: MirrorSide) {
-        guard let mirror, let mesh = editor.activeLayer?.mesh, let seen = seenLayer else { return }
+        guard canEdit(then: { self.copySide(side) }), let mirror, let mesh = editor.activeLayer?.mesh, let seen = seenLayer else { return }
         let reflection = Reflection(across: [side.axis], at: mirror.place)
         var result = seen.mesh.symmetric(across: side.axis, at: mirror.place, keepsUpper: side.isUpper, bones: bones(reflection))
         if seen.isPart {
@@ -122,7 +122,7 @@ extension ModelingController {
             let faces = result.weld(only: Set(result.vertices.indices[first...].filter { shared.contains(result.position($0)) })).faces
             editor.isolation.tell(faces.indices.filter { faces[$0] != nil }.map { isHidden[$0] }, about: result)
         }
-        draft = nil
+        placedShape = nil
         clearSelection()
         editor.changeMesh(.mirror) { $0 = result }
     }

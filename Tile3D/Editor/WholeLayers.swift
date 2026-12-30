@@ -60,8 +60,8 @@ extension Editor {
 
     /// The tiles of every part of a layer that stands on its own.
     func parts(of layer: ModelLayer) -> [[Int]] {
-        // Nobody can take a level apart.
-        if layer.isMade { return [] }
+        // Nobody can take a level apart, or a shape.
+        if layer.isMade || layer.shape != nil { return [] }
         if let known = knownParts[layer.id], known.revision == layer.mesh.revision { return known.parts }
         // In the middle of a drag nobody looks at the list, and large layers have a lot to count.
         if projectBeforeChange.activeObjectID == project.activeObjectID, modeling.isDrawing, let known = knownParts[layer.id] { return known.parts }
@@ -121,6 +121,7 @@ extension Editor {
     /// Moves parts of a layer into another one, or into a new layer of a folder or an object.
     func moveParts(_ numbers: [Int], of id: UUID, to target: Project.OutlineRow.Item) {
         guard let layer = project.object(ofLayer: id)?.layers.first(where: { $0.id == id }), case let parts = parts(of: layer), numbers.allSatisfy(parts.indices.contains) else { return }
+        guard canEditTiles(of: Set([target.id] + (project.objects.first { $0.id == target.id }?.onlyLayer.map { [$0.id] } ?? [])), then: { self.moveParts(numbers, of: id, to: target) }) else { return }
         let tiles = Set(numbers.flatMap { parts[$0] }), mesh = layer.mesh.extracting(tiles), home = project.object(ofLayer: id)?.id
         var place: (layer: UUID, first: Int)?
         change(.reorder) { project in

@@ -40,6 +40,10 @@ extension ModelingController {
         return !layer.isMovable ? .cannotChange(layer) : layer.isMade ? .belongsToLevel : nil
     }
 
+    /// The same for single points, edges and faces. A shape has to become ordinary tiles for that. Where somebody has to agree first, the action
+    /// goes on afterwards.
+    func canEdit(then action: @escaping () -> Void = {}) -> Bool { canChange() && editor.canEditTiles(of: Set([editor.activeLayer?.id].compactMap(\.self)), then: action) }
+
     /// Whether the tiles of the layer in hand can be changed. When they cannot, a note says why, because nothing else happens then.
     func canChange() -> Bool {
         guard let obstacle else { return true }
@@ -132,7 +136,7 @@ extension ModelingController {
     func remember() {
         guard !takesWhole, let revision = editor.activeLayer?.mesh.revision else { return }
         knownSelections.set(selection, for: revision)
-        if let draft { knownDrafts.set(draft, for: revision) }
+        if let placedShape { knownShapes.set(placedShape, for: revision) }
     }
 
     func convertSelection(from old: ElementKind) {

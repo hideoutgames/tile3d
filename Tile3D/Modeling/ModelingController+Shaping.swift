@@ -16,7 +16,7 @@ extension ModelingController {
     func deleteSelection() {
         if draft != nil { return removeDraft() }
         if selectsObjects { return deleteWhole() }
-        guard !selection.isEmpty, canChange(), let layer = editor.activeLayer else { return }
+        guard !selection.isEmpty, canEdit(then: { self.deleteSelection() }), let layer = editor.activeLayer else { return }
         // Tiles that nobody can see stay, although they may share a point.
         let tiles = touchedTiles.subtracting(hiddenTiles(of: layer.mesh, layer: layer.id)), all = everywhere, mirror = mirror
         editor.changeMesh(.delete) { mesh in
@@ -43,7 +43,7 @@ extension ModelingController {
     /// Leaves a copy in the same place, ready to be dragged away. The next copies can go on the way that one was moved. Copies of objects are linked.
     func duplicateSelection() {
         if selectsObjects { return duplicateWhole(linked: true) }
-        guard let mesh = editor.activeLayer?.mesh, !selection.faces.isEmpty, canChange() else { return }
+        guard let mesh = editor.activeLayer?.mesh, !selection.faces.isEmpty, canEdit(then: { self.duplicateSelection() }) else { return }
         var copy = mesh.extracting(selection.faces)
         let first = mesh.faces.count, move = settings.repeatsMovement ? repeatableMove ?? .identity : .identity
         copy.updateVertices(copy.vertices.indices) { _, vertex in vertex.position = move.transform(point: vertex.position) }
@@ -63,6 +63,7 @@ extension ModelingController {
 
     /// Turns the selected tiles over, so that they face the other way.
     func turnOverSelection() {
+        guard canEdit(then: { self.turnOverSelection() }) else { return }
         let faces = everywhere.faces
         editor.changeMesh(StepName("Turn Over", "arrow.up.arrow.down")) { $0.flip(faces) }
         remember()
@@ -70,7 +71,7 @@ extension ModelingController {
 
     /// Swaps two sides of the selected tiles around their middle. Tiles beside them stay as they are.
     func flipSelection(axis: Int) {
-        guard let mesh = editor.activeLayer?.mesh else { return }
+        guard canEdit(then: { self.flipSelection(axis: axis) }), let mesh = editor.activeLayer?.mesh else { return }
         let faces = leading.faces, part = mesh.extracting(faces), old = everywhere.faces
         guard let bounds = part.bounds else { return }
         let copy = part.reflected(Reflection(across: [axis], at: (bounds.min + bounds.max) / 2)), others = mirror.map { copy.missing(across: $0, bones: bones) }
@@ -89,7 +90,7 @@ extension ModelingController {
 
     /// Joins the selected points in their middle. With points on the mirror among them, that is where they meet.
     func mergeSelection() {
-        guard let bounds = selectionBounds, let mesh = editor.activeLayer?.mesh else { return }
+        guard canEdit(then: { self.mergeSelection() }), let bounds = selectionBounds, let mesh = editor.activeLayer?.mesh else { return }
         var middle = ((bounds.min + bounds.max) / 2).snapped(to: pixelStep)
         for axis in mirror?.axes ?? [] {
             let sides = selectedVertices(in: mesh).map { mesh.position($0)[axis] - mirror!.place[axis] }
@@ -103,6 +104,7 @@ extension ModelingController {
 
     /// Moves every selected point to the nearest grid step.
     func snapSelection() {
+        guard canEdit(then: { self.snapSelection() }) else { return }
         let step = snapStep > 0 ? snapStep : 1 / Float(editor.project.pixelsPerUnit)
         inOneStep(StepName("Snap to Grid", "grid")) {
             moveSelection({ $0.snapped(to: step) }, keepsShape: true)
@@ -112,7 +114,7 @@ extension ModelingController {
 
     /// Moves the selected points into one plane.
     func flattenSelection() {
-        guard let mesh = editor.activeLayer?.mesh else { return }
+        guard canEdit(then: { self.flattenSelection() }), let mesh = editor.activeLayer?.mesh else { return }
         // Other sides of the mirror get a plane of their own.
         let selection = leading, points = selection.vertices(in: mesh)
         guard let bounds = mesh.bounds(of: points) else { return }
@@ -167,6 +169,7 @@ extension ModelingController {
 
     /// Connects two lines of outer edges with tiles.
     func bridgeSelection() {
+        guard canEdit(then: { self.bridgeSelection() }) else { return }
         let edges = selection.edges, tile = tileLength, mirror = mirror
         var made: Set<Int> = []
         inOneStep(StepName("Bridge", "point.topleft.down.to.point.bottomright.curvepath")) {
@@ -179,6 +182,7 @@ extension ModelingController {
     }
 
     func bevelSelection() {
+        guard canEdit(then: { self.bevelSelection() }) else { return }
         let edges = everywhere.edges, pixel = 1 / Float(editor.project.pixelsPerUnit)
         let amount = max((tileLength / 4 / pixel).rounded(), 1) * pixel
         let mirror = mirror
@@ -197,7 +201,7 @@ extension ModelingController {
     /// Puts the selected tiles into a layer of their own. It is a neighbor of the one that they come from, and stays with it where both have to
     /// belong together: in a collision, with bones or keys, and in linked copies.
     func moveSelectionToNewLayer() {
-        guard let mesh = editor.activeLayer?.mesh, !selection.faces.isEmpty, let index = editor.project.layerIndex(editor.activeLayer?.id) else { return }
+        guard canEdit(then: { self.moveSelectionToNewLayer() }), let mesh = editor.activeLayer?.mesh, !selection.faces.isEmpty, let index = editor.project.layerIndex(editor.activeLayer?.id) else { return }
         let object = editor.project.activeObject
         if object.onlyLayer?.id == editor.activeLayer?.id, !editsCollision, !object.hasRig, object.clips.isEmpty, object.link == nil { return moveSelectionToNewObject() }
         let faces = everywhere.faces

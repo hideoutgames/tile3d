@@ -48,12 +48,12 @@ nonisolated struct SceneObject: Identifiable, Sendable {
     /// A new layer that stands on its own.
     static func empty(named name: String) -> SceneObject { SceneObject(name: name, layers: [ModelLayer(name: name)]) }
 
-    /// Moves, turns or scales everything in the object at once.
-    mutating func transform(by matrix: simd_float4x4) {
+    /// Moves, turns or scales everything in the object at once. Shapes in it get more tiles when it grows, unless they are meant to stretch.
+    mutating func transform(by matrix: simd_float4x4, _ scaling: LayerShape.Scaling = .grows) {
         origin = matrix.transform(point: origin)
         let moving = Set(clips.flatMap(\.tracks).map(\.target))
         for index in layers.indices {
-            layers[index].transform(by: matrix, isAnimated: moving.contains(.layer(layers[index].id)))
+            layers[index].transform(by: matrix, isAnimated: moving.contains(.layer(layers[index].id)), scaling)
             layers[index].moveMemory(by: matrix)
         }
         skeleton.transform(by: matrix)

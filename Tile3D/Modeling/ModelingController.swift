@@ -16,7 +16,7 @@ final class ModelingController: CanvasController {
             guard tool != oldValue else { return }
             if tool.isShape { shape = tool }
             preview = nil
-            draft = nil
+            (placedShape, restingShape) = (nil, nil)
             if tool != .select {
                 scope.end()
                 clearSelection()
@@ -128,9 +128,13 @@ final class ModelingController: CanvasController {
     let drawingPlane = DrawingPlane()
     var plane: WorkPlane { drawingPlane.plane }
     var solidOptions: [SolidKind: SolidOptions] = [:]
-    /// The shape that was placed last and can still be adjusted.
-    var draft: SolidDraft?
-    @ObservationIgnored var knownDrafts = History<SolidDraft>()
+    /// The shape in a collision that was placed last and can still be adjusted. Everywhere else, it is a layer, see `draft`.
+    var placedShape: SolidDraft?
+    @ObservationIgnored var knownShapes = History<SolidDraft>()
+    /// The layer whose footprint was drawn for the one place where it is.
+    @ObservationIgnored var drawnShape: UUID?
+    /// A layer that nobody has chosen, because another one was deleted. It shows no handles.
+    var restingShape: UUID?
     /// Tiles that were drawn with, latest first.
     var recentTiles: [RecentTile] = []
 
@@ -239,7 +243,7 @@ final class ModelingController: CanvasController {
         cancelStroke()
         scope.end()
         preview = nil
-        draft = nil
+        placedShape = nil
         plannedStamp = nil
     }
 
@@ -247,7 +251,7 @@ final class ModelingController: CanvasController {
     func validate() {
         preview = nil
         let revision = editor.activeLayer?.mesh.revision
-        draft = tool.solid == nil ? nil : knownDrafts[revision]
+        placedShape = tool.solid != nil && editsCollision ? knownShapes[revision] : nil
         if takesWhole { return validateObjects() }
         knownObject = editor.project.activeObjectID
         let known = obstacle == nil ? seen(knownSelections[revision] ?? ModelSelection()) : ModelSelection()
@@ -282,14 +286,18 @@ final class ModelingController: CanvasController {
         if tool.places {
             // A layer that has to be added for this is a part of the same step.
             editor.beginChange(tool.stepName)
-            editor.goIntoFolder()
-            editor.isolation.makeRoom()
+            if !makesShapeLayers {
+                editor.goIntoFolder()
+                editor.leaveShape()
+                editor.isolation.makeRoom()
+            }
         }
         if tool != .select, meetsLevel(touch) || meetsLocked(touch) { return }
         // Whatever changes a surface goes on with the object that it belongs to.
         if !tool.places, tool != .select, tool != .stamp, let hit = sceneHit(touch) {
             enter(hit)
             drawingPlane.lastPlace = hit.point
+            if tool.changesTiles, !editor.canEditTiles(of: [hit.layer]) { return }
         }
         switch tool {
         case .select: beginSelecting(touch)
@@ -386,14 +394,14 @@ final class ModelingController: CanvasController {
         // Going back to the old model also brings back the selection.
         default: editor.cancelChange()
         }
-        objectMove = nil
+        (objectMove, cache.grownShapes) = (nil, nil)
         stroke = .none
         dragLabel = nil
     }
 
     func hover(_ touch: CanvasTouch?) {
         // Nothing is promised where nothing can go.
-        guard let touch, case .none = stroke, !tool.places || obstacle == nil || editor.activeLayer?.isMade == true else { return preview = nil }
+        guard let touch, case .none = stroke, !tool.places || obstacle == nil || makesShapeLayers || editor.activeLayer?.isMade == true else { return preview = nil }
         switch tool {
         case .select, .shade: preview = nil
         case .draw: preview = tilePreview(touch).map { .tiles($0) }
@@ -520,4 +528,6 @@ struct ModelingCache {
         return table
     }
     var gizmo: (version: Int, revision: Revision, isCopy: Bool, gizmo: TransformGizmo?)?
+    /// What shapes look like at the size that they are being dragged to.
+    var grownShapes: (move: simd_float4x4, meshes: [UUID: Mesh])?
 }

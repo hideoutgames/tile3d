@@ -184,7 +184,7 @@ extension PixelController {
         updateSurface()
         guard adjustment == nil, let spot = surface.spot(touch.ray) else { return }
         if editor.activeSheet?.id != spot.sheet { editor.activeSheetID = spot.sheet }
-        guard drawingTool == .glow || checkLayer(layer) else { return }
+        guard drawingTool == .glow || checkLayer(layer), !makesUnique || editor.canEditTiles(of: [spot.layer]) else { return }
         modelTouch.reflections = reflections(at: spot)
         // The mirror that shows is the one of the object that is being painted.
         if editor.mirror.isOn, let object = editor.project.object(ofLayer: spot.layer) { editor.activate(object.id) }
@@ -258,7 +258,7 @@ extension PixelController {
 
     /// Repeats the last stroke on tiles that only the painted faces show, and gives all others their old look back.
     func acceptOffer() {
-        guard let offer else { return }
+        guard let offer, editor.canEditTiles(of: Set(offer.stroke.marks.keys.map(\.layer)), then: { (self.offer = offer, self.acceptOffer()).1 }) else { return }
         self.offer = nil
         guard offer.key == editor.project.pictureKey else { return }
         for face in offer.stroke.marks.keys {

@@ -14,9 +14,9 @@ extension Editor {
     }
 
     /// Adds a layer that stands on its own.
-    func addObject(inFolder folder: UUID? = nil) {
+    func addObject(inFolder folder: UUID? = nil, named name: String? = nil) {
         change(.addLayer) { project in
-            var object = SceneObject.empty(named: project.freeObjectName())
+            var object = SceneObject.empty(named: project.freeObjectName(like: name))
             // It belongs to the folder of the object in hand, or to the one that was chosen.
             object.folder = folder ?? project.activeObject.folder
             project.add(object)

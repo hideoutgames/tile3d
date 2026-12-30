@@ -103,7 +103,7 @@ nonisolated extension Project {
         var copy = original.copied(named: freeObjectName(like: original.name))
         if !isLinked { copy.unlink() }
         (copy.sinceCopy, copy.isVisible) = (nil, true)
-        copy.transform(by: simd_float4x4(translation: place, rotation: simd_quatf(angle: angle, axis: .up), scale: SIMD3(repeating: scale)) * simd_float4x4(translation: -original.origin))
+        copy.transform(by: simd_float4x4(translation: place, rotation: simd_quatf(angle: angle, axis: .up), scale: SIMD3(repeating: scale)) * simd_float4x4(translation: -original.origin), .stretches)
         add(copy, after: id)
         activeObjectID = active
         return copy.id

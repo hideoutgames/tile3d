@@ -132,6 +132,15 @@ enum ModelTool: Hashable, Codable {
         }
     }
 
+    /// Tools that change single tiles of the surface that they touch. Light only changes the sheet.
+    var changesTiles: Bool {
+        switch self {
+        case .cut, .fill, .clear: true
+        case .shade(let style): style != .glow
+        case .select, .draw, .block, .solid, .stamp: false
+        }
+    }
+
     /// Tools that change what a surface looks like, or get their shape from what a tile shows.
     var needsPicture: Bool {
         switch self {

@@ -54,14 +54,19 @@ extension Editor {
         }
     }
 
-    /// The new layer is a neighbor of the one in hand, in the same folder. Inside of a folder whose layers belong together, it belongs to them.
-    func addLayer(inFolder folder: UUID? = nil) {
+    /// Whether a new layer stands on its own, beside the one in hand. Inside of a folder whose layers belong together, it belongs to them.
+    var addsOnItsOwn: Bool { project.activeObject.onlyLayer.map { $0.id == activeLayer?.id && !$0.isFolder || $0.isCollision } ?? false }
+
+    /// The new layer is a neighbor of the one in hand, in the same folder.
+    func addLayer(inFolder folder: UUID? = nil, named name: String? = nil) {
         if mode == .level { return levels.addLayer() }
-        if folder != nil || project.activeObject.onlyLayer.map({ $0.id == activeLayer?.id && !$0.isFolder || $0.isCollision }) ?? false { return addObject(inFolder: folder) }
+        let old = activeLayer?.id
+        defer { if let new = activeLayer?.id, new != old { layersBefore[new] = old } }
+        if folder != nil || addsOnItsOwn { return addObject(inFolder: folder, named: name) }
         var number = project.layers.count + 1
         let used = Set(project.layers.map(\.name))
         while used.contains(String(localized: "Layer \(number)")) { number += 1 }
-        var layer = ModelLayer(name: String(localized: "Layer \(number)"))
+        var layer = ModelLayer(name: name.map(project.freeLayerName) ?? String(localized: "Layer \(number)"))
         // With a folder in hand, the new layer goes into it.
         layer.parent = activeLayer.flatMap { $0.isFolder ? $0.id : $0.parent }
         let index = project.layerIndex(activeLayer?.id).map { $0 + 1 } ?? project.layers.count

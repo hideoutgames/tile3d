@@ -41,8 +41,8 @@ extension ModelingController {
             if pictures.count(where: { inside.contains($0.id) }) > 1, inside.allSatisfy(isolation.showsAll(ofLayer:)) { result.append(.layer(id)) }
         }
         if hit.layer != only, !hit.seen.isPart, pictures.count > 1 || result.isEmpty { result.append(.layer(hit.layer)) }
-        // A level has no parts, because the next change makes all of its tiles anew.
-        let isMade = object.layers.first { $0.id == hit.layer }?.isMade == true
+        // Levels and shapes have no parts, because the next change makes all of their tiles anew.
+        let isMade = object.layers.first { $0.id == hit.layer }.map { $0.isMade || $0.shape != nil } == true
         if !isMade, part(under: hit).count < hit.mesh.faces.count || result.isEmpty { result.append(.part) }
         return result
     }

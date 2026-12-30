@@ -24,6 +24,7 @@ import Testing
         CanvasSettings.shared.snapPixels = 1
         CanvasSettings.shared.snapsToTile = false
         CanvasSettings.shared.repeatsMovement = true
+        CanvasSettings.shared.asksToConvert = false
     }
 
     // MARK: Fingers
@@ -437,8 +438,8 @@ import Testing
         let (first, second) = try await twoBoxes()
         modeling.tool = .solid(.box)
         try await tap(SIMD3(0.5, 1, 0.5))
-        #expect(project.activeObjectID == second)
-        #expect(modeling.draft?.solid.origin == SIMD3(0, 1, 0))
+        #expect(project.objects.count == 3 && modeling.draft?.solid.origin == SIMD3(0, 1, 0) && project.activeObject.origin == SIMD3(0.5, 1, 0.5))
+        editor.activate(second)
         // Tiles on the sides of another object belong to the one in hand as well, however many there are.
         modeling.tool = .tile
         let count = project.activeObject.layers[0].mesh.faces.count, old = project.objects.first { $0.id == first }!.layers[0].mesh.revision

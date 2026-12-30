@@ -65,6 +65,12 @@ extension ModelingController {
         return SelectionNumbers(center: center, stance: movesOrigin ? Stance() : ownStance ?? Stance())
     }
 
+    /// Opens the panel with the numbers. Those of single points are there to be changed, so a shape is converted first.
+    func showNumbers() {
+        guard selectsObjects || canEdit(then: { self.showsNumbers = true }) else { return }
+        showsNumbers = true
+    }
+
     /// A single point has no size, and neither has an origin, so they can only be moved.
     var canType: (SelectionNumbers.Row) -> Bool { { [self] in $0 == .location || canChooseHandles } }
 

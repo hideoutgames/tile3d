@@ -37,7 +37,7 @@ struct OutlineTests {
         let editor = editor
         try await show(Probe(editor: editor, list: list, id: id))
         let field = try #require(views(UITextField.self).first)
-        #expect(field.isFirstResponder && field.text == "Layer 1")
+        #expect(field.isFirstResponder && field.text == "Box")
         guard let name else { return }
         field.selectAll(nil)
         field.insertText(name)
@@ -63,7 +63,7 @@ struct OutlineTests {
         let before = names
         try await type("Tower")
         editor.undo()
-        #expect(editor.project.activeObject.name == "Layer 1" && editor.project.activeObject.origin.x == 1 && editor.canRedo)
+        #expect(editor.project.activeObject.name == "Box" && editor.project.activeObject.origin.x == 1 && editor.canRedo)
         try await Task.sleep(for: .milliseconds(300))
         // Nothing comes later when the field has gone.
         #expect(names == before + ["Rename"] && editor.document.history.position == before.count && views(UITextField.self).isEmpty)
@@ -87,7 +87,7 @@ struct OutlineTests {
         try await type("Tower")
         editor.go(toState: 0)
         try await Task.sleep(for: .milliseconds(300))
-        #expect(editor.project.activeObject.name == "Layer 1" && names.last == "Rename")
+        #expect(editor.project.activeObject.name == "Box" && names.last == "Rename")
         editor.go(toState: names.count)
         #expect(editor.project.activeObject.name == "Tower")
     }

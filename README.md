@@ -29,6 +29,8 @@ Points and edges that the model covers shine through, and a finger reaches them 
 
 More can grow out of whatever is selected. Extrude pulls new tiles out of faces, edges or points, and sides that look in different directions each go their own way. Divide puts a point in the middle of every edge and makes four tiles out of one. Fill closes what is empty in between, such as missing tiles in a wall, a hole, or the gap between two houses, and Bridge joins two edges.
 
+Every shape from the gallery is a layer of its own and stays a shape. Take the Shape tool, and its handles are back: pull its sides, turn it, or give it more sides, wherever it has been moved or turned since. A shape that gets larger shows more tiles instead of stretching them, also with the handles and the numbers for whole layers. A small sign in the scene list tells which layers are shapes. Convert to Tiles makes an ordinary layer out of one, and so does everything that changes single points, edges or faces. The app asks before that, unless you never want to be asked again, and a switch in the settings brings the question back. Layers that are merged are ordinary ones as well.
+
 Modifiers change how whole layers look, and leave their tiles alone. Smooth lets neighbors go over into each other, up to the angle that you choose, so a round tower looks round and its edge stays sharp. Bevel takes the place of sharp edges, with as many segments as you like, and Round turns blocks into pebbles. While you work on points, edges or faces, you see the tiles as they are. Everywhere else, and in every file, you see the finished shape. Apply makes ordinary tiles out of it.
 
 Isolate hides everything but the selection, which makes it easy to work on places that something else covers. Show All at the top of the canvas, or Escape on a keyboard, brings everything back. It is only a way of looking, so nothing of it is saved or exported, and Pixel keeps it for painting on the model. The eye of a single part in the list of the scene works the same way.
@@ -97,7 +99,7 @@ Behind the model there is nothing at all, a color, a gradient or a picture of yo
 
 ## Starting
 
-A new project starts with a cube in the middle. It comes with a palette of plain colors, with stone tiles by Kenney, or with your own picture of tiles from Photos or Files. The size of the tiles and the gaps between them are recognized. The app brings no models of its own, and every project can become a template to start from.
+A new project starts with a cube in the middle, which is a shape like any other. It comes with a palette of plain colors, with stone tiles by Kenney, or with your own picture of tiles from Photos or Files. The size of the tiles and the gaps between them are recognized. The app brings no models of its own, and every project can become a template to start from.
 
 For trying out skeletons and motions, Add Test Models in the settings makes a project with plain figures, animals, a bird, a snake and a crate. All of them have a skeleton already, and New Skeleton in Rig fits another one.
 

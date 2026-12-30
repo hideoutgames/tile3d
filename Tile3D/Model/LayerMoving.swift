@@ -5,11 +5,11 @@ import simd
 nonisolated extension ModelLayer {
     /// Moves, turns or scales the layer. One that moves on its own keeps the point it turns around, because its middle is
     /// a different one after turning.
-    mutating func transform(by matrix: simd_float4x4, isAnimated: Bool) {
+    mutating func transform(by matrix: simd_float4x4, isAnimated: Bool, _ scaling: LayerShape.Scaling = .grows) {
         if isAnimated { pivot = pivotPoint }
         pivot = pivot.map(matrix.transform(point:))
         folder = folder.map { LayerFolder(middle: $0.middle.map(matrix.transform(point:))) }
-        mesh.transform(by: matrix)
+        if shape?.transform(by: matrix, scaling) == true { mesh = shape!.mesh(on: nil) } else { mesh.transform(by: matrix) }
         stance = stance.after(matrix)
         moveLevel(by: matrix)
     }

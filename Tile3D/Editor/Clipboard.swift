@@ -68,6 +68,7 @@ extension Editor {
     func pasteTiles(withTwinsAcross mirror: Mirror?) -> Set<Int> {
         guard let copied = Clipboard.take(.tiles) else { return [] }
         goIntoFolder()
+        leaveShape()
         guard modeling.canChange(), let layer = activeLayer else { return [] }
         var pasted: Set<Int> = []
         change(.paste) { project in

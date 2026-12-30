@@ -38,14 +38,16 @@ extension ModelingController {
         options.turns = (options.turns + 3) % 4
         solidOptions[.sprite] = options
         guard var draft, draft.solid.kind == .sprite else { return }
-        let solid = draft.solid, length = draft.tileLength, middle = solid.origin / length + solid.size / 2, turns = (solid.turns + 3) % 4
+        let solid = draft.solid, brush = draft.shape.brush, length = draft.tileLength, middle = solid.origin / length + solid.size / 2, turns = (solid.turns + 3) % 4
         var cell = grid.tile(middle)
-        cell[2 - solid.depthAxis] = grid.line(solid.origin[2 - solid.depthAxis] / length) + Float((draft.brush.columns - 1) / 2)
-        var corner = Self.corner(ofSpriteIn: cell, draft.brush, turns: turns, depth: solid.size[solid.depthAxis], pixel: 1 / Float(draft.sheet.tileSize)) * length
+        cell[2 - solid.depthAxis] = grid.line(solid.origin[2 - solid.depthAxis] / length) + Float((brush.columns - 1) / 2)
+        var corner = Self.corner(ofSpriteIn: cell, brush, turns: turns, depth: solid.size[solid.depthAxis], pixel: 1 / Float(draft.shape.tileSize)) * length
         corner.y = solid.origin.y
-        (draft.solid.origin, draft.solid.turns) = (corner, turns)
-        (draft.solid.size.x, draft.solid.size.z) = (solid.size.z, solid.size.x)
-        show(draft, over: builder(on: draft.base))
+        draft.shape.change { next in
+            (next.origin, next.turns) = (corner, turns)
+            (next.size.x, next.size.z) = (solid.size.z, solid.size.x)
+        }
+        adjust(to: draft)
     }
 }
 
@@ -96,10 +98,16 @@ extension ModelingController {
     }
 
     /// Gives the selected tiles some thickness. Their front stays selected, so it can be pulled from there.
-    func makeSolid() { replaceTiles(StepName("Make Solid", Symbols.makeSolid)) { $0.makeSolid($1, depth: spriteDepth, on: sheets, following: $2) } }
+    func makeSolid() {
+        guard canEdit(then: { self.makeSolid() }) else { return }
+        replaceTiles(StepName("Make Solid", Symbols.makeSolid)) { $0.makeSolid($1, depth: spriteDepth, on: sheets, following: $2) }
+    }
 
     /// Leaves out the clear pixels of the selected tiles.
-    func trimToShape() { replaceTiles(StepName("Trim to Shape", "scissors")) { $0.trim($1, on: sheets, following: $2) } }
+    func trimToShape() {
+        guard canEdit(then: { self.trimToShape() }) else { return }
+        replaceTiles(StepName("Trim to Shape", "scissors")) { $0.trim($1, on: sheets, following: $2) }
+    }
 
     /// Does something with the selected tiles on all sides of the mirror, and goes on with what has become of those on this side.
     private func replaceTiles(_ name: StepName, _ change: (inout Mesh, Set<Int>, Set<Int>) -> Set<Int>) {

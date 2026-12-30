@@ -35,21 +35,24 @@ nonisolated extension SceneObject {
         guard let link, let source = other.link else { return }
         let way = link.placement.matrix * source.placement.matrix.inverse
         let own = Dictionary(layers.compactMap { layer in layer.twin.map { ($0, layer) } }) { first, _ in first }
-        let before = Dictionary(past.layers.map { ($0.id, $0.mesh.revision) }) { first, _ in first }
+        let before = Dictionary(past.layers.map { ($0.id, $0) }) { first, _ in first }
         let animated = Set(other.clips.flatMap(\.tracks).map(\.target))
         var next = other, ids: [UUID: UUID] = [:]
         next.origin = way.transform(point: other.origin)
         for index in next.layers.indices {
             let layer = other.layers[index], twin = layer.twin.flatMap { own[$0] }, isAnimated = animated.contains(.layer(layer.id))
             ids[layer.id] = twin?.id ?? UUID()
-            if let twin, before[layer.id] == layer.mesh.revision {
+            // A copy that somebody has made larger still has more tiles than the others.
+            let scaling = LayerShape.Scaling(from: before[layer.id]?.shape, to: twin?.shape)
+            if let twin, before[layer.id]?.mesh.revision == layer.mesh.revision {
                 // Turning thousands of points takes time, and these are where they belong already.
                 next.layers[index].mesh = twin.mesh
                 next.layers[index].moveLevel(by: way)
+                _ = next.layers[index].shape?.transform(by: way, scaling)
                 next.layers[index].stance = layer.stance.after(way)
                 next.layers[index].pivot = layer.pivot.map(way.transform(point:)) ?? (isAnimated ? twin.pivot : nil)
             } else {
-                next.layers[index].transform(by: way, isAnimated: isAnimated)
+                next.layers[index].transform(by: way, isAnimated: isAnimated, scaling)
             }
             next.layers[index].moveMemory(by: way)
         }
@@ -93,7 +96,7 @@ private nonisolated extension ModelLayer {
     func looksLike(_ other: ModelLayer) -> Bool {
         id == other.id && name == other.name && isVisible == other.isVisible && isLocked == other.isLocked && mesh.revision == other.mesh.revision
             && pivot == other.pivot && parent == other.parent && ignoresBones == other.ignoresBones && collision == other.collision && folder == other.folder
-            && modifiers == other.modifiers
+            && modifiers == other.modifiers && shape == other.shape
     }
 }
 

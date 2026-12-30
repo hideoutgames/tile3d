@@ -79,7 +79,7 @@ struct HandleMenu: View {
             .pickerStyle(.inline)
             .labelsHidden()
             .disabled(!modeling.canChooseHandles)
-            Button { modeling.showsNumbers = true } label: { Label { Text(NumbersButton.title) } icon: { Image(systemName: NumbersButton.symbol) } }
+            Button { modeling.showNumbers() } label: { Label { Text(NumbersButton.title) } icon: { Image(systemName: NumbersButton.symbol) } }
         } label: {
             BarSymbol(symbol: modeling.handleMode.symbol, isOn: modeling.handleMode != .all)
         }

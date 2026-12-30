@@ -2,13 +2,20 @@ import Foundation
 import simd
 
 /// Where a model is the same on both sides: a plane across one direction, or up to three planes that cross.
-nonisolated struct Mirror: Equatable, Sendable {
+nonisolated struct Mirror: Equatable, Codable, Sendable {
     /// The directions that turn around: 0 for left and right, 1 for up and down, 2 for front and back.
     let axes: [Int]
     /// A point that every plane goes through.
     let place: SIMD3<Float>
     /// Every way from one side to another, the simplest ones first. Two planes make three more of everything, and three make seven.
     let reflections: [Reflection]
+
+    private enum CodingKeys: String, CodingKey { case axes, place }
+
+    init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(axes: try container.decode([Int].self, forKey: .axes).filter((0..<3).contains), place: try container.decode(SIMD3<Float>.self, forKey: .place))
+    }
 
     /// Whatever is closer than this lies on the mirror.
     static let reach = Mesh.weldDistance * 2

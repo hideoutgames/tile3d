@@ -37,7 +37,7 @@ extension ModelingController {
 
     /// Pulls the selection out by one tile. Points and edges get new tiles that hang on them.
     func extrude() {
-        guard canExtrude, extrudeNeeds == nil, canChange(), let mesh = editor.activeLayer?.mesh else { return }
+        guard canExtrude, extrudeNeeds == nil, canEdit(then: { self.extrude() }), let mesh = editor.activeLayer?.mesh else { return }
         guard selection.faces.isEmpty else {
             let sides = mesh.sides(of: leading.faces)
             // The two sides of a corner could be moved together, but only at an angle.
@@ -110,7 +110,7 @@ extension ModelingController {
     /// Puts new points in the middle of the selected edges, or of those between the selected points, and divides the tiles there. Selected tiles
     /// become four each. Points across from each other on a tile get an edge between them.
     func divideSelection() {
-        guard divideNeeds == nil, canChange(), let layer = editor.activeLayer, case let mesh = layer.mesh else { return }
+        guard divideNeeds == nil, canEdit(then: { self.divideSelection() }), let layer = editor.activeLayer, case let mesh = layer.mesh else { return }
         let old = selection, mirror = mirror, own = selection.faces.isEmpty ? growingEdges : Set(selection.faces.filter { $0 < mesh.faces.count }.flatMap { mesh.faces[$0].edges })
         let table = mirror.map { cache.twinTable(of: mesh, $0) }, all = own.union(table?.others(of: own, table!.edge) ?? [])
         guard let division = own.isEmpty ? mesh.linked(everywhere.points) : mesh.divided(at: all, mirror: mirror) else { return tell("Select points on the same tile", Self.divide.symbol) }
@@ -146,7 +146,7 @@ extension ModelingController {
     /// Closes what is open between the selected things: the hole that some edges are at, what is missing between some tiles, or the space between
     /// some points.
     func fillSelection() {
-        guard fillNeeds == nil, canChange() else { return }
+        guard fillNeeds == nil, canEdit(then: { self.fillSelection() }) else { return }
         if elementKind == .edge { return fillHoles() }
         let faces = leading.faces, points = leading.points, tile = tileLength, mirror = mirror, viewer = editor.camera.directionToViewer(from: selectionBounds.map { ($0.min + $0.max) / 2 } ?? .zero)
         var made: Set<Int> = []

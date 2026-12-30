@@ -18,6 +18,7 @@ import UIKit
         CanvasSettings.shared.snapPixels = 1
         CanvasSettings.shared.snapsToTile = false
         CanvasSettings.shared.repeatsMovement = true
+        CanvasSettings.shared.asksToConvert = false
         modeling.elementKind = .face
     }
 
@@ -193,7 +194,7 @@ import UIKit
         modeling.tool = .solid(.box)
         tap(SIMD3(-5.5, 0.5, 1))
         #expect(modeling.draft?.solid.origin == SIMD3(-6, 0, 1))
-        #expect(modeling.draft?.side == .front)
+        #expect(modeling.draft?.shape.side == .front)
     }
 
     @Test func nothingSinksBelowTheFloor() {
@@ -276,9 +277,10 @@ import UIKit
         modeling.tool = .solid(.roof)
         tap(SIMD3(1.2, 2, 1.7))
         #expect(modeling.draft?.solid.size == SIMD3(4, 2, 3))
-        #expect(mesh.bounds!.min == .zero)
-        #expect(mesh.bounds!.max == SIMD3(4, 4, 3))
-        // The ceiling and the bottom of the roof are gone.
+        #expect(mesh.bounds!.min == SIMD3(0, 2, 0) && mesh.bounds!.max == SIMD3(4, 4, 3) && mesh.isClosed)
+        // As one layer, the ceiling and the bottom of the roof are gone.
+        inOneStep { editor.mergeLayers(Set(editor.project.allLayers.map(\.id))) }
+        #expect(mesh.bounds!.min == .zero && mesh.bounds!.max == SIMD3(4, 4, 3))
         #expect(mesh.isClosed)
         #expect(mesh.faces { center, normal in center.y == 2 && abs(normal.y) > 0.9 }.isEmpty)
     }
@@ -482,7 +484,7 @@ import UIKit
     private var note: String? { editor.notice.map { String(localized: $0.text) } }
 
     /// Every tool that puts something into the layer in hand says why it cannot.
-    @Test(arguments: [ModelTool.tile, .draw(.line), .draw(.rectangle), .block, .solid(.box), .solid(.sprite)]) func nothingIsDrawnWhereNobodySeesIt(_ tool: ModelTool) {
+    @Test(arguments: [ModelTool.tile, .draw(.line), .draw(.rectangle), .block]) func nothingIsDrawnWhereNobodySeesIt(_ tool: ModelTool) {
         buildBox(1, 1, 1)
         let layer = editor.activeLayer!.id, object = editor.project.activeObjectID, count = mesh.faces.count
         func draw() -> String? {
@@ -512,6 +514,22 @@ import UIKit
         inOneStep { editor.updateLayer(layer) { $0.isLocked = false } }
         UIPasteboard.general.items = []
         #expect(draw() == nil && mesh.faces.count > count)
+    }
+
+    /// A shape brings a layer of its own, so it does not matter whether the one in hand is locked or hidden.
+    @Test(arguments: [ModelTool.solid(.box), .solid(.sprite)]) func shapesNeedNoOtherLayer(_ tool: ModelTool) {
+        buildBox(1, 1, 1)
+        let layer = editor.activeLayer!.id, object = editor.project.activeObjectID, revision = mesh.revision
+        for hide in [{ $0.updateLayer(layer) { $0.isLocked = true } }, { $0.updateLayer(layer) { ($0.isLocked, $0.isVisible) = (false, false) } }, { $0.updateObject(object) { $0.isVisible = false } }] as [(Editor) -> Void] {
+            editor.activateLayer(layer)
+            inOneStep { hide(editor) }
+            editor.notice = nil
+            modeling.tool = tool
+            tap(SIMD3(3.5, 0, 2.5))
+            #expect(note == nil && editor.project.objects.count == 2 && editor.project.activeObject.isShown && !mesh.isEmpty && editor.project.objects[0].layers[0].mesh.revision == revision)
+            editor.undoStep()
+            editor.undoStep()
+        }
     }
 
     /// Tools for surfaces work on whatever is under the finger, so only that can be locked.

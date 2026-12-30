@@ -20,6 +20,7 @@ import UIKit
         CanvasSettings.shared.snapPixels = 1
         CanvasSettings.shared.snapsToTile = false
         CanvasSettings.shared.repeatsMovement = true
+        CanvasSettings.shared.asksToConvert = false
         modeling.elementKind = .face
     }
 
@@ -508,9 +509,9 @@ import UIKit
         #expect(mirror.place.y == 3)
         modeling.tool = .solid(.box)
         tap(SIMD3(1.5, 2, 1.5))
-        #expect(mesh.bounds!.max.y == 4 && mesh.bounds!.min.y == 0)
-        // The object still stands on the floor.
-        #expect(editor.project.activeObject.origin.y == 0)
+        // It has a layer of its own, stands on its lower half and goes on with the same mirror.
+        #expect(mesh.bounds!.max.y == 4 && mesh.bounds!.min.y == 2 && editor.project.objects.count == 2)
+        #expect(editor.project.activeObject.origin.y == 2 && mirror.place.y == 3)
     }
 
     @Test func theFirstBlockGetsItsTwinOnTop() {

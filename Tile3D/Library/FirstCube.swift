@@ -6,27 +6,30 @@ nonisolated extension Project {
     /// Two tiles in every direction.
     private static let cubeSize: Float = 2
 
-    /// The same project with the cube in its layer, just as the Box tool would build it.
+    /// The same project with the cube in its layer, which is a shape like any other that somebody places.
     func withFirstCube(of tile: PixelPoint? = nil) -> Project {
         var project = self
         if let sheet = sheets.first { project.addFirstCube(on: sheet, of: tile) }
         return project
     }
 
-    mutating func addFirstCube(on sheet: Sheet, of tile: PixelPoint? = nil) { layers[0].mesh = firstCube(on: sheet, of: tile ?? sheet.tileForCube) }
+    mutating func addFirstCube(on sheet: Sheet, of tile: PixelPoint? = nil) {
+        let cube = firstCube(on: sheet, of: tile ?? sheet.tileForCube)
+        (layers[0].shape, layers[0].mesh) = (cube, cube.mesh(on: sheet))
+        updateObject(activeObjectID) { $0.rename(String(localized: "Box")) }
+    }
 
-    private func firstCube(on sheet: Sheet, of tile: PixelPoint) -> Mesh {
+    private func firstCube(on sheet: Sheet, of tile: PixelPoint) -> LayerShape {
         let length = tileLength(of: sheet), half = Self.cubeSize / 2 * length
         let cube = Solid(kind: .box, origin: SIMD3(-half, 0, -half), size: SIMD3(repeating: Self.cubeSize), detail: 1)
-        return cube.mesh(brush: TileBrush(area: PixelRect(x: tile.x, y: tile.y, width: 1, height: 1)), sheet: sheet, tileLength: length)
+        return LayerShape(cube, brush: TileBrush(area: PixelRect(x: tile.x, y: tile.y, width: 1, height: 1)), sheet: sheet, tileLength: length)
     }
 
     /// The tile that the cube shows. Nil as soon as there is anything else, or somebody has worked on the cube.
     var firstCubeTile: PixelPoint? {
-        guard objects.count == 1, layers.count == 1, !hasRig, let shown = layers[0].mesh.faces.first, let sheet = sheet(shown.sheet) else { return nil }
-        let corner = shown.uvBounds.min, tile = sheet.tile(at: PixelPoint(x: Int(corner.x), y: Int(corner.y)))
-        let mesh = layers[0].mesh, cube = firstCube(on: sheet, of: tile)
-        return mesh.vertices == cube.vertices && mesh.faces == cube.faces ? tile : nil
+        guard objects.count == 1, layers.count == 1, !hasRig, let shape = layers[0].shape, let sheet = sheet(shape.sheet) else { return nil }
+        let tile = PixelPoint(x: shape.brush.area.x, y: shape.brush.area.y)
+        return shape == firstCube(on: sheet, of: tile) ? tile : nil
     }
 }
 

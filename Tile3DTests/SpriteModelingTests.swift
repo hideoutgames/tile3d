@@ -17,6 +17,7 @@ import UIKit
         CanvasSettings.shared.placesOnCells = true
         CanvasSettings.shared.snapPixels = 1
         CanvasSettings.shared.snapsToTile = false
+        CanvasSettings.shared.asksToConvert = false
         modeling.brush.area = SpriteTile.sign.area
         modeling.tool = .solid(.sprite)
     }
@@ -73,14 +74,13 @@ import UIKit
         editor.inOneStep {
             editor.changeMesh { $0.addBlocks(at: .zero, count: SIMD3(2, 3, 1), size: 1, uv: { _, _ in Look.tile(3, 3) }, sheet: editor.activeSheet!.id) }
         }
-        let before = mesh.faces.count
         tap(SIMD3(0.5, 1.5, 1))
-        let part = mesh.extracting(before..<mesh.faces.count), bounds = try #require(part.bounds)
+        let bounds = try #require(mesh.bounds)
         #expect(bounds.min.z == 1 && bounds.max.z == 1 + 2 / 16)
         // The whole tile lies on the grid there, wherever its picture begins.
         #expect(bounds.min.y >= 1 && bounds.max.y <= 2)
-        // It is a part of its own, so it can be taken as a whole.
-        #expect(mesh.pieces.count == 2)
+        // It is a layer of its own, so it can be taken as a whole.
+        #expect(mesh.pieces.count == 1 && editor.project.objects.count == 2)
     }
 
     @Test func emptyTilesAreNoShape() {

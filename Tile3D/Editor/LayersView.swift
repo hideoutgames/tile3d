@@ -249,7 +249,7 @@ struct OutlineCell: View {
                 picture(of: layer, isInHand: isInHand)
             } else {
                 OutlinePicture(layers: object.layers.filter(\.isShown).map { $0.finished(pixel: editor.project.pixelLength) }, sheets: editor.project.sheets, isActive: isInHand)
-                    .overlay(alignment: .bottomTrailing) { if layer == nil { FolderSign() } }
+                    .overlay(alignment: .bottomTrailing) { if layer == nil { RowSign(symbol: "folder.fill") } else if let shape = layer?.shape { RowSign(symbol: shape.solid.kind.symbol) } }
             }
         } name: {
             name(object.name, isStrong: isActive || layer?.isFolder != false, isVisible: isVisible)
@@ -278,6 +278,7 @@ struct OutlineCell: View {
                 .background(Color(uiColor: collision.hue.uiColor).opacity(0.14), in: .rect(cornerRadius: 9))
         } else {
             OutlinePicture(layers: [layer.finished(pixel: editor.project.pixelLength)], sheets: editor.project.sheets)
+                .overlay(alignment: .bottomTrailing) { if let shape = layer.shape { RowSign(symbol: shape.solid.kind.symbol) } }
         }
     }
 
@@ -512,10 +513,13 @@ private struct FolderPicture: View {
     }
 }
 
-/// Tells that a picture shows everything in a folder.
-private struct FolderSign: View {
+/// Tells more about a picture: it shows everything in a folder, or a shape that still has its handles.
+private struct RowSign: View {
+    let symbol: String
+
     var body: some View {
-        Image(systemName: "folder.fill")
+        Image(systemName: symbol)
+            .symbolVariant(.fill)
             .font(.system(size: 8, weight: .bold))
             .foregroundStyle(.white)
             .frame(width: 16, height: 16)

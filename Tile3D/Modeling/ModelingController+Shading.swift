@@ -69,7 +69,7 @@ extension ModelingController {
     /// Bakes soft shadows and light into everything that can be seen and edited. Hidden things do not cast shadows.
     func bakeShading() {
         let layers = editor.project.layers, visible = editor.visibleProject
-        guard let bounds = visible.bounds else { return }
+        guard let bounds = visible.bounds, editor.canEditTiles(of: Set(layers.filter(isShadeable).map(\.id)), then: { self.bakeShading() }) else { return }
         let reach = tileLength * 2
         let tree = TriangleTree(visible.layers.filter(\.isShown).map(\.mesh) + [Self.ground(below: bounds, reach: reach)])
         let light = layers.map { isShadeable($0) ? $0.mesh.openness(among: tree, reach: reach) : [] }

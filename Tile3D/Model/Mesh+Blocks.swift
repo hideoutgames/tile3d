@@ -113,7 +113,7 @@ nonisolated extension MeshBuilder {
     }
 }
 
-nonisolated enum BlockSide: CaseIterable, Sendable {
+nonisolated enum BlockSide: String, CaseIterable, Codable, Sendable {
     case top, bottom, front, back, right, left
 
     /// Counterclockwise corners of a unit cube side, starting bottom left as seen from outside.

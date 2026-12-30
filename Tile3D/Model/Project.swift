@@ -89,6 +89,16 @@ nonisolated struct Project: Sendable {
                     let area = paint.area, low = SIMD2(Float(area.x), Float(area.y)), shift = target.shift(for: (low, low + SIMD2(Float(area.width), Float(area.height))))
                     (paint.x, paint.y) = (paint.x + Int(shift.x), paint.y + Int(shift.y))
                 }
+                if var shape = objects[object].layers[layer].shape, shape.sheet != new, old == nil || shape.sheet == old {
+                    shape.show(shape.brush.area, of: target)
+                    let mesh = shape.mesh(on: target)
+                    // Nothing could be cut out of an empty tile, so the old outline stays, as ordinary tiles.
+                    objects[object].layers[layer].shape = mesh.isEmpty ? nil : shape
+                    if !mesh.isEmpty {
+                        objects[object].layers[layer].mesh = mesh
+                        continue
+                    }
+                }
                 objects[object].layers[layer].mesh.edit { _, faces in
                     for face in faces.indices {
                         let current = faces[face].sheet
@@ -213,6 +223,9 @@ nonisolated struct ModelLayer: Codable, Identifiable, Sendable {
 
     /// Set for a part of a level. Its tiles are made from this.
     var level: LevelMap?
+
+    /// Set for a shape. Its tiles are made from this until somebody changes one of them.
+    var shape: LayerShape?
 
     /// Set for layers that only keep others together, which follow it. They have no tiles.
     var folder: LayerFolder?

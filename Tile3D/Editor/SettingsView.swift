@@ -39,6 +39,10 @@ struct SettingsView: View {
                 }
                 Section("Layers") {
                     Toggle("Repeat Movement When Duplicating", isOn: $settings.repeatsMovement)
+                    Toggle(isOn: $settings.asksToConvert) {
+                        Text("Ask to Convert")
+                        Text("Before you edit points, edges or faces of a shape")
+                    }
                 }
                 Section("Modes") {
                     Toggle("Level Editor", isOn: $settings.showsLevels)
