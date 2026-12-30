@@ -34,7 +34,7 @@ import UIKit
 
     private var sheet: Sheet { editor.project.sheets[0] }
     private func color(_ x: Int, _ y: Int) -> RGBA { sheet.composite[x, y] }
-    private var lastStep: String? { editor.document.history.states[editor.document.history.position].name.map { String(localized: $0.title) } }
+    private var lastStep: String? { editor.lastStepName.map { String(localized: $0.title) } }
 
     private func save(_ change: (inout PixelImage) -> Void) throws {
         change(&picture)

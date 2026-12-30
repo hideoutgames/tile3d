@@ -28,7 +28,7 @@ struct OutlineTests {
 
     // MARK: Names
 
-    private var names: [String] { editor.document.history.states.compactMap(\.name).map { String(localized: $0.title) } }
+    private var names: [String] { editor.document.history.timeline.compactMap(\.name).map { String(localized: $0.title) } }
 
     /// Starts to name the object in hand in the list of the scene.
     private func type(_ name: String?) async throws {
@@ -81,14 +81,14 @@ struct OutlineTests {
         #expect(editor.project.activeObject.origin.x != 1 && names == before && editor.canRedo)
     }
 
-    /// Going anywhere in the list of steps works the same way.
+    /// Whoever looks at an earlier step has typed the name before that.
     @Test func theHistoryWaitsForTheName() async throws {
         defer { window.isHidden = true }
+        editor.inOneStep { editor.updateObject(editor.project.activeObjectID, .show) { $0.origin.x = 1 } }
         try await type("Tower")
-        editor.go(toState: 0)
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(editor.project.activeObject.name == "Box" && names.last == "Rename")
-        editor.go(toState: names.count)
+        try await editor.look(at: editor.document.history.timeline[0])
+        #expect(editor.history.look?.project.activeObject.name == "Box" && names.last == "Rename")
+        editor.history.stopLooking()
         #expect(editor.project.activeObject.name == "Tower")
     }
 
@@ -172,29 +172,16 @@ struct OutlineTests {
 
     // MARK: Steps
 
-    /// How far the list still has to go to its end.
-    private func rest() throws -> CGFloat {
-        let list = try #require(views(UIScrollView.self).max { $0.contentSize.height < $1.contentSize.height })
-        return list.contentSize.height + list.adjustedContentInset.bottom - list.bounds.maxY
-    }
-
-    /// The newest step can always be seen, whatever it was.
-    @Test func theNewestStepIsInSight() async throws {
+    /// The present is always at the top of the list, with a picture of its own.
+    @Test func thePresentIsInSight() async throws {
         defer { window.isHidden = true }
         for index in 0..<9 { editor.inOneStep { editor.updateObject(editor.project.activeObjectID, .move) { $0.origin.x = Float(index) } } }
         try await show(HistoryPanel(editor: editor), height: 260)
-        #expect(try rest() < 1)
-        for name in ["A", "B", "C"] {
-            editor.inOneStep { editor.updateObject(editor.project.activeObjectID, .rename) { $0.name = name } }
-            try await Task.sleep(for: .milliseconds(500))
-            #expect(try rest() < 1, "\(name)")
+        for name in ["", "A", "B"] {
+            if !name.isEmpty { editor.inOneStep { editor.updateObject(editor.project.activeObjectID, .rename) { $0.name = name } } }
+            try await Task.sleep(for: .milliseconds(700))
+            let list = try #require(views(UIScrollView.self).max { $0.contentSize.height < $1.contentSize.height }), present = try #require(editor.history.chapters.last?.last)
+            #expect(list.contentOffset.y + list.adjustedContentInset.top < 1 && present.place == .present && editor.history.picture(of: present) != nil)
         }
-        // The panel gets more room and less, for example with the keyboard.
-        editor.inOneStep { editor.updateObject(editor.project.activeObjectID, .rename) { $0.name = "D" } }
-        window.frame.size.height = 200
-        try await Task.sleep(for: .milliseconds(100))
-        window.frame.size.height = 260
-        try await Task.sleep(for: .milliseconds(500))
-        #expect(try rest() < 1)
     }
 }

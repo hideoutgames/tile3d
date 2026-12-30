@@ -25,7 +25,7 @@ import UIKit
         editor.endMoment()
     }
 
-    private var lastStep: StepName? { editor.document.history.states[editor.document.history.position].name }
+    private var lastStep: StepName? { editor.lastStepName }
 
     /// Tiles that lie on the floor in a row along x.
     private func row(_ count: Int, sheet: UUID, at x: Int = 0) -> Mesh {

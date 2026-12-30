@@ -59,7 +59,9 @@ struct SidePanels: View {
                 ForEach(visible, id: \.0) { kind, place in
                     let isFolded = place.height <= PanelLayout.title
                     let place = typing == kind ? PanelLayout.lifted(place, above: editor.keyboardEdge.map { $0 - PanelLayout.gap - frame.minY }) : place
+                    // The others keep their places, so that the list stays under the finger.
                     panel(kind, isFolded: isFolded)
+                        .goesAway(while: editor.history.isLooking && kind != .history)
                         .background { TypingDetector { isTyping in if isTyping { typing = kind } else if typing == kind { typing = nil } } }
                         .gesture(TouchWatch(change: anchor.noteTouch))
                         .environment(\.panelHeight, place.height)
@@ -77,7 +79,10 @@ struct SidePanels: View {
         .onChange(of: editor.mode) { anchor.settle() }
         .onChange(of: settings.showsLayers) { open(.layers) }
         .onChange(of: settings.showsLibrary) { open(.library) }
-        .onChange(of: settings.showsHistory) { open(.history) }
+        .onChange(of: settings.showsHistory) {
+            open(.history)
+            if !settings.showsHistory { editor.history.stopLooking() }
+        }
         .onChange(of: kinds) { anchor.settle() }
         .background {
             ValueWatch(value: places + [modePanel].compactMap(\.self)) { all in
@@ -121,7 +126,7 @@ struct SidePanels: View {
         case .library:
             return PanelLayout.Height(least: 230, ideal: min(max(LibraryView.height(for: Shelf.objects.items.count), 230), 460))
         case .history:
-            return PanelLayout.Height(least: 210, ideal: min(max(HistoryPanel.height(for: editor), 210), 420))
+            return PanelLayout.Height(least: 210, ideal: min(max(HistoryPanel.height(for: editor), 210), 440))
         }
     }
 }

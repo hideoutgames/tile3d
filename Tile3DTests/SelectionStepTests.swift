@@ -194,7 +194,6 @@ import Testing
         #expect(editor.canUndo)
     }
 
-    /// The list of all steps goes to any state, and selects what was selected there.
     @Test func goingFarBackSelectsWhatWasSelectedThere() {
         modeling.elementKind = .face
         tap(SIMD3(0.5, 1, 0.5))
@@ -203,7 +202,8 @@ import Testing
         editor.inOneStep { modeling.extrude() }
         modeling.elementKind = .point
         editor.endMoment()
-        editor.go(toState: 0)
+        for _ in 0..<2 { editor.undoStep() }
+        #expect(!editor.canUndo || editor.document.history.position == 0)
         #expect(modeling.selection == first && modeling.elementKind == .face)
         // From there, something else can be done.
         editor.inOneStep { modeling.deleteSelection() }

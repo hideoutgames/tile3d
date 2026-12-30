@@ -34,6 +34,8 @@ struct EditorView: View {
     /// Whether the button for Focus Mode is always there. A tiny window only has it under View.
     private var hasFocusButton: Bool { barRoom.fits(switches: isSmall ? 0 : switchCount, buttons: 1) }
     private var width: CGFloat { barRoom.width }
+    /// Whoever looks back at an earlier state has nothing in hand that could change it.
+    private var isLooking: Bool { editor.history.isLooking }
 
     var body: some View {
         ZStack {
@@ -48,8 +50,8 @@ struct EditorView: View {
                     SceneCanvas(editor: editor).placesDroppedObjects(editor).ignoresSafeArea().accessibilitySortPriority(1).zIndex(1)
                 }
             }
-            if editor.mode == .export, editor.export.isFraming { PictureFrame(export: editor.export) }
-            ReferenceCards(editor: editor)
+            if editor.mode == .export, editor.export.isFraming { PictureFrame(export: editor.export).goesAway(while: isLooking) }
+            ReferenceCards(editor: editor).goesAway(while: isLooking)
             if !editor.hidesTools {
                 Group {
                     modeView
@@ -57,6 +59,7 @@ struct EditorView: View {
                         .padding(.bottom, Metrics.margin)
                         .padding(.top, isNarrow ? 66 : 8)
                         .backgroundPreferenceValue(ModePanelFrame.self) { frame in ValueWatch(value: frame) { modePanel = $0 } }
+                        .goesAway(while: isLooking)
                     if !showsFlatSheet { CanvasNavigator(editor: editor, panel: editor.hasModePanel ? modePanel : nil).padding(Metrics.margin) }
                     SidePanels(editor: editor, modePanel: editor.hasModePanel ? modePanel : nil)
                         .padding(.horizontal, Metrics.margin)
@@ -66,7 +69,9 @@ struct EditorView: View {
                         .padding(.top, isNarrow ? 66 : 8)
                         .offset(x: editor.noteShift)
                         .frame(maxHeight: .infinity, alignment: .top)
-                    if editor.mode == .model { CanvasTips(editor: editor).padding(.bottom, tipsBottom).frame(maxHeight: .infinity, alignment: .bottom) }
+                        .goesAway(while: isLooking)
+                    if editor.mode == .model { CanvasTips(editor: editor).padding(.bottom, tipsBottom).frame(maxHeight: .infinity, alignment: .bottom).goesAway(while: isLooking) }
+                    LookBar(history: editor.history).padding(Metrics.margin).frame(maxHeight: .infinity, alignment: .bottom)
                 }
                 .animation(.snappy(duration: 0.25), value: editor.panelInset)
                 .transition(.opacity)
@@ -79,16 +84,19 @@ struct EditorView: View {
             ValueWatch(value: cover) { (editor.references.layout.covers, editor.references.bars) = ($0.panels, $0.bars) }
         }
         .overlay(alignment: .top) {
-            if isSmall, !editor.hidesTools {
-                HStack {
-                    modeMenu
-                    Spacer()
-                    panelSwitches(height: 50)
+            Group {
+                if isSmall, !editor.hidesTools {
+                    HStack {
+                        modeMenu
+                        Spacer()
+                        panelSwitches(height: 50)
+                    }
+                    .padding([.top, .horizontal], 8)
+                } else if isNarrow, !editor.hidesTools {
+                    modePicker.padding(.top, 8)
                 }
-                .padding([.top, .horizontal], 8)
-            } else if isNarrow, !editor.hidesTools {
-                modePicker.padding(.top, 8)
             }
+            .goesAway(while: isLooking)
         }
         .onGeometryChange(for: TopBarRoom.self) { TopBarRoom(width: $0.size.width, controls: $0.containerCornerInsets.topLeading.width) } action: { barRoom = $0 }
         .background { KeyboardGuard { editor.keyboardEdge = $0 } }
@@ -140,7 +148,7 @@ struct EditorView: View {
         .asksToReplace(editor.export)
         .pencilPalette(editor: editor)
         .onPencilDoubleTap { _ in
-            guard pencilTap != .ignore, pencilTap != .runSystemShortcut else { return }
+            guard !isLooking, pencilTap != .ignore, pencilTap != .runSystemShortcut else { return }
             editor.switchEraser()
         }
     }
@@ -275,6 +283,7 @@ struct EditorView: View {
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
             ToolbarItem(placement: .topBarTrailing) {
                 FocusModeButton(isOn: false) { setToolsHidden(true) }
+                    .disabled(isLooking)
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { place in
                         if !standsAlone { focusPlace = CGSize(width: width - place.midX, height: place.midY) }
                     }
@@ -290,12 +299,12 @@ struct EditorView: View {
     @ToolbarContentBuilder private var tools: some ToolbarContent {
         if !isNarrow {
             // The principal place belongs to the document title and its menu.
-            ToolbarItem(placement: .secondaryAction) { modePicker }
+            ToolbarItem(placement: .secondaryAction) { modePicker.disabled(isLooking) }
                 .sharedBackgroundVisibility(.hidden)
         }
         // The Export mode has a larger one. In a narrow window it is only in the menu beside the name.
         if repeatablePlace != nil, barRoom.fits(switches: switchCount, buttons: 2), editor.mode != .export {
-            ToolbarItem(placement: .topBarTrailing) { ExportAgainButton(editor: editor, name: name) }
+            ToolbarItem(placement: .topBarTrailing) { ExportAgainButton(editor: editor, name: name).disabled(isLooking) }
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
         }
         ToolbarItemGroup(placement: .topBarTrailing) {
@@ -303,7 +312,7 @@ struct EditorView: View {
         }
         if !isSmall {
             ToolbarSpacer(.fixed, placement: .topBarTrailing)
-            ToolbarItem(placement: .topBarTrailing) { panelSwitches() }
+            ToolbarItem(placement: .topBarTrailing) { panelSwitches().disabled(isLooking) }
                 .sharedBackgroundVisibility(.hidden)
         }
     }

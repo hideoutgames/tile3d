@@ -15,6 +15,7 @@ nonisolated struct StepName: Codable, Hashable, Sendable {
 
 nonisolated extension StepName {
     static let delete = StepName("Delete", "trash")
+    static let goBack = StepName("Go Back", "clock.arrow.trianglehead.counterclockwise.rotate.90")
     static let duplicate = StepName("Duplicate", "plus.square.on.square")
     static let paste = StepName("Paste", "doc.on.clipboard")
     static let rename = StepName("Rename", "pencil")

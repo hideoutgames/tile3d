@@ -4,7 +4,8 @@ import Synchronization
 /// Every step of a project, back to the very first one, and those that were taken back. It is saved with the project, so that nobody ever
 /// loses a step.
 ///
-/// Somebody who goes back and does something else starts a new branch. The steps that were there before stay with the state where both begin.
+/// Somebody who takes steps back and does something else starts a new branch. The steps that were there before stay with the state where both
+/// begin. Nobody has to know that, because `timeline` puts all of them into one list.
 nonisolated struct ProjectHistory: Sendable {
     /// Earlier states. The one before the present comes last.
     private(set) var past = Steps()
@@ -31,9 +32,9 @@ nonisolated struct ProjectHistory: Sendable {
     // MARK: Steps
 
     /// Remembers what was there before a change.
-    mutating func add(_ step: ProjectMemory, _ name: StepName? = nil) {
+    mutating func add(_ step: ProjectMemory, _ name: StepName? = nil, at time: Date = .now) {
         if !future.isEmpty, !replacesFuture { branches.insert(future, at: 0) }
-        past.add(step, StepNote(name: name, branches: branches))
+        past.add(step, StepNote(name: name, time: time, branches: branches))
         (future, branches, replacesFuture) = (Steps(), [], false)
         trim()
     }
@@ -41,7 +42,7 @@ nonisolated struct ProjectHistory: Sendable {
     /// Puts something else in place of the last step, because more has changed in the same moment.
     mutating func replaceLast(with step: ProjectMemory, _ name: StepName?) {
         guard let last = past.takeLast() else { return add(step, name) }
-        past.add(step, StepNote(name: name, branches: last.note.branches))
+        past.add(step, StepNote(name: name, time: last.note.time, branches: last.note.branches))
     }
 
     /// Makes room in the memory after everything has been saved. The last page of each direction will be needed again soon.
@@ -70,8 +71,9 @@ nonisolated struct ProjectHistory: Sendable {
             self[keyPath: way] = Steps()
             return nil
         }
-        self[keyPath: others].add(ProjectMemory(present, comparedTo: result), StepNote(name: last.note.name, branches: branches))
-        branches = last.note.branches
+        var note = last.note
+        (note.branches, branches) = (branches, note.branches)
+        self[keyPath: others].add(ProjectMemory(present, comparedTo: result), note)
         return result
     }
 
@@ -87,35 +89,6 @@ nonisolated struct ProjectHistory: Sendable {
         var result: Project?
         while position != state, let next = position > state ? stepBack(from: result ?? present) : stepForward(from: result ?? present) { result = next }
         return result
-    }
-
-    /// Goes to the end of the next branch that begins at a state. The steps that were there until now become a branch themselves, so
-    /// doing this again and again leads through all of them.
-    mutating func switchBranch(at state: Int, from present: Project) -> Project? {
-        let start = go(to: state, from: present)
-        guard position == state, !branches.isEmpty else { return start }
-        let next = branches.removeFirst()
-        if !future.isEmpty { branches.append(future) }
-        future = next
-        return go(to: stateCount - 1, from: start ?? present) ?? start
-    }
-
-    /// What a list shows of a state.
-    struct State: Identifiable, Equatable, Sendable {
-        /// Its number, from the first one on.
-        let id: Int
-        /// What led to it. Nil for the first one, and for steps of older versions that nobody has looked into yet.
-        var name: StepName?
-        /// How many other branches begin here.
-        var branchCount: Int
-    }
-
-    /// All states in the order in which they were made.
-    var states: [State] {
-        let before = past.notes, after = Array(future.notes.reversed())
-        // A step before the present keeps the state that it started from, and one after it the state that it leads to.
-        let names = [nil] + before.map(\.name) + after.map(\.name), rows = before.map(\.branches.count) + [branches.count] + after.map(\.branches.count)
-        return zip(names, rows).enumerated().map { State(id: $0, name: $1.0, branchCount: $1.1) }
     }
 
     /// Looks into steps of older versions, which nobody has named, to find out what they are about. The latest come first. Takes a while for
@@ -188,8 +161,12 @@ nonisolated struct ProjectHistory: Sendable {
 
 /// What the list of steps knows about one of them without unpacking it.
 nonisolated struct StepNote: Sendable {
+    /// Tells the step, and the state that it has led to, from all others for as long as the project is open.
+    let id = UUID()
     /// Nil for steps of older versions, which did not write it down.
     var name: StepName?
+    /// When it was made. For steps of older versions, this is when they were saved, or nil when that says nothing.
+    var time: Date?
     /// Other steps that also begin at the state that this one keeps. The ones that were left last come first.
     var branches: [ProjectHistory.Steps] = []
 }
@@ -245,7 +222,11 @@ nonisolated final class HistoryPage: Sendable {
     /// The notes with everything that is known about their names by now.
     var namedNotes: [StepNote] {
         guard let names = content.withLock({ $0.names }) else { return notes }
-        return zip(notes, names).map { StepNote(name: $0.name ?? $1, branches: $0.branches) }
+        return zip(notes, names).map { note, name in
+            var note = note
+            note.name = note.name ?? name
+            return note
+        }
     }
 
     /// Finds names for steps without one. Returns whether there were any.
@@ -291,5 +272,5 @@ nonisolated final class HistoryPage: Sendable {
 
 nonisolated extension Project {
     /// Whether everything fits together, for states that come out of a file.
-    fileprivate var isSound: Bool { !objects.isEmpty && allLayers.allSatisfy(\.mesh.isSound) }
+    var isSound: Bool { !objects.isEmpty && allLayers.allSatisfy(\.mesh.isSound) }
 }

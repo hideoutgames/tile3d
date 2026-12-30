@@ -83,6 +83,8 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
         didSet { if previewScale != oldValue { setNeedsDisplay() } }
     }
     private var isPreview: Bool { previewScale != nil }
+    /// Whether fingers can only turn and zoom, because nothing here may change right now.
+    private var isOnlyShown: Bool { isPreview || editor.history.isLooking }
     /// Where the canvas is. Modes with two canvases have a stage of their own.
     enum Home { case scene, pixels, level, map }
     private let home: Home
@@ -144,7 +146,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
 
     private var controller: (any CanvasController)? {
         // A picture, a light or the camera in the scene has all touches for itself while it is being adjusted.
-        if isPreview { return nil }
+        if isOnlyShown { return nil }
         if editor.references.adjusted != nil { return editor.references }
         return editor.lights.adjusted != nil ? editor.lights : editor.pictureCamera.adjusted != nil ? editor.pictureCamera : editor.canvasController
     }
@@ -296,7 +298,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
             touches.last = touches.start
             touches.lastTime = first.timestamp
             touches.action = .waiting
-            if first.type != .pencil, !isPreview, compass(of: first) == nil, canRest(first) { startHoldTimer(first) }
+            if first.type != .pencil, !isOnlyShown, compass(of: first) == nil, canRest(first) { startHoldTimer(first) }
         case 2:
             let isGathering = turnsWithTwoFingers && first.type != .pencil && (event?.timestamp ?? 0) - touches.startTime < Self.gatherTime
             guard touches.action != .stroke || touches.isHolding && !touches.hasMoved || isGathering else { return }
@@ -402,7 +404,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
             }
             var touch = canvasTouch(first)
             touch.location = touches.start
-            let isTaken = !isPreview && (editor.references.putAway() || editor.lights.takes(touch) || editor.pictureCamera.takes(touch))
+            let isTaken = !isOnlyShown && (editor.references.putAway() || editor.lights.takes(touch) || editor.pictureCamera.takes(touch))
             if isTaken { controller?.hover(nil) } else { controller?.tap(touch) }
         case (.stroke, _):
             if touches.isHolding, !touches.hasMoved {
@@ -413,7 +415,7 @@ final class SceneCanvasView: MTKView, MTKViewDelegate, UIEditMenuInteractionDele
                 if touches.hasMoved { CanvasTips.noteDrag(on: editor, draws: true) }
             }
         case (.orbit, 1):
-            if first.type == .direct, !isPreview { CanvasTips.noteDrag(on: editor, draws: false) }
+            if first.type == .direct, !isOnlyShown { CanvasTips.noteDrag(on: editor, draws: false) }
             if first.timestamp - touches.lastTime < 0.05 { startGlide(touches.velocity) }
         case (_, 2) where wasTap && !isPreview: editor.undo()
         case (_, 3) where wasTap && !isPreview: editor.redo()

@@ -120,7 +120,7 @@ extension PixelCanvasView {
     }
 
     /// In the corner, touches only move the view.
-    private var canEdit: Bool { cornerScale == nil }
+    private var canEdit: Bool { cornerScale == nil && !editor.history.isLooking }
     /// Whoever draws with the Pencil has a finger free to move the sheet.
     private var movesWithOneFinger: Bool { controller.tool == .move || controller.hasPencil && !CanvasSettings.shared.drawsWithFinger }
 

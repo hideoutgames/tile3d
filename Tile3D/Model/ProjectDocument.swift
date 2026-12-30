@@ -183,6 +183,8 @@ nonisolated enum ProjectPackage {
             var count: Int
             /// What its steps are called, as places in the list of names. Those of older versions have none, and neither does -1.
             var names: [Int]?
+            /// When its steps were made, in seconds since 1970. Nobody knows that where it is 0.
+            var times: [Int]?
             var branches: [Branch]?
         }
 
@@ -213,7 +215,9 @@ nonisolated enum ProjectPackage {
             func pages(_ steps: ProjectHistory.Steps) -> [Page] {
                 steps.pages.map { page in
                     let branches = page.notes.enumerated().flatMap { step, note in note.branches.map { Branch(step: step, pages: pages($0)) } }
-                    return Page(id: page.id, count: page.count, names: page.namedNotes.map { place($0.name) }, branches: branches.isEmpty ? nil : branches)
+                    return Page(
+                        id: page.id, count: page.count, names: page.namedNotes.map { place($0.name) }, times: page.notes.map { $0.time.map { Int($0.timeIntervalSince1970) } ?? 0 },
+                        branches: branches.isEmpty ? nil : branches)
                 }
             }
             self.project = Data(SHA256.hash(data: project))
@@ -222,11 +226,12 @@ nonisolated enum ProjectPackage {
             self.names = names
         }
 
-        /// What is known about the steps of a page without looking into it.
-        func notes(of page: Page, _ steps: ([Page]) -> ProjectHistory.Steps) -> [StepNote] {
+        /// What is known about the steps of a page without looking into it. Older versions only left the time when all of them were saved.
+        func notes(of page: Page, saved: Date?, _ steps: ([Page]) -> ProjectHistory.Steps) -> [StepNote] {
             var notes = (0..<page.count).map { step in
-                let place = page.names?.count == page.count ? page.names![step] : -1
-                return StepNote(name: names.flatMap { $0.indices.contains(place) ? $0[place] : nil })
+                let place = page.names?.count == page.count ? page.names![step] : -1, time = page.times?.count == page.count ? page.times![step] : 0
+                return StepNote(
+                    name: names.flatMap { $0.indices.contains(place) ? $0[place] : nil }, time: page.times == nil ? saved : time > 0 ? Date(timeIntervalSince1970: TimeInterval(time)) : nil)
             }
             for branch in page.branches ?? [] where notes.indices.contains(branch.step) {
                 let others = steps(branch.pages)
@@ -244,10 +249,14 @@ nonisolated enum ProjectPackage {
         /// Older steps are of no use without the newer ones between them and the project.
         func steps(_ pages: [HistoryIndex.Page]) -> ProjectHistory.Steps {
             var result: [HistoryPage] = []
-            for page in pages.reversed() {
+            let places = pages.map { folder.appending(path: $0.id.uuidString) }
+            let dates = places.map { (try? $0.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate }
+            for (number, page) in pages.enumerated().reversed() {
                 // Only looks at the file. It is read when somebody goes back that far.
-                guard page.count > 0, let file = try? Data(contentsOf: folder.appending(path: page.id.uuidString), options: .mappedIfSafe) else { break }
-                result.insert(HistoryPage(id: page.id, notes: index.notes(of: page, steps), file: file), at: 0)
+                guard page.count > 0, let file = try? Data(contentsOf: places[number], options: .mappedIfSafe) else { break }
+                // Files that were written at once, such as by a copy, tell nothing about when their steps were made.
+                let isOwn = [number - 1, number + 1].filter(dates.indices.contains).allSatisfy { abs((dates[$0] ?? .distantPast).timeIntervalSince(dates[number] ?? .distantPast)) > 1 }
+                result.insert(HistoryPage(id: page.id, notes: index.notes(of: page, saved: isOwn ? dates[number] : nil, steps), file: file), at: 0)
             }
             return ProjectHistory.Steps(result)
         }

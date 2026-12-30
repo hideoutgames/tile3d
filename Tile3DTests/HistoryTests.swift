@@ -97,54 +97,76 @@ struct HistoryTests {
         change(session.editor, 999, with: &random)
         session = await reopen(session)
         #expect(session.editor.canUndo && !session.editor.canRedo)
-        session.editor.switchBranch(atState: states.count - 2)
+        let left = try #require(session.editor.document.history.timeline.last { $0.place == .aside })
+        try await session.editor.goBack(to: left)
         #expect(try look(session.editor.project) == states.last)
         #expect(await session.close())
     }
 
-    /// Jumps around in the list, changes something here and there, and compares every state with how it looked when it was made.
-    @Test(arguments: [4, 5, 6]) func everyStateCanBeReachedAgain(_ seed: UInt64) async throws {
+    /// Takes steps back, makes them again, goes back to anything in the list and changes something here and there. Whatever has ever been there can
+    /// still be found in the end, and looks the way it did when it was made.
+    @Test(arguments: [4, 5, 6]) func nothingEverGetsLost(_ seed: UInt64) async throws {
         var random = SeededRandom(seed: seed)
         var session = await open(try store.create(.starter(), name: "Branches"))
-        struct Seen { let id: Int, look: [Data] }
-        /// Each state of the row in hand, and the rows that were left, by the state where they part.
-        var row = [Seen(id: -1, look: try look(session.editor.project))], left: [Int: [[Seen]]] = [:], position = 0
+        var seen = [ProjectHistory.beginning: try look(session.editor.project)], ways = Set<String>()
         for round in 0..<180 {
             let editor = session.editor
             switch random.next() % 48 {
-            case 0..<28:
-                if position + 1 < row.count { left[row[position].id, default: []].insert(Array(row[(position + 1)...]), at: 0) }
-                change(editor, round, with: &random)
-                row = row[...position] + [Seen(id: round, look: try look(editor.project))]
-                position += 1
-            case 28..<40:
-                position = Int(random.next() % UInt64(row.count))
-                editor.go(toState: position)
-            case 40..<47:
-                let forks = row.indices.filter { left[row[$0].id]?.isEmpty == false }
-                guard !forks.isEmpty else { continue }
-                let state = forks[Int(random.next() % UInt64(forks.count))], place = row[state].id
-                editor.switchBranch(atState: state)
-                let next = left[place]!.removeFirst(), old = Array(row[(state + 1)...])
-                if !old.isEmpty { left[place]!.append(old) }
-                row = row[...state] + next
-                position = row.count - 1
-            default: session = await reopen(session)
+            case 0..<26: change(editor, round, with: &random)
+            case 26..<34: for _ in 0...random.next() % 9 { editor.undo() }
+            case 34..<38: for _ in 0...random.next() % 9 { editor.redo() }
+            case 38..<46:
+                var states = editor.document.history.timeline
+                // There are only a few of these, and only right after undo.
+                if random.next() % 2 == 0, states.contains(where: { $0.place == .ahead }) { states.removeAll { $0.place != .ahead } }
+                let state = states[Int(random.next() % UInt64(states.count))]
+                guard state.place != .present else { continue }
+                ways.insert("\(state.place)")
+                let before = try look(editor.project), steps = editor.document.history.position
+                try await editor.goBack(to: state)
+                #expect(try look(editor.project) == seen[state.id])
+                // It is a single step, unless redo leads there as well.
+                if state.place != .ahead {
+                    #expect(editor.document.history.position == steps + 1 && editor.lastStepName == .goBack)
+                    editor.undo()
+                    #expect(try look(editor.project) == before)
+                    editor.redo()
+                }
+            default:
+                // Nobody knows the steps by their names again, but they are in the same order.
+                let old = editor.document.history.timeline
+                session = await reopen(session)
+                let new = session.editor.document.history.timeline
+                #expect(new.map(\.name) == old.map(\.name) && new.map(\.place) == old.map(\.place) && new.map(\.root) == old.map(\.root))
+                #expect(zip(old, new).allSatisfy { abs(($0.time ?? .distantPast).timeIntervalSince($1.time ?? .distantPast)) < 1 })
+                seen = Dictionary(uniqueKeysWithValues: zip(old, new).map { ($1.id, seen[$0.id]!) })
             }
-            #expect(try look(session.editor.project) == row[position].look)
-            let states = session.editor.document.history.states
-            #expect(states.count == row.count && session.editor.document.history.position == position)
-            #expect(states.map(\.branchCount) == row.map { left[$0.id]?.count ?? 0 })
-            #expect(states.first?.name == nil && states.dropFirst().allSatisfy { $0.name != nil })
+            let history = session.editor.document.history, now = try look(session.editor.project)
+            #expect(seen[history.present] == nil || seen[history.present] == now)
+            seen[history.present] = now
+            let states = history.timeline
+            #expect(states.count == seen.count && Set(states.map(\.id)) == Set(seen.keys) && states.count { $0.place == .present } == 1)
+            #expect(states.dropFirst().allSatisfy { $0.name != nil && $0.time != nil })
         }
-        #expect(!left.isEmpty)
+        #expect(ways == ["past", "ahead", "aside"])
+        // All of them in one go, and once more from the middle of the way.
+        let history = session.editor.document.history, present = session.editor.project
+        var found: [UUID: [Data]] = [:]
+        _ = await history.find(Set(seen.keys), from: present) { id, project in found[id] = try? look(project) }
+        #expect(found == seen)
+        let middle = try #require(history.timeline.first { $0.place == .past && $0.root == history.position / 2 }), old = history.timeline.filter { $0.root < middle.root }
+        let milestone = try #require(await history.find([middle.id], from: present) { _, _ in })
+        #expect(milestone.id == middle.id && history.leads(from: milestone, to: old) && !history.leads(from: milestone, to: [middle]))
+        found = [:]
+        _ = await history.find(Set(old.map(\.id)), from: present, or: milestone) { id, project in found[id] = try? look(project) }
+        #expect(!old.isEmpty && found == seen.filter { state in old.contains { $0.id == state.key } })
         #expect(await session.close())
     }
 
     /// The names are those of whatever did it, also after the project was closed, and a tap that does several things has the first of them.
     @Test func stepsKeepTheirNames() async throws {
         var session = await open(try store.create(.starter(), name: "Names"))
-        func names() -> [String] { session.editor.document.history.states.map { $0.name.map { String(localized: $0.title) } ?? "-" } }
+        func names() -> [String] { session.editor.document.history.timeline.map { $0.name.map { String(localized: $0.title) } ?? "-" } }
         session.editor.inOneStep { session.editor.change(.rename) { $0.objects[0].name = "Tree" } }
         session.editor.inOneStep {
             session.editor.change { $0.objects[0].isVisible = false }
@@ -159,14 +181,15 @@ struct HistoryTests {
         session.editor.inOneStep { session.editor.change { $0.sheets[0].layers[0].image[0, 0] = .white } }
         session.editor.inOneStep { session.editor.change { $0.layers[0].mesh.addBlock(at: .zero, size: 1, uv: { _ in [.zero, .zero, .zero, .zero] }, sheet: $0.sheets[0].id) } }
         #expect(names() == ["-", "Rename", "Lock", "Move", "Sheet", "Model"])
-        session.editor.go(toState: 2)
+        for _ in 0..<3 { session.editor.undo() }
         #expect(names() == ["-", "Rename", "Lock", "Move", "Sheet", "Model"])
         session = await reopen(session)
         #expect(names() == ["-", "Rename", "Lock", "Move", "Sheet", "Model"] && session.editor.document.history.position == 2)
         #expect(await session.close())
     }
 
-    /// Steps from before there were names tell what they have changed as soon as somebody looks at the list, and know it from then on.
+    /// Steps from before there were names tell what they have changed as soon as somebody looks at the list, and know it from then on. When they
+    /// were made is only known as far as the files tell.
     @Test func stepsOfOlderVersionsFindANameLater() async throws {
         var session = await open(try store.create(.starter(), name: "Older"))
         for index in 0..<70 { session.editor.inOneStep { session.editor.change(.rename) { $0.objects[0].name = "\(index)" } } }
@@ -177,11 +200,18 @@ struct HistoryTests {
         let file = session.item.url.appending(path: "History/History.json")
         var index = try #require(JSONSerialization.jsonObject(with: Data(contentsOf: file)) as? [String: Any])
         index["names"] = nil
-        for key in ["past", "future"] { index[key] = (index[key] as? [[String: Any]])?.map { page in page.filter { $0.key != "names" } } }
+        for key in ["past", "future"] { index[key] = (index[key] as? [[String: Any]])?.map { page in page.filter { $0.key != "names" && $0.key != "times" } } }
+        let pages = session.file.document.history.past.pages.map { session.item.url.appending(path: "History/\($0.id.uuidString)") }, hour: TimeInterval = 3600
+        #expect(pages.count == 2)
+        for (page, age) in zip(pages, [5 * hour, 2 * hour]) { try FileManager.default.setAttributes([.modificationDate: Date.now - age], ofItemAtPath: page.path(percentEncoded: false)) }
         try JSONSerialization.data(withJSONObject: index).write(to: file)
 
         session = await open(session.item)
-        func names() -> [StepName?] { session.editor.document.history.states.dropFirst().map(\.name) }
+        func names() -> [StepName?] { session.editor.document.history.timeline.dropFirst().map(\.name) }
+        func ages() -> [Int] { session.editor.document.history.timeline.dropFirst().map { $0.time.map { Int((Date.now.timeIntervalSince($0) / hour).rounded()) } ?? -1 } }
+        #expect(ages() == Array(repeating: 5, count: 64) + Array(repeating: 2, count: 7) + [0])
+        // Every file is a row in the list, and the present is one more.
+        #expect(ProjectHistory.chapters(of: session.editor.document.history.timeline).map(\.stepCount) == [64, 7, 1])
         #expect(names().count == 72 && names().allSatisfy { $0 == nil })
         var news = 0
         session.editor.document.history.findNames { news += 1 }
@@ -200,13 +230,14 @@ struct HistoryTests {
         for name in ["a", "b"] { editor.inOneStep { editor.change { $0.objects[0].name = name } } }
         editor.undo()
         editor.inOneStep { editor.change { $0.objects[0].name = "c" } }
-        #expect(editor.document.history.states.map(\.branchCount) == [0, 1, 0])
+        func places() -> [ProjectHistory.State.Place] { editor.document.history.timeline.map(\.place) }
+        #expect(places() == [.past, .past, .aside, .present])
         editor.takeBackLastChange()
         editor.inOneStep { editor.change { $0.objects[0].name = "d" } }
-        #expect(editor.document.history.states.map(\.branchCount) == [0, 1, 0])
-        editor.switchBranch(atState: 1)
-        #expect(editor.project.objects[0].name == "b")
-        editor.switchBranch(atState: 1)
+        #expect(places() == [.past, .past, .aside, .present])
+        try await editor.goBack(to: editor.document.history.timeline[2])
+        #expect(editor.project.objects[0].name == "b" && places() == [.past, .past, .aside, .past, .present])
+        editor.undo()
         #expect(editor.project.objects[0].name == "d")
         #expect(await session.close())
     }
@@ -219,12 +250,13 @@ struct HistoryTests {
             editor.undo()
             editor.inOneStep { editor.change { $0.objects[0].name = "\(index)" } }
         }
-        let states = editor.document.history.states
-        #expect(states.count == 151 && states.map(\.branchCount) == Array(repeating: 0, count: 50) + Array(repeating: 1, count: 100) + [0])
+        let places = editor.document.history.timeline.map(\.place), older = Array(repeating: ProjectHistory.State.Place.past, count: 51), newer = Array(repeating: [ProjectHistory.State.Place.aside, .past], count: 100)
+        #expect(places == older + newer.joined().dropLast() + [.present])
         #expect(await session.save())
         #expect(try FileManager.default.contentsOfDirectory(atPath: session.item.url.appending(path: "History").path(percentEncoded: false)).count == 104)
-        editor.go(toState: 0)
-        editor.go(toState: 150)
+        for _ in 0..<150 { editor.undo() }
+        #expect(!editor.canUndo)
+        for _ in 0..<150 { editor.redo() }
         #expect(editor.project.objects[0].name == "149")
         #expect(await session.close())
     }
@@ -347,7 +379,12 @@ struct HistoryTests {
         let opening = await clock.measure { _ = await file.openProject() }
         session = ProjectSession(file: file, item: session.item)
         let undo = clock.measure { for _ in 0..<200 { session.editor.undo() } }
-        print("HISTORY 1500 steps: \(work) to make, \(first) to save, \(second) to save one more, \(size / 1024) KB, \(opening) to open, \(undo) to take back 200")
+        // The list is made anew with every step while it is on screen, and people may want to look at the very first one.
+        var rows = 0, found: Project?
+        let listing = clock.measure { rows = ProjectHistory.chapters(of: session.editor.document.history.timeline).count }
+        let finding = await clock.measure { _ = await session.editor.document.history.find([ProjectHistory.beginning], from: session.editor.project) { found = $1 } }
+        print("HISTORY 1500 steps: \(work) to make, \(first) to save, \(second) to save one more, \(size / 1024) KB, \(opening) to open, \(undo) to take back 200, \(listing) for \(rows) rows, \(finding) to the beginning")
+        #expect(try look(#require(found)) == look(project) && listing < .milliseconds(20))
         #expect(size < 4 << 20)
         #expect(await session.close())
     }

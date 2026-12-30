@@ -154,9 +154,9 @@ final class PixelController: CanvasController {
     /// The project with everything that is being drawn right now.
     var shownProject: Project { surfaceStroke?.project ?? live ?? editor.project }
 
-    /// The active sheet with everything that is being drawn right now.
+    /// The active sheet with everything that is being drawn right now, or an earlier one that somebody looks back at.
     var shownSheet: Sheet? {
-        let project = shownProject
+        let project = editor.history.look?.project ?? shownProject
         return project.sheetIndex(editor.activeSheet?.id).map { project.sheets[$0] }
     }
 

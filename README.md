@@ -158,11 +158,13 @@ With Draw with Finger turned on, one finger draws, and two fingers turn and zoom
 
 ## History
 
-The clock in the bar at the top shows every step of the project, back to the very first one. A tap on a step goes there, and the slider below runs through all of them. Steps that were taken back stay in the list, so the way forward is just as short.
+The clock in the bar at the top shows everything that was done to the project, back to the very beginning. Every few minutes of work are a row with the time and a small picture of the model, or of the sheet in Pixel, and each row opens up into its single steps.
+
+A tap shows what the model looked like then, and changes nothing. Turn it, look at it from all sides, and compare it with others. Back to Now leads back to the project, and Go Back makes the earlier state the present one. That is a step like any other, so a single Undo brings back everything that came later.
 
 In Model, undo takes back selections too. A face that you have selected by mistake is gone with one tap, and what you have lost with a tap beside the model is back. The list leaves these out, because they change nothing.
 
-Nothing gets lost when you go back and do something else. The step where both ways part gets a button that leads from one to the other, as often as you like.
+Nothing ever gets lost. Steps that you have taken back stay in the list, in a lighter color, even when you have done something else since then.
 
 ## Files
 

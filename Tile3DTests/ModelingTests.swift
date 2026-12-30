@@ -569,7 +569,7 @@ import UIKit
         modeling.tool = tool
         tap(SIMD3(1.5, 0, 1.5))
         #expect(editor.project.layers.count == layers + 1 && editor.activeLayer?.parent == folder && !mesh.isEmpty)
-        #expect(editor.document.history.past.count == steps + 1 && editor.document.history.states.last?.name == tool.stepName)
+        #expect(editor.document.history.past.count == steps + 1 && editor.lastStepName == tool.stepName)
         editor.undo()
         #expect(editor.project.layers.count == layers && editor.document.history.position == steps)
         // A touch that puts nothing down leaves nothing behind.

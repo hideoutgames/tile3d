@@ -20,7 +20,14 @@ final class PixelCanvasView: MTKView, MTKViewDelegate {
         didSet { if barInsets != oldValue { setNeedsDisplay() } }
     }
     /// The tile in focus. The corner always shows more of the sheet than that.
-    var focus: PixelPoint? { cornerScale == nil ? controller.focus : nil }
+    var focus: PixelPoint? {
+        guard cornerScale == nil, let focus = controller.focus else { return nil }
+        // An earlier state of the sheet may have been smaller.
+        if editor.history.isLooking, let sheet = controller.shownSheet, focus.x >= sheet.columns || focus.y >= sheet.rows { return nil }
+        return focus
+    }
+    /// Whether this is only there to be looked at, without anything of what people are working with.
+    var isOnlyShown: Bool { cornerScale != nil || editor.history.isLooking }
 
     // MARK: Place of the sheet
 

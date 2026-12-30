@@ -12,6 +12,8 @@ struct EditorCommands: Commands {
     @FocusedValue(\.projectName) private var name
     @Bindable private var settings = CanvasSettings.shared
     private var isTyping: Bool { editor?.isTyping == true }
+    /// Nobody could see what a command does while an earlier state is on the canvas.
+    private var isLooking: Bool { editor?.history.isLooking == true }
 
     var body: some Commands {
         CommandGroup(replacing: .undoRedo) {
@@ -31,14 +33,14 @@ struct EditorCommands: Commands {
             Section {
                 Button("Duplicate", systemImage: "plus.square.on.square") { editor?.duplicateSelection() }
                     .keyboardShortcut("d")
-                    .disabled(editor?.mode != .model && editor?.mode != .level || isTyping)
+                    .disabled(editor?.mode != .model && editor?.mode != .level || isTyping || isLooking)
                 // The menu may still be the one from before the keys of a number opened.
-                Button("Delete", systemImage: "trash") { if !isTyping { editor?.deleteSelection() } }
+                Button("Delete", systemImage: "trash") { if !isTyping, !isLooking { editor?.deleteSelection() } }
                     .keyboardShortcut(.delete, modifiers: [])
-                    .disabled(editor?.mode != .model && editor?.mode != .pixel && editor?.mode != .level || isTyping)
+                    .disabled(editor?.mode != .model && editor?.mode != .pixel && editor?.mode != .level || isTyping || isLooking)
                 Toggle("Mirror", systemImage: Symbols.flipHorizontally, isOn: Binding { editor?.isMirrored ?? false } set: { editor?.isMirrored = $0 })
                     .keyboardShortcut("m", modifiers: [.command, .shift])
-                    .disabled(editor?.mode != .model && editor?.mode != .pixel)
+                    .disabled(editor?.mode != .model && editor?.mode != .pixel || isLooking)
             }
         }
         CommandGroup(before: .toolbar) {
@@ -48,13 +50,14 @@ struct EditorCommands: Commands {
                         .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")))
                 }
             }
-            .disabled(editor == nil)
+            .disabled(editor == nil || isLooking)
             Section {
                 Button("Zoom to Fit", systemImage: "arrow.up.left.and.down.right.magnifyingglass") { editor?.focus() }
                     .keyboardShortcut("f", modifiers: [])
                 Button("Reset Camera Focus", systemImage: "scope") { editor?.resetFocus() }
                 Toggle("Focus Mode", isOn: Binding { editor?.hidesTools ?? false } set: { editor?.hidesTools = $0 })
                     .keyboardShortcut("\\")
+                    .disabled(isLooking)
             }
             .disabled(editor == nil)
             Section {

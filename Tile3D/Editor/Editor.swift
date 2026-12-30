@@ -132,6 +132,7 @@ final class Editor {
     /// The camera for pictures, as something in the scene. The one that the canvas looks through is `camera`.
     private(set) var pictureCamera: CameraController!
     private(set) var levels: LevelController!
+    private(set) var history: HistoryController!
     @ObservationIgnored private var openChange: Project?
     @ObservationIgnored private var openName: StepName?
     @ObservationIgnored private let levelMesher = LevelMesher()
@@ -155,6 +156,7 @@ final class Editor {
         lights = LightController(editor: self)
         pictureCamera = CameraController(editor: self)
         levels = LevelController(editor: self)
+        history = HistoryController(editor: self)
         refreshUndoState()
         frameModel()
     }
@@ -171,6 +173,7 @@ final class Editor {
     /// Makes a change in one undoable step. The body works on a copy, so it can safely read the editor. The name shows up in the list of all
     /// steps. In the middle of a drag it is the one of the drag that counts.
     func change(_ name: StepName? = nil, _ body: (inout Project) -> Void) {
+        leavePast()
         if openChange == nil { modeling?.settleSelection() }
         let before = document.project
         var next = before
@@ -190,6 +193,7 @@ final class Editor {
 
     /// Starts a change that grows while a finger moves. Finish it with `endChange` or `cancelChange`.
     func beginChange(_ name: StepName? = nil) {
+        leavePast()
         if openChange == nil { modeling?.settleSelection() }
         (openChange, openName) = (openChange ?? document.project, openName ?? name)
     }
@@ -212,6 +216,10 @@ final class Editor {
         document.project = before
         validate()
     }
+
+    /// Nothing on the screen changes the project while somebody looks back. Something else may, such as a picture that another app has saved. Then
+    /// the project as it is now has to be there again.
+    private func leavePast() { if history?.isLooking == true { history.stopLooking() } }
 
     /// The project as it was when the open change began.
     var projectBeforeChange: Project { openChange ?? document.project }
@@ -276,15 +284,39 @@ final class Editor {
         let project = step(&document.history, document.project)
         refreshUndoState()
         guard let project else { return false }
+        arrive(at: project)
+        modeling.arrive()
+        changed?()
+        return true
+    }
+
+    private func arrive(at project: Project) {
         // Bones and keys make one object out of a folder. Without them it is a folder again, and stays in hand.
         let inHand = document.project.activeObjectID
         document.project = project
         if project.folder(inHand) != nil { heldFolder = inHand }
         changeCount += 1
         validate()
-        modeling.arrive()
-        changed?()
-        return true
+    }
+
+    /// Makes a state from the list the present one. Undo leads right back, because that is a step like any other, and everything that came later
+    /// stays in the list. Steps that were only taken back are made again.
+    func goBack(to look: HistoryController.Look) {
+        guard openChange == nil else { return }
+        if look.state.place == .ahead, let number = document.history.number(ofAhead: look.state.id) {
+            travel { $0.go(to: number, from: $1) }
+        } else {
+            finishTyping?()
+            endMoment()
+            rigging.forgetStart()
+            document.history.add(ProjectMemory(document.project, comparedTo: look.project), .goBack)
+            refreshUndoState()
+            arrive(at: look.project)
+            modeling.noteChange()
+            changed?()
+        }
+        notice = look.state.time.map { Notice(text: "Went back to \($0.formatted(date: .omitted, time: .shortened))", symbol: StepName.goBack.symbol, seconds: 1.8) }
+            ?? Notice(text: "Went back", symbol: StepName.goBack.symbol)
     }
 
     /// A short message that shows up over the canvas and goes away by itself.
@@ -334,8 +366,8 @@ final class Editor {
 
     private var hasPast = false
     private var hasFuture = false
-    var canUndo: Bool { hasPast || mode == .rig && rigging.isStartingBone || modeling.canTakeBackSelection }
-    var canRedo: Bool { hasFuture || mode == .rig && rigging.canBringBackStart || modeling.canBringBackSelection }
+    var canUndo: Bool { !history.isLooking && (hasPast || mode == .rig && rigging.isStartingBone || modeling.canTakeBackSelection) }
+    var canRedo: Bool { !history.isLooking && (hasFuture || mode == .rig && rigging.canBringBackStart || modeling.canBringBackSelection) }
 
     func refreshUndoState() {
         let history = document.history
@@ -344,31 +376,20 @@ final class Editor {
     }
 
     func undo() {
-        guard openChange == nil, mode == .rig && rigging.takeBackStart() || modeling.takeBackSelection() || travel({ $0.stepBack(from: $1) }) else { return }
+        guard openChange == nil, !history.isLooking, mode == .rig && rigging.takeBackStart() || modeling.takeBackSelection() || travel({ $0.stepBack(from: $1) }) else { return }
         notice = Notice(text: "Undo", symbol: "arrow.uturn.backward")
     }
 
     func redo() {
-        guard openChange == nil, mode == .rig && rigging.bringBackStart() || modeling.bringBackSelection() || travel({ $0.stepForward(from: $1) }) else { return }
+        guard openChange == nil, !history.isLooking, mode == .rig && rigging.bringBackStart() || modeling.bringBackSelection() || travel({ $0.stepForward(from: $1) }) else { return }
         notice = Notice(text: "Redo", symbol: "arrow.uturn.forward")
-    }
-
-    /// Goes to any state in the list of steps.
-    func go(toState state: Int) {
-        guard openChange == nil else { return }
-        travel { $0.go(to: state, from: $1) }
-    }
-
-    /// Goes to the end of the next branch that begins at a state.
-    func switchBranch(atState state: Int) {
-        guard openChange == nil else { return }
-        travel { $0.switchBranch(at: state, from: $1) }
     }
 
     /// Another device or app has changed the file, and the project came in anew.
     func projectWasReplaced() {
         (openChange, openName) = (nil, nil)
         endMoment()
+        history.reset()
         changeCount += 1
         canvasController?.cancelStroke()
         modeling.knownObject = project.activeObjectID
@@ -447,7 +468,6 @@ final class Editor {
         }
     }
 
-    /// Without a time of day, it is the one that people want to see.
     /// Whether a layer shows without what its modifiers do to its shape. Nobody could hit a point or a pixel that is somewhere else than it seems,
     /// and with some tiles hidden, nobody knows what the others would look like.
     private func isBare(_ layer: UUID) -> Bool {
@@ -459,18 +479,28 @@ final class Editor {
         }
     }
 
+    /// Without a time of day, it is the one that people want to see.
     func sceneFrame(camera: OrbitCamera, colors: CanvasColors, size: CGSize, isPreview: Bool, isMap: Bool = false, night: Float? = nil) -> SceneFrame {
-        let settings = CanvasSettings.shared, night = night ?? (isNight ? 1 : 0)
+        let settings = CanvasSettings.shared, night = night ?? (isNight ? 1 : 0), past = history.look?.project
         var frame = SceneFrame(
-            project: isolation.visible(mode == .pixel ? pixels.shownProject : project).finished(keepingShapeOf: isBare), camera: camera, plane: mode == .model ? modeling.plane : WorkPlane(),
-            isLit: !isMap && (settings.isLit || night > 0), night: night, colors: colors.at(night: night))
+            project: past?.finished() ?? isolation.visible(mode == .pixel ? pixels.shownProject : project).finished(keepingShapeOf: isBare), camera: camera,
+            plane: mode == .model ? modeling.plane : WorkPlane(), isLit: !isMap && (settings.isLit || night > 0), night: night, colors: colors.at(night: night))
         frame.light.castsShadows = settings.showsShadows
         if isMap { levels.flatPictures.add(to: &frame.project) }
         frame.gridLength = gridLength
         frame.overlay.showsGrid = settings.showsGrid && !isPreview
         frame.showsVerticalGrid = settings.showsVerticalGrid
-        if isPreview { pixels.decoratePreview(&frame, size: size) }
-        if !isPreview { canvasController?.decorate(&frame, size: size) }
+        // Whoever looks back only sees the model, without anything of what they are working with.
+        if past == nil { decorate(&frame, size: size, isPreview: isPreview) }
+        // Whatever is being placed has brought its own sheets by now.
+        if movesTiles { frame.showPictures(at: CACurrentMediaTime()) }
+        if movesLights { frame.levels = LightLevels(at: CACurrentMediaTime()) }
+        if movesOrbitPoint, !isPreview { addOrbitPoint(to: &frame, size: size) }
+        return frame
+    }
+
+    private func decorate(_ frame: inout SceneFrame, size: CGSize, isPreview: Bool) {
+        if isPreview { pixels.decoratePreview(&frame, size: size) } else { canvasController?.decorate(&frame, size: size) }
         // Somebody who draws shapes on the map wants to see in the corner how high they are.
         if !isPreview || mode == .level { addCollisions(to: &frame) }
         if !isPreview {
@@ -480,11 +510,6 @@ final class Editor {
             references.show(in: &frame, size: size)
         }
         placing?.add(to: &frame)
-        // Whatever is being placed has brought its own sheets by now.
-        if movesTiles { frame.showPictures(at: CACurrentMediaTime()) }
-        if movesLights { frame.levels = LightLevels(at: CACurrentMediaTime()) }
-        if movesOrbitPoint, !isPreview { addOrbitPoint(to: &frame, size: size) }
-        return frame
     }
 
     func frameModel() {

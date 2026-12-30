@@ -96,12 +96,13 @@ final class PixelOverlay {
 
     func update(for view: PixelCanvasView, sheet: Sheet) {
         let controller = view.controller, accent = view.tintColor.cgColor
-        let transform = view.pixelTransform, corner = view.cornerScale
-        layers.isHidden = corner != nil
+        let transform = view.pixelTransform, isOnlyShown = view.isOnlyShown
+        layers.isHidden = isOnlyShown
         // Buttons go with all the others.
-        for step in steps { step.button.alpha = view.editor.hidesTools || corner != nil ? 0 : 1 }
-        showMarkedTile(corner == nil && (controller.tool != .move || view.focus != nil) ? nil : controller.markedTile, on: sheet, in: view)
-        guard corner == nil else { return }
+        for step in steps { step.button.alpha = view.editor.hidesTools || isOnlyShown ? 0 : 1 }
+        let showsMark = view.cornerScale != nil || !isOnlyShown && controller.tool == .move && view.focus == nil
+        showMarkedTile(showsMark ? controller.markedTile : nil, on: sheet, in: view)
+        guard !isOnlyShown else { return }
 
         showUsedTiles(controller.showsUsedTiles ? sheet : nil, in: view)
         // The strip below shows the pictures of the tile in focus.

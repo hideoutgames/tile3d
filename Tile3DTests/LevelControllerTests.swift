@@ -230,7 +230,7 @@ struct LevelControllerTests {
     /// With a height below the ground, the same tool digs. Its name and the step in the history say so.
     @Test func raiseDigsBelowTheGround() {
         floor()
-        var lastStep: String? { editor.document.history.states[editor.document.history.position].name.map { String(localized: $0.title) } }
+        var lastStep: String? { editor.lastStepName.map { String(localized: $0.title) } }
         var names: [String] { RaiseScope.allCases.map { String(localized: LevelTool.raise($0).title(at: levels.raisedHeight)) } }
         levels.tool = .raise(.area)
         #expect(names == ["Raise", "Raise Area", "Raise Connected", "Raise Same Tile"])
@@ -811,8 +811,9 @@ struct LevelControllerTests {
         editor.mode = .level
         floor()
         let level = try #require(levels.layer?.id)
-        editor.go(toState: 0)
-        editor.go(toState: 2)
+        for _ in 0..<2 { editor.undo() }
+        #expect(!editor.canUndo && editor.project.objects.count == 1)
+        for _ in 0..<2 { editor.redo() }
         #expect(editor.activeLayer?.id == level && levels.held == nil && levels.tool == .tile(.rectangle))
         editor.deleteSelection()
         #expect(editor.project.objects.count == 2)
