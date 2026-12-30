@@ -227,7 +227,7 @@ import UIKit
     }
 
     @Test func copiesAndNewLayersLookTheSame() {
-        let editor = editor(), first = editor.project.activeObjectID, second = editor.inOneStep { editor.duplicateObjects([first], linked: true) }.first!
+        let editor = editor(), first = editor.project.activeObjectID, second = editor.inOneStep { editor.duplicateObjects([first]) }.first!
         func layer(_ object: UUID) -> ModelLayer { editor.project.objects.first { $0.id == object }!.layers[0] }
         editor.inOneStep { editor.modify([layer(first).id]) { $0.bevel = 2 } }
         #expect(layer(second).modifiers == Modifiers(bevel: 2))

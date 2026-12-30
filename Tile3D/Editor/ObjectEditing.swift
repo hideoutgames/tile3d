@@ -65,27 +65,27 @@ extension Editor {
     /// Moves, turns or scales whole objects in one undoable step.
     func transformObjects(_ ids: Set<UUID>, by matrix: simd_float4x4, _ name: StepName = .move) { transform(ModelSelection(objects: ids), by: matrix, name) }
 
-    /// Makes copies and returns their ids. A copy that was moved since it was made passes its movement on to the next copy,
-    /// so that petals go around a flower and steps go up a stair. Linked copies follow every change of the others from then on. Unlinked ones
-    /// never change with an original, but those that are made together stay linked with each other when the originals are.
+    /// Whether a copy of some layers or folders goes on the way that they were moved since they were made.
+    func repeatsMovement(of ids: Set<UUID>) -> Bool { CanvasSettings.shared.repeatsMovement && !ids.isEmpty && ids.isSubset(of: freshCopies) }
+
+    /// Makes copies that always look the same as the originals, and returns their ids. A copy that was moved since it was made passes its movement
+    /// on to the next copy, so that petals go around a flower and steps go up a stair. That ends as soon as something else was selected.
     ///
     /// Copies are in the same folder as their original. Of a whole folder, they are in a new one.
     @discardableResult
-    func duplicateObjects(_ ids: Set<UUID>, linked: Bool = false) -> Set<UUID> {
+    func duplicateObjects(_ ids: Set<UUID>) -> Set<UUID> {
         var copies: Set<UUID> = []
-        let folders = wholeFolders(in: ids), inside = folders.reduce(into: Set<UUID>()) { $0.formUnion(project.contents(ofFolder: $1)) }
-        change(linked ? .duplicate : .unlinkedCopy) { project in
+        let repeats = repeatsMovement(of: ids), folders = wholeFolders(in: ids), inside = folders.reduce(into: Set<UUID>()) { $0.formUnion(project.contents(ofFolder: $1)) }
+        change(.duplicate) { project in
             for folder in folders {
-                if let copy = project.duplicateFolder(folder, linked: linked, repeatsMovement: CanvasSettings.shared.repeatsMovement) { copies.formUnion(project.contents(ofFolder: copy)) }
+                if let copy = project.duplicateFolder(folder, repeatsMovement: repeats) { copies.formUnion(project.contents(ofFolder: copy)) }
             }
-            let originals = project.objects.filter { ids.contains($0.id) && !inside.contains($0.id) }, links = Project.newLinks(for: originals)
-            for object in originals {
-                if linked { project.prepareLink(of: object.id) }
+            for object in project.objects where ids.contains(object.id) && !inside.contains(object.id) {
+                project.prepareLink(of: object.id)
                 guard let index = project.objectIndex(object.id) else { continue }
                 var copy = project.objects[index].copied(named: project.freeObjectName(like: object.name))
-                let movement = CanvasSettings.shared.repeatsMovement ? object.sinceCopy?.matrix : nil
+                let movement = repeats ? object.sinceCopy?.matrix : nil
                 copy.sinceCopy = SceneObject.Movement(.identity)
-                if !linked { copy.unlink(into: links) }
                 if let movement, movement != .identity { copy.transform(by: movement) }
                 project.add(copy, after: object.id)
                 copies.insert(copy.id)
@@ -104,10 +104,11 @@ extension Editor {
     /// The ways to let objects go their own way: only these, or all of their linked copies as well. None when they have no links.
     func waysToUnlink(_ ids: Set<UUID>) -> [WayToUnlink] {
         let all = project.linkedCopies(of: ids), own = ids.intersection(all)
-        // One of two leaves nothing behind that the other one could be linked with.
-        if all.count <= 2 { return all.isEmpty ? [] : [WayToUnlink(title: "Unlink", objects: all)] }
-        let some = own.count > 1 ? WayToUnlink(title: "Unlink \(own.count) Copies", objects: own) : WayToUnlink(title: "Unlink", objects: own)
-        return (own.count < all.count ? [some] : []) + [WayToUnlink(title: "Unlink All \(all.count) Copies", objects: all)]
+        guard !all.isEmpty else { return [] }
+        // One of two leaves nothing behind that the other one could be linked with, so there is only one way.
+        let left = Dictionary(grouping: project.objects.filter { all.contains($0.id) && !own.contains($0.id) }) { $0.link?.group }
+        guard left.values.contains(where: { $0.count > 1 }) else { return [WayToUnlink(title: "Unlink", objects: all)] }
+        return [own.count > 1 ? WayToUnlink(title: "Unlink \(own.count) Copies", objects: own) : WayToUnlink(title: "Unlink", objects: own), WayToUnlink(title: "Unlink All \(all.count) Copies", objects: all)]
     }
 
     struct WayToUnlink {
@@ -115,7 +116,7 @@ extension Editor {
         let objects: Set<UUID>
     }
 
-    func duplicateObject(_ id: UUID, linked: Bool = false) { duplicateObjects([id], linked: linked) }
+    func duplicateObject(_ id: UUID) { duplicateObjects([id]) }
     func deleteObject(_ id: UUID) { deleteObjects([id]) }
     func copyObject(_ id: UUID) { copyObjects([id]) }
 

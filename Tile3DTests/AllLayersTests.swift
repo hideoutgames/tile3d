@@ -59,7 +59,7 @@ import Testing
     /// Where both have to stay together, the new layer hangs on the old one, in every linked copy.
     @Test func tilesOfLinkedCopiesStayTogether() {
         let editor = editor([("Tree", ["Tree"])]), tree = object("Tree", editor)
-        editor.inOneStep { editor.duplicateObject(tree, linked: true) }
+        editor.inOneStep { editor.duplicateObject(tree) }
         editor.activate(tree)
         editor.modeling.select(faces: [0, 1])
         editor.inOneStep { editor.modeling.moveSelectionToNewLayer() }
@@ -380,7 +380,7 @@ import Testing
 
     @Test func aFolderHasOneTimeline() {
         let editor = editor([("Door", ["Door"]), ("Window", ["Window"]), ("Rock", ["Rock"])])
-        editor.inOneStep { editor.duplicateObject(object("Window", editor), linked: true) }
+        editor.inOneStep { editor.duplicateObject(object("Window", editor)) }
         editor.inOneStep { editor.group(ModelSelection(objects: Set(["Door", "Window", "Window 2"].map { object($0, editor) }))) }
         editor.mode = .animate
         // The list shows what the first key is for.

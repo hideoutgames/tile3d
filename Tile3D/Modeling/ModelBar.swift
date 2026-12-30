@@ -457,7 +457,7 @@ private struct SelectionBar: View {
             Toggle(isOn: Binding { modeling.editsTexture } set: { _ in modeling.togglePainting() }) { MenuItemLabel(title: "Paint", symbol: ModelingController.paintSymbol, needs: modeling.paintNeeds) }
                 .disabled(modeling.paintNeeds != nil)
         case .modifiers: Button { modeling.showsModifiers = true } label: { Label { Text(ModifierButton.title) } icon: { Image(systemName: ModifierButton.symbol) } }
-        case .links: Menu("Linked Copies", systemImage: "link") { LinkItems(editor: editor, objects: linkable) }
+        case .links: LinkItems(editor: editor, objects: linkable)
         case .isolate:
             Toggle(isOn: Binding { editor.isolation.isOn } set: { _ in editor.isolation.toggle() }) { MenuItemLabel(title: "Isolate", symbol: "eye.square", needs: editor.isolation.needs) }
                 .disabled(editor.isolation.needs != nil)
@@ -516,7 +516,7 @@ private struct SelectionBar: View {
     private func objectMenu(_ shown: Set<BarTool>) -> some View {
         Menu {
             hiddenButtons(shown)
-            if !modeling.selection.objects.isEmpty { UnlinkedCopyButton { modeling.duplicateWhole() } }
+            if shown.contains(.links) { UnlinkItems(editor: editor, objects: linkable) }
             Button("Group in Folder", systemImage: "folder.badge.plus") { editor.group(modeling.selection) }
             Section {
                 flipMenu { modeling.flipWhole(axis: $0) }

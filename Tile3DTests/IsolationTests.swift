@@ -631,7 +631,7 @@ import UIKit
     @Test func linkedCopiesFollowInHiding() {
         let first = editor.project.activeObjectID
         var copies: Set<UUID> = []
-        editor.inOneStep { copies = editor.duplicateObjects([first], linked: true) }
+        editor.inOneStep { copies = editor.duplicateObjects([first]) }
         editor.activate(first)
         editor.activeLayerID = editor.project.layers[0].id
         modeling.tool = .select

@@ -63,6 +63,7 @@ final class ModelingController: CanvasController {
             if showsNumbers, selection.isEmpty { showsNumbers = false }
             if showsModifiers, modifiedLayers.isEmpty { showsModifiers = false }
             if paintsWhole, selection.isEmpty { paintsWhole = false }
+            if !editor.freshCopies.isEmpty, selection.objects.union(selection.layers) != editor.freshCopies { editor.freshCopies = [] }
             // What is selected in the middle of a drag is of no use later.
             if !isDrawing { remember() }
             noteSelection()
@@ -456,10 +457,9 @@ final class ModelingController: CanvasController {
         }
         if !selection.objects.contains(hit.object), !movedLayers.contains(hit.layer) { goInside(hit) }
         let duplicate = UIAction(title: String(localized: "Duplicate"), image: UIImage(systemName: "plus.square.on.square")) { [weak self] _ in self?.duplicateSelection() }
-        let alone = UIAction(title: String(localized: "Unlinked Copy"), image: UIImage(systemName: "square.on.square.dashed")) { [weak self] _ in self?.duplicateWhole() }
         let copy = UIAction(title: String(localized: "Copy"), image: UIImage(systemName: "doc.on.doc")) { [weak self] _ in self?.copySelection() }
         let delete = UIAction(title: String(localized: "Delete"), image: UIImage(systemName: "trash"), attributes: .destructive) { [weak self] _ in self?.deleteSelection() }
-        return UIMenu(children: [copy, duplicate] + (selection.objects.isEmpty ? [] : [alone, UIMenu(options: .displayInline, children: unlinking)]) + [delete])
+        return UIMenu(children: [copy, duplicate] + unlinking + [delete])
     }
 
     private var unlinking: [UIAction] {

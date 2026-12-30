@@ -111,6 +111,12 @@ extension ModelingController {
     func select(objects: Set<UUID>) { select(ModelSelection(objects: objects)) }
     func select(layers: Set<UUID>) { select(ModelSelection(layers: layers)) }
 
+    /// Takes copies in hand. As long as they stay there, the next ones go on the way that these are moved.
+    func select(copies: ModelSelection) {
+        select(copies)
+        editor.freshCopies = selection.objects.union(selection.layers)
+    }
+
     /// Selects whole objects and layers, whatever tool was active before.
     func select(_ things: ModelSelection) {
         let whole = editor.project.settled(objects: things.objects, layers: things.layers), next = ModelSelection(objects: whole.objects, layers: whole.layers)
@@ -379,12 +385,12 @@ extension ModelingController {
 
     // MARK: Actions
 
-    func duplicateWhole(linked: Bool = false) {
+    func duplicateWhole() {
         let old = selection, isFolder = chosenFolder != nil
         var copies = ModelSelection()
-        if !old.objects.isEmpty { copies.objects = editor.duplicateObjects(old.objects, linked: linked) }
+        if !old.objects.isEmpty { copies.objects = editor.duplicateObjects(old.objects) }
         if !old.layers.isEmpty { (copies.layers, copiedLayers) = (editor.duplicateLayers(old.layers), old.layers) }
-        if copies.isWhole { select(copies) }
+        if copies.isWhole { select(copies: copies) }
         // The copy of a folder is in hand as a folder, also when there is only one thing in it.
         if isFolder, let first = copies.objects.first { editor.heldFolder = editor.project.folders(around: first).first { editor.project.contents(ofFolder: $0) == copies.objects } }
     }

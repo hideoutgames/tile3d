@@ -77,9 +77,8 @@ nonisolated extension SceneObject {
         }
     }
 
-    /// Lets the object go its own way, alone or with others that get the same new link.
-    mutating func unlink(into links: [UUID: UUID] = [:]) {
-        if let group = link?.group, let next = links[group] { return link!.group = next }
+    /// Lets the object go its own way.
+    mutating func unlink() {
         link = nil
         for index in layers.indices { layers[index].twin = nil }
     }
@@ -125,11 +124,6 @@ nonisolated extension Project {
     var crowdedLinks: Set<UUID> {
         let places = Dictionary(grouping: objects.filter { $0.link != nil }) { LinkPlace(folder: $0.folder, group: $0.link!.group) }
         return Set(places.filter { $0.value.count > 12 }.map(\.key.group))
-    }
-
-    /// New links for copies that have nothing to do with the originals. Those that were linked with each other still are.
-    static func newLinks(for objects: [SceneObject]) -> [UUID: UUID] {
-        Dictionary(grouping: objects.compactMap(\.link?.group)) { $0 }.filter { $0.value.count > 1 }.mapValues { _ in UUID() }
     }
 
     /// From now on, every copy of an object always looks the same as the object.

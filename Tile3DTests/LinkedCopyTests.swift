@@ -203,8 +203,12 @@ import Testing
 
     @Test func allOfThemGoTheirOwnWayInOneStep() throws {
         func ways(_ ids: Set<UUID>) -> [String] { editor.waysToUnlink(ids).map { String(localized: $0.title) } }
-        #expect(ways([second]) == ["Unlink", "Unlink All 3 Copies"] && ways([first, second]) == ["Unlink 2 Copies", "Unlink All 3 Copies"])
-        #expect(ways([first, second, third]) == ["Unlink All 3 Copies"])
+        #expect(ways([second]) == ["Unlink", "Unlink All 3 Copies"])
+        // Whatever leaves nothing behind that is linked is one and the same.
+        #expect(ways([first, second]) == ["Unlink"] && ways([first, second, third]) == ["Unlink"] && editor.waysToUnlink([first, second])[0].objects == [first, second, third])
+        let fourth = editor.inOneStep { editor.duplicateObjects([third]) }.first!
+        #expect(ways([first, second]) == ["Unlink 2 Copies", "Unlink All 4 Copies"] && ways([first, second, fourth]) == ["Unlink"])
+        editor.undo()
         editor.inOneStep { editor.unlinkObjects([third]) }
         // The last two only have each other.
         #expect(ways([first]) == ["Unlink"] && editor.waysToUnlink([first])[0].objects == [first, second] && ways([third]).isEmpty)
@@ -221,34 +225,28 @@ import Testing
         expectSame("linked again")
     }
 
-    /// A house with windows that are linked: a linked copy changes with it, and an unlinked one only within itself.
+    /// A house with windows that are linked: a copy changes with it.
     @Test func foldersBringTheirLinksAlong() throws {
         editor.addObject()
         let wall = editor.project.activeObjectID, sheet = editor.project.sheets[0].id
         edit(wall) { $0.layers[0].mesh.addBlock(at: SIMD3(0, 9, 0), size: 1, uv: { _ in Self.uv }, sheet: sheet) }
         let house = editor.inOneStep { editor.addFolder(with: [first, second, wall]) }
 
-        let linked = try #require(editor.inOneStep { editor.duplicateFolder(house, linked: true) }), inside = editor.project.objects(inFolder: linked)
+        let linked = try #require(editor.inOneStep { editor.duplicateFolder(house) }), inside = editor.project.objects(inFolder: linked)
         #expect(inside.count == 3 && editor.project.linkedCopies(of: first).count == 5 && editor.project.linkedCopies(of: wall).count == 2)
         edit(wall) { $0.layers[0].mesh.removeFaces([0]) }
         #expect(editor.project.linkedCopies(of: wall).allSatisfy { object($0).layers[0].mesh.faces.count == 5 })
-
-        let alone = try #require(editor.inOneStep { editor.duplicateFolder(house) }), own = editor.project.objects(inFolder: alone)
-        #expect(own.count == 3 && editor.project.linkedCopies(of: first).count == 5 && editor.project.linkedCopies(of: wall).count == 2)
-        let windows = own.filter { editor.project.linkedCopies(of: $0).count > 1 }
-        #expect(windows.count == 2 && Set(editor.project.linkedCopies(of: windows[0])) == Set(windows) && own.contains { object($0).link == nil })
-        let before = object(first).layers[0].mesh.revision
-        edit(windows[0]) { $0.layers[0].mesh.removeFaces([0, 1]) }
-        #expect(windows.allSatisfy { object($0).layers[0].mesh.faces.count == 4 } && object(first).layers[0].mesh.revision == before)
-        #expect(simd_distance(object(windows[1]).origin, object(second).origin) < 1e-4)
-    }
-
-    /// The same goes for several objects without a folder.
-    @Test func unlinkedCopiesStayTogether() {
-        let pair = editor.inOneStep { editor.duplicateObjects([first, second]) }, before = object(third).layers[0].mesh.revision
-        #expect(pair.count == 2 && Set(editor.project.linkedCopies(of: pair.first!)) == pair && editor.project.linkedCopies(of: first).count == 3)
-        edit(pair.first!) { $0.layers[0].mesh.removeFaces([0]) }
-        #expect(pair.allSatisfy { object($0).layers[0].mesh.faces.count == 5 } && object(third).layers[0].mesh.revision == before)
+        // The whole copy goes its own way in one step.
+        let way = try #require(editor.waysToUnlink(Set(inside)).first), before = inside.map { object($0).layers[0].mesh.revision }
+        #expect(way.objects == Set(inside))
+        editor.inOneStep { editor.unlinkObjects(way.objects) }
+        edit(first) { $0.layers[0].mesh.removeFaces([0, 1]) }
+        #expect(inside.map { object($0).layers[0].mesh.revision } == before && inside.allSatisfy { object($0).link == nil } && editor.project.linkedCopies(of: first).count == 3)
+        // Two houses without anything else that is linked leave nothing to choose.
+        editor.undo()
+        editor.undo()
+        editor.inOneStep { editor.unlinkObjects([first, second, third]) }
+        #expect(editor.waysToUnlink(Set(inside)).map { String(localized: $0.title) } == ["Unlink"])
     }
 
     /// What happens to a row that they share happens to all of them.
@@ -300,7 +298,7 @@ import Testing
         add(until: 13)
         #expect(Editor(document: ProjectDocument(project: project)).sharedLinks == [group])
         // While somebody makes one after the other, nothing folds up by itself.
-        for _ in 0..<12 { editor.duplicateObjects([first], linked: true) }
+        for _ in 0..<12 { editor.duplicateObjects([first]) }
         #expect(editor.sharedLinks.isEmpty)
     }
 
@@ -327,15 +325,23 @@ import Testing
 
     @Test func duplicatesGoOnTheSameWay() {
         CanvasSettings.shared.repeatsMovement = true
-        let fourth = editor.duplicateObjects([second], linked: true).first!
+        // Copies stay in hand, and only as long as they do, the next one goes on the same way.
+        func duplicate(_ id: UUID) -> UUID {
+            let copies = editor.duplicateObjects([id])
+            editor.modeling.select(copies: ModelSelection(objects: copies))
+            return copies.first!
+        }
+        let fourth = duplicate(second)
         editor.transformObjects([fourth], by: simd_float4x4(translation: SIMD3(2, 0, 0)))
-        let fifth = editor.duplicateObjects([fourth], linked: true).first!
+        let fifth = duplicate(fourth)
         #expect(editor.project.linkedCopies(of: first).count == 5)
         #expect(simd_distance(object(fifth).origin, object(second).origin + SIMD3(4, 0, 0)) < 1e-4)
         edit(fifth) { $0.layers[0].mesh.updateVertices([1]) { $1.position.y += 0.5 } }
         expectSame("a change in a copy of a copy")
-        // Somebody may want one that does not follow the others, and it goes on the same way.
-        let alone = editor.duplicateObjects([fifth]).first!, old = object(alone).layers[0].mesh.revision
+        // One that does not follow the others any more is still in hand, and the next one goes on the same way.
+        let alone = duplicate(fifth)
+        editor.unlinkObjects([alone])
+        let old = object(alone).layers[0].mesh.revision
         #expect(object(alone).link == nil && object(alone).layers.allSatisfy { $0.twin == nil } && editor.project.linkedCopies(of: first).count == 5)
         #expect(simd_distance(object(alone).origin, object(fifth).origin + SIMD3(2, 0, 0)) < 1e-4)
         edit(first) { $0.layers[0].mesh.updateVertices([1]) { $1.position.y += 0.5 } }

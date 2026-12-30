@@ -167,10 +167,11 @@ extension Editor {
     /// Makes copies that go on the way the last one was moved, and returns their ids. They are in the same folders as the originals.
     func duplicateLayers(_ ids: Set<UUID>) -> Set<UUID> {
         var copies: Set<UUID> = []
+        let repeats = repeatsMovement(of: ids)
         change(.duplicate) { project in
             project.withinOwners(of: ids) { project in
                 for id in project.layers.map(\.id) where ids.contains(id) {
-                    if let copy = project.copyLayer(id, repeatsMovement: CanvasSettings.shared.repeatsMovement) { copies.insert(copy) }
+                    if let copy = project.copyLayer(id, repeatsMovement: repeats) { copies.insert(copy) }
                 }
             }
         }

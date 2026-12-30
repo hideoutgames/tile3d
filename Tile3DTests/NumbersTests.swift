@@ -276,7 +276,7 @@ struct StanceTests {
     /// Every linked copy has a stance of its own, and shares everything else.
     @Test func linkedCopiesStandOnTheirOwn() async throws {
         modeling.select(objects: [second])
-        editor.inOneStep { modeling.duplicateWhole(linked: true) }
+        editor.inOneStep { modeling.duplicateWhole() }
         let copy = try #require(modeling.selection.objects.first)
         #expect(copy != second)
         try await type("90", .rotation, 1)

@@ -15,6 +15,8 @@ struct SelectionSteps {
         var scope: Set<Int>?
         /// The folder in hand.
         var folder: UUID?
+        /// Whether these are copies that nobody has let go of since they were made.
+        var isFresh = false
         /// How many points and tiles the layer has. Their numbers mean nothing in another mesh.
         var size: SIMD2<Int>
 
@@ -109,7 +111,7 @@ extension ModelingController {
         let layer = editor.activeLayer, isHeld = scope.heldLayer != nil && scope.heldLayer == layer?.id
         return SelectionSteps.Step(
             kind: elementKind, selection: selection, object: editor.project.activeObjectID, layer: layer?.id, scope: isHeld ? seenLayer?.faces : nil, folder: editor.heldFolder,
-            size: layer.map { SIMD2($0.mesh.vertices.count, $0.mesh.faces.count) } ?? .zero)
+            isFresh: !editor.freshCopies.isEmpty, size: layer.map { SIMD2($0.mesh.vertices.count, $0.mesh.faces.count) } ?? .zero)
     }
 
     /// Looks at the end of this moment what is selected then. A single tap may change it several times.
@@ -201,6 +203,7 @@ extension ModelingController {
             selection = step.selection.isWhole ? step.selection : seen(step.selection)
         }
         if !step.selection.isEmpty { editor.heldFolder = step.folder }
+        if step.isFresh, selection.isWhole { editor.freshCopies = selection.objects.union(selection.layers) }
         knownObject = editor.project.activeObjectID
         lastSelectionStep = selectionStep
         selectionSteps.correct(lastSelectionStep!, at: state)

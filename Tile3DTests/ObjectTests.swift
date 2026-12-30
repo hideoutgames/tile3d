@@ -173,10 +173,12 @@ struct ObjectTests {
         settings.repeatsMovement = true
         let editor = Editor(document: ProjectDocument(project: pair()))
         let turn = simd_float4x4(translation: .zero, rotation: simd_quatf(angle: .pi / 5, axis: .forward)), rise = simd_float4x4(translation: SIMD3(0, 0, 5.0 / 16))
-        editor.duplicateObject(editor.project.objects[1].id)
+        func duplicate() { editor.duplicate(ModelSelection(objects: [editor.project.activeObjectID])) }
+        editor.activate(editor.project.objects[1].id)
+        duplicate()
         editor.transformObjects([editor.project.activeObjectID], by: turn)
         editor.transformObjects([editor.project.activeObjectID], by: rise)
-        for _ in 2..<10 { editor.duplicateObject(editor.project.activeObjectID) }
+        for _ in 2..<10 { duplicate() }
         let petals = editor.project.objects.filter { $0.name.hasPrefix("Tower") }
         #expect(petals.count == 10)
         let first = petals[0].layers[0].mesh.vertices, step = rise * turn
@@ -187,8 +189,44 @@ struct ObjectTests {
         }
         settings.repeatsMovement = false
         let last = editor.project.activeObject
-        editor.duplicateObject(last.id)
+        duplicate()
         #expect(editor.project.activeObject.layers[0].mesh.vertices == last.layers[0].mesh.vertices)
+    }
+
+    /// Whoever lets go of a copy and takes it again only wants another one, right where it is.
+    @Test func movementsAreForgottenWithTheSelection() throws {
+        let settings = CanvasSettings.shared, old = settings.repeatsMovement
+        defer { settings.repeatsMovement = old }
+        settings.repeatsMovement = true
+        let editor = Editor(document: ProjectDocument(project: pair())), modeling = editor.modeling!, way = simd_float4x4(translation: SIMD3(2, 0, 0))
+        func step(_ body: () -> Void) { editor.endMoment(); body(); editor.endMoment() }
+        func place() -> Float { editor.project.activeObject.bounds!.min.x }
+        let first = editor.project.objects[1].id, start = editor.project.objects[1].bounds!.min.x
+        step { modeling.select(objects: [first]) }
+        step { modeling.duplicateSelection() }
+        step { editor.transform(modeling.selection, by: way) }
+        step { modeling.duplicateSelection() }
+        #expect(place() == start + 4)
+        // One too many is no reason to begin anew.
+        editor.undo()
+        #expect(place() == start + 2)
+        step { modeling.duplicateSelection() }
+        step { modeling.duplicateSelection() }
+        #expect(place() == start + 6)
+        // Something else was in hand meanwhile.
+        let last = editor.project.activeObjectID
+        step { modeling.clearSelection() }
+        step { modeling.select(objects: [last]) }
+        step { modeling.duplicateSelection() }
+        #expect(place() == start + 6 && editor.project.activeObjectID != last)
+        // From there on, it goes the way of the new one, and undo brings the old way back as well.
+        step { editor.transform(modeling.selection, by: simd_float4x4(translation: SIMD3(-1, 0, 0))) }
+        step { modeling.duplicateSelection() }
+        #expect(place() == start + 4)
+        step { modeling.clearSelection() }
+        editor.undo()
+        step { modeling.duplicateSelection() }
+        #expect(place() == start + 3)
     }
 
     @Test func objectsCanBeCopiedToAnotherProject() throws {

@@ -155,11 +155,11 @@ extension Editor {
     }
 
     /// Makes copies of whole things and takes them in hand, because they are where the originals are and somebody has to move them.
-    func duplicate(_ things: ModelSelection, linked: Bool) {
+    func duplicate(_ things: ModelSelection) {
         var copies = ModelSelection()
-        if !things.objects.isEmpty { copies.objects = duplicateObjects(things.objects, linked: linked) }
+        if !things.objects.isEmpty { copies.objects = duplicateObjects(things.objects) }
         if !things.layers.isEmpty { copies.layers = duplicateLayers(things.layers) }
-        if selectsRows, copies.isWhole { modeling.select(copies) } else if let copy = copies.layers.first { activateLayer(copy) }
+        if selectsRows, copies.isWhole { modeling.select(copies: copies) } else if let copy = copies.layers.first { activateLayer(copy) }
     }
 
     /// Adds copied layers and folders, and takes them in hand.
@@ -240,9 +240,9 @@ extension Editor {
 
     /// Makes copies of a folder and of everything in it, and returns the id of the new folder.
     @discardableResult
-    func duplicateFolder(_ id: UUID, linked: Bool = false, repeatsMovement: Bool = false) -> UUID? {
+    func duplicateFolder(_ id: UUID, repeatsMovement: Bool = false) -> UUID? {
         var copy: UUID?
-        change(linked ? .duplicate : .unlinkedCopy) { copy = $0.duplicateFolder(id, linked: linked, repeatsMovement: repeatsMovement) }
+        change(.duplicate) { copy = $0.duplicateFolder(id, repeatsMovement: repeatsMovement) }
         return copy
     }
 

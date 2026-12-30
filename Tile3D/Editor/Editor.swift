@@ -91,6 +91,9 @@ final class Editor {
     /// The folder in hand. Everything in it is an object of its own, so only the list knows that they belong together, until bones or keys need all
     /// of it to be one, see `bindHeldFolder`.
     var heldFolder: UUID?
+    /// Copies that have stayed in hand ever since they were made. The next copy goes on the way that these were moved, so that steps go up a stair.
+    /// Whoever lets go of them and takes them again only wants a copy, see `repeatsMovement`.
+    @ObservationIgnored var freshCopies: Set<UUID> = []
     /// A library object that is being dragged over the canvas.
     var placing: PlacingPreview?
     /// Where the canvas is in the window.

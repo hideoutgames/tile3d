@@ -260,7 +260,7 @@ import UIKit
         #expect(modeling.selection.isEmpty)
     }
 
-    /// Copies of objects are linked, unless somebody wants them to go their own way.
+    /// Copies are linked until somebody lets them go their own way.
     @Test func copiesOfObjectsAreLinked() throws {
         let first = editor.project.activeObjectID
         modeling.elementKind = .object
@@ -268,9 +268,8 @@ import UIKit
         editor.inOneStep { modeling.duplicateSelection() }
         let copy = try #require(modeling.selection.objects.first)
         #expect(Set(editor.project.linkedCopies(of: first)) == [first, copy])
-        editor.inOneStep { modeling.duplicateWhole() }
-        let alone = try #require(modeling.selection.objects.first)
-        #expect(editor.project.objects.count == 3 && editor.project.linkedCopies(of: alone) == [alone] && editor.project.linkedCopies(of: first).count == 2)
+        editor.inOneStep { editor.unlinkObjects([copy]) }
+        #expect(editor.project.linkedCopies(of: copy) == [copy] && editor.project.linkedCopies(of: first) == [first] && modeling.selection.objects == [copy])
         // The numbers panel closes together with the selection, and does not come back by itself.
         modeling.showsNumbers = true
         modeling.clearSelection()

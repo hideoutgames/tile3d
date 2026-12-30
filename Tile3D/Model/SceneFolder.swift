@@ -189,15 +189,14 @@ nonisolated extension Project {
         removeObjects(inside)
     }
 
-    /// A copy of a folder with copies of everything in it, right above it. Either all of them are linked, or none is linked with an original.
+    /// A copy of a folder with linked copies of everything in it, right above it.
     /// When asked to, it goes on the way that this one was moved since it was copied itself. Returns its id.
-    mutating func duplicateFolder(_ id: UUID, linked: Bool = false, repeatsMovement: Bool = false) -> UUID? {
+    mutating func duplicateFolder(_ id: UUID, repeatsMovement: Bool = false) -> UUID? {
         let tree = sceneTree
         guard let original = item(id, in: tree) else { return nil }
         let movement = repeatsMovement ? folder(id)?.sinceCopy?.matrix : nil
         var copies: Set<UUID> = []
-        if linked { for object in original.objects { prepareLink(of: object) } }
-        let inside = Set(original.objects), links = linked ? [:] : Self.newLinks(for: objects.filter { inside.contains($0.id) })
+        for object in original.objects { prepareLink(of: object) }
         func copy(_ item: SceneItem) -> SceneItem {
             if let children = item.children, let folder = folder(item.id) {
                 let next = SceneFolder(name: item.id == id ? freeFolderName(like: folder.name) : folder.name, origin: folder.origin, sinceCopy: SceneObject.Movement(.identity))
@@ -207,7 +206,6 @@ nonisolated extension Project {
             guard let object = objects.first(where: { $0.id == item.id }) else { return item }
             var next = object.copied(named: freeObjectName(like: object.name))
             next.sinceCopy = SceneObject.Movement(.identity)
-            if !linked { next.unlink(into: links) }
             objects.append(next)
             copies.insert(next.id)
             return SceneItem(id: next.id)

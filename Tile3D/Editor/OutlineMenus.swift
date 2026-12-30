@@ -13,7 +13,7 @@ struct OutlineMenu: View {
     var body: some View {
         if let object = editor.project.objects.first(where: { $0.id == row.object }) {
             let id = row.layer ?? row.item.id, layer = object.layers.first { $0.id == id }, chosen = chosen, layers = editor.project.layers(of: chosen)
-            CopyRow(editor: editor, list: list, things: chosen) { editor.duplicate(chosen, linked: !chosen.objects.isEmpty) }
+            CopyRow(editor: editor, list: list, things: chosen) { editor.duplicate(chosen) }
             Button("Rename", systemImage: "pencil") { list.renaming = row.item.id }
             Button("Group in Folder", systemImage: "folder.badge.plus") { list.renaming = editor.group(chosen) }
             if layer?.isFolder != false { MenuItem(title: "Ungroup", symbol: "folder.badge.minus", needs: editor.ungroupNeeds(row.item)) { editor.ungroup(row.item) } }
@@ -36,8 +36,7 @@ struct OutlineMenu: View {
             }
             if let layer { LevelLayerItems(editor: editor, layer: layer) }
             Section {
-                if !chosen.objects.isEmpty { UnlinkedCopyButton { editor.duplicate(chosen, linked: false) } }
-                LinkMenu(editor: editor, objects: chosen.objects)
+                UnlinkItems(editor: editor, objects: chosen.objects)
                 if !editor.modifiable(layers).isEmpty { ModifierItem(editor: editor) { editor.modeling.select(chosen) } }
                 SheetChoice(editor: editor, layers: layers)
                 MergeOverlappingButton(needs: layer.map { $0.isFolder ? object.editNeeds : $0.mesh.isEmpty ? .layerIsEmpty : $0.editNeeds } ?? object.editNeeds) { editor.mergeOverlapping(in: chosen) }
@@ -79,7 +78,7 @@ struct OutlineFolderMenu: View {
 
     var body: some View {
         let id = row.item.id, inside = editor.things(of: row), layers = editor.project.layerIDs(ofObjects: inside.objects), isEmpty = inside.objects.isEmpty
-        CopyRow(editor: editor, list: list, things: inside) { duplicate(linked: true) }
+        CopyRow(editor: editor, list: list, things: inside, duplicate: duplicate)
         Button("Rename", systemImage: "pencil") { list.renaming = id }
         if !isEmpty {
             Button("Group in Folder", systemImage: "folder.badge.plus") {
@@ -96,8 +95,7 @@ struct OutlineFolderMenu: View {
                 LockButton(editor: editor, things: inside, isLocked: editor.isFolderLocked(id))
             }
             Section {
-                UnlinkedCopyButton { duplicate(linked: false) }
-                LinkMenu(editor: editor, objects: inside.objects)
+                UnlinkItems(editor: editor, objects: inside.objects)
                 if !editor.modifiable(layers).isEmpty { ModifierItem(editor: editor) { editor.modeling.select(inside) } }
                 SheetChoice(editor: editor, layers: layers)
             }
@@ -111,10 +109,11 @@ struct OutlineFolderMenu: View {
         Section { Button("Delete", systemImage: "trash", role: .destructive) { editor.deleteFolder(id) } }
     }
 
-    private func duplicate(linked: Bool) {
-        guard let copy = editor.duplicateFolder(row.item.id, linked: linked, repeatsMovement: CanvasSettings.shared.repeatsMovement) else { return }
-        let objects = Set(editor.project.objects(inFolder: copy))
-        if editor.selectsRows, !objects.isEmpty { editor.modeling.select(objects: objects) }
+    private func duplicate() {
+        let repeats = editor.repeatsMovement(of: editor.project.contents(ofFolder: row.item.id))
+        guard let copy = editor.duplicateFolder(row.item.id, repeatsMovement: repeats) else { return }
+        let objects = editor.project.contents(ofFolder: copy)
+        if editor.selectsRows, !objects.isEmpty { editor.modeling.select(copies: ModelSelection(objects: objects)) }
         editor.heldFolder = copy
     }
 }
@@ -142,16 +141,6 @@ private struct WayOutButton: View {
     var body: some View { Button { way.go() } label: { Label { Text(way.title) } icon: { Image(systemName: "arrow.up.left") } } }
 }
 
-/// The same as the sign on a row that has linked copies.
-private struct LinkMenu: View {
-    let editor: Editor
-    let objects: Set<UUID>
-
-    var body: some View {
-        if !editor.project.linkedCopies(of: objects).isEmpty { Menu("Linked Copies", systemImage: "link") { LinkItems(editor: editor, objects: objects) } }
-    }
-}
-
 /// Nobody can move or change what is locked, and taps go through it.
 private struct LockButton: View {
     let editor: Editor
@@ -173,15 +162,14 @@ private struct DeleteButton: View {
     }
 }
 
-/// Makes copies that go their own way, while Duplicate makes some that always look the same.
-struct UnlinkedCopyButton: View {
-    let action: () -> Void
+/// Lets copies go their own way. Empty for objects that have no links.
+struct UnlinkItems: View {
+    let editor: Editor
+    let objects: Set<UUID>
 
     var body: some View {
-        Button(action: action) {
-            Text("Unlinked Copy")
-            Text("Does not change with the original")
-            Image(systemName: "square.on.square.dashed")
+        ForEach(editor.waysToUnlink(objects), id: \.objects) { way in
+            Button { editor.unlinkObjects(way.objects) } label: { Label { Text(way.title) } icon: { Image(systemName: "personalhotspot.slash") } }
         }
     }
 }
@@ -194,9 +182,7 @@ struct LinkItems: View {
     var body: some View {
         let all = editor.project.linkedCopies(of: objects)
         if !all.isEmpty, editor.selectsRows { Button("Select Linked Copies", systemImage: "link") { editor.modeling.select(objects: all) } }
-        ForEach(editor.waysToUnlink(objects), id: \.objects) { way in
-            Button { editor.unlinkObjects(way.objects) } label: { Label { Text(way.title) } icon: { Image(systemName: "personalhotspot.slash") } }
-        }
+        UnlinkItems(editor: editor, objects: objects)
     }
 }
 

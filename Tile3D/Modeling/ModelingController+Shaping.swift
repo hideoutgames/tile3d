@@ -42,7 +42,7 @@ extension ModelingController {
 
     /// Leaves a copy in the same place, ready to be dragged away. The next copies can go on the way that one was moved. Copies of objects are linked.
     func duplicateSelection() {
-        if selectsObjects { return duplicateWhole(linked: true) }
+        if selectsObjects { return duplicateWhole() }
         guard let mesh = editor.activeLayer?.mesh, !selection.faces.isEmpty, canEdit(then: { self.duplicateSelection() }) else { return }
         var copy = mesh.extracting(selection.faces)
         let first = mesh.faces.count, move = settings.repeatsMovement ? repeatableMove ?? .identity : .identity
