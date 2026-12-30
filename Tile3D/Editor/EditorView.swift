@@ -185,7 +185,10 @@ struct EditorView: View {
     }
 
     /// Tips stay above the bar, and above the compass as well when the window is so small that they would reach it.
-    private var tipsBottom: CGFloat { editor.modeling.barHeight + 34 + (editor.modeling.bottomInset > 0 && width < 500 ? 96 : 0) }
+    private var tipsBottom: CGFloat {
+        let count = editor.modeling.selectionCount == nil ? 0 : SelectionCount.height
+        return editor.modeling.barHeight + 34 + count + (editor.modeling.bottomInset > 0 && width < 500 ? 96 : 0)
+    }
 
     /// The compass has nothing to turn there.
     private var showsFlatSheet: Bool { editor.mode == .pixel && !editor.pixels.paintsOnModel || editor.mode == .level && editor.levels.isMapInFront }

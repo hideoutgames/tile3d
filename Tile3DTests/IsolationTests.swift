@@ -549,7 +549,7 @@ import UIKit
         #expect(try JSONEncoder().encode(editor.project).count == data.count && editor.project.allLayers.allSatisfy(\.isVisible))
         #expect(editor.project.layers[0].mesh.faces.count == 65)
         // A step from before is taken back while it is on.
-        editor.undo()
+        editor.undoStep()
         #expect(mesh.faces.count == 64 && shown == ["Block": 16] && isolation.isOn)
         editor.redo()
         #expect(mesh.faces.count == 65)

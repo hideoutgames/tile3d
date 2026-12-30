@@ -165,6 +165,7 @@ final class Editor {
     /// Makes a change in one undoable step. The body works on a copy, so it can safely read the editor. The name shows up in the list of all
     /// steps. In the middle of a drag it is the one of the drag that counts.
     func change(_ name: StepName? = nil, _ body: (inout Project) -> Void) {
+        if openChange == nil { modeling?.settleSelection() }
         let before = document.project
         var next = before
         next.markFolders()
@@ -181,7 +182,10 @@ final class Editor {
     }
 
     /// Starts a change that grows while a finger moves. Finish it with `endChange` or `cancelChange`.
-    func beginChange(_ name: StepName? = nil) { (openChange, openName) = (openChange ?? document.project, openName ?? name) }
+    func beginChange(_ name: StepName? = nil) {
+        if openChange == nil { modeling?.settleSelection() }
+        (openChange, openName) = (openChange ?? document.project, openName ?? name)
+    }
 
     /// A change can turn out to be another one than it seemed to be in the beginning.
     func renameChange(_ name: StepName) { if openChange != nil { openName = name } }
@@ -204,6 +208,8 @@ final class Editor {
 
     /// The project as it was when the open change began.
     var projectBeforeChange: Project { openChange ?? document.project }
+    /// Whether a change is still growing.
+    var isInsideChange: Bool { openChange != nil }
 
     /// Counts up with every step, also when one is taken back.
     private(set) var changeCount = 0
@@ -236,6 +242,7 @@ final class Editor {
             Task { endMoment() }
         }
         refreshUndoState()
+        modeling?.noteChange()
         changed?()
     }
 
@@ -248,7 +255,10 @@ final class Editor {
     }
 
     /// Whatever changes from now on is another step.
-    func endMoment() { (momentStart, momentName) = (nil, nil) }
+    func endMoment() {
+        (momentStart, momentName) = (nil, nil)
+        modeling?.settleSelection()
+    }
 
     /// Goes to another state of the project. Returns whether there was one.
     @discardableResult
@@ -264,6 +274,7 @@ final class Editor {
         if project.folder(inHand) != nil { heldFolder = inHand }
         changeCount += 1
         validate()
+        modeling.arrive()
         changed?()
         return true
     }
@@ -313,8 +324,8 @@ final class Editor {
 
     private var hasPast = false
     private var hasFuture = false
-    var canUndo: Bool { hasPast || mode == .rig && rigging.isStartingBone }
-    var canRedo: Bool { hasFuture || mode == .rig && rigging.canBringBackStart }
+    var canUndo: Bool { hasPast || mode == .rig && rigging.isStartingBone || modeling.canTakeBackSelection }
+    var canRedo: Bool { hasFuture || mode == .rig && rigging.canBringBackStart || modeling.canBringBackSelection }
 
     func refreshUndoState() {
         let history = document.history
@@ -323,12 +334,12 @@ final class Editor {
     }
 
     func undo() {
-        guard openChange == nil, mode == .rig && rigging.takeBackStart() || travel({ $0.stepBack(from: $1) }) else { return }
+        guard openChange == nil, mode == .rig && rigging.takeBackStart() || modeling.takeBackSelection() || travel({ $0.stepBack(from: $1) }) else { return }
         notice = Notice(text: "Undo", symbol: "arrow.uturn.backward")
     }
 
     func redo() {
-        guard openChange == nil, mode == .rig && rigging.bringBackStart() || travel({ $0.stepForward(from: $1) }) else { return }
+        guard openChange == nil, mode == .rig && rigging.bringBackStart() || modeling.bringBackSelection() || travel({ $0.stepForward(from: $1) }) else { return }
         notice = Notice(text: "Redo", symbol: "arrow.uturn.forward")
     }
 
@@ -351,7 +362,9 @@ final class Editor {
         changeCount += 1
         canvasController?.cancelStroke()
         modeling.knownObject = project.activeObjectID
+        modeling.selectionSteps.removeAll()
         validate()
+        modeling.arrive()
         refreshUndoState()
         notice = Notice(text: "Updated from another device", symbol: "arrow.trianglehead.2.clockwise")
     }

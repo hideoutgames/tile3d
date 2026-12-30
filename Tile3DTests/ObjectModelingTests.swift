@@ -280,7 +280,7 @@ import Testing
         #expect(bounds(second).min.x == 4)
         #expect(modeling.adjustableTransformation == nil)
         try await rest()
-        editor.undo()
+        editor.undoStep()
         #expect(project.objects.count == 1)
     }
 

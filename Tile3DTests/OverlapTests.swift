@@ -262,13 +262,13 @@ struct OverlapTests {
         #expect(counts == [10, 10, 6] && modeling.selection.objects.count == 2)
         #expect(notice == "8 points joined")
         editor.undo()
-        #expect(counts == [12, 12, 6] && !editor.canUndo)
+        #expect(counts == [12, 12, 6] && editor.document.history.past.isEmpty)
     }
 
     @Test func partsBecomeOne() {
         #expect(editor.parts(of: editor.activeLayer!).count == 2)
         merge(ModelSelection(faces: Set(0..<6)), .object)
-        #expect(counts == [12, 12, 6] && notice == "Nothing overlaps" && !editor.canUndo)
+        #expect(counts == [12, 12, 6] && notice == "Nothing overlaps" && editor.document.history.past.isEmpty)
         merge(ModelSelection(faces: Set(0..<12)), .object)
         #expect(counts == [10, 12, 6] && editor.parts(of: editor.activeLayer!).count == 1)
         #expect(modeling.selection.faces == Set(0..<10) && modeling.takesParts)

@@ -11,6 +11,8 @@ struct ModelBar: View {
     @State private var grid: CGFloat
     /// From where to where the bar reaches.
     @State private var reach: ClosedRange<CGFloat> = 0...0
+    /// The middle of the kinds of things to select.
+    @State private var kinds: CGFloat = 0
 
     /// Until the bar has been measured, it can be told how wide it is going to be.
     init(editor: Editor, modeling: ModelingController, handles: HandleBar.Place?, width: CGFloat = 0, grid: CGFloat = 88) {
@@ -41,6 +43,12 @@ struct ModelBar: View {
             .onPreferenceChange(BarReach.self) { reach = $0 ?? 0...0 }
         }
         .coordinateSpace(.named("bar"))
+        .overlay {
+            if let count = modeling.selectionCount {
+                SelectionCount(text: count).position(x: kinds, y: -SelectionCount.gap - SelectionCount.height / 2).transition(.opacity)
+            }
+        }
+        .animation(.snappy(duration: 0.2), value: modeling.selectionCount.map { String(localized: $0) })
         .onGeometryChange(for: CGSize.self) { $0.size } action: { (room, modeling.barHeight) = ($0, $0.height) }
         .onChange(of: compassInset, initial: true) {
             withAnimation(.snappy(duration: 0.25)) { modeling.bottomInset = compassInset }
@@ -50,7 +58,7 @@ struct ModelBar: View {
     @ViewBuilder private var content: some View {
         switch modeling.tool {
         case .select:
-            SelectionBar(editor: editor, modeling: modeling, room: barRoom, showsHandles: handles == nil && modeling.numbers != nil, grid: $grid)
+            SelectionBar(editor: editor, modeling: modeling, room: barRoom, showsHandles: handles == nil && modeling.numbers != nil, grid: $grid, middle: $kinds)
         case .draw:
             HStack(spacing: 0) { SnapButton(editor: editor); ModelMirrorButton(editor: editor) }.glassBar()
             DirectionPicker(modeling: modeling)
@@ -323,6 +331,8 @@ private struct SelectionBar: View {
     let room: BarRoom
     let showsHandles: Bool
     @Binding var grid: CGFloat
+    /// Where the kinds of things to select are.
+    @Binding var middle: CGFloat
 
     var body: some View {
         let hasSelection = !modeling.selection.isEmpty, showsSelecting = room.parts.contains(.selecting) || !hasSelection, shown = hasSelection ? shownTools : []
@@ -335,6 +345,7 @@ private struct SelectionBar: View {
         GlassPicker(
             title: "Select", items: ElementKind.allCases.map { ToolItem(value: $0, title: $0 == .object && modeling.editsCollision ? "Shapes" : $0.title, symbol: $0.symbol) },
             selection: $modeling.elementKind, usesSymbols: !room.parts.contains(.words))
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named("bar")).midX } action: { middle = $0 }
             .containerValue(\.isSteady, true)
         if showsSelecting || showsHandles {
             HStack(spacing: 0) {

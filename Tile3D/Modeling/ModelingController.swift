@@ -22,6 +22,8 @@ final class ModelingController: CanvasController {
                 clearSelection()
             } else if oldValue == .cut(.point) {
                 selectAddedPoints()
+                // Nobody has selected these by hand, so undo goes right on with the points themselves.
+                if !selection.isEmpty { isNewState = true }
             }
             addedPoints = nil
         }
@@ -62,8 +64,19 @@ final class ModelingController: CanvasController {
             if showsModifiers, modifiedLayers.isEmpty { showsModifiers = false }
             // What is selected in the middle of a drag is of no use later.
             if !isDrawing { remember() }
+            noteSelection()
         }
     }
+    /// What undo and redo go back to while the model stays the same.
+    @ObservationIgnored var selectionSteps = SelectionSteps()
+    /// What was selected when somebody last looked, see `settleSelection`.
+    @ObservationIgnored var lastSelectionStep: SelectionSteps.Step?
+    @ObservationIgnored var isNotingSelection = false
+    @ObservationIgnored var isNewState = false
+    /// The second tap on something takes more of it, and is one step with the first.
+    @ObservationIgnored var joinsSelections = false
+    var hasEarlierSelection = false
+    var hasLaterSelection = false
     /// Whether fingers reach what is hidden behind the model. Points and edges shine through then, and boxes take them as well. For tiles, only a box
     /// can do that, and it has a switch of its own, because a box around a face would take the back of the model along.
     var selectsThrough: Bool {
@@ -256,6 +269,7 @@ final class ModelingController: CanvasController {
     }
 
     func beginStroke(_ touch: CanvasTouch) {
+        settleSelection()
         preview = nil
         if mirror != nil, let axis = editor.mirror.grabbed(touch) {
             stroke = .mirror
@@ -340,6 +354,7 @@ final class ModelingController: CanvasController {
         stroke = .none
         dragLabel = nil
         remember()
+        noteSelection()
     }
 
     /// Ends the change of a stroke. One that left everything as it was is no step, or undo would seem to do nothing.

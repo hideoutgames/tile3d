@@ -334,10 +334,11 @@ import UIKit
         #expect(collision(editor).pieces.count == 2)
         // Without anything else in the object, the model is still never touched.
         #expect(editor.project.layers[1].mesh.revision == model)
-        for _ in 0..<5 { editor.undo() }
+        // What was selected in between is taken back as well.
+        while editor.document.history.position > 0 { editor.undo() }
         #expect(editor.project.layers.count == 1 && editor.activeLayer?.isCollision == false)
-        for _ in 0..<5 { editor.redo() }
-        #expect(editor.project.layers[0].isCollision && editor.project.layers[0].mesh.pieces.count == 2)
+        while editor.document.history.position < 5 { editor.redo() }
+        #expect(editor.project.layers[0].isCollision && editor.project.layers[0].mesh.pieces.count == 2 && !editor.canRedo)
     }
 
     @Test func boxesTakeShapesTogether() {

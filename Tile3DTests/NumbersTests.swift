@@ -124,7 +124,7 @@ struct StanceTests {
         // All of its digits are one step.
         editor.undo()
         #expect(object(second).bounds! == before && shown(.location) == [72, 0, 8] && editor.changeCount > steps)
-        #expect(!editor.canUndo && modeling.selection.objects == [second])
+        #expect(editor.document.history.past.isEmpty && modeling.selection.objects == [second])
     }
 
     /// Whatever turned or scaled an object, the numbers know it, also after it was saved. Zero brings back how it was made.

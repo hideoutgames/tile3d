@@ -230,6 +230,7 @@ extension ModelingController {
     private func isSecondTap(on element: AnyHashable) -> Bool {
         let isSecond = lastTap.map { $0.element == element && Date.now.timeIntervalSince($0.time) < 0.35 } ?? false
         lastTap = isSecond ? nil : (element, .now)
+        if isSecond { joinsSelections = true }
         return isSecond
     }
 

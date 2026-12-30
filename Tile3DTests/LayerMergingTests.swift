@@ -211,8 +211,8 @@ import UIKit
         editor.inOneStep { editor.mergeLayers(editor.project.layerIDs(ofObjects: modeling.selection.objects)) }
         #expect(editor.project.objects.count == 1 && editor.project.layers.count == 1 && editor.project.layers[0].mesh.faces.count == 30)
         #expect(modeling.selection.objects == [editor.project.activeObjectID] && editor.project.activeObject.name == "Cart")
-        editor.undo()
-        editor.undo()
+        editor.undoStep()
+        editor.undoStep()
         #expect(editor.project.objects.map(\.layers.count) == [3, 1, 1])
         // A folder with nothing else in it gives its name to what it has become.
         var folder = UUID()

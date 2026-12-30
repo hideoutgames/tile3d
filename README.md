@@ -23,7 +23,7 @@ When points move, their tiles either stretch the texture or show more or less of
 
 Selected tiles show their place on the sheet, which can be dragged and stretched there. Corners moves every corner on its own. Unfold lays the tiles side by side like a box of paper that is folded open, so that one picture runs around the edges between them. A sheet that is too small for that grows, and every tile takes its picture along, so the model looks the same and each of them can be painted on its own.
 
-Handles move, rotate and scale the selection. All of them can be there at once, or only those for one of the three. On a keyboard, Q, W, E and R switch between them. The button with the numbers beside them opens what is behind that: where the selection is, how far it is turned and how large it is. Each of them can be typed, and the link beside the size keeps its proportions. Layers remember how far they were turned and scaled, so 0° always brings them back.
+Handles move, rotate and scale the selection. All of them can be there at once, or only those for one of the three. On a keyboard, Q, W, E and R switch between them. The button with the numbers beside them opens what is behind that: where the selection is, how far it is turned and how large it is. Each of them can be typed, and the link beside the size keeps its proportions. Layers remember how far they were turned and scaled, so 0° always brings them back. A small label above the bar tells how much is selected, such as 36 Faces.
 
 Points and edges that the model covers shine through, and a finger reaches them as well, unless Select Through is off. Without a point, the ones around it are joined, so deleting one leaves no hole behind. Add Point, next to the two ways to cut, puts a new one on a side of a tile or somewhere inside of it, right between two pixels. The new points are in hand as soon as Select is back.
 
@@ -153,6 +153,8 @@ With Draw with Finger turned on, one finger draws, and two fingers turn and zoom
 ## History
 
 The clock in the bar at the top shows every step of the project, back to the very first one. A tap on a step goes there, and the slider below runs through all of them. Steps that were taken back stay in the list, so the way forward is just as short.
+
+In Model, undo takes back selections too. A face that you have selected by mistake is gone with one tap, and what you have lost with a tap beside the model is back. The list leaves these out, because they change nothing.
 
 Nothing gets lost when you go back and do something else. The step where both ways part gets a button that leads from one to the other, as often as you like.
 
