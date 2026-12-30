@@ -19,7 +19,8 @@ nonisolated struct OrbitCamera: Sendable, Equatable {
     var wideness: Float = 1
 
     static let fieldOfView: Float = 0.7
-    static let distanceRange: ClosedRange<Float> = 0.5...400
+    /// So far out, even the largest level is only a dot. Beyond that, numbers get too coarse for a steady picture.
+    static let distanceRange: ClosedRange<Float> = 0.5...100_000
 
     var back: SIMD3<Float> { SIMD3(sin(yaw) * cos(pitch), sin(pitch), cos(yaw) * cos(pitch)) }
     var right: SIMD3<Float> { SIMD3(cos(yaw), 0, -sin(yaw)) }

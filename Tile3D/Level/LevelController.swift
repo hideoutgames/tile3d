@@ -407,13 +407,13 @@ final class LevelController: CanvasController {
         tool = next
     }
 
-    /// Looks straight down, with north at the top.
-    static func camera(around bounds: BoundingBox?, tile: Float) -> OrbitCamera {
+    /// Looks straight down, with north at the top. A large level starts with a part of it that is close enough to build on.
+    static func camera(around bounds: BoundingBox?, tile: Float, showsAll: Bool = false) -> OrbitCamera {
         var camera = OrbitCamera(target: .zero, yaw: 0, pitch: .pi / 2 - 0.001, isOrthographic: true)
         let half = tan(OrbitCamera.fieldOfView / 2) * 2, size = bounds.map { $0.max - $0.min } ?? .zero
         camera.target = bounds.map { ($0.min + $0.max) / 2 } ?? .zero
         // Something around the level stays free, because that is where it grows.
-        camera.distance = min(max(max(size.x * 0.75, size.z) * 1.35, 14 * tile), 64 * tile) / half
+        camera.distance = min(max(max(size.x * 0.75, size.z) * 1.35, 14 * tile), showsAll ? .infinity : 64 * tile) / half
         return camera
     }
 
@@ -448,7 +448,7 @@ final class LevelController: CanvasController {
 
     /// Shows all of the level.
     func frameMap() {
-        var end = Self.camera(around: selectionBounds ?? layer?.mesh.bounds, tile: saved.stack.tileLength)
+        var end = Self.camera(around: selectionBounds ?? layer?.mesh.bounds, tile: saved.stack.tileLength, showsAll: true)
         end.stand(aside: settledMap.offset.x)
         fly(to: end)
     }

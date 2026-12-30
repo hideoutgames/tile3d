@@ -137,19 +137,21 @@ vertex GridVaryings gridVertex(uint id [[vertex_id]], constant Grid &grid [[buff
 /// How much of a pixel a line covers that is this many pixels away.
 static float2 covered(float2 distance, float width) { return clamp(width * 0.5 + 0.5 - distance, 0.0, min(width, 1.0)); }
 
-/// Lines between tiles, stronger ones around every 8 of them and the strongest around 64. Each kind fades before its
-/// lines get too close to tell them apart. One tile is one unit here, and covers the given number of pixels.
+/// Lines between tiles, stronger ones around every 8 of them and the strongest around 64. Each kind fades before its lines get too close to tell
+/// them apart. From farther away there are lines around 512 tiles, then around 4096 and so on, so the grid never ends. One tile is one unit
+/// here, and covers the given number of pixels.
 static float gridLines(float2 cell, float2 pixels, float scale) {
-    // The closest line of the finest kind that shows. Most pixels have none nearby.
-    float2 step = select(select(float2(64), float2(8), pixels * 8 > 4 * scale), float2(1), pixels > 4 * scale);
-    float2 line = round(cell / step) * step, distance = abs(cell - line) * pixels;
+    // The closest line of the finest kind that shows. Every kind is 8 times as wide as the one before. Most pixels have no line nearby.
+    int2 kind = int2(clamp(ceil(log2(4 * scale / pixels) / 3), 0.0, 9.0));
+    float2 step = ldexp(float2(1), kind * 3), line = round(cell / step) * step, distance = abs(cell - line) * pixels;
     if (min(distance.x, distance.y) > scale * 0.5 + 0.5) return 0;
 
-    // Where it belongs to a stronger kind as well, that one counts.
-    float2 fine = smoothstep(4 * scale, 22 * scale, pixels), wide = smoothstep(4 * scale, 22 * scale, pixels * 8), widest = smoothstep(4 * scale, 22 * scale, pixels * 64);
-    bool2 isWide = abs(line - round(line / 8) * 8) < 0.5, isWidest = abs(line - round(line / 64) * 64) < 0.5;
-    float2 lines = max(0.55 * fine * covered(distance, scale * 0.5),
-                       max(select(float2(0), 0.85 * wide, isWide), select(float2(0), widest, isWidest)) * covered(distance, scale * 0.6));
+    // Where it belongs to a stronger kind as well, that one counts. The next one is always wide enough to be there in full.
+    float2 next = step * 8, own = smoothstep(4 * scale, 22 * scale, pixels * step);
+    bool2 isFine = kind == 0, isNext = abs(line - round(line / next) * next) < step * 0.5, isWidest = abs(line - round(line / 64) * 64) < 0.5;
+    float2 above = select(float2(0), select(float2(0.85), float2(1), isWidest || !isFine), isNext);
+    float2 wide = max(select(select(float2(1), float2(0.85), kind == 1) * own, float2(0), isFine), above);
+    float2 lines = max(select(float2(0), 0.55 * own, isFine) * covered(distance, scale * 0.5), wide * covered(distance, scale * 0.6));
     return max(lines.x, lines.y);
 }
 

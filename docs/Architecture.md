@@ -75,7 +75,7 @@ A `SceneFrame` describes one image with values only, and `Renderer` draws it whe
 * A `Face` that `isSmooth` goes over into the smooth ones around it. `Mesh.smoothNormals` weighs them so that all points of a ball look away from its middle, however uneven its tiles are. A tile that is turned away from the sun shades itself, and something round must not end in a row of those. So `LightMaps` also knows where the round thing looks that a smooth tile stands for, and how far it is above that tile. The sun and all lamps go by that. Smooth tiles only show their edges to whoever works on single ones.
 * `Mesh.smoothed` divides the points along edges that stay sharp, so both sides of them have a normal of their own. It adds no tiles and keeps their order. Outlines need whole points, and take `ModelLayer.shape` instead.
 * `Mesh.beveled` and `Mesh.rounded` make several tiles out of one. `Face.innerSides` marks the sides that were none before, and the shader draws no line there.
-* `Setting.metal` draws everything behind the model in one go: the backdrop, the shadow on the floor and the grid.
+* `Setting.metal` draws everything behind the model in one go: the backdrop, the shadow on the floor and the grid. Its lines come in kinds, each 8 times as far apart as the one before, and each kind fades before its lines get too close. So there are always some, however far away the camera is. How far that can be is in `OrbitCamera.distanceRange`, which is more than enough to see all of the largest level.
 * Colors are drawn exactly as painted without light, and never brighter than that with it.
 * The shaders share `Scene.h`. Its structs have twins in Swift, so change both.
 

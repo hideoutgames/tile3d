@@ -223,6 +223,24 @@ struct LookTests {
         }
     }
 
+    /// However far away somebody goes, the floor has lines, and never so many that all of it gets gray.
+    @Test func theGridNeverEnds() throws {
+        var frame = Look.frame(Look.cube(), OrbitCamera(target: .zero, yaw: 0.6, pitch: 0.6))
+        for isFlat in [false, true] {
+            frame.camera.isOrthographic = isFlat
+            for distance in [Float(12), 60, 400, 1_500, 6_000, 25_000, OrbitCamera.distanceRange.upperBound] {
+                frame.camera.distance = distance
+                frame.overlay.showsGrid = false
+                let before = try Look.canvas(frame, width: 300, height: 200)
+                frame.overlay.showsGrid = true
+                let after = try Look.canvas(frame, width: 300, height: 200), all = before.width * (before.height - 200)
+                var lines = 0
+                for y in 200..<before.height { for x in 0..<before.width where abs(Int(before[x, y].g) - Int(after[x, y].g)) > 5 { lines += 1 } }
+                #expect(all / 60..<all / 3 ~= lines, "\(lines) of \(all) from \(distance), \(isFlat)")
+            }
+        }
+    }
+
     @Test func shadowsFallAwayFromTheSun() throws {
         let project = Look.cube()
         var frame = Look.frame(project, Look.camera(project, pitch: 1.2))

@@ -696,6 +696,16 @@ struct LevelControllerTests {
         #expect(levels.tool == .tile(.free) && levels.floor.brush.area == PixelRect(x: 0, y: 0, width: 1, height: 1))
     }
 
+    /// Large levels open with a part of them that is close enough to build on, and Focus shows all of one.
+    @Test func largeLevelsCanBeSeenAsAWhole() throws {
+        let bounds: BoundingBox = (SIMD3(0, 0, 0), SIMD3(900, 2, 600)), size = CGSize(width: 1210, height: 834)
+        func isAllInSight(_ camera: OrbitCamera) -> Bool {
+            [bounds.min, bounds.max].allSatisfy { camera.project($0, in: size).map(CGRect(origin: .zero, size: size).contains) ?? false }
+        }
+        #expect(!isAllInSight(LevelController.camera(around: bounds, tile: 1)) && isAllInSight(LevelController.camera(around: bounds, tile: 1, showsAll: true)))
+        #expect(LevelController.camera(around: (.zero, SIMD3(20, 1, 20)), tile: 1) == LevelController.camera(around: (.zero, SIMD3(20, 1, 20)), tile: 1, showsAll: true))
+    }
+
     // MARK: Models
 
     /// A block of two by one tiles.
