@@ -156,7 +156,7 @@ extension ModelingController {
                 if let mirror, !made.isEmpty { _ = mesh.addTwins(of: made, across: mirror, bones: bones) }
             }
         }
-        if made.isEmpty { tell("Nothing to fill in between", Self.fill.symbol) } else { selectNewFaces(made) }
+        if made.isEmpty { tell("Nothing to fill in between", Self.fill.symbol) } else { select(new: made) }
     }
 
     /// Whether the selected edges have a tile on one side only.

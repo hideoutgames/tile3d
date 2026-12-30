@@ -375,6 +375,23 @@ import Testing
         #expect(modeling.fillNeeds.map { String(localized: $0) } == "Select three points or more")
     }
 
+    /// Points stay points and edges stay edges, whatever is made between them.
+    @Test func fillingNeverChangesWhatIsSelected() {
+        let editor = editor(box([(.zero, .one), (SIMD3(3, 0, 0), .one)])), modeling = editor.modeling!
+        modeling.elementKind = .point
+        modeling.selection = ModelSelection(points: Set([SIMD3<Float>(1, 1, 0), SIMD3(1, 1, 1), SIMD3(3, 1, 1), SIMD3(3, 1, 0)].map { mesh(editor).vertex(at: $0)! }))
+        editor.inOneStep { modeling.fillSelection() }
+        #expect(modeling.elementKind == .point && modeling.selection.points.count == 4 && modeling.selection.faces.isEmpty)
+        // A hole that is closed from its rim
+        editor.inOneStep { editor.changeMesh { mesh in mesh.removeFaces(Set(mesh.faces.indices.filter { mesh.normal(of: $0).y < -0.9 && mesh.center(of: $0).x < 2 })) } }
+        modeling.elementKind = .edge
+        modeling.selection = ModelSelection(edges: Set(EdgeTable(mesh(editor)).borders.filter { mesh(editor).position($0.a).y == 0 && mesh(editor).position($0.b).y == 0 }))
+        let count = mesh(editor).faces.count
+        #expect(modeling.canFill)
+        editor.inOneStep { modeling.fillSelection() }
+        #expect(mesh(editor).faces.count == count + 1 && modeling.elementKind == .edge && modeling.selection.edges.count == 4 && modeling.selection.faces.isEmpty)
+    }
+
     /// The rims of two boxes can be joined, although there are tiles on both sides of them.
     @Test func bridgesGoFromOneBoxToAnother() {
         let editor = editor(box([(.zero, .one), (SIMD3(3, 0, 0), .one)])), modeling = editor.modeling!, start = mesh(editor)
@@ -383,6 +400,8 @@ import Testing
         #expect(modeling.canBridge && !modeling.canFill)
         editor.inOneStep { modeling.bridgeSelection() }
         #expect(mesh(editor).faces.count == start.faces.count + 2 && mesh(editor).pieces.count == 1)
+        // Whoever works with edges goes on with edges, and the next tap begins with something else.
+        #expect(modeling.elementKind == .edge && modeling.selection.edges.count == 7 && modeling.selection.faces.isEmpty && modeling.isSelectionUsed)
         editor.undo()
         // Two sides of the same tile have nothing between them that could be filled.
         modeling.elementKind = .edge

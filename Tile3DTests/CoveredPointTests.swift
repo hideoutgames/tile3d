@@ -63,6 +63,31 @@ import UIKit
         #expect(modeling.selection.points == [try point(SIMD3(1, 1, 2))])
     }
 
+    /// People see the floor of an open box. Where one of its edges comes close to the rim on the screen, nobody taps so precisely that it could be meant.
+    @Test func theRimComesBeforeTheFloor() throws {
+        editor.changeMesh { mesh in mesh.removeFaces(Set(mesh.faces.indices.filter { mesh.normal(of: $0).y > 0.9 })) }
+        modeling.elementKind = .edge
+        let rim = Edge(try point(SIMD3(0, 2, 2)), try point(SIMD3(1, 2, 2))), floor = Edge(try point(.zero), try point(SIMD3(1, 0, 0)))
+        /// Taps some points above the rim, while the edge of the floor is somewhere above it as well.
+        func tap(_ distance: CGFloat, floorAt gap: CGFloat) -> Set<Edge> {
+            modeling.clearSelection()
+            // At half of a right angle, both are in the same place.
+            var camera = OrbitCamera(target: SIMD3(1, 1, 1), yaw: 0, pitch: .pi / 4, distance: 9, isOrthographic: true)
+            let unit = camera.project(SIMD3(1, 1, 1), in: Self.size)!.x - camera.project(SIMD3(0, 1, 1), in: Self.size)!.x
+            camera.pitch += Float(asin(gap / (unit * 8.0.squareRoot())))
+            editor.camera = camera
+            let place = camera.project(SIMD3(0.5, 2, 2), in: Self.size)!
+            modeling.tap(touch(CGPoint(x: place.x, y: place.y - distance)))
+            return modeling.selection.edges
+        }
+        // Never the same one twice in a row, because that would take the whole line.
+        #expect(tap(2.5, floorAt: 4) == [rim])
+        #expect(tap(14, floorAt: 14) == [floor])
+        #expect(tap(4, floorAt: 4) == [rim])
+        #expect(tap(12, floorAt: 14) == [floor])
+        #expect(tap(2, floorAt: 14) == [rim])
+    }
+
     @Test func somebodyCanSwitchItOff() throws {
         #expect(modeling.selectsThrough)
         modeling.selectsThrough = false

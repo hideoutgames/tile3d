@@ -238,42 +238,55 @@ extension ModelingController {
         return isSecond
     }
 
-    /// Things behind the model give way to those in front that are about as close, and a finger has to be right on them.
-    private func score(_ gap: CGFloat, _ place: SIMD3<Float>, _ touch: CanvasTouch, blockedAt blocked: Float?) -> CGFloat {
-        let depth = dot(place - touch.ray.origin, touch.ray.direction)
-        guard depth > (blocked ?? .infinity) + tileLength * 0.3 else { return gap }
-        return selectsThrough && gap < 16 ? gap * 1.5 + 12 : .infinity
+    /// Something close to a finger: how far it is from there on the screen, and how far from the camera.
+    private struct Near<Thing> {
+        var thing: Thing
+        var gap: CGFloat
+        var depth: Float
+
+        init(_ thing: Thing, _ gap: CGFloat, _ place: SIMD3<Float>, _ touch: CanvasTouch) {
+            (self.thing, self.gap, depth) = (thing, gap, dot(place - touch.ray.origin, touch.ray.direction))
+        }
+    }
+
+    /// What a finger means of everything that is close to it. Of two that are about as close, that is the one in front. Things behind the model
+    /// give way to all others, and a finger has to be right on them.
+    private func meant<Thing>(_ near: [Near<Thing>], blockedAt blocked: Float?) -> Thing? {
+        guard let front = near.map(\.depth).min() else { return nil }
+        var best: (thing: Thing, score: CGFloat)?
+        for next in near {
+            let isCovered = next.depth > (blocked ?? .infinity) + tileLength * 0.3
+            guard !isCovered || selectsThrough && next.gap < 16 else { continue }
+            let score = isCovered ? next.gap * 1.5 + 12 : next.gap + CGFloat(min((next.depth - front) / tileLength, 1)) * 6
+            if score < best?.score ?? .infinity { best = (next.thing, score) }
+        }
+        return best?.thing
     }
 
     private func nearestPoint(_ touch: CanvasTouch, blockedAt blocked: Float?) -> Int? {
         guard obstacle == nil, let mesh = editor.activeLayer?.mesh, let seen = seenLayer else { return nil }
-        var best: (index: Int, score: CGFloat)?
+        var near: [Near<Int>] = []
         for (index, vertex) in mesh.vertices.enumerated() where seen.contains(point: index) {
             guard let place = touch.camera.project(vertex.position, in: touch.size) else { continue }
             let gap = hypot(place.x - touch.location.x, place.y - touch.location.y)
-            guard gap < 28 else { continue }
-            let score = score(gap, vertex.position, touch, blockedAt: blocked)
-            if score < best?.score ?? 60 { best = (index, score) }
+            if gap < 28 { near.append(Near(index, gap, vertex.position, touch)) }
         }
-        return best?.index
+        return meant(near, blockedAt: blocked)
     }
 
     private func nearestEdge(_ touch: CanvasTouch, blockedAt blocked: Float?) -> Edge? {
         guard obstacle == nil, let mesh = editor.activeLayer?.mesh, let seen = seenLayer else { return nil }
         let places = mesh.vertices.map { touch.camera.project($0.position, in: touch.size) }
-        var best: (edge: Edge, score: CGFloat)?
+        var near: [Near<Edge>] = []
         for edge in cache.edges(of: seen) {
             guard let a = places[edge.a], let b = places[edge.b] else { continue }
             let along = CGPoint(x: b.x - a.x, y: b.y - a.y)
             let length = max(along.x * along.x + along.y * along.y, 0.001)
             let share = min(max(((touch.location.x - a.x) * along.x + (touch.location.y - a.y) * along.y) / length, 0), 1)
             let gap = hypot(a.x + along.x * share - touch.location.x, a.y + along.y * share - touch.location.y)
-            guard gap < 24 else { continue }
-            let place = simd_mix(mesh.position(edge.a), mesh.position(edge.b), SIMD3(repeating: Float(share)))
-            let score = score(gap, place, touch, blockedAt: blocked)
-            if score < best?.score ?? 60 { best = (edge, score) }
+            if gap < 24 { near.append(Near(edge, gap, simd_mix(mesh.position(edge.a), mesh.position(edge.b), SIMD3(repeating: Float(share))), touch)) }
         }
-        return best?.edge
+        return meant(near, blockedAt: blocked)
     }
 
     // MARK: Dragging a box

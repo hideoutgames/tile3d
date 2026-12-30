@@ -164,7 +164,7 @@ extension ModelingController {
                 for edge in others { if let hole = mesh.hole(at: edge) { mesh.fill(hole, tile: tile) } }
             }
         }
-        if !made.isEmpty { selectNewFaces(made) }
+        if !made.isEmpty { select(new: made) }
     }
 
     /// Connects two lines of outer edges with tiles.
@@ -178,7 +178,7 @@ extension ModelingController {
                 if let mirror { _ = mesh.addTwins(of: made, across: mirror, bones: bones) }
             }
         }
-        if !made.isEmpty { selectNewFaces(made) }
+        if !made.isEmpty { select(new: made) }
     }
 
     func bevelSelection() {
@@ -190,10 +190,16 @@ extension ModelingController {
         selection = ModelSelection()
     }
 
-    func selectNewFaces(_ faces: Set<Int>) {
-        selection = ModelSelection()
-        elementKind = .face
-        selection.faces = faces
+    /// Takes new tiles in hand: as faces, or their edges or points for whoever works with those. The kind that somebody has chosen stays the same.
+    func select(new faces: Set<Int>) {
+        guard let mesh = editor.activeLayer?.mesh else { return }
+        selection = switch elementKind {
+        case .point: ModelSelection(points: Set(mesh.vertices(of: faces)))
+        case .edge: ModelSelection(edges: Set(faces.flatMap { mesh.faces[$0].edges }))
+        case .face, .object: ModelSelection(faces: faces)
+        }
+        // The next tap begins with something else.
+        isSelectionUsed = true
     }
 
     // MARK: Layers and points
