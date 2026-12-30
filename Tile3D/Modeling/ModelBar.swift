@@ -128,11 +128,15 @@ nonisolated struct BarRoom {
 
 /// What can be done with a selection, in the order of the bar.
 private enum BarTool: CaseIterable {
-    case extrude, bridge, fill, bevel, merge, modifiers, links, origin, isolate
+    case extrude, divide, bridge, fill, bevel, merge, modifiers, links, origin, isolate
+
+    /// Extrude has a word instead of its symbol where there is room for it.
+    static let extrudeWord: CGFloat = 84
 
     /// With the space to the next one.
     var width: CGFloat {
         switch self {
+        case .divide: 73
         case .bridge: 75
         case .fill: 47
         case .bevel: 67
@@ -335,7 +339,7 @@ private struct SelectionBar: View {
     @Binding var middle: CGFloat
 
     var body: some View {
-        let hasSelection = !modeling.selection.isEmpty, showsSelecting = room.parts.contains(.selecting) || !hasSelection, shown = hasSelection ? shownTools : []
+        let hasSelection = !modeling.selection.isEmpty, showsSelecting = room.parts.contains(.selecting) || !hasSelection, (shown, hasWord) = hasSelection ? shownTools : ([], false)
         HStack(spacing: 0) {
             SnapButton(editor: editor).onGeometryChange(for: CGFloat.self) { $0.size.width } action: { grid = $0 }
             if hasMirror { ModelMirrorButton(editor: editor) }
@@ -360,7 +364,7 @@ private struct SelectionBar: View {
             copy: modeling.copySelection, paste: modeling.paste, duplicate: modeling.duplicateSelection, delete: modeling.deleteSelection)
         if hasSelection {
             HStack(spacing: 2) {
-                ForEach(BarTool.allCases.filter(shown.contains), id: \.self, content: button)
+                ForEach(BarTool.allCases.filter(shown.contains), id: \.self) { button($0, hasWord: hasWord) }
                 Group { if modeling.takesWhole { objectMenu(shown) } else { moreMenu(shown) } }
                     .showsModifiers(of: modeling, isHere: !shown.contains(.modifiers))
             }
@@ -377,40 +381,57 @@ private struct SelectionBar: View {
     private var tools: [BarTool] {
         var tools: [BarTool] = []
         switch modeling.elementKind {
-        case .face: break
+        case .face: return [.extrude, .isolate, .fill, .divide]
         case .edge:
+            tools.append(.extrude)
             if modeling.canBridge { tools.append(.bridge) }
             if modeling.canFill { tools.append(.fill) }
             if modeling.canBevel { tools.append(.bevel) }
-        case .point: if modeling.selection.points.count > 1 { tools.append(.merge) }
+            tools.append(.divide)
+        case .point:
+            tools.append(.extrude)
+            if modeling.selection.points.count > 1 { tools.append(.merge) }
+            tools += [.fill, .divide]
         case .object:
-            guard !modeling.takesParts else { break }
+            guard !modeling.takesParts else {
+                if modeling.canExtrude { tools.append(.extrude) }
+                break
+            }
             if !editor.project.linkedCopies(of: linkable).isEmpty { tools.append(.links) }
             tools += [.modifiers, .origin]
         }
-        if modeling.gizmo?.pulls.isEmpty == false { tools.append(.extrude) }
         return tools + [.isolate]
     }
 
-    /// Those that get a button of their own.
-    private var shownTools: Set<BarTool> {
+    /// Those that get a button of their own, and whether there is room left to write Extrude out.
+    private var shownTools: (tools: Set<BarTool>, hasWord: Bool) {
         // Points and edges cannot be copied, which leaves room for others.
         let missing = (modeling.canDuplicate ? 0 : 1) + (modeling.canCopy || !room.parts.contains(.clipboard) ? 0 : modeling.pasteNeeds == nil ? 1 : 2)
         // Shapes is a longer word than Layers.
         var left = room.tools + CGFloat(missing) * 42 - (modeling.editsCollision ? 7 : 0)
-        return tools.reduce(into: []) { shown, tool in
+        // Nothing on the canvas says that points and edges can grow, so the word comes before anything else there. Faces have a large arrow.
+        var hasWord = modeling.elementKind != .face && left >= BarTool.extrudeWord
+        let shown = tools.reduce(into: Set<BarTool>()) { shown, tool in
+            let width = tool == .extrude && hasWord ? BarTool.extrudeWord : tool.width
             // While the origin moves, there has to be a way to turn that off. Beside whole layers there is always room for it.
-            guard left >= tool.width || tool == .origin && modeling.movesOrigin else { return }
-            left -= tool.width
+            guard left >= width || tool == .origin && modeling.movesOrigin else { return }
+            left -= width
             shown.insert(tool)
         }
+        if left >= BarTool.extrudeWord - BarTool.extrude.width { hasWord = true }
+        return (shown, hasWord)
     }
 
-    @ViewBuilder private func button(_ tool: BarTool) -> some View {
+    @ViewBuilder private func button(_ tool: BarTool, hasWord: Bool) -> some View {
         switch tool {
-        case .extrude: BarButton(title: "Extrude", symbol: "arrow.up.square") { modeling.extrude() }
+        case .extrude:
+            Group {
+                if hasWord { BarTextButton("Extrude") { modeling.extrude() } } else { BarButton(title: "Extrude", symbol: ModelingController.extrudeSymbol) { modeling.extrude() } }
+            }
+            .needs(modeling.extrudeNeeds)
+        case .divide: BarTextButton("Divide") { modeling.divideSelection() }.needs(modeling.divideNeeds)
         case .bridge: BarTextButton("Bridge") { modeling.bridgeSelection() }
-        case .fill: BarTextButton("Fill") { modeling.fillSelection() }
+        case .fill: BarTextButton("Fill") { modeling.fillSelection() }.needs(modeling.fillNeeds)
         case .bevel: BarTextButton("Bevel") { modeling.bevelSelection() }
         case .merge: BarTextButton("Merge") { modeling.mergeSelection() }
         case .modifiers: ModifierButton(modeling: modeling)
@@ -423,9 +444,10 @@ private struct SelectionBar: View {
     /// The same in the menu. Merge and Move Origin have their place among others there.
     @ViewBuilder private func item(_ tool: BarTool) -> some View {
         switch tool {
-        case .extrude: Button("Extrude", systemImage: "arrow.up.square") { modeling.extrude() }
+        case .extrude: Button { modeling.extrude() } label: { MenuItemLabel(title: "Extrude", symbol: ModelingController.extrudeSymbol, needs: modeling.extrudeNeeds) }.disabled(modeling.extrudeNeeds != nil)
+        case .divide: Button { modeling.divideSelection() } label: { MenuItemLabel(title: "Divide", symbol: ModelingController.divide.symbol, needs: modeling.divideNeeds) }.disabled(modeling.divideNeeds != nil)
         case .bridge: Button("Bridge", systemImage: "point.topleft.down.to.point.bottomright.curvepath") { modeling.bridgeSelection() }
-        case .fill: Button("Fill", systemImage: "square.fill") { modeling.fillSelection() }
+        case .fill: Button { modeling.fillSelection() } label: { MenuItemLabel(title: "Fill", symbol: ModelingController.fill.symbol, needs: modeling.fillNeeds) }.disabled(modeling.fillNeeds != nil)
         case .bevel: Button("Bevel", systemImage: "skew") { modeling.bevelSelection() }
         case .merge, .origin: EmptyView()
         case .modifiers: Button { modeling.showsModifiers = true } label: { Label { Text(ModifierButton.title) } icon: { Image(systemName: ModifierButton.symbol) } }

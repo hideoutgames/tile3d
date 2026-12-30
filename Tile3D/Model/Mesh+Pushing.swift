@@ -40,11 +40,13 @@ nonisolated struct MeshPull {
         still = MeshBuilder(mesh)
     }
 
-    init(_ mesh: Mesh, edges selected: Set<Edge>, tile: Float, sides: [Edge: Reflection] = [:]) {
+    /// Where several tiles meet at an edge, new ones go on with the one that comes closest to the direction.
+    init(_ mesh: Mesh, edges selected: Set<Edge>, along direction: SIMD3<Float>? = nil, tile: Float, sides: [Edge: Reflection] = [:]) {
         let edges = EdgeTable(mesh)
         let sorted = selected.sorted { ($0.a, $0.b) < ($1.a, $1.b) }
         rim = sorted.compactMap { edge in
-            guard let use = edges.uses(of: edge).first else { return nil }
+            let uses = edges.uses(of: edge)
+            guard let use = direction.flatMap({ way in uses.count > 1 ? uses.max { dot(mesh.outward(of: $0), way) < dot(mesh.outward(of: $1), way) } : nil }) ?? uses.first else { return nil }
             let face = mesh.faces[use.face]
             return Rim(from: face[use.corner], to: face[(use.corner + 1) % face.count], owner: use.face, side: sides[edge])
         }
@@ -88,10 +90,7 @@ nonisolated extension Mesh {
 
     /// The direction that continues the surface past an outer edge.
     func outward(of edge: Edge, in edges: EdgeTable) -> SIMD3<Float> {
-        guard let use = edges.uses(of: edge).first else { return .zero }
-        let face = faces[use.face]
-        let along = position(face[(use.corner + 1) % face.count]) - position(face[use.corner])
-        return cross(along, normal(of: use.face)).normalizedOrZero
+        edges.uses(of: edge).first.map { outward(of: $0) } ?? .zero
     }
 }
 

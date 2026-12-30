@@ -4,9 +4,10 @@ import simd
 nonisolated extension Mesh {
     // MARK: Closing gaps
 
-    /// Fills the space between two lines of edges with rows of tiles. Returns the new faces.
+    /// Fills the space between two lines of edges with rows of tiles. Returns the new faces. They look the same way as the tiles at the edges. Where
+    /// several meet there, it goes by the preferred ones.
     @discardableResult
-    mutating func bridge(_ edges: Set<Edge>, tile: Float) -> Set<Int> {
+    mutating func bridge(_ edges: Set<Edge>, tile: Float, preferring preferred: Set<Int> = []) -> Set<Int> {
         let lines = lines(of: edges)
         guard lines.count == 2, var first = lines.first, var second = lines.last else { return [] }
         let table = EdgeTable(self)
@@ -26,7 +27,8 @@ nonisolated extension Mesh {
         }
         second = candidates.min { gap(first, $0) < gap(first, $1) }!
 
-        guard let use = table.uses(of: Edge(first[0], first[1])).first else { return [] }
+        let uses = table.uses(of: Edge(first[0], first[1]))
+        guard let use = uses.first(where: { preferred.contains($0.face) }) ?? uses.first else { return [] }
         let owner = faces[use.face]
         // The new surface runs against the edges of the old one, so both look the same way.
         let turns = owner[use.corner] == first[0]
@@ -73,7 +75,7 @@ nonisolated extension Mesh {
     }
 
     /// Edges sorted into lines of points that hang together. A closed line ends where it starts.
-    private func lines(of edges: Set<Edge>) -> [[Int]] {
+    func lines(of edges: Set<Edge>) -> [[Int]] {
         var neighbors: [Int: [Int]] = [:]
         for edge in edges.sorted(by: { ($0.a, $0.b) < ($1.a, $1.b) }) {
             neighbors[edge.a, default: []].append(edge.b)
@@ -111,11 +113,12 @@ nonisolated extension Mesh {
         return nil
     }
 
-    /// Closes a hole. Holes made of whole tiles are filled with whole tiles. Returns the new faces.
+    /// Closes a hole. Holes made of whole tiles are filled with whole tiles. They look like the tile beside the hole, or like another one. Returns the
+    /// new faces.
     @discardableResult
-    mutating func fill(_ hole: [Int], tile: Float) -> Set<Int> {
-        guard hole.count > 2, let use = EdgeTable(self).uses(of: Edge(hole[0], hole[1])).first else { return [] }
-        let owner = faces[use.face], start = faces.count
+    mutating func fill(_ hole: [Int], tile: Float, like other: Face? = nil) -> Set<Int> {
+        guard hole.count > 2, let owner = other ?? EdgeTable(self).uses(of: Edge(hole[0], hole[1])).first.map({ faces[$0.face] }) else { return [] }
+        let start = faces.count
         let points = hole.map { position($0) }
         let normal = points.indices.reduce(SIMD3<Float>.zero) { $0 + cross(points[$1], points[($1 + 1) % points.count]) }.normalizedOrZero
         guard normal != .zero else { return [] }

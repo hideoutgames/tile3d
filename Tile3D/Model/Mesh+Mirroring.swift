@@ -300,6 +300,7 @@ nonisolated struct MirroredPull: Sendable {
     }
 
     private let pull: MeshPull
+    private let direction: SIMD3<Float>
     private let tile: Float
     private let mirror: Mirror?
     private let pullsFaces: Bool
@@ -311,9 +312,9 @@ nonisolated struct MirroredPull: Sendable {
 
     /// `cutouts` are pieces of pictures that were cut out, see `MeshPull`.
     init(_ mesh: Mesh, faces: Set<Int>, edges: Set<Edge>, along direction: SIMD3<Float>, tile: Float, mirror: Mirror?, cutouts: Set<Int> = []) {
-        (self.tile, self.mirror, pullsFaces, isCutout) = (tile, mirror, !faces.isEmpty, faces.isSubset(of: cutouts))
+        (self.direction, self.tile, self.mirror, pullsFaces, isCutout) = (direction, tile, mirror, !faces.isEmpty, faces.isSubset(of: cutouts))
         guard let mirror else {
-            pull = faces.isEmpty ? MeshPull(mesh, edges: edges, tile: tile) : MeshPull(mesh, faces: faces, tile: tile, cutouts: cutouts)
+            pull = faces.isEmpty ? MeshPull(mesh, edges: edges, along: direction, tile: tile) : MeshPull(mesh, faces: faces, tile: tile, cutouts: cutouts)
             (leaders, followers) = ([], [])
             return
         }
@@ -340,7 +341,7 @@ nonisolated struct MirroredPull: Sendable {
         faceSides = faceSides.filter { simd_distance($0.value.direction(direction), direction) < 1e-3 }
         edgeSides = edgeSides.filter { simd_distance($0.value.direction(direction), direction) < 1e-3 }
         pull = faces.isEmpty
-            ? MeshPull(mesh, edges: edges.union(edgeSides.keys), tile: tile, sides: edgeSides) : MeshPull(mesh, faces: faces.union(faceSides.keys), tile: tile, sides: faceSides, cutouts: isCutout ? cutouts.union(faceSides.keys) : cutouts)
+            ? MeshPull(mesh, edges: edges.union(edgeSides.keys), along: direction, tile: tile, sides: edgeSides) : MeshPull(mesh, faces: faces.union(faceSides.keys), tile: tile, sides: faceSides, cutouts: isCutout ? cutouts.union(faceSides.keys) : cutouts)
         leaders = faces.sorted().map(mesh.positions) + edges.sorted { ($0.a, $0.b) < ($1.a, $1.b) }.map(ends)
         followers = groups
     }
@@ -359,7 +360,7 @@ nonisolated struct MirroredPull: Sendable {
                 next = MeshPull(mesh, faces: Set(sides.keys), tile: tile, sides: sides, cutouts: isCutout ? Set(sides.keys) : [])
             } else {
                 let sides = Dictionary(group.compactMap { follower in edge(at: follower.part, in: places).map { ($0, follower.reflection) } }) { first, _ in first }
-                next = MeshPull(mesh, edges: Set(sides.keys), tile: tile, sides: sides)
+                next = MeshPull(mesh, edges: Set(sides.keys), along: group[0].reflection.direction(direction), tile: tile, sides: sides)
             }
             mesh = next.moved(by: group[0].reflection.direction(offset)).mesh
         }

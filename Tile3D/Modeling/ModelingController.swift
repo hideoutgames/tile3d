@@ -498,6 +498,8 @@ struct ModelingCache {
     }
 
     var borderEdges: [Edge] = []
+    /// Edges between selected points.
+    var linkedEdges: (version: Int, revision: Revision, edges: Set<Edge>)?
     var objectShape: ObjectShape?
     var parts: (version: Int, revision: Revision, contours: [Contour])?
     var selectionOverlay: (key: TwinKey, dark: Bool, overlay: SceneOverlay)?

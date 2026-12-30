@@ -27,6 +27,8 @@ Handles move, rotate and scale the selection. All of them can be there at once, 
 
 Points and edges that the model covers shine through, and a finger reaches them as well, unless Select Through is off. Without a point, the ones around it are joined, so deleting one leaves no hole behind. Add Point, next to the two ways to cut, puts a new one on a side of a tile or somewhere inside of it, right between two pixels. The new points are in hand as soon as Select is back.
 
+More can grow out of whatever is selected. Extrude pulls new tiles out of faces, edges or points, and sides that look in different directions each go their own way. Divide puts a point in the middle of every edge and makes four tiles out of one. Fill closes what is empty in between, such as missing tiles in a wall, a hole, or the gap between two houses, and Bridge joins two edges.
+
 Modifiers change how whole layers look, and leave their tiles alone. Smooth lets neighbors go over into each other, up to the angle that you choose, so a round tower looks round and its edge stays sharp. Bevel takes the place of sharp edges, with as many segments as you like, and Round turns blocks into pebbles. While you work on points, edges or faces, you see the tiles as they are. Everywhere else, and in every file, you see the finished shape. Apply makes ordinary tiles out of it.
 
 Isolate hides everything but the selection, which makes it easy to work on places that something else covers. Show All at the top of the canvas, or Escape on a keyboard, brings everything back. It is only a way of looking, so nothing of it is saved or exported, and Pixel keeps it for painting on the model. The eye of a single part in the list of the scene works the same way.

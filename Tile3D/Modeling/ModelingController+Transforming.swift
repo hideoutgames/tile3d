@@ -52,14 +52,14 @@ extension ModelingController {
 
     // MARK: Dragging
 
-    private func transformation(_ handle: TransformGizmo.Handle, _ gizmo: TransformGizmo, _ camera: OrbitCamera) -> Transformation? {
+    func transformation(_ handle: TransformGizmo.Handle, _ gizmo: TransformGizmo, _ camera: OrbitCamera) -> Transformation? {
         let subject: Transformation.Subject
         if selectsObjects {
             subject = .whole(selection)
         } else {
             guard let mesh = editor.activeLayer?.mesh else { return nil }
             if case .pull(let index) = handle {
-                subject = .pull(MirroredPull(mesh, faces: selection.faces, edges: selection.edges, along: gizmo.pulls[index], tile: tileLength, mirror: mirror, cutouts: mesh.cutouts(among: selection.faces, on: editor.project.sheets)))
+                subject = .pull(MirroredPull(mesh, faces: selection.faces, edges: growingEdges, along: gizmo.pulls[index], tile: tileLength, mirror: mirror, cutouts: mesh.cutouts(among: selection.faces, on: editor.project.sheets)))
             } else {
                 var keepsShape = true
                 if case .stretch = handle { keepsShape = false }
@@ -94,7 +94,7 @@ extension ModelingController {
     }
 
     /// Shows a change, starting from how things were before it.
-    private func show(_ transformation: Transformation) {
+    func show(_ transformation: Transformation) {
         switch transformation.subject {
         case .whole: objectMove = transformation.matrix
         case .points(let move):
@@ -178,21 +178,13 @@ extension ModelingController {
 
     private func apply(_ pull: MirroredPull, by offset: SIMD3<Float>) {
         let result = pull.moved(by: offset)
+        /// Whoever has pulled at points goes on with points.
+        func taken(_ faces: Set<Int>, _ edges: Set<Edge>) -> ModelSelection {
+            elementKind == .point ? ModelSelection(points: Set(edges.flatMap { [$0.a, $0.b] })) : ModelSelection(faces: faces, edges: edges)
+        }
         editor.changeMesh { $0 = result.mesh }
-        selection = ModelSelection(faces: result.faces, edges: result.edges)
-        cache.twins = (
-            ModelingCache.TwinKey(version: selectionVersion, revision: result.mesh.revision, mirror: mirror),
-            ModelSelection(faces: result.otherFaces, edges: result.otherEdges))
-    }
-
-    /// Pulls the selection out by one tile.
-    func extrude() {
-        guard let gizmo, !gizmo.pulls.isEmpty, var next = transformation(.pull(0), gizmo, editor.camera) else { return }
-        next.change.translation = gizmo.pulls[0] * (takesCutouts ? spriteDepth : tileLength)
-        editor.beginChange(.extrude)
-        show(next)
-        finishTransforming(next)
-        remember()
+        selection = taken(result.faces, result.edges)
+        cache.twins = (ModelingCache.TwinKey(version: selectionVersion, revision: result.mesh.revision, mirror: mirror), taken(result.otherFaces, result.otherEdges))
     }
 
     /// Snaps a distance, and holds on to whole tiles a little longer than to other steps.

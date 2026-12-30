@@ -131,7 +131,7 @@ extension ModelingController {
     // MARK: Edges
 
     /// Selected edges with a tile on one side only. Stays the same during a stroke, when nobody can use it.
-    private var borderEdges: [Edge] {
+    var borderEdges: [Edge] {
         guard let mesh = editor.activeLayer?.mesh, elementKind == .edge, selection.edges.count < 512 else { return [] }
         if isDrawing { return cache.borderEdges }
         let table = cache.edgeTable(of: mesh)
@@ -139,12 +139,18 @@ extension ModelingController {
         return cache.borderEdges
     }
 
-    var canFill: Bool { !borderEdges.isEmpty }
-    var canBridge: Bool { borderEdges.count > 1 && borderEdges.count == selection.edges.count }
+    var canBridge: Bool {
+        guard elementKind == .edge, 2..<512 ~= selection.edges.count else { return false }
+        if borderEdges.count == selection.edges.count { return true }
+        // Edges with tiles on both sides can be joined as well, such as the rims of two boxes, but not across a tile that is there already.
+        guard !isDrawing, let mesh = editor.activeLayer?.mesh, case let lines = mesh.lines(of: selection.edges), lines.count == 2 else { return false }
+        let table = cache.edgeTable(of: mesh), sides = lines.map { line in Set(zip(line, line.dropFirst()).flatMap { table.uses(of: Edge($0, $1)).map(\.face) }) }
+        return sides[0].isDisjoint(with: sides[1])
+    }
     var canBevel: Bool { selection.edges.count > borderEdges.count }
 
     /// Closes the holes that the selected edges belong to.
-    func fillSelection() {
+    func fillHoles() {
         func sorted(_ edges: some Sequence<Edge>) -> [Edge] { edges.sorted { ($0.a, $0.b) < ($1.a, $1.b) } }
         let borders = sorted(borderEdges), others = sorted(twins.edges), tile = tileLength, mirror = mirror
         var made: Set<Int> = []
@@ -180,7 +186,7 @@ extension ModelingController {
         selection = ModelSelection()
     }
 
-    private func selectNewFaces(_ faces: Set<Int>) {
+    func selectNewFaces(_ faces: Set<Int>) {
         selection = ModelSelection()
         elementKind = .face
         selection.faces = faces
