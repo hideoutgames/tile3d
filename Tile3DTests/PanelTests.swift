@@ -146,6 +146,26 @@ struct PanelTests {
         #expect(result == [CGRect(x: 914, y: mode + 12, width: 272, height: bottom - mode - 12)])
     }
 
+    /// With the library or the history open as well, those fold up below the tiles, and nothing moves to the side.
+    @Test func tilesNeverOpenAnotherColumn() {
+        let scene = PanelLayout.Height(least: SidePanels.leastLayers, ideal: 330), library = PanelLayout.Height(least: 230, ideal: 300), history = PanelLayout.Height(least: 210, ideal: 420)
+        // The largest and the smallest iPad, and one with 11 inches.
+        for (bottom, height) in [(CGFloat(543), CGFloat(704)), (741, 902), (453, 614)] {
+            for (others, ranks) in [([scene], [0]), ([library, scene], [1, 0]), ([scene, history], [0, 2]), ([library, scene], [0, 1]), ([library, scene, history], [1, 0, 2])] {
+                for (rows, hasRecent) in [(2, false), (9, false), (9, true), (40, false)] {
+                    let sheet = SheetFit(columns: 9, rows: rows, tileSize: 16, width: 272, maxHeight: ModelingView.sheetHeight(in: height, hasScene: true, others: others.count - 1, hasRecent: hasRecent))
+                    let area = CGRect(x: 0, y: 0, width: 1186, height: bottom), tiles = CGRect(x: 914, y: 0, width: 272, height: sheet.height + 98 + (hasRecent ? 41 : 0))
+                    let alone = PanelLayout.frames(for: others, width: 272, in: area, below: nil, ranks: ranks, isSteady: true), result = PanelLayout.frames(for: others, width: 272, in: area, below: tiles, ranks: ranks, isSteady: true)
+                    let columns = Set(alone.map(\.minX))
+                    #expect(Set(result.map(\.minX)).isSubset(of: columns.union([914])) && result.allSatisfy { area.contains($0) && !$0.intersects(tiles) }, "\(bottom), \(others.count), \(rows), \(hasRecent): \(result)")
+                    // One of them is open as long as the window is not tiny, and with a small sheet it is the one that was opened last.
+                    if bottom > 500 || !hasRecent { #expect(result.contains { $0.height > PanelLayout.title }, "\(bottom), \(others.count), \(rows), \(hasRecent): \(result)") }
+                    if rows == 2, bottom > 500 { #expect(result[ranks.firstIndex(of: 0)!].height > PanelLayout.title, "\(bottom), \(others.count): \(result)") }
+                }
+            }
+        }
+    }
+
     @Test func aFullColumnStartsANewOne() {
         let result = frames([small, tall], below: CGRect(x: 828, y: 0, width: 272, height: 480))
         #expect(result.map(\.minX) == [544, 544])
@@ -326,8 +346,20 @@ struct SidePanelTests {
         return try #require(editor.panels.first).maxX
     }
 
+    /// The tiles come and go with every selection in Model, so the scene stays in its column and folds up.
+    @Test func theSceneStaysInItsColumnInModel() async throws {
+        try await withScenePanel {
+            for panel in [Self.tiles, nil, Self.tiles] {
+                host.rootView = SidePanels(editor: editor, modePanel: panel)
+                let place = try await edge(after: .milliseconds(200))
+                #expect(place == 1180 && (editor.panels[0].height == PanelLayout.title) == (panel != nil))
+            }
+        }
+    }
+
     /// Some tools have a panel and others have none.
     @Test func panelsGoToTheEdgeAsSoonAsItIsFree() async throws {
+        editor.mode = .rig
         try await withScenePanel {
             let first = try await edge(after: .milliseconds(200))
             host.rootView = SidePanels(editor: editor, modePanel: nil)

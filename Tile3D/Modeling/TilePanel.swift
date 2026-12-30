@@ -15,10 +15,11 @@ struct TilePanel: View {
                     .padding(.trailing, 44)
                 let fit = SheetFit(sheet, width: Metrics.panelWidth, maxHeight: maxHeight)
                 tiles(of: sheet, fit).frame(height: fit.height)
-                if modeling.editsTexture {
-                    textureControls
+                if modeling.tool == .select {
+                    // The same with nothing selected, so that the panels below stay where they are.
+                    textureControls.needs(modeling.editsTexture ? nil : "Select faces first")
                 } else {
-                    if modeling.recentTiles.count > 1 {
+                    if modeling.showsRecentTiles {
                         RecentTiles(editor: editor, tiles: modeling.recentTiles, chosen: RecentTile(sheet: sheet.id, area: modeling.brush.area), use: modeling.use)
                     }
                     brushControls(sheet)

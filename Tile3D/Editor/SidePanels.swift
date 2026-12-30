@@ -19,7 +19,7 @@ struct SidePanels: View {
 
     /// The title, one row, and what stands below the list. On a small iPad this still fits below the tiles of a selected face, and below the
     /// colors with those that were used last.
-    static let leastLayers: CGFloat = 140
+    nonisolated static let leastLayers: CGFloat = 140
 
     init(editor: Editor, modePanel: CGRect?) {
         self.editor = editor
@@ -47,7 +47,9 @@ struct SidePanels: View {
 
     var body: some View {
         let all = shown, frames = PanelLayout.frames(
-            for: all.map(height), width: Metrics.panelWidth, in: CGRect(origin: .zero, size: frame.size), below: corner, ranks: all.map { latest.firstIndex(of: $0)! })
+            for: all.map(height), width: Metrics.panelWidth, in: CGRect(origin: .zero, size: frame.size), below: corner, ranks: all.map { latest.firstIndex(of: $0)! },
+            // The tiles come with one tool or a selection, and are gone again a moment later.
+            isSteady: editor.mode == .model)
         // A window can be too small for all of them. The others come back as soon as the panel of the mode is folded.
         let visible = zip(all, frames).filter { $1.minX >= 0 }, kinds = visible.map(\.0)
         let places = visible.map { $1.offsetBy(dx: frame.minX, dy: frame.minY) }
@@ -280,14 +282,13 @@ nonisolated struct PanelLayout {
         return result
     }
 
-    /// `ranks` tell for each panel how many others were opened after it. Panels that have no room at all are beyond the leading edge.
-    static func frames(for heights: [Height], width: CGFloat, in area: CGRect, below panel: CGRect?, ranks: [Int]? = nil) -> [CGRect] {
-        // Every panel goes to the first column with enough room, counted from the trailing edge.
-        var columns: [(x: CGFloat, y: CGFloat, panels: [Int])] = [(area.maxX - width, panel.map { max($0.maxY + gap, area.minY) } ?? area.minY, [])]
-        let isNarrow = area.width - (width + gap) * 2 < leastCanvas
-        let heights = isNarrow ? folded(heights, ranks ?? Array(heights.indices), room: area.maxY - columns[0].y) : heights
+    private typealias Column = (x: CGFloat, y: CGFloat, panels: [Int])
+
+    /// Every panel goes to the first column with enough room, counted from the trailing edge.
+    private static func columns(for heights: [Height], width: CGFloat, in area: CGRect, below panel: CGRect?) -> [Column] {
+        var columns: [Column] = [(area.maxX - width, panel.map { max($0.maxY + gap, area.minY) } ?? area.minY, [])]
         for (index, height) in heights.enumerated() {
-            func room(_ column: (x: CGFloat, y: CGFloat, panels: [Int])) -> CGFloat {
+            func room(_ column: Column) -> CGFloat {
                 area.maxY - column.y - column.panels.reduce(0) { $0 + heights[$1].least + gap }
             }
             if let column = columns.firstIndex(where: { room($0) >= height.least || ($0.panels.isEmpty && $0.y <= area.minY) }) {
@@ -298,6 +299,29 @@ nonisolated struct PanelLayout {
                 columns.append((x - gap - width, area.minY, [index]))
             }
         }
+        return columns
+    }
+
+    /// `ranks` tell for each panel how many others were opened after it. Panels that have no room at all are beyond the leading edge. A steady
+    /// layout has no more columns with the panel of the mode than without it, because the model would move aside every time that one comes. Those
+    /// that have no room below it fold up as well.
+    static func frames(for heights: [Height], width: CGFloat, in area: CGRect, below panel: CGRect?, ranks: [Int]? = nil, isSteady: Bool = false) -> [CGRect] {
+        let isNarrow = area.width - (width + gap) * 2 < leastCanvas, ranks = ranks ?? Array(heights.indices)
+        var heights = heights
+        if isNarrow {
+            heights = folded(heights, ranks, room: area.maxY - (panel.map { max($0.maxY + gap, area.minY) } ?? area.minY))
+        } else if isSteady, panel != nil {
+            let most = Self.columns(for: heights, width: width, in: area, below: nil).count, wanted = heights, order = heights.indices.sorted { ranks[$0] < ranks[$1] }
+            func fits() -> Bool { Self.columns(for: heights, width: width, in: area, below: panel).count <= most }
+            for index in order.reversed() where !fits() { heights[index] = Height(least: title, ideal: title) }
+            // A short one may still have room where a tall one had none.
+            for index in order where heights[index] != wanted[index] {
+                let folded = heights[index]
+                heights[index] = wanted[index]
+                if !fits() { heights[index] = folded }
+            }
+        }
+        let columns = Self.columns(for: heights, width: width, in: area, below: panel)
         var result = [CGRect](repeating: .zero, count: heights.count)
         for column in columns {
             var y = column.y

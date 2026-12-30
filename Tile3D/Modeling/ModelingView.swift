@@ -21,11 +21,16 @@ struct ModelingView: View {
     }
 
     private var showsTiles: Bool { modeling.showsTiles }
-    /// How tall the sheet may get. It leaves enough room for the scene panel below it, which would cover the model otherwise.
+    /// How tall the sheet may get. It leaves enough room for the list of the scene below it, and for the titles of the other panels.
     private var sheetHeight: CGFloat {
-        let height = size.height - editor.panelInset, half = height * 0.5
-        guard settings.showsLayers else { return max(half, 160) }
-        return max(min(half, height - 424), 160)
+        Self.sheetHeight(in: size.height - editor.panelInset, hasScene: settings.showsLayers, others: [settings.showsLibrary, settings.showsHistory].count(where: \.self), hasRecent: modeling.showsRecentTiles)
+    }
+
+    nonisolated static func sheetHeight(in height: CGFloat, hasScene: Bool, others: Int, hasRecent: Bool) -> CGFloat {
+        guard hasScene || others > 0 else { return max(height * 0.5, 160) }
+        let below = (hasScene ? SidePanels.leastLayers + PanelLayout.gap : 0) + CGFloat(others) * (PanelLayout.title + PanelLayout.gap)
+        // What is above and below the sheet in its own panel, and what is below all panels. On a small iPad with several panels, four rows are left.
+        return max(min(height * 0.5, height - 272 - (hasRecent ? 41 : 0) - below), others > 0 ? 130 : 160)
     }
 
     /// How far the tools move up, so that the bar does not cover the last one in a small window.

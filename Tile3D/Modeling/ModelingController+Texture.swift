@@ -2,9 +2,12 @@ import SwiftUI
 import simd
 
 extension ModelingController {
-    /// Whether the panel with the tiles is of use at the moment.
-    /// Collisions have no picture, so there is nothing to choose for them.
-    var showsTiles: Bool { !editsCollision && (tool.usesBrush || editsTexture) }
+    /// Whether the panel with the tiles is of use at the moment. For faces it is always there, because coming and going with each of them would
+    /// push everything else around. Collisions have no picture, so there is nothing to choose for them.
+    var showsTiles: Bool { !editsCollision && (tool.usesBrush || tool == .select && elementKind == .face || editsTexture) }
+
+    /// Whether the panel has a row with the tiles that were drawn with a moment ago.
+    var showsRecentTiles: Bool { tool != .select && recentTiles.count > 1 }
 
     /// Selected tiles show their place on the sheet, where it can be moved. Whole layers and parts do that when somebody asks for it.
     var editsTexture: Bool { tool == .select && !selection.isEmpty && (elementKind == .face || paintsWhole && paintNeeds == nil) }
