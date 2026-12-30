@@ -56,6 +56,9 @@ final class OutlineState {
     /// The object that only shows what is inside because it is in hand. The next one takes its place, which keeps big scenes short.
     private var opened: UUID?
     var canPaste: Bool { [.objects, .layers].contains(ClipboardWatch.shared.content) }
+    @ObservationIgnored weak var fingers: TwoFingerTap?
+    /// Whether what comes down on a button is one of several fingers, which are meant for the row.
+    var hasSeveralFingers: Bool { fingers?.hasSeveral ?? false }
     var isAtTop = true
     var isAtEnd = true
 
@@ -381,6 +384,7 @@ struct OutlineCell: View {
     private var foldButton: some View {
         let isFolded = list.isFolded(row)
         return Button {
+            guard !list.hasSeveralFingers else { return }
             withAnimation(.snappy(duration: 0.2)) { list.setFolded(!isFolded, row) }
         } label: {
             Image(systemName: "chevron.right")
@@ -402,7 +406,7 @@ struct OutlineCell: View {
     }
 
     private func button(_ title: LocalizedStringKey, _ name: String, size: Font, width: CGFloat, action: @escaping () -> Void) -> some View {
-        Button(action: action) { symbol(name, size, width: width) }
+        Button { if !list.hasSeveralFingers { action() } } label: { symbol(name, size, width: width) }
             .buttonStyle(.plain)
             .accessibilityLabel(title)
     }

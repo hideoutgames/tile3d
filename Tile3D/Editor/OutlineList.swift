@@ -21,7 +21,9 @@ struct OutlineList: UIViewRepresentable {
         private var isBehind = false
         private var source: UICollectionViewDiffableDataSource<Int, Project.OutlineRow.Item>!
         private let mark = UIView()
-        private var lastTap: (item: Project.OutlineRow.Item, time: Date)?
+        /// With what was selected before it, in case it turns out to be the first of two fingers.
+        private var lastTap: (item: Project.OutlineRow.Item, time: Date, place: CGPoint, before: ModelSelection)?
+        private var fingers: TwoFingerTap!
 
         /// Where something that is dragged would go.
         private enum Drop: Equatable {
@@ -136,13 +138,21 @@ struct OutlineList: UIViewRepresentable {
 
         /// Takes something in hand. A second tap names it.
         private func tap(_ item: Project.OutlineRow.Item) {
+            // Two fingers are one tap together, and none of them is one of its own.
+            guard !fingers.hasSeveral else { return }
+            let place = fingers.lastPlace
             if let lastTap, lastTap.item == item, lastTap.time.timeIntervalSinceNow > -0.4 {
                 self.lastTap = nil
+                // A second finger can be so late that the first one has left already. It comes down beside it, and a second tap of the same finger does not.
+                if editor.selectsRows, hypot(place.x - lastTap.place.x, place.y - lastTap.place.y) > 30, let index = rows.firstIndex(where: { $0.item == item }) {
+                    if lastTap.before.isWhole { editor.modeling.select(lastTap.before) }
+                    return extend(to: index)
+                }
                 if case .part = item { return }
                 list.renaming = item.id
                 return
             }
-            lastTap = (item, .now)
+            lastTap = (item, .now, place, editor.modeling.selection)
             if let row = rows.first(where: { $0.item == item }) { editor.take(row) }
         }
 
@@ -150,12 +160,13 @@ struct OutlineList: UIViewRepresentable {
 
         /// A row that is pulled to the side joins the selection or leaves it, and a tap with two fingers takes everything up to there.
         private func addSelecting(to view: UICollectionView) {
-            let swipe = UIPanGestureRecognizer(target: self, action: #selector(pull)), tap = UITapGestureRecognizer(target: self, action: #selector(tapWithTwo))
+            let swipe = UIPanGestureRecognizer(target: self, action: #selector(pull))
             swipe.maximumNumberOfTouches = 1
             swipe.allowedTouchTypes = [UITouch.TouchType.direct, .pencil].map { $0.rawValue as NSNumber }
             swipe.delegate = self
-            tap.numberOfTouchesRequired = 2
-            for recognizer in [swipe, tap] { view.addGestureRecognizer(recognizer) }
+            fingers = TwoFingerTap(target: self, action: #selector(tapWithTwo))
+            list.fingers = fingers
+            for recognizer in [swipe, fingers!] { view.addGestureRecognizer(recognizer) }
             // The list only scrolls up and down, and it is clear right away which of the two a finger does.
             view.panGestureRecognizer.require(toFail: swipe)
             haptics = UISelectionFeedbackGenerator(view: view)
@@ -193,8 +204,12 @@ struct OutlineList: UIViewRepresentable {
             take(row.item) { editor.toggleRow(row) }
         }
 
-        @objc private func tapWithTwo(_ tap: UITapGestureRecognizer) {
-            guard let view = tap.view as? UICollectionView, editor.selectsRows, let index = view.indexPathForItem(at: tap.location(in: view))?.item else { return }
+        @objc private func tapWithTwo(_ tap: TwoFingerTap) {
+            guard tap.state == .recognized, let view = tap.view as? UICollectionView, editor.selectsRows, list.renaming == nil, let index = view.indexPathForItem(at: tap.middle)?.item else { return }
+            extend(to: index)
+        }
+
+        private func extend(to index: Int) {
             haptics?.selectionChanged()
             take(rows[index].item) { editor.selectRows(to: index, in: rows) }
         }

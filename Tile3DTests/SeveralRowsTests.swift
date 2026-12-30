@@ -340,10 +340,81 @@ import UIKit
     /// The list only waits for a finger that goes to the side as long as it takes to tell, and scrolls otherwise.
     @Test func theListTellsFingersApart() throws {
         let coordinator = OutlineList.Coordinator(editor: editor, list: OutlineState(editor.project)), view = coordinator.makeView()
-        let recognizers = view.gestureRecognizers ?? [], tap = try #require(recognizers.compactMap { $0 as? UITapGestureRecognizer }.first { $0.numberOfTouchesRequired == 2 })
+        let recognizers = view.gestureRecognizers ?? [], tap = try #require(recognizers.compactMap { $0 as? TwoFingerTap }.first)
         let swipe = try #require(recognizers.compactMap { $0 as? UIPanGestureRecognizer }.first { $0.delegate === coordinator })
-        #expect(tap.numberOfTapsRequired == 1 && swipe.maximumNumberOfTouches == 1 && swipe !== view.panGestureRecognizer)
+        #expect(swipe.maximumNumberOfTouches == 1 && swipe !== view.panGestureRecognizer)
+        // Whatever the system makes of the first finger that leaves, the second one still counts.
+        #expect(!tap.canBePrevented(by: UITapGestureRecognizer()) && !tap.canPrevent(swipe) && !tap.cancelsTouchesInView)
         // Nothing moves yet, so there is no side that it could go to.
         #expect(!coordinator.gestureRecognizerShouldBegin(swipe))
+    }
+
+    private final class Finger: UITouch {
+        private let place: CGPoint, kind: UITouch.TouchType
+        init(_ x: CGFloat, _ kind: UITouch.TouchType = .direct) { (place, self.kind) = (CGPoint(x: x, y: 20), kind) }
+        override var type: UITouch.TouchType { kind }
+        override func location(in view: UIView?) -> CGPoint { place }
+    }
+
+    private final class Moment: UIEvent {
+        private let time: TimeInterval
+        init(after time: TimeInterval) { self.time = ProcessInfo.processInfo.systemUptime + time }
+        override var timestamp: TimeInterval { time }
+    }
+
+    /// Everything that touches a row asks whether it is one of several fingers.
+    @Test func severalFingersAreKnownForAMoment() throws {
+        let list = OutlineState(editor.project), coordinator = OutlineList.Coordinator(editor: editor, list: list), view = coordinator.makeView()
+        let tap = try #require(list.fingers), left = Finger(60), right = Finger(130), hand = Finger(200), pencil = Finger(80, .pencil)
+        #expect(view.gestureRecognizers?.contains(tap) == true && !list.hasSeveralFingers)
+        tap.touchesBegan([left], with: Moment(after: 0))
+        #expect(!list.hasSeveralFingers)
+        tap.touchesBegan([right], with: Moment(after: 0.05))
+        #expect(list.hasSeveralFingers && tap.middle == CGPoint(x: 95, y: 20) && tap.lastPlace.x == 130)
+        // The first one that leaves does not end it, and right after both have left it still holds.
+        tap.touchesEnded([left], with: Moment(after: 0.1))
+        #expect(list.hasSeveralFingers && tap.state == .possible)
+        tap.touchesEnded([right], with: Moment(after: 0.15))
+        #expect(list.hasSeveralFingers)
+        tap.reset()
+        #expect(list.hasSeveralFingers)
+        // A hand that rests beside the pencil does not count, whichever comes first.
+        tap.touchesBegan([hand], with: Moment(after: 1))
+        tap.touchesBegan([pencil], with: Moment(after: 1.1))
+        #expect(!list.hasSeveralFingers && tap.lastPlace.x == 80)
+        tap.touchesBegan([right], with: Moment(after: 1.2))
+        #expect(!list.hasSeveralFingers)
+        tap.touchesEnded([pencil], with: Moment(after: 1.3))
+        tap.reset()
+        // Long after that, somebody may choose a row without any finger.
+        tap.touchesBegan([left, right], with: Moment(after: -9))
+        tap.touchesEnded([left, right], with: Moment(after: -8.9))
+        #expect(!list.hasSeveralFingers)
+    }
+
+    /// On a real screen, two fingers neither come nor leave at the same time.
+    @Test func twoFingersAreOneTap() {
+        func fingers(_ events: (inout FingerCount) -> Bool?) -> (isTap: Bool?, most: Int) {
+            var count = FingerCount()
+            return (events(&count), count.most)
+        }
+        let left = CGPoint(x: 60, y: 20), right = CGPoint(x: 130, y: 30)
+        for (second, up) in [(0.0, 0.1), (0.06, 0.12), (0.12, 0.3)] {
+            let result = fingers { count in
+                count.down(1, at: left, time: 5)
+                count.down(2, at: right, time: 5 + second)
+                #expect(count.up(1, time: 5 + up) == nil && count.most == 2)
+                return count.up(2, time: 5 + up + 0.05)
+            }
+            #expect(result.isTap == true && result.most == 2)
+        }
+        // One finger, three fingers, fingers that move and fingers that rest are something else.
+        #expect(fingers { count in count.down(1, at: left, time: 0); return count.up(1, time: 0.1) }.isTap == false)
+        let three = fingers { count in for finger in 1...3 { count.down(finger, at: left, time: 0) }; for finger in 1...2 { _ = count.up(finger, time: 0.1) }; return count.up(3, time: 0.1) }
+        #expect(three.isTap == false && three.most == 3)
+        #expect(fingers { count in count.down(1, at: left, time: 0); count.down(2, at: right, time: 0); count.move(2, to: CGPoint(x: 130, y: 70)); _ = count.up(1, time: 0.1); return count.up(2, time: 0.2) }.isTap == false)
+        #expect(fingers { count in count.down(1, at: left, time: 0); count.down(2, at: right, time: 0); _ = count.up(1, time: 1); return count.up(2, time: 1.5) }.isTap == false)
+        // The next finger begins anew.
+        #expect(fingers { count in count.down(1, at: left, time: 0); count.down(2, at: right, time: 0); _ = count.up(1, time: 0.1); _ = count.up(2, time: 0.1); count.down(3, at: left, time: 1); return count.up(3, time: 1.1) } == (false, 1))
     }
 }
