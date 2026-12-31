@@ -33,14 +33,11 @@ struct ModelingView: View {
         return max(min(height * 0.5, height - 272 - (hasRecent ? 41 : 0) - below), others > 0 ? 130 : 160)
     }
 
-    /// How far the tools move up, so that the bar does not cover the last one in a small window.
-    private var toolLift: CGFloat { Self.toolLift(tools: toolHeight, in: size, barHeight: modeling.barHeight) }
-
-    /// The bar gets a second row there as soon as something is selected. Room for it is left from the start, so that the tools never jump.
-    nonisolated static func toolLift(tools: CGFloat, in size: CGSize, barHeight: CGFloat) -> CGFloat {
-        guard size.width < 600 else { return 0 }
-        let bar = max(barHeight, 2 * 50 + SteadyBar.spacing), overlap = (size.height + tools) / 2 - (size.height - bar - SteadyBar.spacing)
-        return max(min(overlap, (size.height - tools) / 2), 0)
+    /// What is taken below the tools and the joystick, whether it is there right now or not, so that neither of them jumps when something is
+    /// selected: the handles in their corner, or the bar where they are in it. In a small window, that one gets a second row with a selection.
+    nonisolated static func room(below handles: HandleBar.Place?, in size: CGSize, barHeight: CGFloat) -> CGFloat {
+        if let handles { return handles.lift + ToolColumnLayout.row }
+        return max(barHeight, size.width < 600 ? 2 * 50 + SteadyBar.spacing : 50) + SteadyBar.spacing
     }
 
     /// Where the handles stand in their corner. Nil when they have to be in the bar instead.
@@ -64,12 +61,12 @@ struct ModelingView: View {
 
     var body: some View {
         ZStack {
-            ToolPalette(
-                groups: ModelTool.groups(shape: modeling.tool.isShape ? modeling.tool : modeling.nextShape).map { $0.map { ToolItem(value: $0, title: $0.title, symbol: $0.symbol) } },
-                selection: tool, latest: $modeling.latestTools)
-                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { toolHeight = $0 }
-                .offset(y: -toolLift)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            ToolColumn(below: Self.room(below: handlePlace, in: size, barHeight: modeling.barHeight)) {
+                ToolPalette(
+                    groups: ModelTool.groups(shape: modeling.tool.isShape ? modeling.tool : modeling.nextShape).map { $0.map { ToolItem(value: $0, title: $0.title, symbol: $0.symbol) } },
+                    selection: tool, latest: $modeling.latestTools)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { toolHeight = $0 }
+            }
 
             if showsTiles {
                 TilePanel(editor: editor, modeling: modeling, maxHeight: sheetHeight)

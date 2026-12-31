@@ -6,6 +6,10 @@ enum Metrics {
     static let panelWidth: CGFloat = 272
     static let panelRadius: CGFloat = 28
     static let toolSize: CGFloat = 44
+
+    /// How wide a palette of tools is, and how tall it is with some of them.
+    static let paletteWidth = toolSize + 10
+    static func paletteHeight(_ tools: Int) -> CGFloat { CGFloat(tools) * (toolSize + 4) + 6 }
 }
 
 /// One tool in a floating palette.

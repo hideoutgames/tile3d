@@ -20,15 +20,18 @@ struct PixelView: View {
 
     var body: some View {
         ZStack {
-            HStack(spacing: 10) {
-                // Every tool stays in its place, although some of them do not work on the model.
-                palette(onModel: false).hidden().overlay(alignment: .top) { palette(onModel: pixels.paintsOnModel) }
-                if pixels.usesBrush {
-                    BrushSlider(pixels: pixels).coversCanvas().transition(.move(edge: .leading).combined(with: .opacity))
+            // With the slider beside the tools and the buttons for a tile above them.
+            let most = CGSize(width: Metrics.paletteWidth + 10 + BrushSlider.width, height: Metrics.paletteHeight(PixelTool.groups.count) + ToolColumnLayout.row)
+            ToolColumn(below: pixels.bottomInset, most: most) {
+                HStack(spacing: 10) {
+                    // Every tool stays in its place, although some of them do not work on the model.
+                    palette(onModel: false).hidden().overlay(alignment: .top) { palette(onModel: pixels.paintsOnModel) }
+                    if pixels.usesBrush {
+                        BrushSlider(pixels: pixels).coversCanvas().transition(.move(edge: .leading).combined(with: .opacity))
+                    }
                 }
+                .animation(.snappy(duration: 0.25), value: pixels.usesBrush)
             }
-            .animation(.snappy(duration: 0.25), value: pixels.usesBrush)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
 
             if !pixels.paintsOnModel || pixels.motionArea != nil {
                 TileBar(pixels: pixels)
@@ -49,7 +52,7 @@ struct PixelView: View {
 
             PixelBar(editor: editor, pixels: pixels)
                 .makesWay(in: editor)
-                .padding(.leading, pixels.isNarrow ? 0 : Metrics.toolSize + 12)
+                .padding(.leading, pixels.isNarrow ? 0 : CanvasSettings.shared.showsJoystick && pixels.paintsOnModel ? ToolColumnLayout.room : Metrics.toolSize + 12)
                 .padding(.trailing, pixels.isNarrow ? 0 : PixelStage.cornerSize.width + 12 + (pixels.paintsOnModel ? 100 : 0))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
 

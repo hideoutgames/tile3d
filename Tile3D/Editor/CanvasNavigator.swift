@@ -1,7 +1,7 @@
 import SwiftUI
 import simd
 
-/// The view compass, and a joystick when it is turned on. Export always has one beside the compass, because people move the camera there.
+/// The view compass. Export has a joystick beside it, because people move the camera there.
 struct CanvasNavigator: View {
     let editor: Editor
     /// The panel of the current mode, on screen.
@@ -21,32 +21,23 @@ struct CanvasNavigator: View {
 
     var body: some View {
         ZStack {
-            Group {
-                if let shift {
-                    HStack(spacing: CompassPlace.gap) {
-                        if movesPicture, CompassPlace.hasRoomForJoystick(in: frame) { joystick(CompassPlace.size) }
-                        Compass(editor: editor)
-                    }
-                    .coversCanvas()
-                    .padding(.trailing, max(editor.canvasController?.trailingInset ?? 0, shift))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                    .transition(.opacity)
+            if let shift {
+                HStack(spacing: CompassPlace.gap) {
+                    if movesPicture, CompassPlace.hasRoomForJoystick(in: frame) { Joystick(editor: editor, size: CompassPlace.size).transition(.opacity) }
+                    Compass(editor: editor)
                 }
-            }
-            .animation(.snappy(duration: 0.25), value: shift)
-            if CanvasSettings.shared.showsJoystick, !movesPicture {
-                joystick(112)
-                    .coversCanvas()
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+                .coversCanvas()
+                .padding(.trailing, max(editor.canvasController?.trailingInset ?? 0, shift))
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                .transition(.opacity)
             }
         }
+        .animation(.snappy(duration: 0.25), value: shift)
         .animation(.snappy(duration: 0.25), value: movesPicture)
         .padding(.bottom, bottomInset)
         .animation(.snappy(duration: 0.25), value: editor.pixels.offer == nil)
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame = $0 }
     }
-
-    private func joystick(_ size: CGFloat) -> some View { Joystick(isActive: Bindable(editor).movesOrbitPoint, size: size) { editor.camera.travel($0) }.transition(.opacity) }
 }
 
 /// Where the view compass is: in the corner, or beside a panel that reaches down to it.
@@ -206,52 +197,4 @@ final class CompassTouchView: UIView {
     override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent?) { canvas?.touchesMoved(touches, with: event) }
     override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent?) { canvas?.touchesEnded(touches, with: event) }
     override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent?) { canvas?.touchesCancelled(touches, with: event) }
-}
-
-/// Moves the camera across the ground for as long as it is held.
-private struct Joystick: View {
-    @Binding var isActive: Bool
-    let size: CGFloat
-    let move: (SIMD2<Float>) -> Void
-    @State private var offset = CGSize.zero
-    private var radius: CGFloat { size * 0.32 }
-
-    var body: some View {
-        Circle()
-            .fill(.primary.opacity(isActive ? 0.55 : 0.35))
-            .frame(width: size * 0.4, height: size * 0.4)
-            .offset(offset)
-            .frame(width: size, height: size)
-            .background {
-                // Without these, nobody could tell what it does.
-                ForEach(0..<4) { side in
-                    Image(systemName: "chevron.compact.up").font(.system(size: size * 0.13, weight: .semibold)).foregroundStyle(.tertiary).offset(y: size * -0.41).rotationEffect(.degrees(Double(side) * 90))
-                }
-            }
-            .glassEffect(.regular, in: .circle)
-            .contentShape(.circle)
-            .gesture(
-                DragGesture(minimumDistance: 0)
-                    .onChanged { value in
-                        let length = hypot(value.translation.width, value.translation.height)
-                        let scale = length > radius ? radius / length : 1
-                        offset = CGSize(width: value.translation.width * scale, height: value.translation.height * scale)
-                        isActive = true
-                    }
-                    .onEnded { _ in
-                        isActive = false
-                        withAnimation(.snappy(duration: 0.2)) { offset = .zero }
-                    })
-            .task(id: isActive) {
-                var last = ContinuousClock.now
-                while isActive, !Task.isCancelled {
-                    try? await Task.sleep(for: .milliseconds(8))
-                    let now = ContinuousClock.now
-                    let seconds = Float((now - last) / .seconds(1))
-                    last = now
-                    move(SIMD2(Float(offset.width / radius), Float(-offset.height / radius)) * seconds * 0.9)
-                }
-            }
-            .accessibilityLabel("Move Camera")
-    }
 }

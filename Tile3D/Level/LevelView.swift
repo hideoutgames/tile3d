@@ -40,11 +40,12 @@ struct LevelView: View {
 
     var body: some View {
         ZStack {
-            ToolPalette(
-                groups: LevelTool.groups.map { $0.map { ToolItem(value: $0, title: $0.title(at: levels.raisedHeight), symbol: $0.symbol(at: levels.raisedHeight)) } },
-                selection: $levels.tool, latest: $levels.latestTools)
-                .offset(y: isNarrow ? -barSpace / 2 : 0)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+            ToolColumn(below: max(levels.bottomInset - barSpace, 0)) {
+                ToolPalette(
+                    groups: LevelTool.groups.map { $0.map { ToolItem(value: $0, title: $0.title(at: levels.raisedHeight), symbol: $0.symbol(at: levels.raisedHeight)) } },
+                    selection: $levels.tool, latest: $levels.latestTools)
+            }
+            .padding(.bottom, barSpace)
 
             VStack(alignment: .trailing, spacing: 12) {
                 LevelPanel(editor: editor, levels: levels, maxHeight: sheetHeight)
@@ -59,7 +60,7 @@ struct LevelView: View {
                 if levels.isMapInFront, levels.tool != .select, levels.layer != nil { MapTips(levels: levels) }
                 LevelBar(editor: editor, levels: levels).makesWay(in: editor)
             }
-                .padding(.leading, isNarrow ? 0 : Metrics.toolSize + 24)
+                .padding(.leading, isNarrow ? 0 : settings.showsJoystick && !levels.isMapInFront ? ToolColumnLayout.room : Metrics.toolSize + 24)
                 .padding(.trailing, isNarrow ? 0 : LevelStage.cornerSpace + (levels.isMapInFront ? 0 : 100))
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
         }

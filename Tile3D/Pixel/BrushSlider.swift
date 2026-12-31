@@ -6,7 +6,7 @@ struct BrushSlider: View {
 
     private static let length: CGFloat = 150
     private static let thumb: CGFloat = 24
-    private static let width: CGFloat = 44
+    static let width: CGFloat = 44
     private static let trackTop: CGFloat = 38
 
     /// From 0 for a single pixel to 1 for the largest brush.

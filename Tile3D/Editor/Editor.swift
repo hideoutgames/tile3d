@@ -668,6 +668,8 @@ final class CanvasSettings {
     var showsCollisions = CanvasSettings.stored("canvas.collisions", true) { didSet { store("canvas.collisions", showsCollisions) } }
     var showsVerticalGrid = CanvasSettings.stored("canvas.verticalGrid", false) { didSet { store("canvas.verticalGrid", showsVerticalGrid) } }
     var showsJoystick = CanvasSettings.stored("canvas.joystick", false) { didSet { store("canvas.joystick", showsJoystick) } }
+    /// How fast it moves the camera. 1 is normal.
+    var joystickSpeed = CanvasSettings.stored("canvas.joystickSpeed", 1.0) { didSet { store("canvas.joystickSpeed", joystickSpeed) } }
     /// One finger draws like the Pencil does, and two fingers turn the view.
     var drawsWithFinger = CanvasSettings.stored("canvas.fingerDraws", false) { didSet { store("canvas.fingerDraws", drawsWithFinger) } }
     /// Whether there is a mode for building levels.

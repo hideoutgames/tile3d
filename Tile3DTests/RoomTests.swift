@@ -166,17 +166,20 @@ import Testing
 /// In a small window the tools leave room for the second row that the bar gets with a selection.
 struct ToolRoomTests {
     @Test func theBarNeverCoversATool() {
+        let tools = CGSize(width: 54, height: 390)
         for height in stride(from: CGFloat(440), through: 1200, by: 20) {
             for bar in [CGFloat(50), 112] {
-                let lift = ModelingView.toolLift(tools: 424, in: CGSize(width: 375, height: height), barHeight: bar)
-                let top = (height - 424) / 2 - lift, room = height - 112 - SteadyBar.spacing - 424
-                #expect(lift >= 0 && top >= 0 && (room < 0 || top <= room), "\(height), \(bar)")
+                let size = CGSize(width: 375, height: height), below = ModelingView.room(below: nil, in: size, barHeight: bar)
+                let top = ToolColumnLayout(below: below).frames(of: tools, in: size).tools.minY, room = height - 112 - SteadyBar.spacing - tools.height
+                #expect(top >= 0 && (room < 0 || top <= room), "\(height), \(bar)")
                 // They stay in the middle where that is possible.
-                #expect(lift == 0 || top == max(room, 0), "\(height), \(bar)")
+                #expect(top == (height - tools.height) / 2 || top == max(room, 0), "\(height), \(bar)")
             }
         }
-        // There is room beside the bar in all others.
-        #expect(ModelingView.toolLift(tools: 424, in: CGSize(width: 1000, height: 500), barHeight: 50) == 0)
+        // Larger windows have a single row, and the handles stand in it or above it.
+        let large = CGSize(width: 1178, height: 704)
+        #expect(ModelingView.room(below: nil, in: large, barHeight: 50) == 62 && ModelingView.room(below: .init(), in: large, barHeight: 50) == 62)
+        #expect(ModelingView.room(below: .init(lift: 62), in: large, barHeight: 50) == 124)
     }
 
     /// The system hides what does not fit at the top. That must not happen on any iPad, whatever a project has.

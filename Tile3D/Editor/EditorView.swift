@@ -60,6 +60,7 @@ struct EditorView: View {
                         .padding(.top, isNarrow ? 66 : 8)
                         .backgroundPreferenceValue(ModePanelFrame.self) { frame in ValueWatch(value: frame) { modePanel = $0 } }
                         .goesAway(while: isLooking)
+                        .overlayPreferenceValue(JoystickPlace.self) { CanvasJoystick(editor: editor, place: $0) }
                     if !showsFlatSheet { CanvasNavigator(editor: editor, panel: editor.hasModePanel ? modePanel : nil).padding(Metrics.margin) }
                     SidePanels(editor: editor, modePanel: editor.hasModePanel ? modePanel : nil)
                         .padding(.horizontal, Metrics.margin)
@@ -193,10 +194,11 @@ struct EditorView: View {
         return PixelStage.cornerSize.height + (PixelStage.isNarrow(width) ? PixelStage.barHeight : 0) + Metrics.margin + 12
     }
 
-    /// Tips stay above the bar, and above the compass as well when the window is so small that they would reach it.
+    /// Tips stay above the bar, and above the compass and the joystick as well when the window is so small that they would reach them.
     private var tipsBottom: CGFloat {
         let count = editor.modeling.selectionCount == nil ? 0 : SelectionCount.height
-        return editor.modeling.barHeight + 34 + count + (editor.modeling.bottomInset > 0 && width < 500 ? 96 : 0)
+        let bottom = editor.modeling.barHeight + 34 + count + (editor.modeling.bottomInset > 0 && width < 500 ? 96 : 0)
+        return settings.showsJoystick && width < 640 ? max(bottom, Metrics.margin + 2 * ToolColumnLayout.row + ToolColumnLayout.room) : bottom
     }
 
     /// The compass has nothing to turn there.

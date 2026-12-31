@@ -17,6 +17,21 @@ struct ViewOptions: View {
     }
 
     var body: some View {
+        // Only a small iPad on its side has no room for all of it.
+        FittingHeight { ScrollView { content }.scrollBounceBehavior(.basedOnSize) }
+            .frame(width: 340)
+            .animation(.snappy(duration: 0.25), value: settings.showsJoystick)
+            .sheet(isPresented: $showsGestures) {
+                NavigationStack {
+                    GesturesView()
+                        .navigationTitle("Gestures")
+                        .navigationBarTitleDisplayMode(.inline)
+                        .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { showsGestures = false } } }
+                }
+            }
+    }
+
+    private var content: some View {
         VStack(spacing: 18) {
             HStack(spacing: 10) {
                 SwitchTile(title: "Grid", symbol: "grid", isOn: $settings.showsGrid)
@@ -33,7 +48,13 @@ struct ViewOptions: View {
                 if editor.offersCollisions { row { Toggle("Collisions", isOn: $settings.showsCollisions) } }
                 if offersHistory { row { Toggle("History", isOn: $settings.showsHistory) } }
                 row { Toggle("Draw with Finger", isOn: $settings.drawsWithFinger) }
-                row { Toggle("Joystick", isOn: $settings.showsJoystick) }
+                row {
+                    VStack(spacing: 0) {
+                        Toggle("Joystick", isOn: $settings.showsJoystick).frame(minHeight: 48)
+                        // Export always has one.
+                        if settings.showsJoystick || editor.mode == .export { JoystickSpeed().frame(minHeight: 44).padding(.bottom, 6) }
+                    }
+                }
                 row(isLast: true) {
                     Button { showsGestures = true } label: {
                         HStack {
@@ -62,15 +83,6 @@ struct ViewOptions: View {
             }
         }
         .padding(20)
-        .frame(width: 340)
-        .sheet(isPresented: $showsGestures) {
-            NavigationStack {
-                GesturesView()
-                    .navigationTitle("Gestures")
-                    .navigationBarTitleDisplayMode(.inline)
-                    .toolbar { ToolbarItem(placement: .cancellationAction) { Button(role: .close) { showsGestures = false } } }
-            }
-        }
     }
 
     private func row(isLast: Bool = false, @ViewBuilder content: () -> some View) -> some View {

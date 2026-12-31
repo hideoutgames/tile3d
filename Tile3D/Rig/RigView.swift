@@ -15,15 +15,20 @@ struct RigView: View {
 
     /// The compass moves up when the bar reaches its corner, which only happens in small windows.
     private var compassInset: CGFloat { bar.height > 0 && bar.maxX > room.maxX - 96 ? bar.height + 10 : 0 }
+    /// So does the joystick in the other corner.
+    private var joystickInset: CGFloat { bar.height > 0 && bar.minX < room.minX + ToolColumnLayout.room ? bar.height + ToolColumnLayout.gap : 0 }
 
     var body: some View {
         ZStack {
+            ToolColumn(below: joystickInset) {
+                if editor.project.hasRig {
+                    ToolPalette(
+                        items: RigTool.allCases.map { ToolItem(value: $0, title: $0.title, symbol: $0.symbol) },
+                        selection: $rigging.tool)
+                        .transition(.move(edge: .leading).combined(with: .opacity))
+                }
+            }
             if editor.project.hasRig {
-                ToolPalette(
-                    items: RigTool.allCases.map { ToolItem(value: $0, title: $0.title, symbol: $0.symbol) },
-                    selection: $rigging.tool)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                    .transition(.move(edge: .leading).combined(with: .opacity))
                 BonePanel(editor: editor, rigging: rigging)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                     .transition(.move(edge: .trailing).combined(with: .opacity))

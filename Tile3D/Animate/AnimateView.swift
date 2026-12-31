@@ -12,18 +12,20 @@ struct AnimateView: View {
 
     var body: some View {
         VStack(spacing: 12) {
-            GlassEffectContainer {
-                VStack(spacing: 10) {
-                    ToolPalette(
-                        items: animation.tools.map { ToolItem(value: $0, title: $0.title, symbol: $0.symbol) },
-                        selection: $animation.tool)
-                    if animation.selection != nil, !animation.isPlaying {
-                        PartActions(animation: animation)
-                            .transition(.scale(0.8, anchor: .top).combined(with: .opacity))
+            // The timeline has all of the space below, so nothing else is in the way there.
+            ToolColumn(beside: 0, most: CGSize(width: 0, height: Metrics.paletteHeight(animation.tools.count) + 10 + PartActions.tallest)) {
+                GlassEffectContainer {
+                    VStack(spacing: 10) {
+                        ToolPalette(
+                            items: animation.tools.map { ToolItem(value: $0, title: $0.title, symbol: $0.symbol) },
+                            selection: $animation.tool)
+                        if animation.selection != nil, !animation.isPlaying {
+                            PartActions(animation: animation)
+                                .transition(.scale(0.8, anchor: .top).combined(with: .opacity))
+                        }
                     }
                 }
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
             .onGeometryChange(for: CGSize.self) { $0.size } action: { animation.freeArea = $0 }
             .animation(.snappy(duration: 0.25), value: animation.tools)
             .animation(.snappy(duration: 0.25), value: animation.selection)
@@ -38,6 +40,8 @@ struct AnimateView: View {
 /// What to do with the selected part.
 private struct PartActions: View {
     let animation: AnimationController
+    /// With all three of them.
+    static let tallest: CGFloat = 3 * 44 + 10
 
     var body: some View {
         VStack(spacing: 0) {

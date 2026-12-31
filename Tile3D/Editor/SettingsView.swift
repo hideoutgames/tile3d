@@ -18,8 +18,10 @@ struct SettingsView: View {
                 Section("Touch") {
                     Toggle("Draw with Finger", isOn: $settings.drawsWithFinger)
                     Toggle("Joystick", isOn: $settings.showsJoystick)
+                    // Export always has one, so this does not depend on the switch.
+                    LabeledContent("Joystick Speed") { JoystickSpeed().frame(maxWidth: 280) }
                     LabeledContent("Turning Speed") {
-                        Slider(value: $settings.turningSpeed, in: 0.4...2) { Text("Turning Speed") } minimumValueLabel: {
+                        Slider(value: $settings.turningSpeed, in: 0.4...2, neutralValue: 1) { Text("Turning Speed") } minimumValueLabel: {
                             Image(systemName: "tortoise")
                         } maximumValueLabel: {
                             Image(systemName: "hare")
