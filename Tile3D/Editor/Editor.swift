@@ -292,10 +292,11 @@ final class Editor {
 
     private func arrive(at project: Project) {
         // Bones and keys make one object out of a folder. Without them it is a folder again, and stays in hand.
-        let inHand = document.project.activeObjectID
+        let before = document.project, inHand = before.activeObjectID
         document.project = project
         if project.folder(inHand) != nil { heldFolder = inHand }
         changeCount += 1
+        pixels.followMirror(since: before)
         validate()
     }
 

@@ -36,6 +36,7 @@ nonisolated extension StepName {
     static let texture = StepName("Texture", "square.dashed")
 
     static let mirror = StepName("Mirror", "arrow.left.and.right.righttriangle.left.righttriangle.right")
+    static let moveMirror = StepName("Move Mirror", "arrow.left.and.right.righttriangle.left.righttriangle.right")
     static let newLayer = StepName("Move to New Layer", "square.3.layers.3d.top.filled")
     static let addLayer = StepName("Add Layer", "square.3.layers.3d")
     static let addSheet = StepName("Add Sheet", "square.grid.3x3")

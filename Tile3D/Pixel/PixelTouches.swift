@@ -10,6 +10,7 @@ struct PixelTouch {
     }
 
     var action = Action.idle
+    var movesMirror: Bool { if case .mirror = action { true } else { false } }
     var active: [UITouch] = []
     var mostFingers = 0
     var hasMoved = false
@@ -20,8 +21,6 @@ struct PixelTouch {
     var holdTimer: Task<Void, Never>?
     /// The corner to scale from, and how far the finger is away from it.
     var handleOffset: CGPoint?
-    /// The mirror before it was moved.
-    var mirror: SheetMirror?
     var modifiers: UIKeyModifierFlags = []
     /// A dot that is only kept when no second tap follows.
     var pendingTap: Task<Void, Never>?
@@ -63,7 +62,6 @@ extension PixelCanvasView {
             guard canEdit else { return }
             if let axis = overlay.mirrorHandle(at: touch.start) {
                 touch.action = .mirror(axis)
-                touch.mirror = controller.sheetMirror
             } else if controller.isPicking {
                 touch.action = .pick
                 pick(at: touch.start)
@@ -72,7 +70,7 @@ extension PixelCanvasView {
             } else if first.type != .pencil {
                 startHoldTimer()
             }
-        } else if touch.action == .pick || touch.mirror != nil {
+        } else if touch.action == .pick || touch.movesMirror {
             return
         } else if touch.action != .draw || first.type != .pencil && (event?.timestamp ?? 0) - touch.startTime < Self.gatherTime {
             // A second finger that arrives later makes shapes regular instead.
@@ -158,6 +156,7 @@ extension PixelCanvasView {
         case .pick: controller.endPicking(keeping: true)
         case .mirror:
             controller.dragLabel = nil
+            controller.settleMirror()
             if isTap { controller.showsMirrorPanel = true }
         case .navigate where isTap && cornerScale == nil && touch.mostFingers == 2: editor.undo()
         case .navigate where isTap && cornerScale == nil && touch.mostFingers >= 3: editor.redo()
@@ -173,8 +172,8 @@ extension PixelCanvasView {
         touch.holdTimer?.cancel()
         if cancelling, touch.action == .draw { controller.cancel() }
         if cancelling, touch.action == .pick { controller.endPicking(keeping: false) }
-        if cancelling, let mirror = touch.mirror {
-            controller.sheetMirror = mirror
+        if cancelling, touch.movesMirror {
+            controller.cancelMirror()
             controller.dragLabel = nil
         }
         let (pending, place) = (touch.pendingTap, touch.tapLocation)

@@ -559,6 +559,68 @@ import UIKit
         #expect(!modeling.isDrawing)
     }
 
+    /// Undo takes the mirror back, and the list of all steps knows about it.
+    @Test func movingTheMirrorIsAStep() {
+        build([0])
+        modeling.select(faces: [3, 4])
+        editor.endMoment()
+        let start = editor.document.history.past.count, before = mesh
+        var steps: Int { editor.document.history.past.count - start }
+        moveMirror(to: 1)
+        #expect(steps == 1 && editor.lastStepName == .moveMirror && mirror.place.x == 1)
+        moveMirror(to: 2.5)
+        #expect(steps == 2 && modeling.selection.faces == [3, 4] && mesh.revision == before.revision)
+        editor.undo()
+        #expect(steps == 1 && mirror.place.x == 1 && modeling.selection.faces == [3, 4])
+        editor.undo()
+        #expect(steps == 0 && mirror.place.x == 0)
+        editor.redo()
+        editor.redo()
+        #expect(steps == 2 && mirror.place.x == 2.5)
+        // Whoever brings it back in the same drag, or puts a second finger down, has not moved anything.
+        let handle = editor.mirror.handle(0, editor.camera, Self.size)
+        for ends in [true, false] {
+            inOneStep {
+                modeling.beginStroke(touch(handle))
+                modeling.moveStroke(touch(handle + SIMD3(1, 0, 0)))
+                #expect(mirror.place.x == 3.5)
+                if ends {
+                    modeling.moveStroke(touch(handle))
+                    modeling.endStroke()
+                } else {
+                    modeling.cancelStroke()
+                }
+            }
+            #expect(steps == 2 && mirror.place.x == 2.5)
+        }
+    }
+
+    /// Whatever moves an object moves its mirror in the same step, and its origin has nothing to do with that.
+    @Test func undoOfAMoveTakesTheMirrorAlong() {
+        build([0])
+        moveMirror(to: 1)
+        modeling.tool = .select
+        modeling.elementKind = .point
+        modeling.selectAll()
+        dragHandle(SIMD3(1, 0, 0))
+        #expect(mirror.place.x == 2)
+        editor.undoStep()
+        #expect(mirror.place.x == 1)
+        let object = editor.project.activeObjectID, turn = simd_float4x4(simd_quatf(angle: .pi / 2, axis: .up)), start = mirror.place
+        inOneStep { editor.transformObjects([object], by: turn) }
+        #expect(mirror.place == turn.transform(point: start).settled && mirror.place != start)
+        editor.undoStep()
+        modeling.elementKind = .object
+        modeling.select(objects: [object])
+        inOneStep { modeling.setOrigin { _ in SIMD3(5, 0, 5) } }
+        #expect(editor.project.activeObject.origin == SIMD3(5, 0, 5) && mirror.place == start)
+        editor.undoStep()
+        #expect(mirror.place == start)
+        // A layer beside it goes on with the same one.
+        inOneStep { editor.addNeighbor() }
+        #expect(editor.project.activeObjectID != object && mirror.place == start && editor.lastStepName == .addLayer)
+    }
+
     @Test func aTapOnTheHandleOpensThePanel() {
         build([0])
         let before = mesh
@@ -597,7 +659,8 @@ import UIKit
         other.transform(by: simd_float4x4(translation: SIMD3(10, 0, 0)))
         inOneStep { editor.change { $0.add(other) } }
         editor.validate()
-        #expect(mirror.place.x == 10)
+        // A copy has its mirror at the same place as the original.
+        #expect(mirror.place.x == 11)
         editor.activate(first)
         #expect(mirror.place.x == 1)
         // A mirror goes along when its object is moved as a whole.

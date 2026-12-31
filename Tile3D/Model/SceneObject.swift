@@ -24,6 +24,8 @@ nonisolated struct SceneObject: Identifiable, Sendable {
     var folder: UUID?
     /// Set for a folder with layers that belong together. It stays one when there is only a single layer left in it.
     var isFolder: Bool?
+    /// Where somebody has put its mirror. Nil as long as that is wherever the object is the same on both sides.
+    var mirrorPlace: SIMD3<Float>?
 
     /// A movement in a form that can be saved.
     struct Movement: Codable, Equatable, Sendable {
@@ -51,6 +53,7 @@ nonisolated struct SceneObject: Identifiable, Sendable {
     /// Moves, turns or scales everything in the object at once. Shapes in it get more tiles when it grows, unless they are meant to stretch.
     mutating func transform(by matrix: simd_float4x4, _ scaling: LayerShape.Scaling = .grows) {
         origin = matrix.transform(point: origin)
+        mirrorPlace = mirrorPlace.map { matrix.transform(point: $0).settled }
         let moving = Set(clips.flatMap(\.tracks).map(\.target))
         for index in layers.indices {
             layers[index].transform(by: matrix, isAnimated: moving.contains(.layer(layers[index].id)), scaling)
@@ -74,7 +77,7 @@ nonisolated struct SceneObject: Identifiable, Sendable {
 }
 
 nonisolated extension SceneObject: Codable {
-    private enum CodingKeys: String, CodingKey { case id, name, isVisible, origin, layers, skeleton, clips, sinceCopy, stance, link, folder, isFolder }
+    private enum CodingKeys: String, CodingKey { case id, name, isVisible, origin, layers, skeleton, clips, sinceCopy, stance, link, folder, isFolder, mirrorPlace }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -90,6 +93,7 @@ nonisolated extension SceneObject: Codable {
         link = try container.decodeIfPresent(ObjectLink.self, forKey: .link)
         folder = try container.decodeIfPresent(UUID.self, forKey: .folder)
         isFolder = try container.decodeIfPresent(Bool.self, forKey: .isFolder)
+        mirrorPlace = try container.decodeIfPresent(SIMD3<Float>.self, forKey: .mirrorPlace)
     }
 }
 

@@ -268,6 +268,8 @@ nonisolated struct Sheet: Codable, Identifiable, Sendable {
     var moving: [MovingTile] = []
     /// The height before pictures of moving tiles made the sheet grow. Nil when they did not.
     var ownHeight: Int?
+    /// Nil as long as nobody has moved a line of the mirror.
+    var mirrorLines: MirrorLines?
 
     var columns: Int { max(1, width / tileSize) }
     var rows: Int { max(1, height / tileSize) }
@@ -322,7 +324,7 @@ nonisolated struct Sheet: Codable, Identifiable, Sendable {
 }
 
 nonisolated extension Sheet {
-    private enum CodingKeys: String, CodingKey { case id, name, tileSize, width, height, layers, glow, moving, ownHeight }
+    private enum CodingKeys: String, CodingKey { case id, name, tileSize, width, height, layers, glow, moving, ownHeight, mirrorLines }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -335,6 +337,7 @@ nonisolated extension Sheet {
         glow = try container.decodeIfPresent(PixelLayer.self, forKey: .glow)
         moving = try container.decodeIfPresent([MovingTile].self, forKey: .moving) ?? []
         ownHeight = try container.decodeIfPresent(Int.self, forKey: .ownHeight)
+        mirrorLines = try container.decodeIfPresent(MirrorLines.self, forKey: .mirrorLines)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -348,6 +351,7 @@ nonisolated extension Sheet {
         try container.encodeIfPresent(glow, forKey: .glow)
         if !moving.isEmpty { try container.encode(moving, forKey: .moving) }
         try container.encodeIfPresent(ownHeight, forKey: .ownHeight)
+        try container.encodeIfPresent(mirrorLines, forKey: .mirrorLines)
     }
 }
 

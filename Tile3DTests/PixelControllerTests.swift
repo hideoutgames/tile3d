@@ -471,6 +471,47 @@ struct PixelControllerTests {
         #expect(drawn(editor, row: 40) == [1, 14])
     }
 
+    /// Every move of a line is a step, also from the middle of one tile to the middle of another.
+    @Test func movingALineIsAStep() {
+        let editor = makeSketch(), pixels = editor.pixels!
+        func move(_ axis: Int = 0, to places: Double...) {
+            editor.inOneStep {
+                for place in places { pixels.moveMirror(axis, to: place, reach: 1) }
+                pixels.settleMirror()
+            }
+        }
+        var steps: Int { editor.document.history.past.count }
+        pixels.sheetMirror.isOn = true
+        pixels.sheetMirror.axes = [0, 1]
+        editor.inOneStep { drag(editor, [(20, 20)]) }
+        let start = steps
+        #expect(pixels.mirrorLine(0)?.place == 2 * 24)
+        move(to: 27, 30, 32.4)
+        #expect(steps == start + 1 && editor.lastStepName == .moveMirror && pixels.mirrorLine(0)?.place == 64 && pixels.mirrorLine(1)?.place == 2 * 24)
+        move(1, to: 40)
+        #expect(steps == start + 2 && pixels.mirrorLine(0)?.place == 64 && pixels.mirrorLine(1)?.place == 2 * 40 && pixels.lastTile == PixelPoint(x: 1, y: 2))
+        move(to: 56)
+        #expect(steps == start + 3 && pixels.mirrorLine(0)?.place == 2 * 56 && pixels.lastTile == PixelPoint(x: 3, y: 2))
+        // Back where it was, nothing has happened.
+        move(to: 50, 56)
+        #expect(steps == start + 3)
+        editor.undo()
+        #expect(pixels.mirrorLine(0)?.place == 64 && pixels.mirrorLine(1)?.place == 2 * 40 && pixels.lastTile == PixelPoint(x: 1, y: 2))
+        editor.undo()
+        #expect(pixels.mirrorLine(0)?.place == 64 && pixels.mirrorLine(1)?.place == 2 * 24)
+        editor.undo()
+        #expect(pixels.mirrorLine(0)?.place == 2 * 24 && steps == start)
+        editor.redo()
+        editor.redo()
+        editor.redo()
+        #expect(pixels.mirrorLine(0)?.place == 2 * 56 && pixels.mirrorLine(1)?.place == 2 * 40)
+        // A finger that is taken away leaves everything as it was.
+        pixels.moveMirror(0, to: 8, reach: 1)
+        #expect(pixels.mirrorLine(0)?.place == 2 * 8)
+        pixels.cancelMirror()
+        #expect(pixels.mirrorLine(0)?.place == 2 * 56 && steps == start + 3)
+    }
+
     @Test func aSingleTileOnlyKnowsLinesThatGoThroughIt() {
         let editor = makeSketch(), pixels = editor.pixels!
         pixels.sheetMirror.isOn = true

@@ -1,6 +1,23 @@
 import Foundation
 import simd
 
+/// Where somebody has put the lines of the mirror on a flat sheet.
+nonisolated struct MirrorLines: Codable, Equatable, Sendable {
+    /// In half pixels from the top left: how far to the right the upright line is, and how far down the other one. Nil for a line that goes through
+    /// the middle of the tile that is being drawn on, and comes along to the next one.
+    private var column: Int?
+    private var row: Int?
+    /// The tile that such a line went through after the last move, and the one before that. Undo goes back to it.
+    var tile: PixelPoint?
+    var tileBefore: PixelPoint?
+
+    /// 0 for left and right, 1 for up and down.
+    subscript(axis: Int) -> Int? {
+        get { axis == 0 ? column : row }
+        set { if axis == 0 { column = newValue } else { row = newValue } }
+    }
+}
+
 /// Where a model is the same on both sides: a plane across one direction, or up to three planes that cross.
 nonisolated struct Mirror: Equatable, Codable, Sendable {
     /// The directions that turn around: 0 for left and right, 1 for up and down, 2 for front and back.

@@ -43,6 +43,8 @@ final class PixelController: CanvasController {
     @ObservationIgnored var lastGlow: [(sheet: UUID, mask: PixelMask)] = []
     /// Repeats every stroke on the other side of a line. The model has a mirror of its own, which belongs to the editor.
     var sheetMirror = SheetMirror()
+    /// The lines of the mirror while a finger moves one of them.
+    var movedLines: MirrorLines?
     var showsMirrorPanel = false
 
     // MARK: Colors

@@ -131,13 +131,12 @@ struct ProjectFileTests {
         editor.pixels.brushSize = 5
         editor.pixels.color = RGBA(r: 1, g: 2, b: 3, a: 255)
         editor.pixels.sheetMirror.isOn = true
-        editor.pixels.sheetMirror.move(0, to: 32, on: editor.project.sheets[0].id)
+        editor.pixels.sheetMirror.axes = [0, 1]
         editor.rigging.tool = .paint
         editor.rigging.brushStrength = 0.25
         editor.animation.tool = .move
         editor.mirror.axes = [1, 2]
         editor.mirror.isOn = true
-        editor.mirror.put(at: SIMD3(0, 2, 0.5))
         var left = editor.toolMemory
         #expect(left != first)
         #expect(await session.file.closeProject())
@@ -152,10 +151,40 @@ struct ProjectFileTests {
         #expect(session.editor.modeling.options(for: .stairs).detail == 4)
         #expect(session.editor.modeling.plane.orientation == .front)
         #expect(session.editor.pixels.tool == .move && session.editor.pixels.drawingTool == .gradient)
-        #expect(session.editor.mirror.current == Mirror(axes: [1, 2], place: SIMD3(session.editor.mirror.current!.place.x, 2, 0.5)))
+        #expect(session.editor.mirror.current?.axes == [1, 2])
         #expect(session.editor.project.activeObjectID == object)
         // Tools are no steps, only the block is one.
         #expect(session.file.document.history.past.count == 1)
+        #expect(await session.file.closeProject())
+    }
+
+    /// Where a mirror is belongs to the model or the sheet. Older versions of the app have saved it with the tools.
+    @Test func mirrorsStayWhereTheyWerePut() async throws {
+        let item = try store.create(.tileSet(), name: "Mirrors")
+        var session = await open(item)
+        let editor = session.editor, object = editor.project.activeObjectID, sheet = try #require(editor.activeSheet)
+        var old = editor.toolMemory
+        old.mirror = ToolMemory.Mirror(isOn: true, axes: [0], places: [object: SIMD3(2, 1, 0)])
+        old.pixels.mirror = try JSONDecoder().decode(SheetMirror.self, from: Data(#"{"isOn":true,"axes":[0,1],"places":["\#(sheet.id.uuidString)",[70,-1]]}"#.utf8))
+        editor.toolMemory = old
+        let origin = editor.project.activeObject.origin, middle = editor.pixels.mirrorLine(1)?.place
+        #expect(editor.mirror.current?.place == origin + SIMD3(2, 1, 0) && editor.pixels.mirrorLine(0)?.place == 70)
+        await session.file.saveNow()
+        #expect(await session.file.closeProject())
+        session = await open(item)
+        #expect(session.editor.mirror.current?.place == origin + SIMD3(2, 1, 0) && session.editor.pixels.mirrorLine(0)?.place == 70)
+        // From the next move on, the project knows it.
+        session.editor.inOneStep { session.editor.mirror.put(at: SIMD3(3, 1, 0)) }
+        session.editor.inOneStep {
+            session.editor.pixels.moveMirror(0, to: 32, reach: 1)
+            session.editor.pixels.settleMirror()
+        }
+        #expect(await session.file.closeProject())
+        session = await open(item)
+        #expect(session.editor.mirror.current?.place == SIMD3(3, 1, 0) && session.editor.pixels.mirrorLine(0)?.place == 64 && session.editor.pixels.mirrorLine(1)?.place == middle)
+        session.editor.undo()
+        session.editor.undo()
+        #expect(session.editor.mirror.current?.place == origin + SIMD3(2, 1, 0) && session.editor.pixels.mirrorLine(0)?.place == 70)
         #expect(await session.file.closeProject())
     }
 
