@@ -290,8 +290,7 @@ final class ModelingController: CanvasController {
             // A layer that has to be added for this is a part of the same step.
             editor.beginChange(tool.stepName)
             if !makesShapeLayers {
-                editor.goIntoFolder()
-                editor.leaveShape()
+                editor.makeRoomForTiles()
                 editor.isolation.makeRoom()
             }
         }
@@ -373,11 +372,13 @@ final class ModelingController: CanvasController {
 
     /// Ends the change of a stroke. One that left everything as it was is no step, or undo would seem to do nothing.
     func endChange() {
-        let before = editor.projectBeforeChange.layers, after = editor.project.layers
+        let start = editor.projectBeforeChange, before = start.layers, after = editor.project.layers
         let isSame = before.count == after.count && zip(before, after).allSatisfy { old, new in
             old.mesh.revision == new.mesh.revision || old.mesh.faces == new.mesh.faces && old.mesh.vertices == new.mesh.vertices
         }
-        guard isSame else { return editor.endChange() }
+        // A new layer may show the same as the one that was in hand before.
+        let isNew = start.activeObjectID != editor.project.activeObjectID && after.contains { !$0.mesh.isEmpty }
+        guard isSame, !isNew else { return editor.endChange() }
         // Somebody may have drawn a hidden tile once more just the way it was. Then nothing is new, but it can be seen from now on.
         let isHidden = editor.activeLayer.map { editor.isolation.hiddenTiles(of: $0.id, $0.mesh) } ?? []
         editor.cancelChange()
@@ -404,9 +405,7 @@ final class ModelingController: CanvasController {
 
     func hover(_ touch: CanvasTouch?) {
         // Nothing is promised where nothing can go.
-        guard let touch, case .none = stroke, !tool.places || obstacle == nil || makesShapeLayers || editor.activeLayer?.isMade == true || editor.emptyFolderInHand != nil else {
-            return preview = nil
-        }
+        guard let touch, case .none = stroke, !tool.places || obstacle == nil || getsLayer else { return preview = nil }
         switch tool {
         case .select, .shade: preview = nil
         case .draw: preview = tilePreview(touch).map { .tiles($0) }
@@ -416,6 +415,9 @@ final class ModelingController: CanvasController {
         case .cut: if lockedLayer(touch) == nil { planCut(touch) } else { preview = nil }
         }
     }
+
+    /// Whether what is placed next gets a layer of its own, so that it does not matter how things are with the one in hand.
+    private var getsLayer: Bool { makesShapeLayers || editor.activeLayer?.isMade == true || editor.emptyFolderInHand != nil || editor.needsNeighbor }
 
     // MARK: Menu
 
@@ -427,11 +429,17 @@ final class ModelingController: CanvasController {
                 UIAction(title: String(localized: "Reset Grid"), image: UIImage(systemName: "arrow.counterclockwise")) { [weak self] _ in self?.drawingPlane.reset() }
             ])
         }
-        let mesh = hit.mesh
+        let mesh = hit.mesh, layer = editor.project.allLayers.first { $0.id == hit.layer }
+        let look = [
+            UIAction(title: String(localized: "Pick Tile"), image: UIImage(systemName: "eyedropper")) { [weak self] _ in self?.pickTile(mesh.faces[hit.face]) },
+            UIAction(title: String(localized: "Draw Here"), image: UIImage(systemName: "grid")) { [weak self] _ in self?.alignPlane(to: hit.face, in: mesh) }
+        ]
+        // Of what cannot be changed, people can still take the tile and the plane.
+        guard layer?.isEditable == true, !editsCollision || layer?.isCollision == true else { return UIMenu(children: editsCollision ? [look[1]] : look) }
         if editsCollision {
             func take() { if !selection.faces.contains(hit.face) { select(parts: hit.seen.connected(to: hit.face), of: hit.layer) } }
             return UIMenu(children: [
-                UIAction(title: String(localized: "Draw Here"), image: UIImage(systemName: "grid")) { [weak self] _ in self?.alignPlane(to: hit.face, in: mesh) },
+                look[1],
                 UIAction(title: String(localized: "Duplicate"), image: UIImage(systemName: "plus.square.on.square")) { [weak self] _ in
                     take()
                     self?.duplicateSelection()
@@ -442,9 +450,7 @@ final class ModelingController: CanvasController {
                 }
             ])
         }
-        return UIMenu(children: [
-            UIAction(title: String(localized: "Pick Tile"), image: UIImage(systemName: "eyedropper")) { [weak self] _ in self?.pickTile(mesh.faces[hit.face]) },
-            UIAction(title: String(localized: "Draw Here"), image: UIImage(systemName: "grid")) { [weak self] _ in self?.alignPlane(to: hit.face, in: mesh) },
+        return UIMenu(children: look + [
             UIAction(title: String(localized: "Select Connected"), image: UIImage(systemName: "point.3.connected.trianglepath.dotted")) { [weak self] _ in
                 guard let self else { return }
                 enter(hit)

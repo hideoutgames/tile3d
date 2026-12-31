@@ -17,8 +17,19 @@ extension Editor {
         addNeighbor(named: name)
     }
 
-    /// Tiles that are drawn go into a layer of their own when a shape is in hand, so that it stays one.
-    func leaveShape() { if activeLayer?.shape != nil { addNeighbor() } }
+    /// Whether new tiles get a layer of their own, because the one in hand stays as it is: a shape, or something locked.
+    var needsNeighbor: Bool {
+        guard let layer = activeLayer, !layer.isCollision else { return false }
+        return layer.shape != nil || layer.isLocked && layer.isVisible && project.activeObject.isVisible
+    }
+
+    /// Goes on with a layer that can take new tiles.
+    func makeRoomForTiles() {
+        goIntoFolder()
+        guard needsNeighbor, let old = activeLayer else { return }
+        addNeighbor()
+        if old.isLocked, let name = activeLayer?.name { notice = Notice(text: LocalizedStringResource(stringLiteral: name), symbol: "square.3.layers.3d") }
+    }
 
     /// Adds a layer beside the one in hand or in the folder in hand, which goes on with the same mirror.
     func addNeighbor(named name: String? = nil) {

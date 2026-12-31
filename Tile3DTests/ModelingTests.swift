@@ -494,9 +494,7 @@ import UIKit
             drag(SIMD3(3.5, 0, 2.5), SIMD3(3.5, 0, 0.5))
             return note
         }
-        inOneStep { editor.updateLayer(layer) { $0.isLocked = true } }
-        #expect(draw() == "This layer is locked" && mesh.faces.count == count)
-        inOneStep { editor.updateLayer(layer) { ($0.isLocked, $0.isVisible) = (false, false) } }
+        inOneStep { editor.updateLayer(layer) { $0.isVisible = false } }
         #expect(draw() == "This layer is hidden" && mesh.faces.count == count)
         inOneStep { editor.updateLayer(layer) { $0.isVisible = true } }
         inOneStep { editor.updateObject(object) { $0.isVisible = false } }
@@ -507,13 +505,144 @@ import UIKit
         modeling.elementKind = .face
         modeling.select(faces: [0])
         modeling.copySelection()
-        inOneStep { editor.updateLayer(layer) { $0.isLocked = true } }
+        inOneStep { editor.updateLayer(layer) { $0.isVisible = false } }
         editor.notice = nil
         inOneStep { modeling.paste() }
-        #expect(note == "This layer is locked" && mesh.faces.count == count && editor.document.history.past.count == 7)
-        inOneStep { editor.updateLayer(layer) { $0.isLocked = false } }
+        #expect(note == "This layer is hidden" && mesh.faces.count == count && editor.document.history.past.count == 6)
+        inOneStep { editor.updateLayer(layer) { $0.isVisible = true } }
         UIPasteboard.general.items = []
         #expect(draw() == nil && mesh.faces.count > count)
+    }
+
+    // MARK: On top of locked things
+
+    /// Three by three tiles that hover two tiles above the ground and are locked, with an empty layer beside them in hand. Returns the locked one.
+    private func lockPlatform() -> UUID {
+        inOneStep {
+            editor.changeMesh { mesh in
+                var builder = MeshBuilder(mesh)
+                for place in 0..<9 {
+                    let corner = SIMD3<Float>(Float(place % 3), 2, Float(place / 3))
+                    builder.add([corner + SIMD3(0, 0, 1), corner + SIMD3(1, 0, 1), corner + SIMD3(1, 0, 0), corner], uv: [SIMD2(0, 16), SIMD2(16, 16), SIMD2(16, 0), .zero], sheet: editor.activeSheet!.id)
+                }
+                mesh = builder.mesh
+            }
+        }
+        let layer = editor.activeLayer!.id
+        inOneStep { editor.updateLayer(layer) { $0.isLocked = true } }
+        inOneStep { editor.addLayer() }
+        return layer
+    }
+
+    private func locked(_ id: UUID) -> ModelLayer { editor.project.allLayers.first { $0.id == id }! }
+    /// The corners of all tiles in the layer in hand that are closest to the origin.
+    private var corners: Set<SIMD3<Float>> { Set(mesh.faces.indices.map { face in mesh.positions(of: face).reduce(SIMD3(repeating: 99), simd_min) }) }
+
+    /// A drag that begins at the rim of something locked goes on in the same plane, right beside it.
+    @Test(arguments: [(DrawStyle.free, 3), (.line, 3), (.rectangle, 9)]) func newTilesGoOnFromLockedOnes(_ style: DrawStyle, _ count: Int) {
+        let platform = lockPlatform(), before = locked(platform).mesh.revision, steps = editor.document.history.past.count
+        modeling.tool = .draw(style)
+        modeling.hover(touch(screen(SIMD3(2.5, 2, 0.5))))
+        guard case .tiles(let preview)? = modeling.preview else { Issue.record("Nothing hovers"); return }
+        #expect(preview.bounds?.min == SIMD3(2, 2, 0) && preview.bounds?.max == SIMD3(3, 2, 1))
+        let end = SIMD3<Float>(5.5, 2, style == .rectangle ? 2.5 : 0.5)
+        drag(SIMD3(2.5, 2, 0.5), end, steps: 24)
+        let expected = (0..<count).map { SIMD3<Float>(Float(3 + $0 % 3), 2, Float($0 / 3)) }
+        #expect(corners == Set(expected) && mesh.faces.count == count)
+        #expect(locked(platform).mesh.revision == before && editor.document.history.past.count == steps + 1)
+        // The other way, toward the viewer, is the same.
+        editor.undo()
+        drag(SIMD3(1.5, 2, 2.5), SIMD3(1.5, 2, 4.5), steps: 24)
+        #expect(corners == [SIMD3(1, 2, 3), SIMD3(1, 2, 4)])
+    }
+
+    /// Whoever stays on what is locked puts something on top of it, such as a carpet. That can also go over the rim in the end.
+    @Test func newTilesCanCoverLockedOnes() {
+        let platform = lockPlatform(), before = locked(platform).mesh.revision
+        modeling.tool = .tile
+        tap(SIMD3(2.5, 2, 0.5))
+        #expect(corners == [SIMD3(2, 2, 0)])
+        editor.undo()
+        drag(SIMD3(0.5, 2, 0.5), SIMD3(4.5, 2, 0.5), steps: 24)
+        #expect(corners == Set((0..<5).map { SIMD3<Float>(Float($0), 2, 0) }))
+        // A drag that begins on one of its own tiles is about those.
+        drag(SIMD3(2.5, 2, 0.5), SIMD3(2.5, 2, 1.5), steps: 24)
+        #expect(corners.count == 6 && corners.contains(SIMD3(2, 2, 1)))
+        editor.undo()
+        editor.undo()
+        // A finger that comes back to where it began has only been there.
+        modeling.tool = .draw(.line)
+        inOneStep {
+            modeling.beginStroke(touch(screen(SIMD3(2.5, 2, 0.5))))
+            modeling.moveStroke(touch(screen(SIMD3(4.5, 2, 0.5))))
+            #expect(corners == [SIMD3(3, 2, 0), SIMD3(4, 2, 0)] && modeling.dragLabel == "2")
+            modeling.moveStroke(touch(screen(SIMD3(2.5, 2, 0.5))))
+            #expect(corners == [SIMD3(2, 2, 0)] && modeling.dragLabel == "1")
+            modeling.endStroke()
+        }
+        #expect(locked(platform).mesh.revision == before)
+    }
+
+    /// A brush with several tiles starts with its first one right beside what is locked.
+    @Test(arguments: [DrawStyle.free, .line, .rectangle]) func thePatternBeginsBesideLockedTiles(_ style: DrawStyle) {
+        _ = lockPlatform()
+        modeling.brush.area = PixelRect(x: 2, y: 1, width: 2, height: 1)
+        modeling.tool = .draw(style)
+        drag(SIMD3(2.5, 2, 0.5), SIMD3(6.5, 2, 0.5), steps: 32)
+        let first = mesh.faces.indices.first { face in mesh.positions(of: face).reduce(SIMD3(repeating: 99), simd_min) == SIMD3(3, 2, 0) }
+        #expect(first.map { mesh.faces[$0].uvBounds.min } == SIMD2(32, 16) && corners.allSatisfy { $0.x >= 3 })
+    }
+
+    /// With the locked layer itself in hand, new tiles get a layer beside it, and that is the same step.
+    @Test(arguments: [ModelTool.tile, .draw(.line), .draw(.rectangle), .block]) func aLockedLayerInHandGetsANeighbor(_ tool: ModelTool) {
+        let platform = lockPlatform()
+        editor.undo()
+        #expect(editor.activeLayer?.id == platform)
+        let before = locked(platform).mesh.revision, steps = editor.document.history.past.count, layers = editor.project.allLayers.count
+        modeling.tool = tool
+        modeling.hover(touch(screen(SIMD3(2.5, 2, 0.5))))
+        #expect(modeling.preview != nil)
+        editor.notice = nil
+        drag(SIMD3(2.5, 2, 0.5), SIMD3(4.5, 2, 0.5), steps: 24)
+        #expect(!mesh.isEmpty && mesh.bounds?.min.y == 2 && editor.activeLayer?.id != platform && locked(platform).mesh.revision == before)
+        #expect(note == editor.activeLayer?.name && editor.project.allLayers.count == layers + 1)
+        #expect(editor.document.history.past.count == steps + 1 && editor.lastStepName == tool.stepName)
+        editor.undo()
+        #expect(editor.activeLayer?.id == platform && editor.project.allLayers.count == layers)
+        // Copied tiles do the same.
+        inOneStep { editor.updateLayer(platform) { $0.isLocked = false } }
+        modeling.select(faces: [0])
+        modeling.copySelection()
+        inOneStep { editor.updateLayer(platform) { $0.isLocked = true } }
+        inOneStep { modeling.paste() }
+        #expect(mesh.faces.count == 1 && editor.activeLayer?.id != platform && editor.project.allLayers.count == layers + 1)
+        UIPasteboard.general.items = []
+    }
+
+    /// Blocks and shapes stand on locked things like on anything else, and every other tool still goes through.
+    @Test func lockedThingsAreSomethingToStandOn() {
+        let platform = lockPlatform()
+        for tool in [ModelTool.block, .solid(.box)] {
+            modeling.tool = tool
+            tap(SIMD3(1.5, 2, 1.5))
+            #expect(mesh.bounds?.min == SIMD3(1, 2, 1) && mesh.bounds?.max == SIMD3(2, 3, 2), "\(tool)")
+            editor.undo()
+        }
+        let titles = { (menu: UIMenu?) in menu?.children.map(\.title) ?? [] }
+        #expect(titles(modeling.menu(touch(screen(SIMD3(1.5, 2, 1.5))))) == [String(localized: "Pick Tile"), String(localized: "Draw Here")])
+        inOneStep { editor.updateLayer(platform) { $0.isLocked = false } }
+        #expect(titles(modeling.menu(touch(screen(SIMD3(1.5, 2, 1.5))))).count == 3)
+        inOneStep { editor.updateLayer(platform) { $0.isLocked = true } }
+        modeling.tool = .select
+        for kind in [ElementKind.object, .face] {
+            modeling.elementKind = kind
+            tap(SIMD3(1.5, 2, 1.5))
+            #expect(modeling.selection.isEmpty, "\(kind)")
+        }
+        // Another mode has nothing to build.
+        modeling.tool = .tile
+        editor.mode = .rig
+        #expect(editor.otherObject(hitBy: touch(screen(SIMD3(1.5, 2, 1.5))).ray) == nil)
     }
 
     /// A shape brings a layer of its own, so it does not matter whether the one in hand is locked or hidden.

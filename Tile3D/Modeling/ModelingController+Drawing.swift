@@ -16,6 +16,32 @@ struct TileStroke {
     var builder: MeshBuilder
     var done: Set<SIMD2<Int>> = []
     var last = SIMD2<Int>.zero
+    /// Cells with locked tiles in them, when the stroke began on one of these. The drawing without the tile there is kept until the first step.
+    var locked: Set<SIMD2<Int>> = []
+    var bare: MeshBuilder?
+    /// Whether the stroke goes out over the rim of what is locked. Then new tiles only come beside it. Everywhere else they go on top.
+    var isBeside = false
+    /// How much later the pattern of the brush begins, so that it starts right beside what is locked.
+    var shift = SIMD2<Int>.zero
+
+    /// Whether the next cell on the way from the first one is free, for a rectangle in one of its two directions.
+    private func leaves(toward cell: SIMD2<Int>) -> Bool {
+        let across = SIMD2(cell.x.signum(), 0), up = SIMD2(0, cell.y.signum())
+        let steps = switch style {
+        case .free: ModelingController.line(from: .zero, to: SIMD3(cell, 0)).prefix(1).map { SIMD2($0.x, $0.y) }
+        case .line: [abs(cell.x) >= abs(cell.y) ? across : up]
+        case .rectangle: [across, up]
+        }
+        return steps.contains { $0 != .zero && !locked.contains($0) }
+    }
+
+    /// Finds out whether the way to a cell goes on beside what is locked, and where the pattern begins then. `cells` are all places on that way.
+    mutating func decide(toward cell: SIMD2<Int>, _ cells: [SIMD2<Int>]) {
+        isBeside = !locked.isEmpty && leaves(toward: cell)
+        shift = .zero
+        guard isBeside else { return }
+        for axis in 0..<2 where cell[axis] > 0 && cells.allSatisfy({ $0[axis] != 0 || locked.contains($0) }) { shift[axis] = 1 }
+    }
 }
 
 struct BlockStroke {
@@ -94,15 +120,33 @@ extension ModelingController {
 
     /// Where a touch draws. What is seen under the finger decides: a surface in front of the plane is continued, and a
     /// plane in front of the model is used as it is.
-    private func canvas(for touch: CanvasTouch) -> (plane: WorkPlane, point: SIMD3<Float>)? {
-        let ground = ground(for: touch)
+    private func canvas(for touch: CanvasTouch) -> (plane: WorkPlane, point: SIMD3<Float>, layer: UUID?)? {
+        let ground = ground(for: touch).map { (plane: $0.plane, point: $0.point, layer: nil as UUID?) }
         guard drawingPlane.direction != .surface, let hit = surface(at: touch, inFrontOf: ground?.point) else { return ground }
         let isSeenWell = dot(hit.normal, touch.camera.directionToViewer(from: hit.point)) > 0.3
         // A surface wins over the floor, and in a view from the side when it can be seen well. Someone who chose an
         // upright plane, or looks across the floor, wants to build upward from where the finger is.
         let wins = plane.orientation == .floor || drawingPlane.direction == .automatic && isSeenWell
-        if wins { return (plane(on: hit.face, in: hit.mesh, normal: hit.normal), hit.point) }
-        return stand(plane, at: hit.point, step: abs(dot(hit.normal, plane.normal)) > 0.999 ? 0 : placingStep)
+        if wins { return (plane(on: hit.face, in: hit.mesh, normal: hit.normal), hit.point, hit.layer) }
+        let place = stand(plane, at: hit.point, step: abs(dot(hit.normal, plane.normal)) > 0.999 ? 0 : placingStep)
+        return (place.plane, place.point, hit.layer)
+    }
+
+    /// The cells of a stroke with locked tiles in the same plane, when it begins on one of them. A cell belongs to the tile in its middle.
+    private func lockedCells(_ tiles: TileStroke, from layer: UUID?) -> Set<SIMD2<Int>> {
+        let locked = visibleLayers.filter(\.isLocked), normal = tiles.plane.normal, length = tileLength, limit = SIMD2<Float>(repeating: 256)
+        guard layer == nil || locked.contains(where: { $0.id == layer }) else { return [] }
+        var cells: Set<SIMD2<Int>> = []
+        for mesh in locked.map(\.mesh) {
+            for face in mesh.faces where face.indices.allSatisfy({ abs(dot(mesh.position($0) - tiles.plane.origin, normal)) < length / 256 }) {
+                let outline = face.indices.map { (tiles.plane.local(mesh.position($0), facing: tiles.camera) - tiles.origin) / length }
+                let low = simd_max(outline.reduce(outline[0], simd_min) - 0.5, -limit).rounded(.up), high = simd_min(outline.reduce(outline[0], simd_max) - 0.5, limit)
+                for y in stride(from: low.y, through: high.y, by: 1) {
+                    for x in stride(from: low.x, through: high.x, by: 1) where Mesh.contains(SIMD2(x, y) + 0.5, in: outline) { cells.insert(SIMD2(Int(x), Int(y))) }
+                }
+            }
+        }
+        return cells.contains(.zero) ? cells : []
     }
 
     // MARK: Tiles
@@ -122,8 +166,7 @@ extension ModelingController {
 
     func beginTiles(_ style: DrawStyle, _ touch: CanvasTouch) {
         // New tiles go into the layer in hand like everything else, also on top of another object.
-        guard let (plane, point) = canvas(for: touch), let met = plane.hit(touch.ray) else { return }
-        editor.goIntoFolder()
+        guard let (plane, point, layer) = canvas(for: touch), let met = plane.hit(touch.ray) else { return }
         guard canChange(), let mesh = editor.activeLayer?.mesh else { return }
         editor.beginChange(tool.stepName)
         noteTile()
@@ -132,6 +175,8 @@ extension ModelingController {
             style: style, plane: plane, camera: touch.camera, origin: placement(of: point, on: plane, touch.camera), offset: point - met,
             builder: builder(on: mesh))
         if let cell = cell(under: touch, in: tiles) { tiles.grip = cell }
+        tiles.locked = lockedCells(tiles, from: layer)
+        if style == .free, !tiles.locked.isEmpty { tiles.bare = tiles.builder }
         moveTiles(tiles, touch)
     }
 
@@ -156,7 +201,14 @@ extension ModelingController {
         var cells: [(place: SIMD2<Int>, shown: SIMD2<Int>)] = []
         switch tiles.style {
         case .free:
-            for step in Self.line(from: SIMD3(tiles.last, 0), to: SIMD3(cell, 0)) {
+            var steps = Self.line(from: SIMD3(tiles.last, 0), to: SIMD3(cell, 0))
+            // The first step decides for all of the stroke, so that nothing vanishes later.
+            if cell != .zero, let bare = tiles.bare {
+                tiles.bare = nil
+                tiles.decide(toward: cell, stamp(around: .zero) + steps.flatMap { stamp(around: SIMD2($0.x, $0.y)) })
+                if tiles.isBeside { (tiles.done, tiles.builder, steps) = ([], bare, [.zero] + steps) }
+            }
+            for step in steps {
                 cells += stamp(around: SIMD2(step.x, step.y)).filter { tiles.done.insert($0).inserted }.map { ($0, $0 &+ phase) }
             }
         case .line:
@@ -166,11 +218,16 @@ extension ModelingController {
                     cells.append(isLevel ? (SIMD2(step, row - phase.y), SIMD2(step, row)) : (SIMD2(row - phase.x, step), SIMD2(row, step)))
                 }
             }
-            dragLabel = "\(abs(end) + 1)"
+            tiles.decide(toward: cell, cells.map(\.place))
         case .rectangle:
             let low = pointwiseMin(cell, .zero), high = pointwiseMax(cell, .zero)
             for y in low.y...high.y { for x in low.x...high.x { cells.append((SIMD2(x, y), SIMD2(x, y) &- low)) } }
-            dragLabel = "\(high.x - low.x + 1) × \(high.y - low.y + 1)"
+            tiles.decide(toward: cell, cells.map(\.place))
+        }
+        if tiles.isBeside { cells = cells.filter { !tiles.locked.contains($0.place) }.map { ($0.place, $0.shown &- tiles.shift) } }
+        if tiles.style != .free, let first = cells.first?.place {
+            let size = cells.map(\.place).reduce(first, pointwiseMax) &- cells.map(\.place).reduce(first, pointwiseMin) &+ 1
+            dragLabel = tiles.style == .rectangle ? "\(size.x) × \(size.y)" : "\(abs(cell.x) >= abs(cell.y) ? size.x : size.y)"
         }
         tiles.last = cell
         var builder = tiles.builder
@@ -219,7 +276,7 @@ extension ModelingController {
     }
 
     func tilePreview(_ touch: CanvasTouch) -> Mesh? {
-        guard let sheet = editor.activeSheet, let (plane, point) = canvas(for: touch) else { return nil }
+        guard let sheet = editor.activeSheet, let (plane, point, _) = canvas(for: touch) else { return nil }
         let origin = placement(of: point, on: plane, touch.camera), phase = SIMD2((brush.columns - 1) / 2, (brush.rows - 1) / 2)
         var builder = MeshBuilder()
         for cell in stamp(around: .zero) {

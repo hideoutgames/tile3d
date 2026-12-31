@@ -117,14 +117,17 @@ import UIKit
         setMesh(row(1, sheet: editor.activeSheet!.id))
         modeling.select(faces: [0])
         modeling.copySelection()
-        for (change, text) in [(\ModelLayer.isLocked, "This layer is locked"), (\.isVisible, "This layer is hidden")] {
-            let old = project
-            inOneStep { editor.change { $0.layers[0][keyPath: change].toggle() } }
-            editor.notice = nil
-            inOneStep { modeling.paste() }
-            #expect(project.layers[0].mesh.faces.count == 1 && editor.notice.map { String(localized: $0.text) } == text)
-            inOneStep { editor.change { $0 = old } }
-        }
+        let old = project
+        inOneStep { editor.change { $0.layers[0].isVisible = false } }
+        editor.notice = nil
+        inOneStep { modeling.paste() }
+        #expect(project.layers[0].mesh.faces.count == 1 && editor.notice.map { String(localized: $0.text) } == "This layer is hidden")
+        inOneStep { editor.change { $0 = old } }
+        // What is locked stays as it is, and the tiles get a layer beside it.
+        inOneStep { editor.change { $0.layers[0].isLocked = true } }
+        inOneStep { modeling.paste() }
+        #expect(project.objects.count == 2 && project.objects[0].layers[0].mesh.faces.count == 1 && project.layers[0].mesh.faces.count == 1 && !project.layers[0].isLocked)
+        inOneStep { editor.change { $0 = old } }
         // A collision has no pictures.
         inOneStep { editor.change { $0.layers[0].collision = Collision() } }
         modeling.select(faces: [0])

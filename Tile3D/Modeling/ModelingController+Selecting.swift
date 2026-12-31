@@ -29,9 +29,13 @@ extension ModelingController {
 
     /// Things can stand on the tiles of a level, and it can be taken as a whole. Nothing else can be done with it here.
     func canReach(_ layer: ModelLayer) -> Bool {
-        (layer.isEditable || layer.isReachable && (selectsObjects || tool.places || tool == .stamp)) && layer.isCollision == editsCollision
+        (layer.isEditable || layer.isReachable && (selectsObjects || tool == .stamp) || buildsOn(layer)) && layer.isCollision == editsCollision
             && editor.project.activeObject.isVisible && !editor.isolation.hides(layer.id, of: editor.project.activeObjectID)
     }
+
+    /// Whether new tiles and shapes go on from the surface of a layer. Everything that people see is something to build on, also when it is locked,
+    /// because nothing happens to it.
+    func buildsOn(_ layer: ModelLayer) -> Bool { editor.mode == .model && tool.places && layer.isVisible && !layer.isFolder }
 
     /// Why nobody can change the tiles of the layer in hand. Nil when that is possible, and for folders, which have none.
     var obstacle: Editor.Notice? {
@@ -87,7 +91,7 @@ extension ModelingController {
         let ray = touch.ray
         var best: (layer: ModelLayer, seen: SeenMesh, tile: TileHit)?
         // What a collision is built on can be the model, but a tool that changes surfaces must not touch that.
-        for layer in editor.project.layers where canReach(layer) || editsCollision && tool.places && layer.isReachable {
+        for layer in editor.project.layers where canReach(layer) || editsCollision && buildsOn(layer) {
             let seen = editor.isolation.seen(layer)
             if let hit = seen.hit(ray), hit.shows(over: best?.tile) { best = (layer, seen, hit) }
         }

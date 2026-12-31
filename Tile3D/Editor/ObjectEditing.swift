@@ -157,11 +157,11 @@ extension Editor {
 
     // MARK: Finding
 
-    /// The closest object that a ray hits, other than the active one. Locked layers let it through, like everywhere.
+    /// The closest object that a ray hits, other than the active one. Locked layers let it through, unless something is built on them.
     func otherObject(hitBy ray: Ray) -> (id: UUID, layer: ModelLayer, tile: TileHit)? {
         var best: (id: UUID, layer: ModelLayer, tile: TileHit)?
         for object in project.objects where object.isVisible && object.id != project.activeObjectID {
-            for layer in object.layers where (layer.isEditable || layer.isMade && layer.isReachable && modeling.reachesLevels) && !layer.isCollision && !isolation.hides(layer.id, of: object.id) {
+            for layer in object.layers where (layer.isEditable || layer.isMade && layer.isReachable && modeling.reachesLevels || modeling.buildsOn(layer)) && !layer.isCollision && !isolation.hides(layer.id, of: object.id) {
                 if let hit = isolation.seen(layer, of: object.id).hit(ray), hit.shows(over: best?.tile) { best = (object.id, layer, hit) }
             }
         }

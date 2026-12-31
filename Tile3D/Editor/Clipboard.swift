@@ -67,8 +67,7 @@ extension Editor {
     /// Adds the copied tiles to the active layer and returns their numbers. They appear where they were, or beside it when that place is taken.
     func pasteTiles(withTwinsAcross mirror: Mirror?) -> Set<Int> {
         guard let copied = Clipboard.take(.tiles) else { return [] }
-        goIntoFolder()
-        leaveShape()
+        makeRoomForTiles()
         guard modeling.canChange(), let layer = activeLayer else { return [] }
         var pasted: Set<Int> = []
         change(.paste) { project in

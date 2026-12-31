@@ -17,7 +17,7 @@ Tiles, blocks and shapes take their texture from a tile sheet and snap to its pi
 
 In Model and Pixel, a mirror repeats everything on the other side: left and right, front and back, up and down, or any of them together. It shows where it stands, and a handle moves it.
 
-Tiles can lie on others, such as a window on a wall. Whatever was placed last is on top, from everywhere and however flat the view is.
+Tiles can lie on others, such as a window on a wall. Whatever was placed last is on top, from everywhere and however flat the view is. Layers that are locked stay as they are, and are still something to build on: start on one of them and drag over its rim, and new tiles go on right beside it.
 
 When points move, their tiles either stretch the texture or show more or less of it, like a window that is made larger. The button Texture switches between Stretch and Clip.
 

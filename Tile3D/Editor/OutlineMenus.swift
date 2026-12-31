@@ -141,7 +141,7 @@ private struct WayOutButton: View {
     var body: some View { Button { way.go() } label: { Label { Text(way.title) } icon: { Image(systemName: "arrow.up.left") } } }
 }
 
-/// Nobody can move or change what is locked, and taps go through it.
+/// Nobody can move or change what is locked. Taps go through it, but new things can stand on it.
 private struct LockButton: View {
     let editor: Editor
     let things: ModelSelection
