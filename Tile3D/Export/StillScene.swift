@@ -4,7 +4,7 @@ import Foundation
 ///
 /// The graphics chip draws a hundred thousand tiles in no time, but every single piece costs some of it. A picture takes several rounds over all of
 /// them, and the canvas around it a few more, so a scene of many objects would hold up everything else.
-final class StillScene {
+nonisolated final class StillScene {
     private struct Key: Equatable {
         struct Layer: Equatable {
             var id: UUID

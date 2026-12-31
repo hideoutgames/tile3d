@@ -6,6 +6,8 @@ struct RenderWriter {
     let plan: RenderPlan
     /// The model as the frame on the canvas shows it.
     let scene: SceneFrame
+    /// Where the images of a timelapse come from.
+    var states: TimelapseStates?
     /// Gets the share that is done.
     let report: (Double) -> Void
 
@@ -35,6 +37,7 @@ struct RenderWriter {
         try Task.checkCancellation()
         guard let renderer = Renderer.pictures else { throw CocoaError(.fileWriteUnknown) }
         var frame = scene
+        if let states, let cut = plan.cut, let image = shot.image, let project = await states.scene(at: cut.images[image].state) { frame.project = project }
         plan.apply(shot, to: &frame)
         return try await renderer.texture(of: frame, style: plan.style, width: plan.drawnSize.width, height: plan.drawnSize.height, scale: scale)
     }

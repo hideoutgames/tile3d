@@ -41,7 +41,18 @@ struct HistoryPanel: View {
 
     var body: some View {
         let history = editor.history!
-        PanelContent(title: "History") {} content: {
+        PanelContent(title: "History") {
+            // It shows all of them as a video.
+            if editor.mode != .export || !editor.export.isTimelapse {
+                Button { editor.export.openTimelapse() } label: { Image(systemName: "film").frame(width: 44, height: 46).contentShape(.rect) }
+                    .buttonStyle(.plain)
+                    .hoverEffect(.highlight)
+                    .padding(.horizontal, -12)
+                    .accessibilityLabel("Timelapse")
+                    .needs(editor.export.hasSteps ? nil : "No steps yet")
+                    .disabled(history.isLooking)
+            }
+        } content: {
             FadingList(present: history.returns) {
                 ForEach(rows) { row in
                     switch row {

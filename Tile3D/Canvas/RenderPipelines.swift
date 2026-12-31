@@ -32,6 +32,8 @@ nonisolated final class RenderPipelines: Sendable {
     // Pictures are put together from finished layers, so these need no depth.
     let pictureGradient, pictureBackdrop, pictureGround, piece, pixel, rowDistance, columnDistance, outline, pixelOutline, copy: MTLRenderPipelineState
     let canvasCopy, canvasChecker, enlarge: MTLRenderPipelineState
+    /// The sheet in the corner of a timelapse, in files and on the canvas.
+    let card, canvasCard: MTLRenderPipelineState
     let glow: GlowPipelines
     let lights: LightPipelines
     let depth: DepthPipelines
@@ -124,6 +126,8 @@ nonisolated final class RenderPipelines: Sendable {
             copy = try layer("copyFragment")
             canvasCopy = try pipeline("coverVertex", "copyFragment")
             canvasChecker = try pipeline("coverVertex", "checkerFragment")
+            card = try layer("cardFragment")
+            canvasCard = try pipeline("coverVertex", "cardFragment")
             enlarge = try pipeline("fullscreenVertex", "enlargeFragment", samples: 1, hasDepth: false, blends: false)
             glow = try GlowPipelines(device, library)
             self.lights = try LightPipelines(device, library)

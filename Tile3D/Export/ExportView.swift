@@ -54,6 +54,7 @@ struct ExportView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
         .onAppear { export.prepare() }
         .onDisappear { export.leavePanel() }
+        .task(id: export.timelapseSource) { await export.readTimelapse() }
     }
 
     @ViewBuilder private var exportButton: some View {
@@ -75,7 +76,7 @@ struct ExportView: View {
                     .buttonStyle(.glassProminent)
                     .controlSize(.large)
                     .needs(export.needs)
-                    .disabled(export.isWorking)
+                    .disabled(export.isWorking || export.isTimelapse && export.timelapse.isReading)
             }
         }
         .frame(height: 50)
@@ -161,7 +162,7 @@ private struct ModelOptions: View {
         if objects.contains(where: \.hasRig) {
             OptionRow("Rig") { Toggle("Rig", isOn: $export.model.includesRig) }
         }
-        if objects.contains(where: { !$0.clips.isEmpty }) || !export.plan.tiles.isEmpty {
+        if objects.contains(where: { !$0.clips.isEmpty }) || !export.plainPlan.tiles.isEmpty {
             OptionRow("Animations") { Toggle("Animations", isOn: $export.model.includesAnimations) }
         }
         if export.project.objects.contains(where: \.hasVisibleCollisions) {
@@ -289,7 +290,7 @@ private struct RenderOptions: View {
     @Bindable var export: ExportController
     @State private var aspect = Aspect.light
 
-    private var plan: RenderPlan { export.plan }
+    private var plan: RenderPlan { export.plainPlan }
 
     private enum Aspect: CaseIterable {
         case light, depth, pixels, outline, background
@@ -508,14 +509,24 @@ private struct RenderOptions: View {
     }
 
     @ViewBuilder private var videoRows: some View {
-        animationRow
-        if plan.clip != nil { Divider() }
-        OptionRow("Turntable") {
-            if plan.isTurning { lengthPicker }
-            Toggle("Turntable", isOn: $export.isTurning.animation(.snappy(duration: 0.2)))
+        OptionRow("Timelapse") {
+            if export.showsTimelapse {
+                if export.timelapse.isReading { ProgressView().controlSize(.small).padding(.trailing, 14) } else { timelapseLength }
+            }
+            Toggle("Timelapse", isOn: $export.showsTimelapse.animation(.snappy(duration: 0.2))).needs(export.hasSteps || export.showsTimelapse ? nil : "No steps yet")
         }
-        // Only the turn and the animation have a length of their own.
-        if plan.isStill, export.render.videoFormat == .mp4 { OptionRow("Length") { lengthPicker } }
+        if export.showsTimelapse {
+            timelapseRows
+        } else {
+            animationRow
+            if plan.clip != nil { Divider() }
+            OptionRow("Turntable") {
+                if plan.isTurning { lengthPicker }
+                Toggle("Turntable", isOn: $export.isTurning.animation(.snappy(duration: 0.2)))
+            }
+            // Only the turn and the animation have a length of their own.
+            if plan.isStill, export.render.videoFormat == .mp4 { OptionRow("Length") { lengthPicker } }
+        }
         OptionRow("Format") {
             Picker("Format", selection: $export.render.videoFormat.animation(.snappy(duration: 0.2))) {
                 ForEach(VideoFormat.allCases) { Text($0.title).tag($0) }
@@ -531,6 +542,28 @@ private struct RenderOptions: View {
                 sizePicker(RenderSettings.gifSides, selection: $export.render.gifSide) { export.render.shape.size(longSide: $0) }
             }
         }
+    }
+
+    @ViewBuilder private var timelapseRows: some View {
+        let reel = export.timelapse.reel, isUnknown = export.timelapseCamera == .mine && reel?.hasViews == false
+        OptionRow("Camera", isLast: isUnknown) {
+            Picker("Camera", selection: $export.timelapseCamera.animation(.snappy(duration: 0.2))) {
+                ForEach(TimelapseSettings.Camera.allCases) { Text($0.title).tag($0) }
+            }
+            .fixedSize()
+        }
+        if isUnknown {
+            Text("Only works for new steps").font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity, alignment: .leading).padding(.bottom, 10)
+            Divider()
+        }
+        if reel?.hasStrokes == true { OptionRow("Show Sheets") { Toggle("Show Sheets", isOn: $export.render.timelapse.showsSheets) } }
+    }
+
+    private var timelapseLength: some View {
+        Picker("Length", selection: $export.render.timelapse.seconds) {
+            ForEach(TimelapseSettings.lengths, id: \.self) { Text(Duration.seconds($0), format: .units(allowed: [.minutes, .seconds], width: .narrow)).tag($0) }
+        }
+        .fixedSize()
     }
 
     private var lengthPicker: some View {

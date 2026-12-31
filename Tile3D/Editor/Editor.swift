@@ -251,16 +251,19 @@ final class Editor {
         momentName = momentName == .convert ? name ?? momentName : momentName ?? name
         let step = ProjectMemory(start, comparedTo: document.project), called = momentName ?? StepName(from: start, to: document.project)
         if momentStart != nil {
-            document.history.replaceLast(with: step, called)
+            document.history.replaceLast(with: step, called, from: stepView)
         } else {
             momentStart = before
-            document.history.add(step, called)
+            document.history.add(step, called, from: stepView)
             Task { endMoment() }
         }
         refreshUndoState()
         modeling?.noteChange()
         changed?()
     }
+
+    /// From where somebody looks at the model right now. In Export that is the camera of a picture, which has nothing to do with the work.
+    private var stepView: StepView? { mode == .export ? nil : StepView(settledCamera) }
 
     /// Keeps where pictures are taken from. Looking around is nothing that anybody would want to take back, so it is no step.
     func remember(_ camera: PictureCamera) {
@@ -310,7 +313,7 @@ final class Editor {
             finishTyping?()
             endMoment()
             rigging.forgetStart()
-            document.history.add(ProjectMemory(document.project, comparedTo: look.project), .goBack)
+            document.history.add(ProjectMemory(document.project, comparedTo: look.project), .goBack, from: stepView)
             refreshUndoState()
             arrive(at: look.project)
             modeling.noteChange()

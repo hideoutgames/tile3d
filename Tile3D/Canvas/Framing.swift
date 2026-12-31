@@ -28,6 +28,19 @@ private nonisolated struct Outermost<Value> {
     }
 }
 
+nonisolated extension Mesh {
+    /// A few points that tell how much room it needs at rest, seen from any side.
+    var outerPoints: [SIMD3<Float>] { SIMD3.outermost(of: vertices.lazy.map(\.position)) }
+}
+
+nonisolated extension SIMD3 where Scalar == Float {
+    static func outermost(of points: some Sequence<SIMD3<Float>>) -> [SIMD3<Float>] {
+        var result = Outermost<SIMD3<Float>>()
+        for point in points { result.add(point, point) }
+        return result.values
+    }
+}
+
 nonisolated extension Project {
     /// The scene without anything that can only be seen through, such as smoke. In a picture it would make everything else small.
     var withoutHaze: Project {

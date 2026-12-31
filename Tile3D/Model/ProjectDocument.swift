@@ -185,6 +185,8 @@ nonisolated enum ProjectPackage {
             var names: [Int]?
             /// When its steps were made, in seconds since 1970. Nobody knows that where it is 0.
             var times: [Int]?
+            /// From where people looked at the model. Steps of older versions do not know.
+            var views: StoredViews?
             var branches: [Branch]?
         }
 
@@ -217,7 +219,7 @@ nonisolated enum ProjectPackage {
                     let branches = page.notes.enumerated().flatMap { step, note in note.branches.map { Branch(step: step, pages: pages($0)) } }
                     return Page(
                         id: page.id, count: page.count, names: page.namedNotes.map { place($0.name) }, times: page.notes.map { $0.time.map { Int($0.timeIntervalSince1970) } ?? 0 },
-                        branches: branches.isEmpty ? nil : branches)
+                        views: StoredViews(page.notes.map(\.view)), branches: branches.isEmpty ? nil : branches)
                 }
             }
             self.project = Data(SHA256.hash(data: project))
@@ -228,10 +230,12 @@ nonisolated enum ProjectPackage {
 
         /// What is known about the steps of a page without looking into it. Older versions only left the time when all of them were saved.
         func notes(of page: Page, saved: Date?, _ steps: ([Page]) -> ProjectHistory.Steps) -> [StepNote] {
+            let views = page.views?.views(of: page.count)
             var notes = (0..<page.count).map { step in
                 let place = page.names?.count == page.count ? page.names![step] : -1, time = page.times?.count == page.count ? page.times![step] : 0
                 return StepNote(
-                    name: names.flatMap { $0.indices.contains(place) ? $0[place] : nil }, time: page.times == nil ? saved : time > 0 ? Date(timeIntervalSince1970: TimeInterval(time)) : nil)
+                    name: names.flatMap { $0.indices.contains(place) ? $0[place] : nil }, time: page.times == nil ? saved : time > 0 ? Date(timeIntervalSince1970: TimeInterval(time)) : nil,
+                    view: views?[step])
             }
             for branch in page.branches ?? [] where notes.indices.contains(branch.step) {
                 let others = steps(branch.pages)

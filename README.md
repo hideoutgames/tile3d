@@ -97,6 +97,8 @@ Blur makes a scene look like a tiny model on a table. The model is sharp where p
 
 Behind the model there is nothing at all, a color, a gradient or a picture of your own. A photo fills everything, and a small drawing repeats like tiles, as large as you like. The last few pictures stay in the panel.
 
+A timelapse is a video of how the model came to be, from the first tile to the last. Turn it on for a video, or tap the film in History, and choose how long it takes. The camera goes around the model once, follows from where you looked while you worked, or stays where it is. A sheet shows in the corner while you were drawing on it. Whatever you have taken back is left out, and the finished model stays for a moment at the end. Single layers and folders can have a timelapse of their own.
+
 ## Starting
 
 A new project starts with a cube in the middle, which is a shape like any other. It comes with a palette of plain colors, with stone tiles by Kenney, or with your own picture of tiles from Photos or Files. The size of the tiles and the gaps between them are recognized. The app brings no models of its own, and every project can become a template to start from.
@@ -165,6 +167,8 @@ A tap shows what the model looked like then, and changes nothing. Turn it, look 
 In Model, undo takes back selections too. A face that you have selected by mistake is gone with one tap, and what you have lost with a tap beside the model is back. The list leaves these out, because they change nothing.
 
 Nothing ever gets lost. Steps that you have taken back stay in the list, in a lighter color, even when you have done something else since then.
+
+The film at the top of the list turns all of it into a timelapse, see [Pictures and videos](#pictures-and-videos).
 
 ## Files
 

@@ -22,6 +22,10 @@ struct RenderPlan {
     var focus: PictureFocus?
     /// The picture for the background. Nil while it is on its way, and when nobody has chosen one.
     var backdrop: BackdropPicture?
+    /// Whether a video shows how the project came to be, instead of what moves in it.
+    var isTimelapse = false
+    /// All images of that. Nil while they are on their way.
+    var cut: TimelapseCut?
 
     /// The clip that decides about time, or nil when everything is at rest.
     var clip: Clip? { leader.flatMap { clips[$0] } }
@@ -36,7 +40,7 @@ struct RenderPlan {
     /// Whether a video takes as long as somebody chose, because nothing in it has a length of its own.
     private var hasChosenLength: Bool { clip == nil && (tiles.isEmpty && lights.isEmpty || turnsClip) }
     /// Whether every shot looks the same.
-    var isStill: Bool { !isMoving && !isTurning }
+    var isStill: Bool { !isMoving && !isTurning && !isTimelapse }
 
     // MARK: Shots
 
@@ -48,6 +52,8 @@ struct RenderPlan {
         var pictures: [UUID: [Int]] = [:]
         var levels = LightLevels.full
         var turn: Float = 0
+        /// The number of an image in the cut of a timelapse.
+        var image: Int?
     }
 
     /// The single shot of a picture. Everyone is where they are at this moment in Animate mode, too.
@@ -63,6 +69,7 @@ struct RenderPlan {
     var count: Int {
         switch kind {
         case .model, .sheets, .picture: 1
+        case .video where isTimelapse: cut?.images.count ?? 1
         // A GIF shows its last picture for as long as people look at it.
         case .video: isStill && settings.videoFormat == .gif ? 1 : hasChosenLength ? Int(Double(settings.turnSeconds) * framesPerSecond) : round * rounds
         case .sprites: spriteFrames * settings.directions
@@ -123,6 +130,7 @@ struct RenderPlan {
         let index = index % max(count, 1), share = Float(index) / Float(max(count, 1))
         switch kind {
         case .model, .sheets, .picture: return still
+        case .video where isTimelapse: return Shot(image: cut == nil ? nil : index)
         case .video: return shot(at: index, of: count, rounds: rounds, turn: isTurning ? share * 2 * .pi : 0)
         case .sprites:
             let column = index % spriteFrames, row = index / spriteFrames, turn = Float(row) / Float(settings.directions) * 2 * .pi
@@ -137,6 +145,7 @@ struct RenderPlan {
     var isTurning: Bool {
         switch kind {
         case .model, .sheets, .picture: false
+        case .video where isTimelapse: settings.timelapse.camera == .turntable
         case .video: isMoving ? turnsClip : turnsStill
         case .sprites: true
         }
@@ -156,7 +165,13 @@ struct RenderPlan {
 
     /// Puts everyone and the light where a shot needs them. The light stays with the camera.
     func apply(_ shot: Shot, to frame: inout SceneFrame) {
-        if let bounds = frame.project.sceneBounds {
+        if let cut, let image = shot.image {
+            cut.aim(&frame.camera, at: image)
+            frame.card = cut.images[image].card
+            // The model grows all the time, so this goes by what the camera looks at, and by how far away that is.
+            let middle = frame.camera.target
+            if blur > 0 || fog > 0 { frame.depth = PictureDepth(blur: blur, fog: fog, fogColor: settings.fogColor, focus: focus ?? PictureFocus(place: middle), middle: middle, size: cut.size(at: image)) }
+        } else if let bounds = frame.project.sceneBounds {
             let middle = (bounds.min + bounds.max) / 2
             frame.camera.turn(by: shot.turn, around: middle)
             if blur > 0 || fog > 0 { frame.depth = PictureDepth(blur: blur, fog: fog, fogColor: settings.fogColor, focus: focus ?? PictureFocus(place: middle), middle: middle, size: bounds.max - middle) }

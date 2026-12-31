@@ -100,6 +100,8 @@ struct SceneFrame {
     var window: SceneWindow?
     /// Shows a finished picture in a part of the canvas.
     var picture: FramedPicture?
+    /// Shows a sheet in the corner of a finished picture.
+    var card: SheetCard?
     /// Blurs what is not at one distance, and lets far parts fade. Only finished pictures do that.
     var depth: PictureDepth?
     /// The air of a finished picture, which comes from its depth.

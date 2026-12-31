@@ -111,6 +111,10 @@ extension Renderer {
             encoder.endEncoding()
             result = large
         }
+        if let card = card(of: frame, commands: commands), let encoder = commands.makeRenderCommandEncoder(descriptor: pass(result, clears: false)) {
+            draw(card, in: SIMD4(0, 0, Float(result.width), Float(result.height)), hasShadow: style.background != .clear, pipelines.card, on: encoder)
+            encoder.endEncoding()
+        }
         memory.finish(with: commands)
         commands.commit()
         if let layerTarget, layerTarget.width * layerTarget.height > 4_000_000 { self.layerTarget = nil }
@@ -356,7 +360,9 @@ extension Renderer {
 
     /// Shows a finished picture on the canvas, with a pattern behind the places that stay empty. It comes before anything
     /// else, so that nothing behind it costs any time.
-    func drawPicture(_ picture: MTLTexture, _ framed: FramedPicture, scale: Float, colors: CanvasColors, width: Int, height: Int, on encoder: MTLRenderCommandEncoder) {
+    func drawPicture(
+        _ picture: MTLTexture, _ framed: FramedPicture, _ card: CardPicture? = nil, scale: Float, colors: CanvasColors, width: Int, height: Int, on encoder: MTLRenderCommandEncoder
+    ) {
         var area = SIMD4<Float>(Float(framed.area.minX), Float(framed.area.minY), Float(framed.area.width), Float(framed.area.height)) * scale
         area = area.rounded(.toNearestOrAwayFromZero)
         encoder.setScissorRect(MTLScissorRect(x: Int(area.x), y: Int(area.y), width: Int(area.z), height: Int(area.w)))
@@ -368,6 +374,7 @@ extension Renderer {
         encoder.setFragmentBytes(&pattern, length: MemoryLayout<SIMD4<Float>>.stride, index: 1)
         encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 3)
         copy(picture, to: area, pipelines.canvasCopy, on: encoder)
+        if let card { draw(card, in: area, hasShadow: framed.style.background != .clear, pipelines.canvasCard, on: encoder) }
         encoder.setScissorRect(MTLScissorRect(x: 0, y: 0, width: width, height: height))
     }
 

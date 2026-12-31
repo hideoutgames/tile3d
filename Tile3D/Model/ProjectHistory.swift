@@ -32,17 +32,17 @@ nonisolated struct ProjectHistory: Sendable {
     // MARK: Steps
 
     /// Remembers what was there before a change.
-    mutating func add(_ step: ProjectMemory, _ name: StepName? = nil, at time: Date = .now) {
+    mutating func add(_ step: ProjectMemory, _ name: StepName? = nil, at time: Date = .now, from view: StepView? = nil) {
         if !future.isEmpty, !replacesFuture { branches.insert(future, at: 0) }
-        past.add(step, StepNote(name: name, time: time, branches: branches))
+        past.add(step, StepNote(name: name, time: time, view: view, branches: branches))
         (future, branches, replacesFuture) = (Steps(), [], false)
         trim()
     }
 
     /// Puts something else in place of the last step, because more has changed in the same moment.
-    mutating func replaceLast(with step: ProjectMemory, _ name: StepName?) {
-        guard let last = past.takeLast() else { return add(step, name) }
-        past.add(step, StepNote(name: name, time: last.note.time, branches: last.note.branches))
+    mutating func replaceLast(with step: ProjectMemory, _ name: StepName?, from view: StepView? = nil) {
+        guard let last = past.takeLast() else { return add(step, name, from: view) }
+        past.add(step, StepNote(name: name, time: last.note.time, view: view ?? last.note.view, branches: last.note.branches))
     }
 
     /// Makes room in the memory after everything has been saved. The last page of each direction will be needed again soon.
@@ -52,10 +52,10 @@ nonisolated struct ProjectHistory: Sendable {
     }
 
     /// The state before the last change.
-    mutating func stepBack(from present: Project) -> Project? { step(from: present, along: \.past, leaving: \.future) }
+    mutating func stepBack(from present: Project, using mesher: LevelMesher? = nil) -> Project? { step(from: present, along: \.past, leaving: \.future, mesher) }
 
     /// The state after the change that was taken back last.
-    mutating func stepForward(from present: Project) -> Project? { step(from: present, along: \.future, leaving: \.past) }
+    mutating func stepForward(from present: Project, using mesher: LevelMesher? = nil) -> Project? { step(from: present, along: \.future, leaving: \.past, mesher) }
 
     /// The state before the last change, which is about to be made again in another way.
     mutating func stepBackToReplace(from present: Project) -> Project? {
@@ -64,9 +64,9 @@ nonisolated struct ProjectHistory: Sendable {
         return result
     }
 
-    private mutating func step(from present: Project, along way: WritableKeyPath<Self, Steps>, leaving others: WritableKeyPath<Self, Steps>) -> Project? {
+    private mutating func step(from present: Project, along way: WritableKeyPath<Self, Steps>, leaving others: WritableKeyPath<Self, Steps>, _ mesher: LevelMesher?) -> Project? {
         replacesFuture = false
-        guard let last = self[keyPath: way].takeLast(), let result = last.memory?.restored(from: present), result.isSound else {
+        guard let last = self[keyPath: way].takeLast(), let result = last.memory?.restored(from: present, using: mesher), result.isSound else {
             // These steps belong to another project, or their file is broken. All others start from them, so they are of no use either.
             self[keyPath: way] = Steps()
             return nil
@@ -84,10 +84,10 @@ nonisolated struct ProjectHistory: Sendable {
     /// The number of the present state.
     var position: Int { past.count }
 
-    /// Goes to any state, back or forward. Nil when it is the present one, or when there is no way at all.
-    mutating func go(to state: Int, from present: Project) -> Project? {
+    /// Goes to any state, back or forward. Nil when it is the present one, or when there is no way at all. With a mesher it is only for looking at.
+    mutating func go(to state: Int, from present: Project, using mesher: LevelMesher? = nil) -> Project? {
         var result: Project?
-        while position != state, let next = position > state ? stepBack(from: result ?? present) : stepForward(from: result ?? present) { result = next }
+        while position != state, let next = position > state ? stepBack(from: result ?? present, using: mesher) : stepForward(from: result ?? present, using: mesher) { result = next }
         return result
     }
 
@@ -167,6 +167,8 @@ nonisolated struct StepNote: Sendable {
     var name: StepName?
     /// When it was made. For steps of older versions, this is when they were saved, or nil when that says nothing.
     var time: Date?
+    /// From where somebody looked at the model. Nil for steps of older versions.
+    var view: StepView?
     /// Other steps that also begin at the state that this one keeps. The ones that were left last come first.
     var branches: [ProjectHistory.Steps] = []
 }

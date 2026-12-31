@@ -153,8 +153,9 @@ nonisolated extension Project {
         }
     }
 
-    /// Brings back the tiles of levels that the history did not keep. Everything that is the same in another state comes from there.
-    mutating func restoreLevels(from present: Project) {
+    /// Brings back the tiles of levels that the history did not keep. Everything that is the same in another state comes from there. Whoever only
+    /// looks at many states, one after the other, has a mesher for all of them. Then only the pieces that change are made, and no collisions.
+    mutating func restoreLevels(from present: Project, using lasting: LevelMesher? = nil) {
         for index in objects.indices where objects[index].layers.contains(where: \.isMade) {
             let now = objects[index]
             if let other = present.objects.first(where: { $0.id == now.id }), now.hasSameLevel(as: other) {
@@ -162,8 +163,8 @@ nonisolated extension Project {
                     objects[index].layers[layer].mesh = other.layers.first { $0.id == now.layers[layer].id }!.mesh
                 }
             } else {
-                let mesher = LevelMesher()
-                objects[index].makeLevel(using: mesher)
+                objects[index].makeLevel(using: lasting ?? LevelMesher())
+                guard lasting == nil else { continue }
                 for layer in now.layers.indices where now.layers[layer].collision?.followsLevel == true { objects[index].makeLevelCollision(layer) }
             }
         }

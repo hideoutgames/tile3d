@@ -220,6 +220,13 @@ nonisolated struct RenderSettings: Codable, Equatable, Sendable {
     /// Width divided by height. Sprites are always square.
     func aspect(of kind: ExportKind) -> CGFloat { kind == .sprites ? 1 : shape.aspect }
 
+    /// Settings from before there were any have none.
+    private var timelapseSettings: TimelapseSettings?
+    var timelapse: TimelapseSettings {
+        get { timelapseSettings ?? TimelapseSettings() }
+        set { timelapseSettings = newValue }
+    }
+
     var pictureSide = 2048
     var videoSide = 1080
     var gifSide = 480

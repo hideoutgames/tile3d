@@ -44,7 +44,8 @@ struct PictureFrame: View {
                     .buttonStyle(.glass)
                     .buttonBorderShape(.circle)
                     .controlSize(.large)
-                    .position(x: area.maxX - 34, y: area.maxY - 34)
+                    // A timelapse has a sheet in the other corner.
+                    .position(x: export.isTimelapse ? area.minX + 34 : area.maxX - 34, y: area.maxY - 34)
                     .transition(.opacity)
             }
         }
@@ -65,7 +66,7 @@ struct PictureFrame: View {
         let space = CGRect(x: margin, y: top, width: size.width - margin * 2, height: bottom - top)
         let edges = CGRect(x: Metrics.margin, y: 0, width: size.width - insets.trailing - Metrics.margin * 2, height: size.height - insets.bottom - Metrics.margin)
         let corner = CompassPlace.withJoystick(in: edges, beside: panel)
-        return PicturePlace.largest(aspect: export.plan.aspect, in: space, around: [panel, corner ?? .zero] + export.sidePanels, gap: 20)
+        return PicturePlace.largest(aspect: export.plainPlan.aspect, in: space, around: [panel, corner ?? .zero] + export.sidePanels, gap: 20)
     }
 }
 

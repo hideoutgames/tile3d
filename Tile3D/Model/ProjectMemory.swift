@@ -75,8 +75,8 @@ nonisolated struct ProjectMemory: Sendable {
         }
     }
 
-    /// The past state again, with everything that did not change taken from the present.
-    func restored(from present: Project) -> Project {
+    /// The past state again, with everything that did not change taken from the present. For `mesher`, see `restoreLevels`.
+    func restored(from present: Project, using mesher: LevelMesher? = nil) -> Project {
         var result = project
         if movesCamera { result.camera?.isVisible = present.camera?.isVisible ?? true } else { result.camera = present.camera }
         let shapes = present.meshesByLayer
@@ -86,7 +86,7 @@ nonisolated struct ProjectMemory: Sendable {
                 result.objects[object].layers[layer].mesh = meshes[id]?.restored(from: current) ?? current
             }
         }
-        result.restoreLevels(from: present)
+        result.restoreLevels(from: present, using: mesher)
         let known = present.picturesByLayer
         for sheet in result.sheets.indices {
             let blank = PixelImage(width: result.sheets[sheet].width, height: result.sheets[sheet].height)

@@ -101,6 +101,8 @@ final class Renderer {
     var layerTarget: ModelLayerTarget?
     var blurTarget: BlurTarget?
     private var framedPicture: MTLTexture?
+    /// The sheet that was last in the corner of a picture.
+    var cardTexture: (image: Revision, texture: any MTLTexture)?
     let memory: FrameMemory
     /// For images with all pixels, and for those with fewer while the camera moves.
     private var samples: [Bool: SampleTarget] = [:]
@@ -402,13 +404,13 @@ final class Renderer {
         if isSmall, smallImage?.width != width || smallImage?.height != height {
             smallImage = pipelines.texture(Self.colorFormat, width: width, height: height)
         }
-        let picture = frame.picture.flatMap { self.picture($0, of: frame, in: CGSize(width: width, height: height), scale: lineScale, isFine: detail.isFine) }
+        let picture = frame.picture.flatMap { self.picture($0, of: frame, in: CGSize(width: width, height: height), scale: lineScale, isFine: detail.isFine) }, card = card(of: frame, commands: commands)
         // Little of the canvas is left to see around a picture, and that is dimmed.
         let mapScale: Float = (scale > 1 ? 0.5 : 1) * (picture == nil ? 1 : 0.5)
         guard let scene = prepare(frame, width: width, height: height, mapScale: mapScale, detail: detail, commands: commands),
               let samples = samples[isSmall], let image = isSmall ? smallImage : target(),
               let encoder = commands.makeRenderCommandEncoder(descriptor: samples.pass(into: image, clears: false)) else { return }
-        if let framed = frame.picture, let picture { drawPicture(picture, framed, scale: lineScale, colors: frame.colors, width: width, height: height, on: encoder) }
+        if let framed = frame.picture, let picture { drawPicture(picture, framed, card, scale: lineScale, colors: frame.colors, width: width, height: height, on: encoder) }
         encode(scene, window: scene.window, width: width, height: height, lineScale: lineScale, into: encoder)
         encoder.endEncoding()
 
@@ -425,7 +427,8 @@ final class Renderer {
     private func picture(_ framed: FramedPicture, of frame: SceneFrame, in size: CGSize, scale: Float, isFine: Bool) -> MTLTexture? {
         var frame = frame
         frame.window = SceneWindow(area: framed.area, in: CGSize(width: size.width / CGFloat(scale), height: size.height / CGFloat(scale)))
-        frame.overlay = SceneOverlay()
+        // The corner comes when the picture has its final size.
+        (frame.overlay, frame.card) = (SceneOverlay(), nil)
         let pixels = framed.pixelSize ?? (Int((Float(framed.area.width) * scale).rounded()), Int((Float(framed.area.height) * scale).rounded()))
         if framedPicture?.width != pixels.width || framedPicture?.height != pixels.height {
             framedPicture = pipelines.texture(Self.colorFormat, width: pixels.width, height: pixels.height)

@@ -137,6 +137,36 @@ fragment float4 copyFragment(FullscreenVaryings in [[stage_in]], constant float4
     return picture.sample(linearSampler, at / size);
 }
 
+struct CardUniforms {
+    /// What is behind a sheet with holes in it.
+    float4 color;
+    float2 origin;
+    float2 size;
+    float2 sheet;
+    float radius;
+    /// How far the shadow reaches. Without one, every pixel is either there or not.
+    float shadow;
+    float opacity;
+};
+
+/// A sheet on a card with round corners, for the corner of a picture.
+fragment float4 cardFragment(FullscreenVaryings in [[stage_in]], constant CardUniforms &card [[buffer(0)]], texture2d<float> picture [[texture(0)]]) {
+    constexpr sampler smooth(filter::linear, mip_filter::linear, address::clamp_to_edge);
+    float2 middle = card.origin + card.size / 2, beyond = abs(in.position.xy - middle) - card.size / 2 + card.radius;
+    float away = length(max(beyond, 0.0)) + min(max(beyond.x, beyond.y), 0.0) - card.radius;
+    float inside = card.shadow > 0 ? saturate(0.5 - away) : step(away, 0.0);
+    float shade = card.shadow > 0 ? 0.2 * exp(-pow(max(away, 0.0) / card.shadow, 1.4)) : 0;
+
+    // Large pixels get edges that are one pixel soft, so that they are sharp at every size.
+    float2 count = float2(picture.get_width(), picture.get_height()), change = count / card.sheet, at = (in.position.xy - middle + card.sheet / 2) * change;
+    float2 seam = floor(at + 0.5), place = seam + clamp((at - seam) / min(change, 1.0), -0.5, 0.5);
+    float4 color = picture.sample(smooth, place / count, gradient2d(float2(1 / card.sheet.x, 0), float2(0, 1 / card.sheet.y)));
+    if (any(at < 0) || any(at > count)) color = 0;
+    float4 face = float4(color.rgb * color.a, color.a);
+    face += card.color * (1 - face.a);
+    return mix(float4(0, 0, 0, shade), face, inside) * card.opacity;
+}
+
 /// Stands for places that stay empty in the saved file.
 fragment float4 checkerFragment(FullscreenVaryings in [[stage_in]], constant float4 *colors [[buffer(0)]], constant float4 &area [[buffer(1)]]) {
     int2 cell = int2(floor((in.position.xy - area.xy) / area.z));

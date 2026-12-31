@@ -92,6 +92,59 @@ final class ExportController: CanvasController {
         }
     }
 
+    // MARK: Timelapse
+
+    let timelapse = TimelapseController()
+    /// Whether a video shows how the project came to be, instead of what moves in it.
+    var showsTimelapse = false {
+        didSet {
+            guard showsTimelapse != oldValue else { return }
+            startTime = .now
+            if isFitted, tab == .render { fitPicture() }
+        }
+    }
+    var isTimelapse: Bool { kind == .video && showsTimelapse }
+    /// Without any step there is nothing to show.
+    var hasSteps: Bool { editor.changeCount >= 0 && !editor.document.history.past.isEmpty }
+
+    /// Where the camera of a timelapse is. A model that turns needs more room.
+    var timelapseCamera: TimelapseSettings.Camera {
+        get { render.timelapse.camera }
+        set {
+            guard newValue != timelapseCamera else { return }
+            render.timelapse.camera = newValue
+            startTime = .now
+            if isFitted, tab == .render { fitPicture() }
+        }
+    }
+
+    /// Shows how the project came to be, from wherever somebody asks for it.
+    func openTimelapse() {
+        (kind, showsTimelapse) = (.video, true)
+        withAnimation(.snappy(duration: 0.22)) { editor.mode = .export }
+    }
+
+    /// Changes whenever there is something else to read. Nil as long as nobody wants a timelapse.
+    var timelapseSource: TimelapseController.Source? {
+        guard isTimelapse else { return nil }
+        let part = if case .object(let id) = subject { TimelapseSubject.only(id) } else { TimelapseSubject.scene }
+        return TimelapseController.Source(step: editor.changeCount, subject: part)
+    }
+
+    func readTimelapse() async {
+        guard let timelapseSource else { return }
+        await timelapse.read(editor.document.history, of: editor.project, timelapseSource)
+        if !Task.isCancelled { startTime = .now }
+    }
+
+    /// The picture of the finished model, which a timelapse leads to.
+    private var timelapseFrame: TimelapseCut.Frame {
+        guard isFraming, pictureArea.width > 1 else { return TimelapseCut.Frame(camera: camera, aspect: Float(aspect)) }
+        var camera = PictureCamera(editor.camera, area: pictureArea, in: canvasSize)
+        camera.isFitted = isFitted
+        return TimelapseCut.Frame(camera: camera, aspect: Float(aspect))
+    }
+
     /// There is nothing to edit, so fingers only move the view, and two of them do everything but turn it.
     var editsOnlyWhereGrabbed: Bool { true }
     var slidesWithTwoFingers: Bool { true }
@@ -173,7 +226,7 @@ final class ExportController: CanvasController {
     var isEmpty: Bool { kind == .sheets ? exportedSheets.isEmpty : objects.isEmpty }
     /// Why there is nothing to export. Nil when there is something.
     var needs: LocalizedStringResource? {
-        guard isEmpty else { return nil }
+        guard isEmpty else { return isTimelapse && timelapse.reel?.isEmpty == true ? "No steps yet" : nil }
         if kind == .sheets { return "No sheet selected" }
         return editor.project.objects.allSatisfy(\.isEmpty) ? "The scene is empty" : "Everything is hidden"
     }
@@ -206,15 +259,24 @@ final class ExportController: CanvasController {
     private func scene(_ project: Project, _ plan: RenderPlan) -> Project { stillScene.joined(project.finished(), moving: Set(plan.clips.keys)) }
 
     var plan: RenderPlan {
+        var plan = plainPlan
+        if plan.isTimelapse { plan.cut = timelapse.cut(render.timelapse, framesPerSecond: plan.framesPerSecond, frame: timelapseFrame) }
+        return plan
+    }
+
+    /// Without the images of a timelapse. Those depend on the camera, and where that is depends on everything else. Views ask for this one, or all of
+    /// them would be made again while somebody turns the picture.
+    var plainPlan: RenderPlan {
         let project = project
+        // Nothing moves by itself while the model is being built.
         var plan = RenderPlan(
-            kind: kind, settings: render, leader: project.activeObjectID, clipFrame: clipFrame, tiles: tileFinder.tiles(of: project), turnsClip: turnsClip,
-            turnsStill: turnsStill)
+            kind: kind, settings: render, leader: project.activeObjectID, clipFrame: clipFrame, tiles: isTimelapse ? ShownTiles() : tileFinder.tiles(of: project), turnsClip: turnsClip,
+            turnsStill: turnsStill, isTimelapse: isTimelapse)
         // By day nobody sees how a lamp on a tile gets darker, but what somebody has put into the scene shines all the same.
-        plan.lights = (plan.isNight ? plan.tiles.lights : []).union(render.isLit ? project.lights.filter(\.isVisible).compactMap(\.motion) : [])
+        if !isTimelapse { plan.lights = (plan.isNight ? plan.tiles.lights : []).union(render.isLit ? project.lights.filter(\.isVisible).compactMap(\.motion) : []) }
         if plan.blur > 0 { plan.focus = focus.map { PictureFocus(place: $0) } ?? focusFinder.focus(of: project) }
         if plan.backgroundKind == .picture { plan.backdrop = Backdrops.shared.picture(render.backdrop) }
-        guard isMoving else { return plan }
+        guard isMoving, !isTimelapse else { return plan }
         for object in movingObjects { plan.clips[object.id] = editor.animation.clip(of: object) }
         return plan
     }
@@ -291,7 +353,7 @@ final class ExportController: CanvasController {
         let plan = plan
         guard let sharp = plan.focus else { return nil }
         var camera = editor.camera
-        if let bounds = project.sceneBounds { camera.turn(by: plan.shot(step).turn, around: (bounds.min + bounds.max) / 2) }
+        if let cut = plan.cut, let image = plan.shot(step).image { cut.aim(&camera, at: image) } else if let bounds = project.sceneBounds { camera.turn(by: plan.shot(step).turn, around: (bounds.min + bounds.max) / 2) }
         return camera.project(sharp.place + camera.back * sharp.front, in: canvasSize)
     }
 
@@ -299,9 +361,9 @@ final class ExportController: CanvasController {
         frame.project = project.finished()
         guard isFraming else { return }
         frame.overlay = SceneOverlay()
-        let plan = plan
-        frame.project = scene(frame.project, plan)
-        plan.apply(plan.shot(step), to: &frame)
+        let plan = plan, shot = plan.shot(step), state = plan.cut.flatMap { cut in shot.image.map { cut.images[$0].state } }
+        frame.project = state.flatMap(timelapse.scene) ?? scene(frame.project, plan)
+        plan.apply(shot, to: &frame)
         guard pictureArea.width > 1 else { return }
         let hasOwnPixels = render.isPixelated || kind == .sprites
         frame.picture = FramedPicture(area: pictureArea, style: plan.style, pixelSize: hasOwnPixels ? (plan.drawnSize.width, plan.drawnSize.height) : nil)
@@ -320,7 +382,10 @@ final class ExportController: CanvasController {
     @ObservationIgnored private var lastClipFrame = 0.0
 
     /// Whatever is being written goes on in the other modes.
-    func finish() { if tab == .render { leaveFrame() } }
+    func finish() {
+        if tab == .render { leaveFrame() }
+        timelapse.forget()
+    }
 
     /// The panel goes away. A file that has not been shared yet waits until it is back.
     func leavePanel() { if sharedFile != nil { editor.notice = .readyToShare } }
@@ -444,7 +509,8 @@ final class ExportController: CanvasController {
     /// The same camera at a distance from which everything can be seen.
     func fitted(_ camera: PictureCamera) -> PictureCamera {
         let key = FitKey(
-            step: editor.changeCount, subject: chosenSubject, kind: tab == .render ? kind : .picture, looks: [isMoving, turnsClip, turnsStill, render.isLit, render.isNight, camera.isOrthographic],
+            step: editor.changeCount, subject: chosenSubject, kind: tab == .render ? kind : .picture,
+            looks: [isMoving, turnsClip, turnsStill, render.isLit, render.isNight, camera.isOrthographic, isTimelapse, render.timelapse.camera == .turntable],
             clips: isMoving ? editor.project.objects.map { editor.animation.clip(of: $0)?.id } : [], frame: isMoving && kind == .picture ? clipFrame : 0,
             direction: SIMD2(camera.yaw, camera.pitch), aspect: aspect)
         var result = camera
@@ -464,7 +530,7 @@ final class ExportController: CanvasController {
 
     /// What would be made in Export. The one for models shows a picture as well, because the camera has nothing else to show.
     private var picturePlan: RenderPlan {
-        var plan = plan
+        var plan = plainPlan
         if tab != .render { plan.kind = .picture }
         return plan
     }
@@ -560,7 +626,8 @@ final class ExportController: CanvasController {
         guard job == nil else { return }
         // Everything that a file depends on stays the same while it is written.
         let order = ExportOrder(kind: kind, name: name, destination: destination, settings: model, subject: subject, skippedSheets: skippedSheets), place = kind.hasPlace ? editor.exportPlace : nil
-        let id = UUID(), sheets = exportedSheets, files = files(named: name), name = files[0].name, project = project, model = model, plan = plan
+        let id = UUID(), sheets = exportedSheets, files = files(named: name), project = project, model = model, plan = plan
+        let name = plan.isTimelapse ? String(localized: "\(files[0].name) Timelapse") : files[0].name, states = plan.cut == nil ? nil : timelapse.reel.map(TimelapseStates.init)
         var options = model.options
         options.collisions = includesCollisions ? destination.collisionNaming : nil
         // From outside, nobody sees the picture on the canvas.
@@ -607,7 +674,7 @@ final class ExportController: CanvasController {
                         try Task.checkCancellation()
                         urls.append(url)
                     }
-                case .picture, .video, .sprites: urls = [try await RenderWriter(plan: plan, scene: scene, report: report).write(to: folder, name: name)]
+                case .picture, .video, .sprites: urls = [try await RenderWriter(plan: plan, scene: scene, states: states, report: report).write(to: folder, name: name)]
                 }
                 try Task.checkCancellation()
                 if let place {
