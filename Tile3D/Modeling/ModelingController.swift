@@ -18,6 +18,7 @@ final class ModelingController: CanvasController {
             preview = nil
             (placedShape, restingShape) = (nil, nil)
             if tool != .select {
+                extrudes = false
                 scope.end()
                 clearSelection()
             } else if oldValue == .cut(.point) {
@@ -61,6 +62,7 @@ final class ModelingController: CanvasController {
             if lastMerge != nil { lastMerge = nil }
             // Otherwise the numbers would come back with the next selection, without anybody asking.
             if showsNumbers, selection.isEmpty { showsNumbers = false }
+            if extrudes, selection.isEmpty || selection.isWhole { extrudes = false }
             if showsModifiers, modifiedLayers.isEmpty { showsModifiers = false }
             if paintsWhole, selection.isEmpty { paintsWhole = false }
             if !editor.freshCopies.isEmpty, selection.objects.union(selection.layers) != editor.freshCopies { editor.freshCopies = [] }
@@ -90,8 +92,10 @@ final class ModelingController: CanvasController {
     private var takesLines: Bool { elementKind == .point || elementKind == .edge }
     var reachesHiddenTiles = false
     var reachesHiddenLines = true { didSet { selectionVersion &+= 1 } }
-    /// Which handles a selection gets.
-    var handleMode = TransformGizmo.Mode.all
+    /// Which handles a selection gets. Whoever chooses some is done with extruding.
+    var handleMode = TransformGizmo.Mode.all { didSet { if extrudes { extrudes = false } } }
+    /// Whether the handles are arrows that build something new, one for every way that it can go.
+    var extrudes = false
     /// How the last copy of some tiles was moved, so that the next one can go on the same way.
     var repeatableMove: simd_float4x4?
     /// What a handle did last. Its numbers can be typed until something else changes.
@@ -244,6 +248,7 @@ final class ModelingController: CanvasController {
 
     func finish() {
         cancelStroke()
+        extrudes = false
         scope.end()
         preview = nil
         placedShape = nil
@@ -266,6 +271,10 @@ final class ModelingController: CanvasController {
     func tap(_ touch: CanvasTouch) {
         preview = nil
         if mirror != nil, editor.mirror.grabbed(touch, isTap: true) != nil { return editor.mirror.showsPanel = true }
+        // The arrows are on top of everything else.
+        if showsWays, let gizmo = handles(touch.camera, touch.size), case .pull(let index) = gizmo.handle(at: touch.location, camera: touch.camera, size: touch.size, isTap: true) {
+            return extrude(along: gizmo.pulls[index])
+        }
         if meetsLevel(touch) || meetsLocked(touch) { return }
         if tool == .select { return selectsObjects ? tapObject(touch) : select(touch) }
         beginStroke(touch)
@@ -537,6 +546,7 @@ struct ModelingCache {
         twinTable = (mesh.revision, table)
         return table
     }
+    var growths: (version: Int, revision: Revision, growths: Growths)?
     var gizmo: (version: Int, revision: Revision, isCopy: Bool, gizmo: TransformGizmo?)?
     /// What shapes look like at the size that they are being dragged to.
     var grownShapes: (move: simd_float4x4, meshes: [UUID: Mesh])?

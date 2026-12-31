@@ -22,8 +22,8 @@ extension ModelingController {
 
     /// The handles of whatever is selected, as they are in a view.
     func handles(_ camera: OrbitCamera, _ size: CGSize) -> TransformGizmo? {
-        var result = selectsObjects ? objectGizmo(camera, size) : gizmo
-        if result?.hasSize == true { result?.mode = handleMode }
+        guard var result = selectsObjects ? objectGizmo(camera, size) : gizmo else { return nil }
+        if showsWays { (result.pulls, result.mainPulls, result.onlyPulls) = (ways.all, ways.main.count, true) } else if result.hasSize { result.mode = handleMode }
         return result
     }
 
@@ -59,7 +59,11 @@ extension ModelingController {
         } else {
             guard let mesh = editor.activeLayer?.mesh else { return nil }
             if case .pull(let index) = handle {
-                subject = .pull(MirroredPull(mesh, faces: selection.faces, edges: growingEdges, along: gizmo.pulls[index], tile: tileLength, mirror: mirror, cutouts: mesh.cutouts(among: selection.faces, on: editor.project.sheets)))
+                // Tiles that lie along the way stay where they are, and others go on from their edges.
+                let way = gizmo.pulls[index], rim = showsWays ? mesh.rim(of: selection.faces, along: way, cache.edgeTable(of: mesh)) : nil
+                subject = .pull(MirroredPull(
+                    mesh, faces: rim == nil ? selection.faces : [], edges: rim ?? growingEdges, along: way, tile: tileLength, mirror: mirror,
+                    cutouts: rim == nil ? mesh.cutouts(among: selection.faces, on: editor.project.sheets) : []))
             } else {
                 var keepsShape = true
                 if case .stretch = handle { keepsShape = false }
@@ -82,8 +86,11 @@ extension ModelingController {
     func moveTransforming(_ transformation: Transformation, from start: Ray, _ touch: CanvasTouch) {
         var next = transformation
         if case .pull(let index) = next.handle {
-            next.change.translation = next.gizmo.pulls[index] * settled(next.gizmo.distance(ofPull: index, from: start, to: touch.ray))
-            if case .pull(let pull) = next.subject { next.change.translation = pull.held(next.change.translation) }
+            var distance = settled(next.gizmo.distance(ofPull: index, from: start, to: touch.ray))
+            guard case .pull(let pull) = next.subject else { return }
+            // Every way has an arrow of its own, so none of them goes back over what is there.
+            if next.gizmo.onlyPulls, !pull.pullsFaces { distance = max(distance, 0) }
+            next.change.translation = pull.held(next.gizmo.pulls[index] * distance)
         } else {
             next.follow(from: start, to: touch.ray, camera: touch.camera, step: snapStep, turn: turnStep)
         }
@@ -184,6 +191,8 @@ extension ModelingController {
             elementKind == .point ? ModelSelection(points: Set(edges.flatMap { [$0.a, $0.b] })) : ModelSelection(faces: faces, edges: edges)
         }
         editor.changeMesh { $0 = result.mesh }
+        // The same goes for tiles that others have gone on from.
+        guard elementKind == .point || elementKind == .edge || pull.pullsFaces else { return selection = ModelSelection(faces: result.mesh.tiles(before: result.edges, along: pull.direction)) }
         selection = taken(result.faces, result.edges)
         cache.twins = (ModelingCache.TwinKey(version: selectionVersion, revision: result.mesh.revision, mirror: mirror), taken(result.otherFaces, result.otherEdges))
     }

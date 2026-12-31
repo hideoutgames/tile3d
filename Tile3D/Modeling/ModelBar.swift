@@ -274,18 +274,19 @@ private struct ShadeBar: View {
 /// A short word that does something.
 struct BarTextButton: View {
     let title: LocalizedStringResource
+    let isOn: Bool
     let action: () -> Void
     @Environment(\.isEnabled) private var isEnabled
 
-    init(_ title: LocalizedStringResource, action: @escaping () -> Void) {
-        self.title = title
-        self.action = action
+    init(_ title: LocalizedStringResource, isOn: Bool = false, action: @escaping () -> Void) {
+        (self.title, self.isOn, self.action) = (title, isOn, action)
     }
 
     var body: some View {
         Button(action: action) {
             Text(title)
                 .font(.callout.weight(.medium))
+                .foregroundStyle(isOn ? AnyShapeStyle(.tint) : AnyShapeStyle(.primary))
                 .opacity(isEnabled ? 1 : 0.35)
                 .padding(.horizontal, 12)
                 .frame(height: 40)
@@ -293,6 +294,7 @@ struct BarTextButton: View {
         }
         .buttonStyle(.plain)
         .hoverEffect(.highlight)
+        .accessibilityAddTraits(isOn ? .isSelected : [])
     }
 }
 
@@ -428,7 +430,11 @@ private struct SelectionBar: View {
         switch tool {
         case .extrude:
             Group {
-                if hasWord { BarTextButton("Extrude") { modeling.extrude() } } else { BarButton(title: "Extrude", symbol: ModelingController.extrudeSymbol) { modeling.extrude() } }
+                if hasWord {
+                    BarTextButton("Extrude", isOn: modeling.showsWays) { modeling.toggleExtruding() }
+                } else {
+                    BarButton(title: "Extrude", symbol: ModelingController.extrudeSymbol, isOn: modeling.showsWays) { modeling.toggleExtruding() }
+                }
             }
             .needs(modeling.extrudeNeeds)
         case .divide: BarTextButton("Divide") { modeling.divideSelection() }.needs(modeling.divideNeeds)
@@ -447,7 +453,9 @@ private struct SelectionBar: View {
     /// The same in the menu. Merge and Move Origin have their place among others there.
     @ViewBuilder private func item(_ tool: BarTool) -> some View {
         switch tool {
-        case .extrude: Button { modeling.extrude() } label: { MenuItemLabel(title: "Extrude", symbol: ModelingController.extrudeSymbol, needs: modeling.extrudeNeeds) }.disabled(modeling.extrudeNeeds != nil)
+        case .extrude:
+            Toggle(isOn: Binding { modeling.showsWays } set: { _ in modeling.toggleExtruding() }) { MenuItemLabel(title: "Extrude", symbol: ModelingController.extrudeSymbol, needs: modeling.extrudeNeeds) }
+                .disabled(modeling.extrudeNeeds != nil)
         case .divide: Button { modeling.divideSelection() } label: { MenuItemLabel(title: "Divide", symbol: ModelingController.divide.symbol, needs: modeling.divideNeeds) }.disabled(modeling.divideNeeds != nil)
         case .bridge: Button("Bridge", systemImage: "point.topleft.down.to.point.bottomright.curvepath") { modeling.bridgeSelection() }
         case .fill: Button { modeling.fillSelection() } label: { MenuItemLabel(title: "Fill", symbol: ModelingController.fill.symbol, needs: modeling.fillNeeds) }.disabled(modeling.fillNeeds != nil)
@@ -549,6 +557,7 @@ private struct SelectionBar: View {
     private func moreMenu(_ shown: Set<BarTool>) -> some View {
         Menu {
             hiddenButtons(shown)
+            if modeling.ways.hasSides { Button("Extrude Outward", systemImage: "arrow.up.left.and.arrow.down.right") { modeling.extrude() } }
             if modeling.takesParts {
                 flipMenu { modeling.flipSelection(axis: $0) }
             } else if modeling.elementKind == .face {

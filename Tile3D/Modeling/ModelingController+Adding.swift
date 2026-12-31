@@ -35,7 +35,32 @@ extension ModelingController {
         return selection.points.count < 2 ? "Select two points or more" : "Select points next to each other"
     }
 
-    /// Pulls the selection out by one tile. Points and edges get new tiles that hang on them.
+    /// Every way that new tiles can go from the selection.
+    var ways: Growths {
+        guard tool == .select, !takesWhole, !selection.isEmpty, let layer = editor.activeLayer, layer.isEditable else { return Growths() }
+        if let known = cache.growths, known.version == selectionVersion, known.revision == layer.mesh.revision { return known.growths }
+        let mesh = layer.mesh, table = cache.edgeTable(of: mesh)
+        var ways = selection.faces.isEmpty ? mesh.ways(from: growingEdges, table) : mesh.ways(from: selection.faces.filter(mesh.faces.indices.contains), table)
+        // A picture that was cut out only gets thicker.
+        if takesCutouts { ways.other = ways.main.map { -$0 } }
+        cache.growths = (selectionVersion, layer.mesh.revision, ways)
+        return ways
+    }
+
+    /// Whether the arrows for these ways are the handles right now.
+    var showsWays: Bool { extrudes && !ways.all.isEmpty }
+
+    /// Shows an arrow for every way that new tiles can go, or the usual handles again. All around a body they have no way in common, so every side
+    /// goes its own one right away.
+    func toggleExtruding() {
+        if showsWays { return extrudes = false }
+        guard canExtrude, extrudeNeeds == nil else { return }
+        extrudes = !ways.all.isEmpty
+        if !extrudes { extrude() }
+    }
+
+    /// Pulls the selection out by one tile, and chooses the way: the one that is seen best, or a way of its own for every side. Points and edges get
+    /// new tiles that hang on them.
     func extrude() {
         guard canExtrude, extrudeNeeds == nil, canEdit(then: { self.extrude() }), let mesh = editor.activeLayer?.mesh else { return }
         guard selection.faces.isEmpty else {
@@ -51,8 +76,9 @@ extension ModelingController {
 
     private var pullDepth: Float { takesCutouts ? spriteDepth : tileLength }
 
-    private func extrude(along way: SIMD3<Float>) {
-        guard var gizmo else { return }
+    /// Goes one tile along a way.
+    func extrude(along way: SIMD3<Float>) {
+        guard canEdit(then: { self.extrude(along: way) }), var gizmo else { return }
         gizmo.pulls = [way]
         guard var next = transformation(.pull(0), gizmo, editor.camera) else { return }
         next.change.translation = way * pullDepth

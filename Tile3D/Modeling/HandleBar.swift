@@ -22,7 +22,7 @@ struct HandleBar: View {
     }
 
     private func button(_ mode: TransformGizmo.Mode) -> some View {
-        let isChosen = modeling.handleMode == mode
+        let isChosen = modeling.handleMode == mode && !modeling.showsWays
         return Button {
             withAnimation(.snappy(duration: 0.22)) { modeling.handleMode = mode }
         } label: {

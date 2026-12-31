@@ -1,7 +1,74 @@
 import simd
 
+/// The ways that new tiles can go from something that is selected.
+nonisolated struct Growths: Equatable, Sendable {
+    /// On with a surface, or straight up from it.
+    var main: [SIMD3<Float>] = []
+    /// Along the axes, as far as that is something else.
+    var other: [SIMD3<Float>] = []
+    /// Whether it has several sides, which could also go one way each.
+    var hasSides = false
+
+    var all: [SIMD3<Float>] { main + other }
+
+    fileprivate static let axes: [SIMD3<Float>] = [.right, -.right, .up, -.up, .forward, -.forward]
+}
+
 /// Where new tiles can grow.
 nonisolated extension Mesh {
+    /// Every way that edges can go together. None of them runs along a tile that is there already, or along an edge.
+    func ways(from edges: Set<Edge>, _ table: EdgeTable) -> Growths {
+        let main = growths(from: edges, table)
+        let other = Growths.axes.filter { way in
+            !main.contains { dot($0, way) > 0.97 } && edges.allSatisfy { edge in
+                abs(dot((position(edge.b) - position(edge.a)).normalizedOrZero, way)) < 0.97 && !table.uses(of: edge).contains { dot(outward(of: $0), way) < -0.97 }
+            }
+        }
+        return Growths(main: main, other: edges.isEmpty ? [] : other)
+    }
+
+    /// Every way that tiles can go together: out of the surface or into it, and beside themselves where they lie along the way and nothing is there.
+    func ways(from tiles: Set<Int>, _ table: EdgeTable) -> Growths {
+        var normals: [SIMD3<Float>] = []
+        for tile in tiles.sorted() where normals.count < 64 {
+            let normal = normal(of: tile)
+            if normal != .zero, !normals.contains(where: { dot($0, normal) > 0.97 }) { normals.append(normal) }
+        }
+        guard !normals.isEmpty else { return Growths() }
+        func fits(_ way: SIMD3<Float>) -> Bool {
+            if let rim = rim(of: tiles, along: way, table) { return !rim.isEmpty }
+            return normals.allSatisfy { dot($0, way) > -0.02 } || normals.allSatisfy { dot($0, way) < -0.02 }
+        }
+        // Something round goes the way in the middle, and the sides of a corner have one each.
+        let middle = normals.reduce(.zero, +).normalizedOrZero, isRound = normals.allSatisfy { dot($0, middle) > 0.9 }
+        var main = isRound ? [middle] : normals.count <= 3 ? normals.filter(fits) : []
+        if main.isEmpty, middle != .zero, fits(middle) { main = [middle] }
+        return Growths(main: main, other: Growths.axes.filter { way in !main.contains { dot($0, way) > 0.97 } && fits(way) }, hasSides: !isRound)
+    }
+
+    /// Where others can go on beside some tiles that all lie along a way: their edges on that side without a neighbor. Nil when they look somewhere
+    /// else.
+    func rim(of tiles: Set<Int>, along way: SIMD3<Float>, _ table: EdgeTable) -> Set<Edge>? {
+        guard !tiles.isEmpty, tiles.allSatisfy({ abs(dot(normal(of: $0), way)) < 0.02 }) else { return nil }
+        return Set(tiles.flatMap { faces[$0].edges }.filter { edge in
+            let uses = table.uses(of: edge)
+            return uses.contains { tiles.contains($0.face) && dot(outward(of: $0), way) > 0.9 } && !uses.contains { dot(outward(of: $0), way) < -0.9 }
+        })
+    }
+
+    /// The tiles that end at some edges after something has grown there along a way.
+    func tiles(before edges: Set<Edge>, along way: SIMD3<Float>) -> Set<Int> {
+        var left = edges, tiles: Set<Int> = []
+        // New ones are the last.
+        for tile in faces.indices.reversed() where !left.isEmpty {
+            for edge in faces[tile].edges where left.contains(edge) && dot(center(of: tile) - position(edge.a), way) < 0 {
+                left.remove(edge)
+                tiles.insert(tile)
+            }
+        }
+        return tiles
+    }
+
     /// The ways that new tiles can go from some edges together: on with the surface of a tile there, or straight up from it. None of them runs along
     /// a tile that is there already. Empty when the edges have no way in common.
     func growths(from edges: Set<Edge>, _ table: EdgeTable) -> [SIMD3<Float>] {

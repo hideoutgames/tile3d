@@ -300,10 +300,11 @@ nonisolated struct MirroredPull: Sendable {
     }
 
     private let pull: MeshPull
-    private let direction: SIMD3<Float>
+    let direction: SIMD3<Float>
     private let tile: Float
     private let mirror: Mirror?
-    private let pullsFaces: Bool
+    /// Whether tiles move along, instead of new ones hanging on edges that stay.
+    let pullsFaces: Bool
     /// Whether all of it was cut out of pictures.
     private let isCutout: Bool
     private let leaders: [Part]

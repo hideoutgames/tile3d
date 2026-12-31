@@ -204,6 +204,37 @@ import Testing
         #expect(!grown.isEmpty && grown.allSatisfy { way in !(way.y > 0.97 || way.z > 0.97) })
     }
 
+    /// Every way that is free has an arrow, and none of them goes back over what is there.
+    @Test func everyWayThatIsFreeIsOffered() {
+        func round(_ ways: [SIMD3<Float>]) -> Set<SIMD3<Float>> { Set(ways.map { ($0 * 100).rounded(.toNearestOrAwayFromZero) / 100 + 0 }) }
+        let front = SIMD3<Float>(0, 0, 1), right = SIMD3<Float>(1, 0, 0), cube = box([(.zero, SIMD3(2, 2, 2))]), table = EdgeTable(cube)
+        // An edge of a box goes on with one of its two sides.
+        var ways = cube.ways(from: edges(cube) { $0.y == 2 && $0.z == 2 }, table)
+        #expect(round(ways.main) == [.up, front] && ways.other.isEmpty)
+        // One on a wall leaves it to either side. One at the rim of a floor goes on with it, and up or down.
+        ways = cube.ways(from: edges(cube) { $0.y == 1 && $0.z == 2 }, table)
+        #expect(round(ways.main) == [front] && round(ways.other) == [-front])
+        let ground = floor([.zero, SIMD2(1, 0)]), groundTable = EdgeTable(ground)
+        ways = ground.ways(from: edges(ground) { $0.z == 1 }, groundTable)
+        #expect(round(ways.main) == [.up, front] && round(ways.other) == [-.up])
+        #expect(ground.ways(from: [] as Set<Edge>, groundTable).all.isEmpty)
+
+        // A tile goes up and down, and to every side without a neighbor.
+        ways = ground.ways(from: [0], groundTable)
+        #expect(round(ways.main) == [.up] && round(ways.other) == [-.up, front, -front, -right] && !ways.hasSides)
+        ways = cube.ways(from: faces(cube) { $1.y > 0.9 || $1.x > 0.9 }, table)
+        #expect(round(ways.main) == [.up, right] && round(ways.other) == [front, -front] && ways.hasSides)
+        // All around a body there is no way in common.
+        ways = cube.ways(from: Set(cube.faces.indices), table)
+        #expect(ways.all.isEmpty && ways.hasSides)
+        // A slope goes away from itself, and along the axes.
+        var slope = Mesh()
+        slope.setFace([SIMD3(0, 0, 1), SIMD3(1, 0, 1), SIMD3(1, 1, 0), SIMD3(0, 1, 0)], uv: Self.uv, sheet: sheet)
+        ways = slope.ways(from: [0], EdgeTable(slope))
+        #expect(round(ways.main) == [SIMD3(0, 0.71, 0.71)] && round(ways.other) == [.up, -.up, front, -front, right, -right])
+        #expect(round(slope.ways(from: edges(slope) { $0.y == 1 }, EdgeTable(slope)).all).isSuperset(of: [SIMD3(0, 0.71, -0.71), .up, -front]))
+    }
+
     @Test func sidesAreToldApart() {
         let cube = box([(.zero, SIMD3(2, 2, 2))]), sides = cube.sides(of: Set(cube.faces.indices))
         #expect(sides.count == 6 && sides.allSatisfy { $0.faces.count == 4 && $0.way != nil })
@@ -277,6 +308,127 @@ import Testing
         editor.undo()
         editor.undo()
         #expect(mesh(editor).revision == start.revision && modeling.selection.points.count == 3)
+    }
+
+    // MARK: Arrows
+
+    private static let size = CGSize(width: 1194, height: 834)
+
+    /// A finger on the arrow for a way: a tap, or a drag over a distance.
+    private func pull(_ editor: Editor, _ way: SIMD3<Float>, by distance: Float? = nil, _ location: SourceLocation = #_sourceLocation) {
+        func touch(_ place: SIMD3<Float>) -> CanvasTouch { CanvasTouch(location: editor.camera.project(place, in: Self.size)!, size: Self.size, camera: editor.camera) }
+        guard let gizmo = editor.modeling.handles(editor.camera, Self.size) else { Issue.record("There are no handles", sourceLocation: location); return }
+        let start = gizmo.center + way * 70 * editor.camera.unitsPerPoint(at: gizmo.center, in: Self.size)
+        #expect(gizmo.onlyPulls && gizmo.pulls.contains { dot($0, way) > 0.99 }, sourceLocation: location)
+        editor.inOneStep {
+            guard let distance else { return editor.modeling.tap(touch(start)) }
+            #expect(editor.modeling.canGrab(touch(start)), sourceLocation: location)
+            editor.modeling.beginStroke(touch(start))
+            for step in 1...8 { editor.modeling.moveStroke(touch(start + way * distance * Float(step) / 8)) }
+            editor.modeling.endStroke()
+        }
+    }
+
+    /// Extrude turns the handles into arrows. A tap on one adds a tile that way, and the arrows go along, so that the next one can go somewhere else.
+    @Test func arrowsChooseTheWay() {
+        let editor = editor(box([(.zero, SIMD3(1, 1, 1))])), modeling = editor.modeling!, start = mesh(editor)
+        editor.camera = OrbitCamera(target: SIMD3(1, 1, 1), yaw: 0.6, pitch: 0.4, distance: 12)
+        modeling.elementKind = .edge
+        modeling.selection = ModelSelection(edges: edges(start) { $0.y == 1 && $0.z == 1 })
+        modeling.toggleExtruding()
+        #expect(modeling.showsWays && mesh(editor).revision == start.revision && editor.document.history.isEmpty)
+        pull(editor, SIMD3(0, 0, 1))
+        #expect(mesh(editor).bounds! == (.zero, SIMD3(1, 1, 2)) && mesh(editor).faces.count == start.faces.count + 1 && modeling.selection.edges.count == 1 && editor.lastStepName == .extrude)
+        pull(editor, .up)
+        #expect(mesh(editor).bounds! == (.zero, SIMD3(1, 2, 2)) && modeling.showsWays && editor.document.history.past.count == 2)
+        // A drag goes as far as the finger, and never back over what is there.
+        pull(editor, .up, by: 3)
+        #expect(mesh(editor).bounds! == (.zero, SIMD3(1, 5, 2)) && mesh(editor).faces.count == start.faces.count + 5)
+        pull(editor, .up, by: -2)
+        #expect(mesh(editor).bounds! == (.zero, SIMD3(1, 5, 2)) && editor.document.history.past.count == 3)
+        editor.undo()
+        editor.undo()
+        editor.undo()
+        #expect(mesh(editor).revision == start.revision && modeling.selection.edges.count == 1)
+    }
+
+    /// Points do the same with the edges between them.
+    @Test func pointsHaveArrowsToo() {
+        let editor = editor(floor([.zero, SIMD2(1, 0)])), modeling = editor.modeling!
+        editor.camera = OrbitCamera(target: SIMD3(1, 0, 1), yaw: 0.6, pitch: 0.5, distance: 12)
+        modeling.elementKind = .point
+        modeling.selection = ModelSelection(points: Set([Float(0), 1, 2].map { mesh(editor).vertex(at: SIMD3($0, 0, 1))! }))
+        modeling.toggleExtruding()
+        pull(editor, -.up)
+        #expect(mesh(editor).bounds! == (SIMD3(0, -1, 0), SIMD3(2, 0, 1)) && modeling.selection.points.count == 3 && modeling.elementKind == .point && modeling.showsWays)
+        // With a single one left there is nothing that could grow.
+        modeling.selection = ModelSelection(points: [0])
+        #expect(!modeling.showsWays && modeling.handles(editor.camera, Self.size)?.onlyPulls == false)
+        modeling.toggleExtruding()
+        #expect(!modeling.showsWays)
+    }
+
+    /// A tile goes up as a block, and beside itself as another tile. The new ones are selected, so that it goes on from them.
+    @Test func tilesGoUpOrBesideThemselves() {
+        let editor = editor(floor([.zero, SIMD2(1, 0)])), modeling = editor.modeling!, start = mesh(editor)
+        editor.camera = OrbitCamera(target: SIMD3(1, 0, 1), yaw: 0.6, pitch: 0.5, distance: 12)
+        modeling.elementKind = .face
+        modeling.selection = ModelSelection(faces: [0, 1])
+        modeling.toggleExtruding()
+        pull(editor, SIMD3(0, 0, 1))
+        #expect(mesh(editor).faces.count == 4 && mesh(editor).bounds! == (.zero, SIMD3(2, 0, 2)) && modeling.selection.faces.count == 2)
+        #expect(modeling.selection.faces.allSatisfy { mesh(editor).center(of: $0).z == 1.5 && mesh(editor).normal(of: $0).y > 0.9 })
+        pull(editor, SIMD3(0, 0, 1), by: 3)
+        #expect(mesh(editor).faces.count == 10 && mesh(editor).bounds!.max == SIMD3(2, 0, 5) && modeling.selection.faces.allSatisfy { mesh(editor).center(of: $0).z == 4.5 } && modeling.selection.faces.count == 2)
+        pull(editor, .up)
+        #expect(mesh(editor).bounds! == (.zero, SIMD3(2, 1, 5)) && modeling.selection.faces.allSatisfy { mesh(editor).center(of: $0).y == 1 })
+        for _ in 0..<3 { editor.undo() }
+        #expect(mesh(editor).revision == start.revision && modeling.selection.faces == [0, 1])
+        // Straight into it is the way of the large arrow turned around.
+        pull(editor, .up, by: -2)
+        #expect(mesh(editor).bounds!.min.y == -2)
+    }
+
+    /// The arrows go away with the selection, with another tool, and when somebody wants other handles. Until then they stay.
+    @Test func arrowsStayUntilSomethingElseIsWanted() {
+        let editor = editor(box([(.zero, SIMD3(2, 2, 2))])), modeling = editor.modeling!, start = mesh(editor)
+        let ends: [(String, () -> Void)] = [
+            ("again", { modeling.toggleExtruding() }), ("handles", { modeling.handleMode = .all }), ("tool", { modeling.tool = .tile }), ("nothing", { modeling.clearSelection() }),
+            ("layers", { modeling.elementKind = .object }), ("mode", { editor.mode = .rig })
+        ]
+        for (name, end) in ends {
+            editor.mode = .model
+            modeling.tool = .select
+            modeling.elementKind = .face
+            modeling.selection = ModelSelection(faces: faces(start) { $1.y > 0.9 })
+            modeling.toggleExtruding()
+            #expect(modeling.showsWays, "\(name)")
+            // Something else that can grow gets them as well.
+            modeling.selection = ModelSelection(faces: faces(start) { $1.z > 0.9 })
+            modeling.elementKind = .edge
+            #expect(modeling.showsWays, "\(name)")
+            end()
+            #expect(!modeling.extrudes && !modeling.showsWays, "\(name)")
+        }
+        // Where there is nothing to choose, every side goes its own way right away.
+        editor.mode = .model
+        modeling.elementKind = .face
+        modeling.selection = ModelSelection(faces: Set(start.faces.indices))
+        editor.inOneStep { modeling.toggleExtruding() }
+        #expect(!modeling.extrudes && mesh(editor).bounds! == (SIMD3(-1, -1, -1), SIMD3(3, 3, 3)))
+    }
+
+    /// With a mirror, the other side goes the other way.
+    @Test func arrowsWorkOnBothSidesOfAMirror() {
+        let editor = editor(floor([SIMD2(-3, 0), SIMD2(2, 0)])), modeling = editor.modeling!
+        editor.camera = OrbitCamera(target: SIMD3(1, 0, 1), yaw: 0.6, pitch: 0.5, distance: 14)
+        editor.mirror.isOn = true
+        modeling.elementKind = .face
+        modeling.selection = ModelSelection(faces: faces(mesh(editor)) { place, _ in place.x > 0 })
+        modeling.toggleExtruding()
+        pull(editor, SIMD3(1, 0, 0))
+        #expect(mesh(editor).faces.count == 4 && mesh(editor).bounds! == (SIMD3(-4, 0, 0), SIMD3(4, 0, 1)))
+        #expect(modeling.selection.faces.count == 1 && modeling.selection.faces.allSatisfy { mesh(editor).center(of: $0).x == 3.5 })
     }
 
     /// Tiles that look into several directions grow one side after the other, in one step.

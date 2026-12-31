@@ -28,6 +28,9 @@ nonisolated struct TransformGizmo: Sendable {
     var extent: SIMD3<Float>
     /// The directions in which something new can grow out of the selection.
     var pulls: [SIMD3<Float>] = []
+    /// Leaves out everything but the arrows that build something new. The first few of them are the ones that people want most.
+    var onlyPulls = false
+    var mainPulls = 0
     /// Whole objects keep their origin where it is. Parts of a model keep the side across from the finger.
     var isWhole = false
     /// Points of whole objects that stick out, where they can be scaled. The first one that is free of handles gets the knob.
@@ -51,7 +54,8 @@ nonisolated struct TransformGizmo: Sendable {
         abs(dot(axis, camera.directionToViewer(from: center))) < 0.96
     }
 
-    private func has(_ mode: Mode) -> Bool { self.mode == .all || self.mode == mode }
+    private func has(_ mode: Mode) -> Bool { !onlyPulls && (self.mode == .all || self.mode == mode) }
+    private var hasPulls: Bool { onlyPulls || mode == .all }
 
     /// The large arrow that lies on an axis and takes the place of its own.
     private func pull(along axis: Int) -> SIMD3<Float>? { mode == .all ? pulls.first { abs(dot($0, Self.axes[axis])) > 0.98 } : nil }
@@ -124,7 +128,7 @@ nonisolated struct TransformGizmo: Sendable {
             // Distances count as shares of the reach, so that large handles win over small ones next to them.
             if gap < reach, gap / reach < best.map({ $0.gap }) ?? 1 { best = (handle, gap / reach) }
         }
-        for (index, pull) in pulls.enumerated() where mode == .all && isVisible(pull, camera) {
+        for (index, pull) in pulls.enumerated() where hasPulls && isVisible(pull, camera) {
             for step in [Float(0.5), 0.7, 0.9, 1.1, 1.3] { consider(.pull(index), gap(center + pull * Self.arm * step * unit), reach: 34) }
         }
         for axis in 0..<3 {
@@ -170,10 +174,11 @@ nonisolated struct TransformGizmo: Sendable {
                 overlay.arrow(from: center + Self.axes[axis] * 14 * unit, to: center + Self.axes[axis] * Self.arm * unit, unit: unit, camera: camera, color, halo: halo)
             }
         }
-        for (index, pull) in pulls.enumerated() where mode == .all && isVisible(pull, camera) && isShown(.pull(index)) {
+        for (index, pull) in pulls.enumerated() where hasPulls && isVisible(pull, camera) && isShown(.pull(index)) {
+            let isMain = !onlyPulls || index < mainPulls
             overlay.arrow(
-                from: center + pull * 14 * unit, to: center + pull * (Self.arm + 6) * unit, unit: unit, camera: camera,
-                colors.selection, width: 7, head: 28, halo: halo)
+                from: center + pull * 14 * unit, to: center + pull * (isMain ? Self.arm + 6 : Self.arm - 8) * unit, unit: unit, camera: camera,
+                colors.selection, width: isMain ? 7 : 4.5, head: isMain ? 28 : 21, halo: halo)
         }
         if let scaling { overlay.point(scaling.place, .white, size: 19, border: colors.selection, borderWidth: 3.5, onTop: true) }
         // Without a handle in the middle, a small point tells what everything goes around.
