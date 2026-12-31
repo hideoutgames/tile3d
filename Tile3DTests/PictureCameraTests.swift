@@ -59,6 +59,22 @@ import UIKit
         }
     }
 
+    /// Something long fits from every side, also when somebody looks at its end. It fills the picture, so the camera is not too far away either.
+    @Test(arguments: [1, 16.0 / 9, 9.0 / 16] as [CGFloat], [SIMD3(13, 3, 4), SIMD3(40, 2, 3), SIMD3(2, 30, 2), SIMD3(1, 1, 1)] as [SIMD3<Float>]) func somethingLongFitsFromEverySide(aspect: CGFloat, body: SIMD3<Float>) {
+        let corners = (0..<8).map { (SIMD3<Float>(Float($0 & 1), Float($0 >> 1 & 1), Float($0 >> 2)) - 0.5) * body }
+        let size = CGSize(width: 600 * aspect, height: 600), area = CGRect(origin: .zero, size: size)
+        for step in 0..<96 {
+            var camera = PictureCamera.first
+            (camera.yaw, camera.pitch, camera.isOrthographic) = (Float(step) / 24 * 2 * .pi, [0, 0.45, 1.2, -0.4][step / 24], step % 5 == 0)
+            camera.fit(corners, around: .zero, aspect: aspect)
+            let view = camera.view(in: area, of: size), places = corners.compactMap { view.project($0, in: size) }
+            let left = places.map(\.x).min() ?? 0, right = places.map(\.x).max() ?? 0, top = places.map(\.y).min() ?? 0, bottom = places.map(\.y).max() ?? 0
+            let share = max((right - left) / size.width, (bottom - top) / size.height)
+            #expect(places.count == 8 && abs(share - 0.8) < 0.01, "yaw \(camera.yaw), pitch \(camera.pitch): \(places.count) corners, \(share)")
+            #expect(abs((left + right) / 2 - area.midX) < 3 && abs((top + bottom) / 2 - area.midY) < 3)
+        }
+    }
+
     @Test func itGoesOnLookingAtTheSamePlace() {
         var camera = PictureCamera(target: SIMD3(1, 1, 0), yaw: 0.3, pitch: 0.2, distance: 5)
         let start = camera.place

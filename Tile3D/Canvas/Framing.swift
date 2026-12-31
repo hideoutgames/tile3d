@@ -119,9 +119,8 @@ nonisolated extension OrbitCamera {
 
     /// Moves back until all points fill an area of the view, and keeps circling the same place.
     mutating func fit(_ points: [SIMD3<Float>], around center: SIMD3<Float>, into area: CGRect, of size: CGSize) {
-        approach(points, around: center, area, of: size) { camera, missing in
-            camera.offset.x -= Float(missing.x / size.width * 2)
-            camera.offset.y += Float(missing.y / size.height * 2)
+        approach(points, around: center, area, of: size) { camera, missing, _ in
+            camera.offset += SIMD2(-missing.x, missing.y) / SIMD2(Float(size.width), Float(size.height)) * 2
         }
     }
 
@@ -129,28 +128,52 @@ nonisolated extension OrbitCamera {
     /// around whatever is in the middle of that area.
     mutating func compose(_ points: [SIMD3<Float>], around center: SIMD3<Float>, in area: CGRect, of size: CGSize) {
         offset = SIMD2(Float(area.midX / size.width) * 2 - 1, 1 - Float(area.midY / size.height) * 2)
-        approach(points, around: center, area, of: size) { camera, missing in
-            let units = camera.unitsPerPoint(at: camera.target, in: size)
-            camera.target += (camera.right * Float(missing.x) - camera.up * Float(missing.y)) * units
+        approach(points, around: center, area, of: size) { camera, missing, share in
+            let way = missing * share * camera.unitsPerPoint(at: camera.target, in: size)
+            camera.target += camera.right * way.x - camera.up * way.y
         }
     }
 
-    /// `shift` hears how far the points are from the middle of the area.
+    /// The shape on screen changes with every step closer, so this takes a few rounds. Whatever is closer to the camera moves and grows faster, and with
+    /// something long that is a lot. So every round goes by how far away the outermost points are, and is exact for as long as these are the same ones.
+    ///
+    /// `shift` hears how far the points are from the middle of the area, and how far away the outermost ones are along both axes, as a share of the distance.
     private mutating func approach(
-        _ points: [SIMD3<Float>], around center: SIMD3<Float>, _ area: CGRect, of size: CGSize, shift: (inout OrbitCamera, CGPoint) -> Void
+        _ points: [SIMD3<Float>], around center: SIMD3<Float>, _ area: CGRect, of size: CGSize, shift: (inout OrbitCamera, SIMD2<Float>, SIMD2<Float>) -> Void
     ) {
         guard !points.isEmpty, area.width > 1, area.height > 1 else { return }
         target = center
         (coveredHeight, coveredWidth) = (0, 0)
         distance = max(points.map { simd_distance($0, center) }.max()! * 4, 1)
-        // The closer the camera gets, the more the shape on screen changes, so this takes a few rounds.
+        let nearest = isOrthographic ? 0 : points.map { dot($0 - center, back) }.max()!
+        let middle = SIMD2(Float(area.midX), Float(area.midY)), room = SIMD2(Float(area.width), Float(area.height))
         for _ in 0..<8 {
-            let places = points.compactMap { project($0, in: size) }
-            guard places.count == points.count else { return }
-            let left = places.map(\.x).min()!, right = places.map(\.x).max()!, top = places.map(\.y).min()!, bottom = places.map(\.y).max()!
-            shift(&self, CGPoint(x: (left + right) / 2 - area.midX, y: (top + bottom) / 2 - area.midY))
-            let factor = min(area.width / max(right - left, 1), area.height / max(bottom - top, 1))
-            distance = min(max(distance / Float(factor), Self.distanceRange.lowerBound), Self.distanceRange.upperBound)
+            guard let seen = edges(of: points, in: size) else { return }
+            let missing = (seen.low + seen.high) / 2 - middle
+            shift(&self, missing, 2 * seen.lowDepth * seen.highDepth / (seen.lowDepth + seen.highDepth) / distance)
+            guard let seen = edges(of: points, in: size), let start = project(target, in: size) else { return }
+            let axis = SIMD2(Float(start.x), Float(start.y)), length = seen.high - seen.low
+            let growth = (seen.high - axis) / seen.highDepth - (seen.low - axis) / seen.lowDepth
+            /// The distance from which it fits along one of the axes.
+            func fitting(_ axis: Int) -> Float { distance + (growth[axis] > 0 ? length[axis] / growth[axis] : distance) * (length[axis] / room[axis] - 1) }
+            // The larger one counts, and the camera never comes past what is nearest.
+            let next = max(fitting(0), fitting(1), nearest + (distance - nearest) / 10), isThere = abs(next - distance) < distance * 1e-5 && simd_length(missing) < room.min() * 1e-4
+            distance = min(max(next, Self.distanceRange.lowerBound), Self.distanceRange.upperBound)
+            if isThere { return }
         }
+    }
+
+    /// The outermost points on screen along both axes, and how far away from the camera they are. Nil when one of them is behind it.
+    private func edges(of points: [SIMD3<Float>], in size: CGSize) -> (low: SIMD2<Float>, high: SIMD2<Float>, lowDepth: SIMD2<Float>, highDepth: SIMD2<Float>)? {
+        var low = SIMD2<Float>(repeating: .infinity), high = -low, lowDepth = SIMD2(repeating: distance), highDepth = lowDepth
+        for point in points {
+            guard let seen = project(point, in: size) else { return nil }
+            let place = SIMD2(Float(seen.x), Float(seen.y)), depth = isOrthographic ? distance : -dot(point - position, back)
+            for axis in 0..<2 {
+                if place[axis] < low[axis] { (low[axis], lowDepth[axis]) = (place[axis], depth) }
+                if place[axis] > high[axis] { (high[axis], highDepth[axis]) = (place[axis], depth) }
+            }
+        }
+        return (low, high, lowDepth, highDepth)
     }
 }
