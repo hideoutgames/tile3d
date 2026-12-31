@@ -42,7 +42,7 @@ struct SnapPanel: View {
 
     init(editor: Editor) { self.editor = editor }
 
-    private var tile: Int { editor.activeSheet?.tileSize ?? editor.project.pixelsPerUnit }
+    private var tile: Int { editor.activeSheet?.plainTileSize ?? editor.project.pixelsPerUnit }
     private var isOn: Bool { settings.snapPixels > 0 }
     private var pixels: Int { settings.snapsToTile ? editor.gridPixels : isOn ? settings.snapPixels : last }
 

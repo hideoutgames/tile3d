@@ -74,7 +74,8 @@ nonisolated extension Mesh {
     func cutouts(among tiles: some Sequence<Int>, on sheets: [Sheet]) -> Set<Int> {
         var known: [TileArea: Bool] = [:]
         return Set(tiles.filter { index in
-            guard faces.indices.contains(index), let sheet = sheets.first(where: { $0.id == faces[index].sheet }) else { return false }
+            // On a texture there is nothing around any face.
+            guard faces.indices.contains(index), let sheet = sheets.first(where: { $0.id == faces[index].sheet }), !sheet.isUnwrapped else { return false }
             let look = TileArea(faces[index])
             if let known = known[look] { return known }
             let tiles = sheet.tiles(touching: look.area), whole = sheet.area(ofTiles: tiles).intersection(sheet.bounds), solid = sheet.solidParts(of: whole, least: 1)

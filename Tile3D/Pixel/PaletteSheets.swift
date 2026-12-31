@@ -125,7 +125,7 @@ extension Editor {
     /// project changes along with it.
     func use(_ palette: BuiltInPalette) {
         // Its tiles are as large as the ones that people build with.
-        let sheet = palette.sheet(tileSize: activeSheet?.tileSize ?? 16)
+        let sheet = palette.sheet(tileSize: activeSheet?.plainTileSize ?? 16)
         if let known = project.sheet(like: sheet) { return showSheet(known.id) }
         let isNew = project.firstCubeTile.map { $0 == project.sheets.first?.tileForCube } ?? false, used = isNew ? [] : project.usedSheets, keepsColors = hasChosenColors
         let old = activeSheet.flatMap { used.contains($0.id) || !$0.isPalette ? nil : project.sheetIndex($0.id) }

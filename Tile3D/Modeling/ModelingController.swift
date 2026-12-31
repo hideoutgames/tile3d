@@ -21,6 +21,8 @@ final class ModelingController: CanvasController {
                 extrudes = false
                 scope.end()
                 clearSelection()
+                // Only sheets have tiles to build with.
+                editor.leaveTexture()
             } else if oldValue == .cut(.point) {
                 selectAddedPoints()
                 // Nobody has selected these by hand, so undo goes right on with the points themselves.

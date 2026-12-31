@@ -83,6 +83,10 @@ extension PixelController {
     /// Marks the tile on the small sheet. A stroke may run on to other sheets, which do not show there.
     private func noteTile(of spot: SurfaceSpot) {
         guard let sheet, spot.sheet == sheet.id else { return }
+        if sheet.isUnwrapped {
+            if spot.face != lastFace { lastFace = spot.face }
+            return
+        }
         let tile = sheet.tile(at: surfaceStroke?.place(of: spot) ?? spot.at.pixel)
         if tile != lastTile { lastTile = tile }
     }
@@ -198,7 +202,7 @@ extension PixelController {
                 sheet.drawingLayer(sheet.id == spot.sheet ? activeLayerID : nil).flatMap { $0.isVisible && !$0.isLocked ? (sheet.id, $0.id) : nil }
             }
             surfaceStroke = SurfaceStroke(
-                project, ink: ink, tip: tip(pressure: touch.pressure), isThin: brushSize == 1,
+                project, ink: ink, tip: tip(pressure: touch.pressure), isThin: brushSize == 1, detail: knownDetail,
                 pixelLayers: Dictionary(uniqueKeysWithValues: layers), makesUnique: makesUnique)
         }
         if !drawingTool.isFreehand { return fillOnModel(touch) }
@@ -217,12 +221,26 @@ extension PixelController {
                   stroke.marks[spot.face]?.contains(spot.at.pixel) != true,
                   let face = stroke.start.face(spot.face), let sheet = stroke.start.sheet(face.sheet),
                   let image = sheet.layerIndex(stroke.pixelLayers[sheet.id]).map({ sheet.layers[$0].image }) else { continue }
+            if sheet.isUnwrapped {
+                fillTexture(at: spot, of: image)
+                continue
+            }
             let region = PixelRegion(area: face.pixelArea), pixel = spot.at.pixel
             let mask = drawingTool == .replace ? PixelMask(image[pixel.x, pixel.y], of: image, in: region) : PixelMask(connectedTo: pixel, of: image, in: region)
             guard let mask else { continue }
             surfaceStroke?.paint(FacePixels(faces: [spot.face], points: [spot.face: mask.points.filter(face.shows)]), onAllPictures: false)
             fillOtherPictures(at: pixel, of: spot.face, showing: face, sheet: sheet, image: image)
         }
+    }
+
+    /// On a texture, a color runs on from face to face, up to the next edge of the model. Replacing a color does that on the whole layer.
+    private func fillTexture(at spot: SurfaceSpot, of image: PixelImage) {
+        guard let stroke = surfaceStroke, let tree = surface.trees[spot.layer] else { return }
+        // A finger that moves on may still be inside of what it has filled.
+        guard !stroke.marks.contains(where: { $1.contains(spot.at.pixel) && stroke.start.face($0)?.sheet == spot.sheet }) else { return }
+        let color = image[spot.at.pixel.x, spot.at.pixel.y]
+        let points = drawingTool == .replace ? tree.mesh.pixels(on: spot.sheet, of: image) { $0 == color } : tree.side(around: spot.at, in: image)
+        surfaceStroke?.paint(FacePixels(faces: [spot.face], points: [spot.face: points]))
     }
 
     /// The same color may lie somewhere else in the other pictures of a moving tile.
@@ -250,7 +268,10 @@ extension PixelController {
     private func offerUniqueTiles(after stroke: SurfaceStroke) {
         let bystanders = stroke.bystanders(limit: 400)
         guard !bystanders.isEmpty else { return }
-        let tiles = Set(stroke.marks.keys.compactMap { stroke.start.face($0).map(TileArea.init) })
+        // A texture as a whole is what copies have in common.
+        let tiles = Set(stroke.marks.keys.compactMap { stroke.start.face($0) }.map { face in
+            stroke.start.sheet(face.sheet).flatMap { $0.isUnwrapped ? TileArea(sheet: $0.id, area: $0.bounds) : nil } ?? TileArea(face)
+        })
         guard tiles.contains(where: { passedOffers[$0, default: 0] < Self.patience }) else { return }
         for tile in tiles { passedOffers[tile, default: 0] += 1 }
         offer = UniqueOffer(stroke: stroke, bystanders: bystanders, key: editor.project.pictureKey)
@@ -287,7 +308,7 @@ extension PixelController {
         modelTouch.reflections = reflections(at: surface.spot(touch.camera.ray(through: point, in: touch.size)))
         for hand in hands {
             guard let spot = find(point, touch, hand: hand), let tree = surface.trees[spot.layer] else { continue }
-            let tip = drawingTool.isFreehand && !isPicking ? BrushTip(size: brushSize, isRound: isRound) : BrushTip()
+            let tip = drawingTool.isFreehand && !isPicking ? BrushTip(size: brushSize(on: spot.sheet), isRound: isRound) : BrushTip()
             for found in tree.pixels(under: tip, at: spot.at) where isInked(found.pixel) { result[FaceID(layer: spot.layer, face: found.face), default: []].append(found.pixel) }
         }
         return result
@@ -331,9 +352,13 @@ private nonisolated extension Project {
     mutating func takePictures(from other: Project) {
         for object in objects.indices {
             for layer in objects[object].layers.indices {
-                if let mesh = other.mesh(ofLayer: objects[object].layers[layer].id) { objects[object].layers[layer].mesh = mesh }
+                guard let place = other.place(ofLayer: objects[object].layers[layer].id) else { continue }
+                let new = other.objects[place.object].layers[place.layer]
+                (objects[object].layers[layer].mesh, objects[object].layers[layer].texture) = (new.mesh, new.texture)
             }
         }
+        // A copy may have got a texture of its own.
+        for sheet in other.sheets where self.sheet(sheet.id) == nil { sheets.append(sheet) }
         for index in sheets.indices {
             guard let sheet = other.sheet(sheets[index].id) else { continue }
             (sheets[index].width, sheets[index].height) = (sheet.width, sheet.height)

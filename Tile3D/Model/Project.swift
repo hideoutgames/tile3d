@@ -62,7 +62,7 @@ nonisolated struct Project: Sendable {
     var isEmpty: Bool { activeObject.isEmpty }
 
     /// The size of one tile of a sheet in space.
-    func tileLength(of sheet: Sheet) -> Float { Float(sheet.tileSize) / Float(pixelsPerUnit) }
+    func tileLength(of sheet: Sheet) -> Float { Float(sheet.tileSize) / pixelsPerUnit(of: sheet) }
 
     func sheet(_ id: UUID) -> Sheet? { sheets.first { $0.id == id } }
     func layerIndex(_ id: UUID?) -> Int? { layers.firstIndex { $0.id == id } }
@@ -80,7 +80,8 @@ nonisolated struct Project: Sendable {
     /// other sheet ends. The layers may belong to any object.
     mutating func swapSheet(_ old: UUID?, for new: UUID, inLayers layerIDs: Set<UUID>) {
         guard let target = sheet(new) else { return }
-        let sizes = Dictionary(uniqueKeysWithValues: sheets.map { ($0.id, Float($0.tileSize)) })
+        // Faces with pixels of their own have no tile that could be the same on another sheet, unless that is all there is left.
+        let sizes = Dictionary(uniqueKeysWithValues: sheets.filter { !$0.isUnwrapped || $0.id == old }.map { ($0.id, Float($0.tileSize)) })
         for object in objects.indices {
             for layer in objects[object].layers.indices where layerIDs.contains(objects[object].layers[layer].id) {
                 objects[object].layers[layer].level?.updatePaints { paint in
@@ -227,6 +228,10 @@ nonisolated struct ModelLayer: Codable, Identifiable, Sendable {
     /// Set for a shape. Its tiles are made from this until somebody changes one of them.
     var shape: LayerShape?
 
+    /// The sheet that all of its faces have pixels of their own on, those that come later as well. Nil for layers that are made of tiles. Some of
+    /// their faces may still be on such a sheet.
+    var texture: UUID?
+
     /// Set for layers that only keep others together, which follow it. They have no tiles.
     var folder: LayerFolder?
     var isFolder: Bool { folder != nil }
@@ -270,6 +275,8 @@ nonisolated struct Sheet: Codable, Identifiable, Sendable {
     var ownHeight: Int?
     /// Nil as long as nobody has moved a line of the mirror.
     var mirrorLines: MirrorLines?
+    /// Set for the texture of unwrapped faces. It has no tiles that could be chosen.
+    var unwrapping: Unwrapping?
 
     var columns: Int { max(1, width / tileSize) }
     var rows: Int { max(1, height / tileSize) }
@@ -324,7 +331,7 @@ nonisolated struct Sheet: Codable, Identifiable, Sendable {
 }
 
 nonisolated extension Sheet {
-    private enum CodingKeys: String, CodingKey { case id, name, tileSize, width, height, layers, glow, moving, ownHeight, mirrorLines }
+    private enum CodingKeys: String, CodingKey { case id, name, tileSize, width, height, layers, glow, moving, ownHeight, mirrorLines, unwrapping }
 
     init(from decoder: Decoder) throws {
         let container = try decoder.container(keyedBy: CodingKeys.self)
@@ -338,6 +345,7 @@ nonisolated extension Sheet {
         moving = try container.decodeIfPresent([MovingTile].self, forKey: .moving) ?? []
         ownHeight = try container.decodeIfPresent(Int.self, forKey: .ownHeight)
         mirrorLines = try container.decodeIfPresent(MirrorLines.self, forKey: .mirrorLines)
+        unwrapping = try container.decodeIfPresent(Unwrapping.self, forKey: .unwrapping)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -352,6 +360,7 @@ nonisolated extension Sheet {
         if !moving.isEmpty { try container.encode(moving, forKey: .moving) }
         try container.encodeIfPresent(ownHeight, forKey: .ownHeight)
         try container.encodeIfPresent(mirrorLines, forKey: .mirrorLines)
+        try container.encodeIfPresent(unwrapping, forKey: .unwrapping)
     }
 }
 

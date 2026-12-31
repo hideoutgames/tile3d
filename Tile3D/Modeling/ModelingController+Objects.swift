@@ -476,7 +476,7 @@ extension ModelingController {
             var object = SceneObject.empty(named: project.freeObjectName())
             object.origin = SIMD3((bounds.min.x + bounds.max.x) / 2, bounds.min.y, (bounds.min.z + bounds.max.z) / 2)
             object.folder = project.activeObject.folder
-            (object.layers[0].mesh, object.layers[0].modifiers) = (mesh, layer.modifiers)
+            (object.layers[0].mesh, object.layers[0].modifiers, object.layers[0].texture) = (mesh, layer.modifiers, layer.texture)
             project.layers[index].mesh.removeFaces(faces)
             project.add(object)
         }

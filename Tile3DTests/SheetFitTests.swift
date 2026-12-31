@@ -35,4 +35,13 @@ struct SheetFitTests {
         #expect(SheetFit(columns: 40, rows: 2, tileSize: 16, width: Self.width, maxHeight: 372).height == 80)
         #expect(SheetFit(columns: 40, rows: 1, tileSize: 16, width: Self.width, maxHeight: 372).height == 48)
     }
+
+    /// A texture has no tiles, so all of it shows, whatever size it has.
+    @Test(arguments: [(128, 128, 72), (512, 256, 36), (64, 64, 16), (1024, 64, 16), (128, 1024, 16)]) func texturesShowAsAWhole(width: Int, height: Int, tileSize: Int) {
+        var sheet = Sheet(name: "Texture", width: width, height: height, tileSize: tileSize)
+        sheet.unwrapping = Unwrapping()
+        let fit = SheetFit(sheet, width: Self.width, maxHeight: 372), room = SheetFit.margin * 2
+        #expect(fit.pixels == CGSize(width: width, height: height) && fit.pixels.width * fit.scale <= Self.width - room + 0.01)
+        #expect(fit.height <= 372 && fit.height >= min(fit.pixels.height * fit.scale, 372 - room) + room - 0.01)
+    }
 }

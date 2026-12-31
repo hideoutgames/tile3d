@@ -39,7 +39,7 @@ extension PixelController {
 
     /// What can move: the chosen tile, or several tiles that are selected.
     var motionArea: PixelRect? {
-        guard let sheet else { return nil }
+        guard let sheet, !sheet.isUnwrapped else { return nil }
         if !isTileNewer, let selectedTiles { return sheet.area(ofTiles: selectedTiles) }
         guard let tile = chosenTile, sheet.contains(tile: tile) else { return nil }
         return sheet.workArea(ofTile: tile)
@@ -109,5 +109,6 @@ nonisolated extension MovingTile {
 extension Editor.Notice {
     static var sheetIsFull: Editor.Notice { Editor.Notice(text: "The sheet is full", symbol: "square.grid.3x3.fill") }
     static var sheetIsTooSmall: Editor.Notice { Editor.Notice(text: "Not enough room on the sheet", symbol: "square.grid.3x3.fill") }
+    static var textureIsFull: Editor.Notice { Editor.Notice(text: "Not enough room on the texture", symbol: Unwrapping.symbol, seconds: 1.8) }
     static var sheetHasGrown: Editor.Notice { Editor.Notice(text: "Made the sheet bigger to fit", symbol: "square.grid.3x3.fill", seconds: 1.6) }
 }

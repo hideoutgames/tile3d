@@ -127,9 +127,11 @@ final class Renderer {
         var tileSize: Int
         var layers: [Layer]
         var moving: [[PixelRect]]
+        /// Where the faces of a texture are.
+        var places: Revision?
 
-        init(_ sheet: Sheet) {
-            tileSize = sheet.tileSize
+        init(_ sheet: Sheet, places: Revision?) {
+            (tileSize, self.places) = (sheet.tileSize, places)
             moving = sheet.moving.map(\.areas)
             layers = sheet.layers.map { Layer(image: $0.image.revision, opacity: $0.isVisible ? $0.opacity : 0) }
         }
@@ -162,6 +164,8 @@ final class Renderer {
 
     private var meshes: [UUID: (key: MeshKey, mesh: SceneMesh?)] = [:]
     private var textures: [UUID: CachedTexture] = [:]
+    /// The pictures of unwrapped faces, with something beside them.
+    private var shownTextures = ShownTextures()
     /// Which tiles lie on others, and that for every layer where the chip can read it.
     private var tileLevels = TileLevels()
     private var levels: [UUID: (revision: Revision, buffer: MTLBuffer)] = [:]
@@ -233,6 +237,7 @@ final class Renderer {
         isPicture: Bool = false, isFine: Bool = true, commands: MTLCommandBuffer
     ) -> Scene? {
         let project = frame.project
+        shownTextures.update(project)
         for sheet in project.sheets {
             update(sheet, commands: commands)
             if let texture = textures[sheet.id]?.texture { glow.update(sheet, beside: texture, at: frame.levels, commands: commands) }
@@ -852,9 +857,9 @@ final class Renderer {
     }
 
     private func update(_ sheet: Sheet, commands: MTLCommandBuffer) {
-        let key = SheetKey(sheet), cached = textures[sheet.id]
+        let key = SheetKey(sheet, places: shownTextures.revision(of: sheet.id)), cached = textures[sheet.id]
         if let cached, cached.key == key { return }
-        let image = sheet.composite, hasPieces = meshes.values.contains { $0.mesh?.hasPieces == true }
+        let image = shownTextures.picture(of: sheet), hasPieces = meshes.values.contains { $0.mesh?.hasPieces == true }
         // A stroke only changes a few pixels at a time.
         if var cached, cached.key.tileSize == key.tileSize, let area = image.area(changedSince: cached.image) {
             let before = cached.texture.tiles
@@ -867,7 +872,7 @@ final class Renderer {
                 return
             }
         }
-        guard let texture = SheetTexture(sheet, on: pipelines, commands: commands) else { return }
+        guard let texture = SheetTexture(sheet, showing: image, on: pipelines, commands: commands) else { return }
         var result = CachedTexture(key: key, image: image.revision, texture: texture)
         if let cached, cached.key.tileSize == key.tileSize, cached.texture.tiles == texture.tiles, !hasPieces || cached.texture.opaque == texture.opaque {
             result.surfaces = cached.surfaces

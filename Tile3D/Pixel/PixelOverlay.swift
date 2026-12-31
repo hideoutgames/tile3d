@@ -10,6 +10,10 @@ final class PixelOverlay {
     private let layers = CALayer()
     private let markBack = CAShapeLayer()
     private let markFront = CAShapeLayer()
+    /// The pieces of a texture, and the edges between their faces.
+    private let bordersBack = CAShapeLayer()
+    private let borders = CAShapeLayer()
+    private let folds = CAShapeLayer()
     private let used = CAShapeLayer()
     private let moving = CAShapeLayer()
     private let swapLayer = CAShapeLayer()
@@ -41,7 +45,7 @@ final class PixelOverlay {
         canvas.accessibilityLabel = String(localized: "Tile Sheet")
         canvas.accessibilityTraits = .allowsDirectInteraction
         view.addSubview(canvas)
-        for layer in [used, moving, swapLayer, mirrorBack, mirrorFront, selectionBack, selectionFront, lasso, hover, handles, mirrorArrows, mirrorKnobs] {
+        for layer in [folds, bordersBack, borders, used, moving, swapLayer, mirrorBack, mirrorFront, selectionBack, selectionFront, lasso, hover, handles, mirrorArrows, mirrorKnobs] {
             // Everything follows the fingers directly, so nothing may animate on its own.
             layer.actions = Dictionary(uniqueKeysWithValues: ["path", "hidden", "lineWidth", "fillColor", "strokeColor", "bounds", "position"].map { ($0, NSNull()) })
             layer.fillColor = nil
@@ -60,6 +64,10 @@ final class PixelOverlay {
             layer.lineWidth = width
         }
         selectionFront.lineDashPattern = [6, 6]
+        // Dark lines with a light rim can be seen on any color.
+        for (layer, color, width, opacity) in [(folds, UIColor.black, 0.5, 0.35), (bordersBack, .white, 2.5, 0.6), (borders, .black, 1, 0.8)] as [(CAShapeLayer, UIColor, CGFloat, Float)] {
+            (layer.strokeColor, layer.lineWidth, layer.opacity) = (color.cgColor, width, opacity)
+        }
         for (layer, color, width) in [(mirrorBack, UIColor.white, 4.5), (mirrorArrows, .white, 1.5)] as [(CAShapeLayer, UIColor, CGFloat)] {
             layer.strokeColor = color.cgColor
             layer.lineWidth = width
@@ -104,7 +112,8 @@ final class PixelOverlay {
         showMarkedTile(showsMark ? controller.markedTile : nil, on: sheet, in: view)
         guard !isOnlyShown else { return }
 
-        showUsedTiles(controller.showsUsedTiles ? sheet : nil, in: view)
+        showPieces(of: sheet, in: view)
+        showUsedTiles(controller.showsUsedTiles && !sheet.isUnwrapped ? sheet : nil, in: view)
         // The strip below shows the pictures of the tile in focus.
         moving.path = view.focus == nil && !sheet.moving.isEmpty ? MovingTileMark.path(sheet.moving.map { view.rect($0.area) }) : nil
 
@@ -164,13 +173,30 @@ final class PixelOverlay {
         for layer in [markBack, markFront] { layer.isHidden = tile == nil }
         guard let tile, sheet.contains(tile: tile) else { return }
         // In the corner everything is drawn smaller, so lines have to start out wider.
-        let unit = 1 / (view.cornerScale ?? 1), path = CGPath(rect: view.rect(sheet.area(ofTile: tile)).insetBy(dx: -unit, dy: -unit), transform: nil)
+        let unit = 1 / (view.cornerScale ?? 1), path = sheet.isUnwrapped ? outline(of: view.controller.markedFaces, in: view) : CGPath(rect: view.rect(sheet.area(ofTile: tile)).insetBy(dx: -unit, dy: -unit), transform: nil)
         for (layer, width) in [(markBack, 5), (markFront, 2.5)] as [(CAShapeLayer, CGFloat)] {
             layer.path = path
             layer.lineWidth = width * unit
         }
         markBack.strokeColor = UIColor.white.cgColor
         markFront.strokeColor = view.tintColor.cgColor
+    }
+
+    private func outline(of faces: [Face], in view: PixelCanvasView) -> CGPath {
+        let path = CGMutablePath()
+        for face in faces {
+            path.addLines(between: face.outline.map { CGPoint(x: $0.x, y: $0.y).applying(view.pixelTransform) })
+            path.closeSubpath()
+        }
+        return path
+    }
+
+    /// Shows what belongs together on a texture. From far away there would be nothing but lines.
+    private func showPieces(of sheet: Sheet, in view: PixelCanvasView) {
+        let lines = sheet.isUnwrapped && CanvasSettings.shared.showsGrid ? view.editor.textureLooks.lines(of: sheet, in: view.controller.shownProject) : nil, tile = CGFloat(sheet.tileSize) * view.scale
+        borders.path = tile > 6 ? lines?.borders.transformed(by: view.pixelTransform) : nil
+        bordersBack.path = borders.path
+        folds.path = tile > 24 ? lines?.folds.transformed(by: view.pixelTransform) : nil
     }
 
     // MARK: Mirror

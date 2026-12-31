@@ -532,6 +532,7 @@ private struct SelectionBar: View {
                 let layers = editor.project.layers(of: modeling.selection)
                 if editor.project.mergeable(layers).count > 1 { MergeLayersButton(editor: editor, layers: layers) }
                 ConvertButton(editor: editor, layers: layers)
+                if !modeling.editsCollision { UnwrapMenu(editor: editor, layers: layers) }
             }
             Section("Origin") {
                 if !shown.contains(.origin) { Toggle("Move Origin", systemImage: "scope", isOn: $modeling.movesOrigin) }
@@ -571,6 +572,7 @@ private struct SelectionBar: View {
             Button("Snap to Grid", systemImage: "grid") { modeling.snapSelection() }
             if !modeling.selection.faces.isEmpty, !modeling.editsCollision {
                 Section {
+                    if let subject = modeling.unwrapSubject { UnwrapMenu(editor: editor, subject: subject) }
                     Button("Make Solid", systemImage: Symbols.makeSolid) { modeling.makeSolid() }
                     if modeling.canTrim { Button("Trim to Shape", systemImage: "scissors") { modeling.trimToShape() } }
                 }

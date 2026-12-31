@@ -60,6 +60,12 @@ nonisolated struct PixelMask: Sendable, Equatable {
         return PixelMask(area, bits: (area.y..<area.maxY).flatMap { y in (area.x..<area.maxX).map { contains($0, y) } })
     }
 
+    func intersection(_ other: PixelMask) -> PixelMask? {
+        let area = bounds.intersection(other.bounds)
+        guard !area.isEmpty else { return nil }
+        return PixelMask(area, bits: (area.y..<area.maxY).flatMap { y in (area.x..<area.maxX).map { contains($0, y) && other.contains($0, y) } })
+    }
+
     private func rearranged(width: Int, height: Int, source: (Int, Int) -> PixelPoint) -> PixelMask {
         var result = self
         result.bounds = PixelRect(x: bounds.x, y: bounds.y, width: width, height: height)

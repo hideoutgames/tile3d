@@ -24,7 +24,8 @@ extension PixelController {
     /// How strokes on the flat sheet are repeated.
     var symmetry: Symmetry {
         guard let sheet else { return Symmetry() }
-        guard sheetMirror.isOn else { return Symmetry(tileSize: sheet.tileSize) }
+        // The pieces of a texture lie anywhere. Whoever wants both sides of a model paints on the model itself.
+        guard sheetMirror.isOn, !sheet.isUnwrapped else { return Symmetry(tileSize: sheet.tileSize) }
         return Symmetry(
             isHorizontal: sheetMirror.axes.contains(0), isVertical: sheetMirror.axes.contains(1), tileSize: sheet.tileSize,
             column: mirrorPlace(0) ?? pictureMiddle(0), row: mirrorPlace(1) ?? pictureMiddle(1))
@@ -45,7 +46,7 @@ extension PixelController {
 
     /// Where a line shows: its place in half pixels, and the part of the sheet that it runs along.
     func mirrorLine(_ axis: Int) -> (place: Int, area: PixelRect)? {
-        guard let sheet, sheetMirror.isOn, sheetMirror.axes.contains(axis) else { return nil }
+        guard let sheet, !sheet.isUnwrapped, sheetMirror.isOn, sheetMirror.axes.contains(axis) else { return nil }
         let tile = focus.map(sheet.workArea(ofTile:)) ?? sheet.area(ofTile: mirroredTile)
         if let place = mirrorPlace(axis) { return (place, focus == nil ? sheet.bounds : tile) }
         return (axis == 0 ? tile.x + tile.maxX : tile.y + tile.maxY, tile)

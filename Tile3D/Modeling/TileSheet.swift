@@ -11,6 +11,8 @@ struct TileSheet: UIViewRepresentable {
     /// What the selected tiles of the model show. Nil while drawing.
     var texture: TextureArea?
     var outlines: [[SIMD2<Float>]] = []
+    /// Set for a texture. It has pieces instead of tiles, and is only there to be looked at.
+    var pieces: TextureLines?
     /// Whether single corners of the outlines can be dragged, instead of those of the area that they take up together.
     var movesCorners = false
     var movesTiles = false
@@ -65,6 +67,8 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
         var outlines: [[SIMD2<Float>]]
         var movesCorners: Bool
         var moving: [PixelRect]
+        /// Paths can only be told apart by who they are.
+        var pieces: ObjectIdentifier?
     }
 
     private enum Grip {
@@ -231,13 +235,15 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
         // This is asked for after every change of the model, and most of those change nothing here.
         let next = Lines(
             tileSize: source.sheet.tileSize, fit: fit, zoom: zoomScale, area: source.area, texture: source.texture, outlines: source.outlines,
-            movesCorners: source.movesCorners, moving: source.sheet.moving.map(\.area))
+            movesCorners: source.movesCorners, moving: source.sheet.moving.map(\.area), pieces: source.pieces.map { ObjectIdentifier($0.borders) })
         guard next != shownLines else { return }
         shownLines = next
         let sheet = source.sheet, point = 1 / max(zoomScale, 0.001), tile = CGFloat(sheet.tileSize)
         let grid = UIBezierPath()
         // Between very small tiles, lines would be all there is to see.
-        if tile * zoomScale > 10 {
+        if let pieces = source.pieces {
+            grid.append(UIBezierPath(cgPath: pieces.borders))
+        } else if tile * zoomScale > 10 {
             for column in 0..<sheet.columns where column > 0 {
                 grid.move(to: CGPoint(x: CGFloat(column) * tile, y: 0))
                 grid.addLine(to: CGPoint(x: CGFloat(column) * tile, y: fit.pixels.height))
@@ -265,8 +271,8 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
             let places = source.movesCorners
                 ? corners.map { CGPoint(x: CGFloat($0.x), y: CGFloat($0.y)) }
                 : [frame.minX, frame.maxX].flatMap { x in [frame.minY, frame.maxY].map { CGPoint(x: x, y: $0) } }
-            for place in places { knobs.append(UIBezierPath(arcCenter: place, radius: 5 * point, startAngle: 0, endAngle: 2 * .pi, clockwise: true)) }
-        } else {
+            for place in source.pieces == nil ? places : [] { knobs.append(UIBezierPath(arcCenter: place, radius: 5 * point, startAngle: 0, endAngle: 2 * .pi, clockwise: true)) }
+        } else if source.pieces == nil {
             let area = source.area
             lines.append(UIBezierPath(roundedRect: CGRect(
                 x: CGFloat(area.x) * tile, y: CGFloat(area.y) * tile, width: CGFloat(area.width) * tile, height: CGFloat(area.height) * tile), cornerRadius: 2 * point))
@@ -300,7 +306,7 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
 
     @objc private func tap() {
         let place = tapGesture.location(in: content)
-        guard let source, let cell = cell(at: place) else { return }
+        guard let source, source.pieces == nil, let cell = cell(at: place) else { return }
         // Nobody can hit tiles that are this small, so the first tap comes closer.
         if CGFloat(source.sheet.tileSize) * zoomScale < 13 {
             let size = CGSize(width: bounds.width / comfortable, height: bounds.height / comfortable)
@@ -392,6 +398,7 @@ final class TileSheetView: UIScrollView, UIScrollViewDelegate, UIGestureRecogniz
     // MARK: Gestures
 
     override func gestureRecognizerShouldBegin(_ recognizer: UIGestureRecognizer) -> Bool {
+        if source?.pieces != nil, recognizer === holdGesture || recognizer === dragGesture { return false }
         // Whoever rests on the outline for a moment still wants to drag it.
         if recognizer === holdGesture { return grip(at: holdGesture.location(in: content)) == nil }
         guard recognizer === dragGesture else { return super.gestureRecognizerShouldBegin(recognizer) }

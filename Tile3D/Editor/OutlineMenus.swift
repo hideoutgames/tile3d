@@ -38,6 +38,7 @@ struct OutlineMenu: View {
             Section {
                 UnlinkItems(editor: editor, objects: chosen.objects)
                 if !editor.modifiable(layers).isEmpty { ModifierItem(editor: editor) { editor.modeling.select(chosen) } }
+                if layer?.isCollision != true { UnwrapMenu(editor: editor, layers: layers) }
                 SheetChoice(editor: editor, layers: layers)
                 MergeOverlappingButton(needs: layer.map { $0.isFolder ? object.editNeeds : $0.mesh.isEmpty ? .layerIsEmpty : $0.editNeeds } ?? object.editNeeds) { editor.mergeOverlapping(in: chosen) }
                 if layer?.isCollision != true {
@@ -97,6 +98,7 @@ struct OutlineFolderMenu: View {
             Section {
                 UnlinkItems(editor: editor, objects: inside.objects)
                 if !editor.modifiable(layers).isEmpty { ModifierItem(editor: editor) { editor.modeling.select(inside) } }
+                UnwrapMenu(editor: editor, layers: layers)
                 SheetChoice(editor: editor, layers: layers)
             }
             if editor.project.canJoin([row.item]) {

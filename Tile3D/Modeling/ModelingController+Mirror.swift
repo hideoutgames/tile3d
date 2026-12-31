@@ -63,7 +63,8 @@ extension ModelingController {
     /// Set when pictures are cut off instead of stretched. Parts are moved as they are, like objects, and collisions have no picture.
     var clippedTileSizes: [UUID: Float]? {
         guard settings.clipsTexture, !takesParts, !editsCollision else { return nil }
-        return Dictionary(editor.project.sheets.map { ($0.id, Float($0.tileSize)) }) { first, _ in first }
+        // On a texture, something else begins right beside a face, so there is nothing more to show.
+        return Dictionary(editor.project.sheets.filter { !$0.isUnwrapped }.map { ($0.id, Float($0.tileSize)) }) { first, _ in first }
     }
 
     // MARK: Making both sides the same

@@ -397,7 +397,7 @@ struct CanvasSpeedTests {
     @Test(arguments: [false, true]) func smallEditsMatchANewMesh(isSmooth: Bool) throws {
         let renderer = try #require(Renderer.pictures), commands = try #require(renderer.makeCommandBuffer())
         let project = Look.garden()
-        let sheets = try project.sheets.map { ($0.id, try #require(SheetTexture($0, on: renderer.pipelines, commands: commands))) }
+        let sheets = try project.sheets.map { ($0.id, try #require(SheetTexture($0, showing: $0.composite, on: renderer.pipelines, commands: commands))) }
         commands.commit()
         let memory = FrameMemory(renderer.device)
         var mesh = project.layers[0].mesh

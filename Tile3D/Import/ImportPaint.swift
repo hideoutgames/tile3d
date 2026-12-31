@@ -151,6 +151,7 @@ nonisolated struct ImportPaint {
                 canvases.append(Canvas(
                     sheet: Sheet(name: names.next(title, fallback: name), image: image, tileSize: tileSize),
                     size: SIMD2(Float(image.width), Float(image.height)), isPlain: false, isSharp: true, isRestored: scene.pictures[picture].isRestored))
+                canvases[canvases.count - 1].sheet.unwrapping = scene.pictures[picture].unwrapping
             } else {
                 add(image, named: title, for: users, parts: parts, fallback: name)
             }
@@ -368,7 +369,8 @@ nonisolated struct ImportPaint {
                 let shape = simd_float2x2(SIMD2(simd_length(a), 0), SIMD2(dot(b, right), dot(b, up))), map = uv * shape.inverse
                 let pixels = abs(map.determinant), squares = simd_length_squared(map.columns.0) + simd_length_squared(map.columns.1)
                 // Only pixels that are nearly square say something about their size.
-                if pixels > 1e-9, squares < pixels * 2.02 { samples.append((pixels.squareRoot(), area)) }
+                // On a fine texture, several of them lie along one of the tiles.
+                if pixels > 1e-9, squares < pixels * 2.02 { samples.append((pixels.squareRoot() / Float(canvases[index].sheet.unwrapping?.detail ?? 1), area)) }
             }
         }
         samples.sort { $0.density < $1.density }
@@ -405,7 +407,8 @@ nonisolated struct ImportPaint {
                     let place = y * width + x
                     var color = original.pixels[place]
                     switch material.alpha {
-                    case .opaque: color.a = 255
+                    // Beside the pieces of a texture there is nothing, and rounding may touch a pixel of that.
+                    case .opaque: if color.a > 0 || canvas.sheet.unwrapping == nil { color.a = 255 }
                     case .cutout(let limit): color.a = Float(color.a) >= limit * 255 ? 255 : 0
                     case .unknown where isSolid: color.a = material.color.a
                     case .clear, .unknown: color.a = UInt8(Int(color.a) * Int(material.color.a) / 255)

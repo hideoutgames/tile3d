@@ -8,10 +8,16 @@ struct SheetMenu: View {
     @State private var asksForFiles = false
     @State private var asksForPhoto = false
 
+    /// Nobody can build with a texture, because it has no tiles.
+    private var sheets: [Sheet] { editor.buildsWithTiles ? editor.project.sheets.filter { !$0.isUnwrapped } : editor.project.sheets }
+
     var body: some View {
+        let isTexture = editor.activeSheet?.isUnwrapped == true
         Menu {
             Picker("Sheets", selection: Binding { editor.activeSheet?.id } set: { editor.showSheet($0) }) {
-                ForEach(editor.project.sheets) { Text($0.name).tag(Optional($0.id)) }
+                ForEach(sheets) { sheet in
+                    Group { if sheet.isUnwrapped { Label(sheet.name, systemImage: Unwrapping.symbol) } else { Text(sheet.name) } }.tag(Optional(sheet.id))
+                }
             }
             .pickerStyle(.inline)
             Section {
@@ -20,7 +26,7 @@ struct SheetMenu: View {
                 Button("Edit Sheet", systemImage: "pencil") { isEditing = true }
                 if editor.mode == .pixel {
                     Button("Adjust Colors", systemImage: "slider.horizontal.3") { editor.pixels.beginAdjusting() }
-                    Toggle("Show Used Tiles", systemImage: "cube", isOn: Bindable(editor.pixels).showsUsedTiles)
+                    if !isTexture { Toggle("Show Used Tiles", systemImage: "cube", isOn: Bindable(editor.pixels).showsUsedTiles) }
                 }
             }
             Section {
@@ -35,14 +41,17 @@ struct SheetMenu: View {
                 Menu("Replace Picture", systemImage: "photo.badge.arrow.down") {
                     Button("Photos", systemImage: "photo.on.rectangle") { asksForPhoto = true }
                     Button("Files", systemImage: "folder") { asksForFiles = true }
-                    Menu("Color Palette", systemImage: "swatchpalette") { PaletteChoices(current: .current(in: editor.project)) { editor.replaceSheet(with: $0) } }
+                    if !isTexture { Menu("Color Palette", systemImage: "swatchpalette") { PaletteChoices(current: .current(in: editor.project)) { editor.replaceSheet(with: $0) } } }
                 }
             }
-            Section {
-                Button("Apply to Layer", systemImage: "square.3.layers.3d.middle.filled") { editor.useActiveSheet(forWholeModel: false) }
-                Button("Apply to Model", systemImage: "cube") { editor.useActiveSheet(forWholeModel: true) }
+            if !isTexture {
+                Section {
+                    MenuItem(title: "Apply to Layer", symbol: "square.3.layers.3d.middle.filled", needs: editor.activeLayerIsPainted ? "This layer is unwrapped" : nil) { editor.useActiveSheet(forWholeModel: false) }
+                    Button("Apply to Model", systemImage: "cube") { editor.useActiveSheet(forWholeModel: true) }
+                }
             }
-            if editor.project.sheets.count > 1 {
+            // A texture goes away by itself, together with the last of its faces.
+            if !isTexture, editor.project.sheets.count > 1 {
                 Section {
                     Button("Delete Sheet", systemImage: "trash", role: .destructive) { editor.deleteActiveSheet() }
                 }
@@ -81,8 +90,8 @@ struct SheetChoice: View {
     var body: some View {
         let project = editor.project
         // Nothing can be chosen when there is only one.
-        if project.sheets.count > 1 {
-            let ids = project.sheets(ofLayers: layers), used = project.sheets.filter { ids.contains($0.id) }
+        if project.sheets.count(where: { !$0.isUnwrapped }) > 1 {
+            let ids = project.sheets(ofLayers: layers), used = project.sheets.filter { ids.contains($0.id) && !$0.isUnwrapped }
             if used.count == 1 {
                 picker(for: used[0]) { Label("Sheet", systemImage: Self.symbol) }
             } else if !used.isEmpty {
@@ -95,7 +104,7 @@ struct SheetChoice: View {
 
     private func picker(for sheet: Sheet, @ViewBuilder label: () -> some View) -> some View {
         Picker(selection: Binding { sheet.id } set: { editor.exchangeSheet(sheet.id, for: $0, inLayers: layers) }) {
-            ForEach(editor.project.sheets) { Text($0.name).tag($0.id) }
+            ForEach(editor.project.sheets.filter { !$0.isUnwrapped }) { Text($0.name).tag($0.id) }
         } label: {
             label()
         }
@@ -108,6 +117,12 @@ extension Editor {
     func showSheet(_ id: UUID?) {
         activeSheetID = id
         pixels.leaveFocus()
+    }
+
+    /// Whether every face of the layer in hand has pixels of its own.
+    var activeLayerIsPainted: Bool {
+        let textures = Set(project.sheets.filter(\.isUnwrapped).map(\.id))
+        return !textures.isEmpty && activeLayer.map { !$0.mesh.isEmpty && $0.mesh.faces.allSatisfy { textures.contains($0.sheet) } } == true
     }
 
     /// Shows the active sheet on the model instead of whatever sheet it used before.

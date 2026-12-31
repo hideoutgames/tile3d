@@ -38,9 +38,18 @@ extension PixelController {
     /// Where a stroke that starts at a point may draw.
     func region(from point: PixelPoint) -> PixelRegion {
         guard let sheet else { return PixelRegion(area: PixelRect(x: 0, y: 0, width: 0, height: 0)) }
+        if sheet.isUnwrapped { return textureRegion(from: point, on: sheet) }
         if let focus { return PixelRegion(area: sheet.workArea(ofTile: focus), mask: selection, wraps: isRepeating) }
         let area = staysInTile ? symmetry.widened(sheet.area(ofTile: sheet.tile(at: point))).intersection(sheet.bounds) : sheet.bounds
         return PixelRegion(area: area, mask: selection)
+    }
+
+    /// On a texture, only what a face shows can be drawn on. Everything beside that would be lost.
+    private func textureRegion(from point: PixelPoint, on sheet: Sheet) -> PixelRegion {
+        let looks = editor.textureLooks, project = editor.project
+        let open = staysInTile ? looks.piece(at: point, of: sheet, in: project) : looks.shownPixels(of: sheet, in: project)
+        guard let open, let mask = selection.map({ $0.intersection(open) }) ?? open else { return PixelRegion(area: PixelRect(x: 0, y: 0, width: 0, height: 0)) }
+        return PixelRegion(area: mask.bounds, mask: mask)
     }
 
     func begin(at point: PixelPoint, pressure: Float = 1, isTap: Bool = false) {
@@ -54,7 +63,7 @@ extension PixelController {
         guard checkLayer(layer) else { return }
         let region = region(from: point)
         if let place = region.place(point.x, point.y) {
-            if lastTile != sheet.tile(at: place) { lastTile = sheet.tile(at: place) }
+            note(place, on: sheet)
             if layer?.locksAlpha == true, image[place.x, place.y].a == 0 {
                 editor.notice = Editor.Notice(text: "Empty pixels are protected", symbol: "checkerboard.shield")
             }
@@ -182,8 +191,13 @@ extension PixelController {
         guard let layer, !layer.locksAlpha, let area = editedArea else { return nil }
         let image = layer.image
         var region = region(from: PixelPoint(x: area.bounds.x, y: area.bounds.y))
-        region.mask = selection
-        if focus == nil, selection == nil { region.area = area.bounds }
+        if let sheet, sheet.isUnwrapped {
+            let shown = editor.textureLooks.shownPixels(of: sheet, in: editor.project)
+            region = PixelRegion(area: area.bounds, mask: selection.map { selection in shown.flatMap(selection.intersection) } ?? shown)
+        } else {
+            region.mask = selection
+            if focus == nil, selection == nil { region.area = area.bounds }
+        }
         return PixelMask(aroundShapesOf: image, in: region)
     }
 

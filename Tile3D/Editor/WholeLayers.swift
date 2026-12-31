@@ -139,7 +139,8 @@ extension Editor {
                     return project.layers[index].mesh.append(part)
                 }
                 var new = ModelLayer(name: project.freeLayerName(like: layer.name), mesh: part)
-                (new.collision, new.ignoresBones, new.modifiers, new.parent) = (layer.collision, layer.ignoresBones, layer.modifiers, project.layerIndex(target.id).map { project.layers[$0].id })
+                (new.collision, new.ignoresBones, new.modifiers, new.texture) = (layer.collision, layer.ignoresBones, layer.modifiers, layer.texture)
+                new.parent = project.layerIndex(target.id).map { project.layers[$0].id }
                 project.layers.append(new)
                 place = (new.id, 0)
             }

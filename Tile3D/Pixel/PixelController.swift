@@ -19,8 +19,14 @@ final class PixelController: CanvasController {
     /// The tools that were used last, newest first. The palette shows the first one of each group.
     var latestTools: [PixelTool] = []
     @ObservationIgnored private var toolBeforeEraser = PixelTool.pencil
-    static let largestBrush = 16
+    private static let largestBrush = 16
+    /// On a fine texture, the same brush needs more pixels.
+    var largestBrush: Int { Self.largestBrush * (sheet?.unwrapping?.detail ?? 1) }
     var brushSize = 1
+    /// How large the brush was on sheets that are finer or coarser than this one.
+    @ObservationIgnored private var brushSizes: [Int: Int] = [:]
+    /// How fine the pixels are that the size is meant for.
+    @ObservationIgnored private(set) var knownDetail = 1
     /// The size is being dragged, so the canvas shows the tip.
     var isSizing = false
     var isRound = false
@@ -85,6 +91,8 @@ final class PixelController: CanvasController {
     @ObservationIgnored var views = SheetViews()
     /// The tile that was drawn on, selected or picked last.
     var lastTile: PixelPoint?
+    /// The same for a texture, which has faces instead of tiles.
+    var lastFace: FaceID?
     /// What was chosen in Model mode the last time that somebody came from there.
     @ObservationIgnored var modelChoice: TileArea?
     /// Shows the tile next to itself, and lets strokes continue on the opposite side.
@@ -208,6 +216,34 @@ final class PixelController: CanvasController {
         guard let layer, layer.isLocked || !layer.isVisible else { return layer != nil }
         editor.notice = layer.isLocked ? Editor.Notice(text: "This layer is locked", symbol: "lock") : Editor.Notice(text: "This layer is hidden", symbol: "eye.slash")
         return false
+    }
+
+    /// Every kind of sheet has a brush size of its own. A new one begins with the size that looks the same on the model.
+    func followDetail() {
+        let detail = sheet?.unwrapping?.detail ?? 1
+        guard detail != knownDetail else { return }
+        let size = brushSize(forDetail: detail)
+        brushSizes[knownDetail] = brushSize
+        (brushSize, knownDetail) = (size, detail)
+    }
+
+    private func brushSize(forDetail detail: Int) -> Int {
+        // While somebody changes the size, it shows on all pixels.
+        guard detail != knownDetail else { return brushSize }
+        return min(max(isSizing ? brushSize * detail / knownDetail : brushSizes[detail] ?? brushSize * detail / knownDetail, 1), Self.largestBrush * detail)
+    }
+
+    /// How large the brush would be for a stroke that begins on some sheet.
+    func brushSize(on sheet: UUID) -> Int { brushSize(forDetail: editor.project.sheet(sheet)?.unwrapping?.detail ?? 1) }
+
+    /// Remembers what somebody works on, so that the side in the corner can point it out.
+    func note(_ point: PixelPoint, on sheet: Sheet) {
+        if sheet.isUnwrapped {
+            let face = shownProject.face(showing: point, of: sheet.id)
+            if face != lastFace { lastFace = face }
+        } else if case let tile = sheet.tile(at: point), tile != lastTile {
+            lastTile = tile
+        }
     }
 
     /// Picks a tile, even next to a selection.

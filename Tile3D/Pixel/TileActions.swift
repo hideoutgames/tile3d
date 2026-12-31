@@ -6,7 +6,7 @@ extension PixelController {
     // MARK: Focus
 
     func focus(on tile: PixelPoint) {
-        guard let sheet, sheet.contains(tile: tile) else { return }
+        guard let sheet, !sheet.isUnwrapped, sheet.contains(tile: tile) else { return }
         if focus != tile { selection = nil }
         focus = tile
     }

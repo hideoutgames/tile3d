@@ -24,6 +24,15 @@ nonisolated struct SheetFit: Equatable {
     }
 
     init(_ sheet: Sheet, width: CGFloat, maxHeight: CGFloat) {
-        self.init(columns: sheet.columns, rows: sheet.rowsToChoose, tileSize: sheet.tileSize, width: width, maxHeight: maxHeight)
+        if sheet.isUnwrapped { self.init(texture: sheet, width: width, maxHeight: maxHeight) } else {
+            self.init(columns: sheet.columns, rows: sheet.rowsToChoose, tileSize: sheet.tileSize, width: width, maxHeight: maxHeight)
+        }
+    }
+
+    /// A texture has no tiles, so all of it shows.
+    private init(texture: Sheet, width: CGFloat, maxHeight: CGFloat) {
+        pixels = CGSize(width: texture.width, height: texture.height)
+        scale = min(max(width - Self.margin * 2, 1) / pixels.width, Self.largestTile / CGFloat(texture.tileSize))
+        height = max(min(pixels.height * scale, maxHeight - Self.margin * 2), 64) + Self.margin * 2
     }
 }

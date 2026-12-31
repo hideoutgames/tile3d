@@ -33,7 +33,8 @@ struct PixelView: View {
                 .animation(.snappy(duration: 0.25), value: pixels.usesBrush)
             }
 
-            if !pixels.paintsOnModel || pixels.motionArea != nil {
+            // A texture has no single tiles, and nothing on it moves.
+            if pixels.sheet?.isUnwrapped != true, !pixels.paintsOnModel || pixels.motionArea != nil {
                 TileBar(pixels: pixels)
                     .coversCanvas()
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
@@ -60,6 +61,7 @@ struct PixelView: View {
         }
         .onGeometryChange(for: Bool.self) { PixelStage.isNarrow($0.size.width + 2 * Metrics.margin) } action: { pixels.isNarrow = $0 }
         .onChange(of: pixels.lastTile) { pixels.turnPreview() }
+        .onChange(of: pixels.lastFace) { pixels.turnPreview() }
         .background { PixelShortcuts(editor: editor, pixels: pixels) }
         .sensoryFeedback(.selection, trigger: pixels.focus)
         .sensoryFeedback(.impact(weight: .light), trigger: pixels.paintsOnModel)
@@ -180,7 +182,7 @@ private struct PixelShortcuts: View {
             button("Swap Colors", "x") { pixels.swapColors() }
             button("Pick Color", "i") { pixels.isPicking = true }
             button("Smaller Brush", "[") { pixels.brushSize = max(1, pixels.brushSize - 1) }
-            button("Larger Brush", "]") { pixels.brushSize = min(PixelController.largestBrush, pixels.brushSize + 1) }
+            button("Larger Brush", "]") { pixels.brushSize = min(pixels.largestBrush, pixels.brushSize + 1) }
             if !pixels.paintsOnModel {
                 button("Work on One Tile", "z") { pixels.toggleFocus() }
                 button("Repeat Tile", "t") { pixels.isRepeating.toggle() }

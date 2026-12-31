@@ -119,6 +119,8 @@ nonisolated struct ImportScene: Sendable {
         var tileSize: Int?
         /// Whether it is a sheet of this app that was brought back.
         var isRestored = false
+        /// Set when it is the texture of unwrapped faces.
+        var unwrapping: Unwrapping?
     }
 
     nonisolated struct Motion: Sendable {

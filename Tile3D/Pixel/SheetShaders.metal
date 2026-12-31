@@ -5,7 +5,7 @@ using namespace metal;
 struct SheetUniforms {
     /// Top left corner in device pixels, device pixels per sheet pixel, device pixels per point.
     float4 place;
-    /// Width and height of the sheet, size of its tiles, and whether the tile in focus has a frame.
+    /// Width and height of the sheet, size of its tiles or 0 without any, and whether the tile in focus has a frame.
     float4 size;
     /// The tile that is being worked on.
     float4 focus;
@@ -121,7 +121,7 @@ fragment float4 sheetFragment(SheetVaryings in [[stage_in]],
         float3 line = dot(color, float3(0.3, 0.59, 0.11)) > 0.45 ? float3(0) : float3(1);
         float fine = sheetLines(point, scale, 1.0) * smoothstep(7.0, 16.0, scale / unit) * 0.14;
         if (hasFocus && !inFocus) fine = 0;
-        float coarse = sheetLines(point / tileSize, scale * tileSize, unit) * smoothstep(5.0, 12.0, scale * tileSize / unit) * 0.4;
+        float coarse = tileSize > 0 ? sheetLines(point / tileSize, scale * tileSize, unit) * smoothstep(5.0, 12.0, scale * tileSize / unit) * 0.4 : 0;
         if (hasFocus && (inFocus || repeats)) coarse = 0;
         color = mix(color, line, max(fine, coarse) * view.look.w);
     }

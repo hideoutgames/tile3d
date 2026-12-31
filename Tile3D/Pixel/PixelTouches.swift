@@ -233,6 +233,7 @@ extension PixelCanvasView {
         if isElsewhere(place) { return controller.go(to: sheet.tile(at: shownPixel(at: place))) }
         if controller.tool == .move {
             guard sheet.contains(tile: tile) else { return }
+            if sheet.isUnwrapped { return controller.note(point, on: sheet) }
             controller.pick(tile)
         } else {
             controller.begin(at: point, isTap: true)
@@ -249,7 +250,7 @@ extension PixelCanvasView {
 
     /// Only a sheet that is zoomed out has tiles to zoom into. Close up, two quick taps are two dots.
     private func isTileSmall(_ sheet: Sheet) -> Bool {
-        focus == nil && CGFloat(sheet.tileSize) * scale < min(clearArea.width, clearArea.height) * 0.5
+        focus == nil && !sheet.isUnwrapped && CGFloat(sheet.tileSize) * scale < min(clearArea.width, clearArea.height) * 0.5
     }
 
     /// Takes back the dot of a first tap and opens the tile when a second tap follows in the same place.

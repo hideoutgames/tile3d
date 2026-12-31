@@ -9,7 +9,7 @@ Tiles, blocks and shapes take their texture from a tile sheet and snap to its pi
 ## Modes
 
 * **Model** places tiles, blocks and shapes such as planes, stairs and spheres. It edits points, edges, faces, and whole layers and folders.
-* **Pixel** draws tile sheets, with layers and a palette, next to a live view of the model. It also paints right on the model.
+* **Pixel** draws tile sheets, with layers and a palette, next to a live view of the model. It also paints right on the model, tile by tile or on an [unwrapped texture](#unwrapped-textures).
 * **Level** builds floors, walls and whole houses on a grid, on a map from above and in 3D at the same time. Collisions for games follow by themselves. It is new, and has to be turned on under Modes in the settings. Opening a map from another editor turns it on as well.
 * **Rig** fits a skeleton into people, animals and birds, or adds single bones, with a mirror for the other side. With several layers, a line shows which one gets them, and a folder gets them for everything in it. In the list, a bone that is dragged onto another one hangs from it. What each bone moves is worked out by the app and can be painted by hand, and Auto Weights starts over. Hats, capes and whatever is in a hand go with the part that they belong to, and the base below a figure stays where it is. Models work without a rig.
 * **Animate** poses bones and layers and sets keys on a timeline. Motions such as walking or jumping are ready to use for rigged models. Animals walk and gallop, and birds fly.
@@ -54,6 +54,16 @@ Sheets that were changed in another app come back with Replace Picture in the sa
 A sheet that came from Files follows its file. Whatever somebody saves there in a drawing app is on the model a moment later, side by side or when you come back, and one step takes it back. What was painted here meanwhile stays, because only what is new in the file changes. Update Automatically in the menu of the sheet turns that off, and Reload shows the file exactly the way it is.
 
 Tiles can move. Water flows, fire flickers and grass sways: the Motion button shows the chosen tile in every ready made motion, and one tap lets all of these tiles in the model do the same. Tiles that lie side by side on a sheet can play in turn, and Pixel mode has a strip for drawing the pictures by hand. Videos, GIFs, sprites and GLB files keep the motion.
+
+## Unwrapped textures
+
+Tiles share their pixels, so a dot on one of them is on all others that show the same tile. Unwrap, in the menu of a layer or a folder, gives everything in there a texture of its own instead. The model looks the same as before, but every face has its own pixels, so you can paint each spot of it by itself, right on the model or flat in Pixel. Whatever is unwrapped together shares one texture. With faces selected, only these get one, so a painted door can be in a wall of tiles.
+
+The app finds a place for every face. A side stays in one piece, those that touch each other lie side by side wherever a picture can run on, all of them stand upright, and nothing is stretched. You choose how many pixels a tile has: as many as on your sheets, or up to eight times that. This can be changed later as well.
+
+When the model changes, its texture keeps up. New faces get room and look like the tile that they come from, larger ones get more pixels, and nothing that you have painted is lost. Tiles that are added to an unwrapped layer become a part of its texture. Linked copies share theirs, and any other copy can get one of its own as soon as you paint on it.
+
+On the model, the brush goes on around every edge, and is as wide on ordinary tiles as on a finer texture. Fill paints a whole side up to its edges, and Replace Color does that everywhere on the layer. On the flat texture, thin lines show where each piece ends, and nothing can be painted beside them. Fine textures have larger brushes. Exported models bring the same texture along, ready for a drawing app, and come back with it.
 
 ## Levels
 

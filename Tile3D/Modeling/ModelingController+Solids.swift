@@ -76,7 +76,7 @@ struct SolidHandle: Equatable {
 }
 
 extension ModelingController {
-    func options(for kind: SolidKind) -> SolidOptions { solidOptions[kind] ?? SolidOptions(kind, tileSize: editor.activeSheet?.tileSize ?? 16) }
+    func options(for kind: SolidKind) -> SolidOptions { solidOptions[kind] ?? SolidOptions(kind, tileSize: editor.activeSheet?.plainTileSize ?? 16) }
 
     // MARK: Finding a place
 
@@ -385,7 +385,7 @@ extension ModelingController {
     func setDetail(_ detail: Int, of kind: SolidKind) {
         guard let range = kind.detail else { return }
         let detail = min(max(detail, range.lowerBound), range.upperBound)
-        let tileSize = draft?.shape.tileSize ?? editor.activeSheet?.tileSize ?? 16, length = draft?.tileLength ?? tileLength
+        let tileSize = draft?.shape.tileSize ?? editor.activeSheet?.plainTileSize ?? 16, length = draft?.tileLength ?? tileLength
         adjust(kind) { if kind == .sprite { $0.setDepth(detail, tileSize: tileSize, tileLength: length) } else { $0.detail = detail } }
     }
 

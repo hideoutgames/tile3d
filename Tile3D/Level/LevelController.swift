@@ -162,7 +162,7 @@ final class LevelController: CanvasController {
         return stack.maps[layer]
     }
 
-    private var emptyMap: LevelMap { LevelMap(cell: editor.activeSheet?.tileSize ?? editor.project.pixelsPerUnit, density: editor.project.pixelsPerUnit) }
+    private var emptyMap: LevelMap { LevelMap(cell: editor.activeSheet?.plainTileSize ?? editor.project.pixelsPerUnit, density: editor.project.pixelsPerUnit) }
 
     /// Goes on with the level that was used last, or with any other one. Returns whether there is one.
     @discardableResult

@@ -214,7 +214,7 @@ extension ModelingController {
         let name = editsCollision ? editor.project.freeLayerName(like: String(localized: "Collision")) : String(localized: "Layer \(editor.project.layers.count + 1)")
         var layer = ModelLayer(name: name)
         let old = editor.project.layers[index]
-        (layer.collision, layer.ignoresBones, layer.modifiers) = (old.collision, old.ignoresBones, old.modifiers)
+        (layer.collision, layer.ignoresBones, layer.modifiers, layer.texture) = (old.collision, old.ignoresBones, old.modifiers, old.texture)
         // It hangs on the one that it comes from, because only people make folders.
         layer.parent = object.onlyLayer?.id == old.id && !editsCollision ? old.id : old.parent
         layer.mesh = mesh.extracting(faces)

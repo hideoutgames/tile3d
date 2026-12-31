@@ -74,6 +74,8 @@ struct ToolMemory: Codable, Equatable {
     /// The sheet that tiles are chosen from, and the layer that is worked on.
     var sheet: UUID?
     var layer: UUID?
+    /// The sheet that tiles were chosen from last, when a texture is in hand instead.
+    var tileSheet: UUID?
     /// The place that is sharp in pictures, when somebody has chosen one.
     var focus: SIMD3<Float>?
     /// Nil in projects without a level.
@@ -99,18 +101,20 @@ extension Editor {
         get {
             ToolMemory(
                 modeling: modeling.memory, pixels: pixels.memory, rigging: rigging.memory, poseTool: animation.tool, mirror: mirror.memory,
-                sheet: activeSheet?.id, layer: activeLayer?.id, focus: export.focus, levels: levels.isUsed ? levels.memory : nil,
+                sheet: activeSheet?.id, layer: activeLayer?.id, tileSheet: activeSheet?.isUnwrapped == true ? tileSheetID : nil, focus: export.focus, levels: levels.isUsed ? levels.memory : nil,
                 hidesReferences: references.isHidden ? true : nil, sheetVersions: sheetVersions.isEmpty ? nil : sheetVersions,
                 ignoredFindings: export.ignoredFindings.isEmpty ? nil : export.ignoredFindings, exportPlace: exportPlace, gridSize: gridSize == 1 ? nil : gridSize,
                 bodyDepth: bodyDepth == BodyDepth() ? nil : bodyDepth, sharedLinks: sharedLinks.isEmpty ? nil : sharedLinks)
         }
         set {
             // Whatever is gone by now is left out.
-            if project.sheetIndex(newValue.sheet) != nil { activeSheetID = newValue.sheet }
+            if case let sheet = newValue.tileSheet ?? newValue.sheet, project.sheetIndex(sheet) != nil { activeSheetID = sheet }
             if project.layerIndex(newValue.layer) != nil { activeLayerID = newValue.layer }
             // Collisions may have been hidden meanwhile, in another project.
             if !CanvasSettings.shared.showsCollisions { leaveCollision() }
             modeling.memory = newValue.modeling
+            // Tools for building go by a sheet with tiles, so a texture comes after them.
+            if project.sheetIndex(newValue.sheet) != nil { activeSheetID = newValue.sheet }
             pixels.memory = newValue.pixels
             rigging.memory = newValue.rigging
             if animation.tools.contains(newValue.poseTool) { animation.tool = newValue.poseTool }
@@ -147,7 +151,7 @@ extension ModelingController {
             (latestTools, solidOptions) = (newValue.latest, newValue.solids)
             drawingPlane.places = newValue.grids ?? [:]
             if newValue.direction != .automatic { choose(newValue.direction) }
-            if let sheet = editor.activeSheet, newValue.brush.area.maxX <= sheet.columns, newValue.brush.area.maxY <= sheet.rows { brush = newValue.brush }
+            if let sheet = editor.tileSheetID.flatMap(editor.project.sheet) ?? editor.activeSheet, newValue.brush.area.maxX <= sheet.columns, newValue.brush.area.maxY <= sheet.rows { brush = newValue.brush }
             recentTiles = newValue.recentTiles.filter { editor.project.sheet($0.sheet) != nil }
             (reachesHiddenTiles, reachesHiddenLines) = (newValue.selectsThrough, newValue.reachesHiddenLines ?? true)
             (shadeStrength, shadeColor) = (newValue.shadeStrength, newValue.shadeColor)
@@ -169,7 +173,7 @@ extension PixelController {
             tool = newValue.pencilTool
             tool = newValue.tool
             latestTools = newValue.latest
-            (brushSize, isRound, usesPressure) = (min(max(newValue.brushSize, 1), Self.largestBrush), newValue.isRound, newValue.usesPressure)
+            (brushSize, isRound, usesPressure) = (min(max(newValue.brushSize, 1), largestBrush), newValue.isRound, newValue.usesPressure)
             (ditherLevel, isGradientDithered, isShapeFilled) = (newValue.ditherLevel, newValue.isGradientDithered, newValue.isShapeFilled)
             (wandStaysConnected, staysInTile, makesUnique) = (newValue.wandStaysConnected, newValue.staysInTile, newValue.makesUnique)
             sheetMirror = newValue.mirror

@@ -39,6 +39,7 @@ final class Editor {
         didSet {
             guard mode != oldValue else { return }
             if mode == .level { levels.open() }
+            if buildsWithTiles { leaveTexture() }
             // Export looks through it.
             if mode == .export || oldValue == .export { _ = pictureCamera.putAway() }
             moveAside()
@@ -85,7 +86,15 @@ final class Editor {
     @ObservationIgnored var layersBefore: [UUID: UUID] = [:]
     /// Whether something else takes the place of what is gone, without anybody having chosen it.
     @ObservationIgnored private var isValidating = false
-    var activeSheetID: UUID?
+    var activeSheetID: UUID? {
+        didSet {
+            guard activeSheetID != oldValue else { return }
+            if let sheet = activeSheet, !sheet.isUnwrapped { tileSheetID = sheet.id }
+            pixels?.followDetail()
+        }
+    }
+    /// The sheet with tiles that was active last, see `leaveTexture`.
+    @ObservationIgnored private(set) var tileSheetID: UUID?
     /// Linked copies that share one row in the list of the scene. All others have a row of their own.
     var sharedLinks: Set<UUID> { didSet { if sharedLinks != oldValue { changed?() } } }
     /// The folder in hand. Everything in it is an object of its own, so only the list knows that they belong together, until bones or keys need all
@@ -94,6 +103,8 @@ final class Editor {
     /// Copies that have stayed in hand ever since they were made. The next copy goes on the way that these were moved, so that steps go up a stair.
     /// Whoever lets go of them and takes them again only wants a copy, see `repeatsMovement`.
     @ObservationIgnored var freshCopies: Set<UUID> = []
+    /// What is known about the textures of unwrapped faces.
+    @ObservationIgnored let textureLooks = TextureLooks()
     /// A library object that is being dragged over the canvas.
     var placing: PlacingPreview?
     /// Where the canvas is in the window.
@@ -182,6 +193,8 @@ final class Editor {
         next.updatePictures(since: before)
         next.updateLevels(since: before, using: levelMesher, withCollisions: openChange == nil)
         if next.dropLostShapes(since: before) { notice = .converted }
+        // A finger that is still on its way may go anywhere.
+        if openChange == nil, !next.followTextures(since: before) { notice = .textureIsFull }
         next.followLinks(since: before)
         // In the middle of a drag nobody turns a folder.
         if openChange == nil, next.hasLayerFolders { next.settleFolders() }
@@ -207,7 +220,20 @@ final class Editor {
         (openChange, openName) = (nil, nil)
         document.project.updateLevels(since: before, using: levelMesher)
         if document.project.hasLayerFolders { document.project.settleFolders() }
+        followTextures(since: before)
         registerUndo(before, name)
+    }
+
+    /// Does what `change` leaves out in the middle of a drag. The same faces are selected afterwards, they only show another place of a sheet.
+    private func followTextures(since before: Project) {
+        guard document.project.sheets.contains(where: \.isUnwrapped) else { return }
+        var next = document.project
+        if !next.followTextures(since: before) { notice = .textureIsFull }
+        next.followLinks(since: before)
+        document.project = next
+        isolation.follow()
+        modeling.scope.follow()
+        modeling.remember()
     }
 
     func cancelChange() {
@@ -415,7 +441,7 @@ final class Editor {
             let before = activeLayerID.flatMap { layersBefore[$0] }
             activeLayerID = project.layerIndex(before) == nil ? project.topLayer?.id : before
         }
-        if project.sheetIndex(activeSheetID) == nil { activeSheetID = project.sheets.first?.id }
+        if project.sheetIndex(activeSheetID) == nil { activeSheetID = project.sheets.first { $0.id == tileSheetID }?.id ?? project.sheets.first?.id }
         modeling.validate()
         pixels.validate()
         rigging.validate()

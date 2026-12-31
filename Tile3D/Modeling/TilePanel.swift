@@ -36,6 +36,7 @@ struct TilePanel: View {
             sheet: sheet, fit: fit, area: modeling.brush.area,
             texture: isEditing ? modeling.textureArea : nil,
             outlines: isEditing ? modeling.textureOutlines : [],
+            pieces: sheet.isUnwrapped ? editor.textureLooks.lines(of: sheet, in: editor.project) : nil,
             movesCorners: modeling.movesCorners,
             movesTiles: CanvasSettings.shared.movesTiles,
             pick: { modeling.brush.area = sheet.tiles(chosenBy: $0) },
@@ -59,13 +60,17 @@ struct TilePanel: View {
             BarButton(title: "Flip Vertically", symbol: "arrow.up.and.down.righttriangle.up.righttriangle.down") {
                 modeling.mirrorTexture(vertically: true)
             }
-            TileMotionButton(editor: editor, area: modeling.textureTiles)
+            let isTexture = editor.activeSheet?.isUnwrapped == true
+            if !isTexture { TileMotionButton(editor: editor, area: modeling.textureTiles) }
             Spacer(minLength: 0)
-            BarButton(title: "Corners", symbol: "skew", isOn: modeling.movesCorners) { modeling.movesCorners.toggle() }
+            if !isTexture { BarButton(title: "Corners", symbol: "skew", isOn: modeling.movesCorners) { modeling.movesCorners.toggle() } }
             Menu {
-                MenuItem(title: "Unfold", symbol: "rectangle.split.3x1", needs: modeling.elementKind == .face && modeling.selection.faces.count < 2 ? "Select at least two tiles" : nil) { modeling.unfoldTexture() }
-                Button("Fit Whole Tiles", systemImage: "arrow.up.left.and.arrow.down.right") { modeling.fitTexture() }
-                Button("Match Pixel Size", systemImage: "squareshape.split.3x3") { modeling.matchTexture() }
+                if let subject = modeling.unwrapSubject { UnwrapMenu(editor: editor, subject: subject) }
+                if !isTexture {
+                    MenuItem(title: "Unfold", symbol: "rectangle.split.3x1", needs: modeling.elementKind == .face && modeling.selection.faces.count < 2 ? "Select at least two tiles" : nil) { modeling.unfoldTexture() }
+                    Button("Fit Whole Tiles", systemImage: "arrow.up.left.and.arrow.down.right") { modeling.fitTexture() }
+                    Button("Match Pixel Size", systemImage: "squareshape.split.3x3") { modeling.matchTexture() }
+                }
             } label: {
                 BarSymbol(symbol: "ellipsis")
             }
@@ -154,6 +159,7 @@ struct BrushPreview: View {
     let brush: TileBrush
 
     var body: some View {
+        let brush = sheet.isUnwrapped ? TileBrush() : brush
         BrushPicture(sheet: sheet, area: brush.area)
             .rotationEffect(.degrees(Double(brush.turns) * 90))
             .scaleEffect(x: brush.isFlippedX ? -1 : 1, y: brush.isFlippedY ? -1 : 1)
@@ -162,7 +168,7 @@ struct BrushPreview: View {
     }
 }
 
-/// Some tiles cut out of their sheet.
+/// Some tiles cut out of their sheet. Nobody can choose a part of a texture, so that one shows as a whole.
 struct BrushPicture: View {
     let sheet: Sheet
     /// In tiles, counted from the top left.
@@ -171,8 +177,9 @@ struct BrushPicture: View {
     var body: some View {
         let pixels = PixelRect(
             x: area.x * sheet.tileSize, y: area.y * sheet.tileSize, width: area.width * sheet.tileSize, height: area.height * sheet.tileSize)
-        Image(decorative: SheetPictures.picture(of: sheet).cropped(to: pixels).cgImage, scale: 1)
-            .interpolation(.none)
+        let picture = SheetPictures.picture(of: sheet)
+        Image(decorative: (sheet.isUnwrapped ? picture : picture.cropped(to: pixels)).cgImage, scale: 1)
+            .interpolation(sheet.isUnwrapped ? .medium : .none)
             .resizable()
             .aspectRatio(contentMode: .fit)
     }

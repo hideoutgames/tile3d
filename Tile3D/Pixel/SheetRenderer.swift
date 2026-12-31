@@ -87,7 +87,7 @@ final class SheetRenderer {
         let share = min(max((CGFloat(side) * pointsPerPixel / Checkerboard.smallestSide - 1) / 0.6, 0), 1)
         var uniforms = SheetUniforms(
             place: SIMD4(Float(scene.offset.x) * unit, Float(scene.offset.y) * unit, Float(scene.scale) * unit, unit),
-            size: SIMD4(Float(scene.sheet.width), Float(scene.sheet.height), Float(scene.sheet.tileSize), scene.showsFrame ? 1 : 0),
+            size: SIMD4(Float(scene.sheet.width), Float(scene.sheet.height), scene.sheet.isUnwrapped ? 0 : Float(scene.sheet.tileSize), scene.showsFrame ? 1 : 0),
             focus: focus, look: SIMD4(Float(scene.dimming), Float(scene.repeating), Float(scene.barHeight) * unit, scene.showsGrid ? 1 : 0),
             squares: SIMD4(Float(side), Float(share), 0, 0),
             background: CanvasColors(scene.traits).at(night: scene.night).background, lightSquare: gray(shades.light), darkSquare: gray(shades.dark),

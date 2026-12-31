@@ -79,6 +79,7 @@ nonisolated struct ImportBuilder {
         project.pixelsPerUnit = pixelsPerUnit
         (project.objects, project.activeObjectID, project.folders) = (objects, objects[0].id, folders.sorted { $0.key < $1.key }.map(\.value))
         project.settleFolders()
+        project.noteTextures()
         return project
     }
 

@@ -530,9 +530,10 @@ nonisolated struct ExportScene: Sendable {
         let glow = own.lazy.compactMap { [materials] in materials[$0].glow }.first, moving = own.compactMap { materials[$0].moving }
         // All pictures of a tile that moves stay whole, so that each of them is as far away from the first one for every face.
         let pictures = moving.flatMap(\.areas), bitmaps = [images[image].image] + (glow.map { [images[$0].image] } ?? [])
-        var areas = JoinedAreas(shown.map { lookAreas[$0] } + pictures)
+        // The pieces of a texture have room for a border already, so it stays in one piece. Whatever is beside them takes on their colors.
+        var areas = JoinedAreas(sheet.isUnwrapped ? shown.map { _ in sheet.bounds } : shown.map { lookAreas[$0] } + pictures)
         areas.settle()
-        joinPieces(&areas, looks: shown, tileSize: sheet.tileSize)
+        if !sheet.isUnwrapped { joinPieces(&areas, looks: shown, tileSize: sheet.tileSize) }
         let (sources, numbers) = areas.result, isMoving = Set(numbers.suffix(pictures.count))
         let layout = TextureLayout(sources, isPlain: sources.indices.map { index in !isMoving.contains(index) && bitmaps.allSatisfy { $0.isPlain(in: sources[index]) } }, on: sheet)
 

@@ -43,7 +43,7 @@ extension PixelController {
     /// Tiles are things of their own, even when they lie next to each other on the sheet. Something that moves gives off light in all of
     /// its pictures, because it would flicker otherwise. The first mask is the one with the pixel.
     func glowMasks(around point: PixelPoint, on sheet: Sheet, in region: PixelRegion) -> [PixelMask] {
-        let image = sheet.composite, glow = sheet.glow?.image, own = sheet.workArea(ofTile: sheet.tile(at: point))
+        let image = sheet.composite, glow = sheet.glow?.image, own = sheet.isUnwrapped ? sheet.bounds : sheet.workArea(ofTile: sheet.tile(at: point))
         let isLit = sheet.glow(at: point) > 0
         func shines(_ x: Int, _ y: Int) -> Bool { (glow?[x, y].a ?? 0) > 0 }
         func mask(around point: PixelPoint, in region: PixelRegion) -> PixelMask? {
@@ -87,7 +87,7 @@ extension PixelController {
             if selection != nil { editor.notice = Editor.Notice(text: "Outside the selection", symbol: "rectangle.dashed") }
             return
         }
-        if lastTile != sheet.tile(at: spot) { lastTile = sheet.tile(at: spot) }
+        note(spot, on: sheet)
         var masks: [PixelMask] = []
         for copy in symmetry.copies(of: spot) where !masks.contains(where: { $0.contains(copy.x, copy.y) }) {
             masks += glowMasks(around: copy, on: sheet, in: region(from: copy))
@@ -155,7 +155,7 @@ extension PixelController {
         let pictures = project.sheets.compactMap { sheet in sheet.glow.map { (sheet.id, $0.id) } }
         let effect = project.sheet(spot.sheet).map { glowEffect(at: spot.at.pixel, on: $0) } ?? .light
         surfaceStroke = SurfaceStroke(
-            project, ink: glowInk(effect == .animate && !isTap ? .light : effect), tip: tip(pressure: pressure), isThin: brushSize == 1,
+            project, ink: glowInk(effect == .animate && !isTap ? .light : effect), tip: tip(pressure: pressure), isThin: brushSize == 1, detail: knownDetail,
             pixelLayers: Dictionary(uniqueKeysWithValues: pictures), makesUnique: makesUnique)
     }
 
@@ -164,7 +164,9 @@ extension PixelController {
         guard let stroke = surfaceStroke, stroke.marks[spot.face]?.contains(spot.at.pixel) != true, let face = stroke.start.face(spot.face),
               let sheet = stroke.start.sheet(face.sheet) else { return }
         let pixel = spot.at.pixel
-        let masks = glowMasks(around: pixel, on: sheet, in: PixelRegion(area: sheet.bounds))
+        // The pieces of a texture are things of their own as well.
+        let piece = sheet.isUnwrapped ? editor.textureLooks.piece(at: pixel, of: sheet, in: stroke.start) : nil
+        let masks = glowMasks(around: pixel, on: sheet, in: PixelRegion(area: sheet.bounds, mask: piece))
         guard let mask = masks.first else { return }
         surfaceStroke?.paint(FacePixels(faces: [spot.face], points: [spot.face: mask.points]), onAllPictures: false)
         for other in masks.dropFirst() {

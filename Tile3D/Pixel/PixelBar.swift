@@ -85,10 +85,12 @@ struct PixelBar: View {
             if pixels.paintsOnModel {
                 ModelMirrorButton(editor: editor)
                 BarButton(title: "Only Change This Tile", symbol: "square.on.square.dashed", isOn: pixels.makesUnique) { pixels.makesUnique.toggle() }
+                    .needs(pixels.sheet?.isUnwrapped == true ? "Every face has its own pixels" : nil)
             } else {
-                if canMirror { SheetMirrorButton(pixels: pixels) }
+                let isTexture = pixels.sheet?.isUnwrapped == true
+                if canMirror, !isTexture { SheetMirrorButton(pixels: pixels) }
                 if pixels.focus == nil {
-                    BarButton(title: "Stay Inside Tile", symbol: pixels.staysInTile ? "lock.square.fill" : "lock.square", isOn: pixels.staysInTile) {
+                    BarButton(title: isTexture ? "Stay Inside Piece" : "Stay Inside Tile", symbol: pixels.staysInTile ? "lock.square.fill" : "lock.square", isOn: pixels.staysInTile) {
                         pixels.staysInTile.toggle()
                     }
                 }

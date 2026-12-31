@@ -250,7 +250,7 @@ struct OutlineCell: View {
                 picture(of: layer, isInHand: isInHand)
             } else {
                 OutlinePicture(layers: object.layers.filter(\.isShown).map { $0.finished(pixel: editor.project.pixelLength) }, sheets: editor.project.sheets, isActive: isInHand)
-                    .overlay(alignment: .bottomTrailing) { if layer == nil { RowSign(symbol: "folder.fill") } else if let shape = layer?.shape { RowSign(symbol: shape.solid.kind.symbol) } }
+                    .overlay(alignment: .bottomTrailing) { if layer == nil { RowSign(symbol: "folder.fill") } else if let symbol = layer?.sign { RowSign(symbol: symbol) } }
             }
         } name: {
             name(object.name, isStrong: isActive || layer?.isFolder != false, isVisible: isVisible)
@@ -279,7 +279,7 @@ struct OutlineCell: View {
                 .background(Color(uiColor: collision.hue.uiColor).opacity(0.14), in: .rect(cornerRadius: 9))
         } else {
             OutlinePicture(layers: [layer.finished(pixel: editor.project.pixelLength)], sheets: editor.project.sheets)
-                .overlay(alignment: .bottomTrailing) { if let shape = layer.shape { RowSign(symbol: shape.solid.kind.symbol) } }
+                .overlay(alignment: .bottomTrailing) { if let symbol = layer.sign { RowSign(symbol: symbol) } }
         }
     }
 
@@ -515,7 +515,12 @@ private struct FolderPicture: View {
     }
 }
 
-/// Tells more about a picture: it shows everything in a folder, or a shape that still has its handles.
+private extension ModelLayer {
+    /// What makes the layer different from one with ordinary tiles.
+    var sign: String? { shape?.solid.kind.symbol ?? (texture == nil ? nil : Unwrapping.symbol) }
+}
+
+/// Tells more about a picture: it shows everything in a folder, a shape that still has its handles, or a layer with a texture of its own.
 private struct RowSign: View {
     let symbol: String
 

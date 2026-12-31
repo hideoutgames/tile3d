@@ -10,7 +10,7 @@ struct BrushSlider: View {
     private static let trackTop: CGFloat = 38
 
     /// From 0 for a single pixel to 1 for the largest brush.
-    private var part: CGFloat { CGFloat(pixels.brushSize - 1) / CGFloat(PixelController.largestBrush - 1) }
+    private var part: CGFloat { min(CGFloat(pixels.brushSize - 1) / CGFloat(pixels.largestBrush - 1), 1) }
     /// How far below the top of the track the thumb is.
     private var thumbPlace: CGFloat { Self.length - Self.thumb / 2 - part * (Self.length - Self.thumb) }
 
@@ -57,7 +57,7 @@ struct BrushSlider: View {
                 .onChanged { value in
                     if !pixels.isSizing { withAnimation(.snappy(duration: 0.15)) { pixels.isSizing = true } }
                     let part = 1 - (value.location.y - Self.thumb / 2) / (Self.length - Self.thumb)
-                    set(1 + Int((part * CGFloat(PixelController.largestBrush - 1)).rounded()))
+                    set(1 + Int((part * CGFloat(pixels.largestBrush - 1)).rounded()))
                 }
                 .onEnded { _ in withAnimation(.easeOut(duration: 0.25)) { pixels.isSizing = false } })
         .accessibilityElement()
@@ -67,7 +67,7 @@ struct BrushSlider: View {
     }
 
     private func set(_ size: Int) {
-        let size = min(max(size, 1), PixelController.largestBrush)
+        let size = min(max(size, 1), pixels.largestBrush)
         if size != pixels.brushSize { pixels.brushSize = size }
     }
 

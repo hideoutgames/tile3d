@@ -36,15 +36,14 @@ nonisolated extension Project {
 nonisolated extension Project {
     static let largestSheet = 8192
 
-    /// Other faces that show some of the same pixels, in all objects.
+    /// Other faces that show some of the same pixels, in all objects. Linked copies always look the same, so theirs do not count.
     func faces(sharingTileWith id: FaceID, limit: Int = .max) -> [FaceID] {
         guard let face = face(id) else { return [] }
-        let area = face.pixelArea
+        let area = face.pixelArea, twins = twins(ofLayer: id.layer).subtracting([id.layer])
         var result: [FaceID] = []
-        for layer in allLayers where !layer.isCollision {
+        for layer in allLayers where !layer.isCollision && !twins.contains(layer.id) {
             for (index, other) in layer.mesh.faces.enumerated() where other.sheet == face.sheet {
-                guard layer.id != id.layer || index != id.face, !other.pixelArea.intersection(area).isEmpty,
-                      other.textureOverlaps(face) else { continue }
+                guard layer.id != id.layer || index != id.face, !other.pixelArea.intersection(area).isEmpty, other.textureOverlaps(face) else { continue }
                 result.append(FaceID(layer: layer.id, face: index))
                 if result.count == limit { return result }
             }

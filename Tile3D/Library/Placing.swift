@@ -367,6 +367,7 @@ nonisolated extension Project {
                 copy.layers[layer].mesh.updateFaces { $1.sheet = sheets[$1.sheet] ?? $1.sheet }
                 copy.layers[layer].level?.updatePaints { $0.sheet = sheets[$0.sheet] ?? $0.sheet }
                 if let sheet = copy.layers[layer].shape.flatMap({ sheets[$0.sheet] }) { copy.layers[layer].shape?.sheet = sheet }
+                copy.layers[layer].texture = copy.layers[layer].texture.flatMap { sheets[$0] }
             }
             if scale != 1 { copy.transform(by: simd_float4x4(scale: SIMD3(repeating: scale)), .stretches) }
             return copy
@@ -395,7 +396,7 @@ nonisolated extension Project {
     func sheet(like other: Sheet) -> Sheet? {
         let pixels = other.composite.pixels
         let same = sheets.filter {
-            $0.width == other.width && $0.height == other.height && $0.composite.pixels == pixels
+            $0.width == other.width && $0.height == other.height && $0.unwrapping == other.unwrapping && $0.composite.pixels == pixels
                 && $0.glow?.image.pixels == other.glow?.image.pixels && $0.moving.elementsEqual(other.moving) { $0.isSame(as: $1) }
         }
         return same.first { $0.tileSize == other.tileSize } ?? same.first

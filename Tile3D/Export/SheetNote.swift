@@ -12,6 +12,8 @@ nonisolated struct SheetNote: Codable, Equatable, Sendable {
     private var margin: Int?
     /// Eight numbers for every area: its place in the picture, and the one on the sheet.
     private var areas: [Int]
+    /// Set for the texture of unwrapped faces, see `Unwrapping`.
+    private(set) var detail: Int?
 
     var tileSize: Int { tile }
     var sheetSize: SIMD2<Float> { SIMD2(Float(sheet[0]), Float(sheet[1])) }
@@ -20,13 +22,14 @@ nonisolated struct SheetNote: Codable, Equatable, Sendable {
     init(_ layout: TextureLayout, of sheet: Sheet) {
         (tile, self.sheet, picture, margin) = (sheet.tileSize, [sheet.width, sheet.height], [layout.size.width, layout.size.height], layout.margin)
         areas = layout.areas.flatMap { [$0.place, $0.source].flatMap { [$0.x, $0.y, $0.width, $0.height] } }
+        detail = sheet.unwrapping?.detail
     }
 
     /// Nil when there is no note, or when it does not suit the picture any more.
     init?(in data: Data, of image: PixelImage) {
         guard let text = PNG.note(in: data), let note = try? JSONDecoder().decode(SheetNote.self, from: Data(text.utf8)) else { return nil }
         let largest = Project.largestSheet
-        guard note.sheet.count == 2, note.sheet.allSatisfy((1...largest).contains), note.picture == [image.width, image.height], (1...1024).contains(note.tile),
+        guard note.sheet.count == 2, note.sheet.allSatisfy((1...largest).contains), note.picture == [image.width, image.height], (1...1024).contains(note.tile), (1...note.tile).contains(note.detail ?? 1),
               !note.areas.isEmpty, note.areas.count % 8 == 0, note.areas.allSatisfy((-largest...largest).contains), (0...64).contains(note.margin ?? 0) else { return nil }
         self = note
         // Areas never overlap, so all of them together are no larger than what they are on.

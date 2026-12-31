@@ -45,7 +45,7 @@ extension Editor {
     private static func parts(of tile: Int) -> [Int] { (1...tile).filter { tile % $0 == 0 } }
 
     /// Tiles of the sheet in hand, or of a level, count as one.
-    private var gridTile: Int { mode == .level ? levels.saved.stack.maps[0].tile : activeSheet?.tileSize ?? project.pixelsPerUnit }
+    private var gridTile: Int { mode == .level ? levels.saved.stack.maps[0].tile : activeSheet?.plainTileSize ?? project.pixelsPerUnit }
     var gridPixels: Int { gridPixels(tile: gridTile) }
 
     /// The side of a cell of the grid, in space.

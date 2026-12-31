@@ -7,7 +7,7 @@ import simd
 extension ModelingController {
     /// A sprite stands in the middle of the cell that was touched and looks at the viewer. On a wall it hangs with its back to it.
     func sprite(at footing: Footing, _ camera: OrbitCamera) -> Solid {
-        let options = options(for: .sprite), pixel = 1 / Float(editor.activeSheet?.tileSize ?? 16), depth = Float(options.detail) * pixel
+        let options = options(for: .sprite), pixel = 1 / Float(editor.activeSheet?.plainTileSize ?? 16), depth = Float(options.detail) * pixel
         let wall = footing.wall.flatMap { $0.axis == 1 ? nil : $0 }, turns = ((wall ?? camera.side).turnsFromFront + (wall == nil ? options.turns : 0)) % 4
         var solid = Solid(kind: .sprite, origin: .zero, size: SIMD3(Float(brush.columns), Float(brush.rows), depth), detail: options.detail, turns: turns)
         if solid.depthAxis == 0 { solid.size = SIMD3(solid.size.z, solid.size.y, solid.size.x) }

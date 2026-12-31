@@ -25,8 +25,11 @@ nonisolated struct SurfaceStroke {
     var tip: BrushTip
     /// Lines of single pixels lose the corners that make them look thick.
     let isThin: Bool
+    /// How fine the pixels are that the size of the brush is meant for, and those of all textures.
+    private let detail: Int
+    private let details: [UUID: Int]
     /// The picture to draw on for each sheet: a pixel layer, or its light. Sheets without one stay as they are.
-    let pixelLayers: [UUID: UUID]
+    private(set) var pixelLayers: [UUID: UUID]
     /// Gives every face its own tile before it is painted.
     let makesUnique: Bool
 
@@ -49,17 +52,31 @@ nonisolated struct SurfaceStroke {
     /// The last two spots for the finger and for each of its reflections.
     private var trails: [Int: [SurfaceSpot]] = [:]
 
-    init(_ project: Project, ink: Ink, tip: BrushTip = BrushTip(), isThin: Bool = true, pixelLayers: [UUID: UUID], makesUnique: Bool = false) {
+    init(_ project: Project, ink: Ink, tip: BrushTip = BrushTip(), isThin: Bool = true, detail: Int = 1, pixelLayers: [UUID: UUID], makesUnique: Bool = false) {
         (start, base, self.project) = (project, project, project)
         (self.ink, self.tip, self.isThin, self.pixelLayers, self.makesUnique) = (ink, tip, isThin, pixelLayers, makesUnique)
+        (self.detail, details) = (detail, Dictionary(uniqueKeysWithValues: project.sheets.compactMap { sheet in sheet.unwrapping.map { (sheet.id, $0.detail) } }))
+    }
+
+    /// The brush is as large on the model everywhere, no matter how fine the pixels are there.
+    private func tip(on sheet: UUID) -> BrushTip {
+        let other = details[sheet] ?? 1
+        return other == detail ? tip : BrushTip(size: max((tip.size * other + detail / 2) / detail, 1), isRound: tip.isRound)
     }
 
     /// Follows the finger along the surface. The first hand is the finger, and all others are its reflections.
     mutating func add(_ path: [SurfaceSpot?], on surface: Surface, hand: Int = 0) {
-        if isThin { return addThin(path, hand: hand) }
+        if isThin {
+            // On finer pixels, the same line is several of them wide.
+            guard path.contains(where: { $0.map { details[$0.sheet] ?? 1 > detail } ?? false }) else { return addThin(path, hand: hand) }
+            trails[hand] = nil
+        }
         var pixels = FacePixels()
-        for spot in path {
+        for (number, spot) in path.enumerated() {
             guard let spot, let tree = surface.trees[spot.layer] else { continue }
+            // A very large brush covers nearly the same from one pixel to the next.
+            let tip = tip(on: spot.sheet), step = max(tip.size / 32, 1)
+            guard number % step == 0 || number == path.count - 1 || spot.face != path[number - 1]?.face else { continue }
             for found in tree.pixels(under: tip, at: spot.at) { pixels.add(found.pixel, on: FaceID(layer: spot.layer, face: found.face)) }
         }
         paint(pixels)
@@ -136,13 +153,13 @@ nonisolated struct SurfaceStroke {
 
     /// Gets a face ready to be painted. Returns its sheet, or nil when nothing can be drawn there.
     private mutating func reach(_ face: FaceID) -> Int? {
-        guard let id = start.face(face)?.sheet, pixelLayers[id] != nil, let sheet = start.sheetIndex(id) else { return nil }
+        guard let id = base.face(face)?.sheet, pixelLayers[id] != nil else { return nil }
         if marks[face] == nil {
             marks[face] = []
             order.append(face)
             if makesUnique { separate(face) }
         }
-        return sheet
+        return base.face(face).flatMap { base.sheetIndex($0.sheet) }
     }
 
     /// The sheet pixel that a spot shows by now. Faces may have moved to a tile of their own.
@@ -170,7 +187,16 @@ nonisolated struct SurfaceStroke {
     }
 
     private mutating func separate(_ face: FaceID) {
-        guard !base.faces(sharingTileWith: face, limit: 1).isEmpty, let move = base.makeUnique(face) else { return }
+        guard !base.faces(sharingTileWith: face, limit: 1).isEmpty else { return }
+        if let id = base.face(face)?.sheet, base.sheet(id)?.isUnwrapped == true {
+            // The whole layer gets a texture of its own. Nothing on it has been painted yet, or it would have one already.
+            guard let (sheet, layers) = base.separateTexture(ofLayer: face.layer, from: id), let place = project.place(ofLayer: face.layer) else { return }
+            project.sheets.append(sheet)
+            project.objects[place.object].layers[place.layer].takeTexture(sheet.id, insteadOf: id)
+            pixelLayers[sheet.id] = pixelLayers[id].flatMap { layers[$0] }
+            return
+        }
+        guard let move = base.makeUnique(face) else { return }
         project.repeatMove(move, of: face, from: base)
         offsets[face] = move
     }

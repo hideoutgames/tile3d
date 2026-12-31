@@ -14,7 +14,10 @@ struct PixelLayersView: View {
         PanelContent(title: "Layers") {
             Menu {
                 Button("New Layer", systemImage: "square.3.layers.3d", action: add)
-                Menu("Color Palette", systemImage: "swatchpalette") { PaletteChoices(current: .current(in: editor.project)) { editor.addPixelLayer(with: $0) } }
+                // Nobody would see its tiles on a texture.
+                if pixels.sheet?.isUnwrapped != true {
+                    Menu("Color Palette", systemImage: "swatchpalette") { PaletteChoices(current: .current(in: editor.project)) { editor.addPixelLayer(with: $0) } }
+                }
             } label: {
                 Image(systemName: "plus").frame(width: 44, height: 46).contentShape(.rect)
             }

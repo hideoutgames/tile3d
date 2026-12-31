@@ -466,8 +466,8 @@ struct SheetTexture {
     private(set) var tiles: Tiles
     private(set) var opaque: OpaquePixels
 
-    init?(_ sheet: Sheet, on pipelines: RenderPipelines, commands: MTLCommandBuffer) {
-        let image = sheet.composite, tileSize = max(sheet.tileSize, 1)
+    init?(_ sheet: Sheet, showing image: PixelImage, on pipelines: RenderPipelines, commands: MTLCommandBuffer) {
+        let tileSize = max(sheet.tileSize, 1)
         func texture() -> MTLTexture? {
             let descriptor = MTLTextureDescriptor.texture2DDescriptor(
                 pixelFormat: RenderPipelines.sheetFormat, width: image.width, height: image.height, mipmapped: true)

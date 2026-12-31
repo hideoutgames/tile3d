@@ -23,7 +23,7 @@ struct AddSheetView: View {
 
     init(editor: Editor) {
         self.editor = editor
-        _grid = State(initialValue: SheetGrid(tileSize: editor.activeSheet?.tileSize ?? 16))
+        _grid = State(initialValue: SheetGrid(tileSize: editor.activeSheet?.plainTileSize ?? 16))
     }
 
     var body: some View {
@@ -215,6 +215,8 @@ struct PixelStepper: View {
 struct SheetPreview: View {
     let image: PixelImage
     let grid: SheetGrid
+    /// A texture has no tiles.
+    var showsTiles = true
     /// The part that is kept. Everything outside of it looks faded.
     var kept: PixelSize?
     /// Tiles that the model shows.
@@ -239,7 +241,7 @@ struct SheetPreview: View {
             context.draw(picture, in: rect(image.bounds))
 
             let columns = grid.columns(in: area.width), rows = grid.rows(in: area.height)
-            guard columns * rows <= 10_000, CGFloat(grid.tileSize) * scale > 2 else { return }
+            guard showsTiles, columns * rows <= 10_000, CGFloat(grid.tileSize) * scale > 2 else { return }
             var tiles = Path(), used = Path()
             for row in 0..<rows {
                 for column in 0..<columns {
@@ -270,7 +272,7 @@ struct EditSheetView: View {
 
     init(editor: Editor, sheet: Sheet) {
         (self.editor, self.sheet) = (editor, sheet)
-        usedTiles = editor.project.usedTiles(of: sheet)
+        usedTiles = sheet.isUnwrapped ? [] : editor.project.usedTiles(of: sheet)
         _name = State(initialValue: sheet.name)
         _tileSize = State(initialValue: sheet.tileSize)
         _columns = State(initialValue: sheet.columns)
@@ -289,7 +291,8 @@ struct EditSheetView: View {
             Form {
                 Section {
                     SheetPreview(
-                        image: sheet.composite, grid: SheetGrid(tileSize: tileSize), kept: PixelSize(width: columns * tileSize, height: rows * tileSize),
+                        image: sheet.composite, grid: SheetGrid(tileSize: tileSize), showsTiles: !sheet.isUnwrapped,
+                        kept: sheet.isUnwrapped ? PixelSize(width: sheet.width, height: sheet.height) : PixelSize(width: columns * tileSize, height: rows * tileSize),
                         usedTiles: tileSize == sheet.tileSize ? usedTiles : [])
                         .frame(height: 240)
                         .listRowInsets(EdgeInsets())
@@ -298,11 +301,14 @@ struct EditSheetView: View {
                 }
                 Section {
                     LabeledContent("Name") { TextField("Name", text: $name).multilineTextAlignment(.trailing) }
-                    PixelStepper(title: "Tile Size", value: $tileSize, range: 4...256, unit: "px")
-                    PixelStepper(title: "Columns", value: $columns, range: 1...max(128, sheet.columns))
-                    PixelStepper(title: "Rows", value: $rows, range: 1...max(128, sheet.rows))
+                    // The app itself decides how large a texture is.
+                    if !sheet.isUnwrapped {
+                        PixelStepper(title: "Tile Size", value: $tileSize, range: 4...256, unit: "px")
+                        PixelStepper(title: "Columns", value: $columns, range: 1...max(128, sheet.columns))
+                        PixelStepper(title: "Rows", value: $rows, range: 1...max(128, sheet.rows))
+                    }
                 }
-                Section { Button("Remove Empty Edges", action: trim) }
+                if !sheet.isUnwrapped { Section { Button("Remove Empty Edges", action: trim) } }
             }
             .onChange(of: tileSize) { _, size in
                 // A new tile size divides the same picture differently.
