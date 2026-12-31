@@ -18,8 +18,11 @@ extension Editor {
         change(.addLayer) { project in
             var object = SceneObject.empty(named: project.freeObjectName(like: name))
             // It belongs to the folder of the object in hand, or to the one that was chosen.
-            object.folder = folder ?? project.activeObject.folder
+            let home = folder ?? project.activeObject.folder, isFirst = home.map { project.contents(ofFolder: $0).isEmpty } ?? false
+            if !isFirst { object.folder = home }
             project.add(object)
+            // The first thing in a folder comes to where the folder is, and not the other way around.
+            if isFirst { project.place([object.id], in: home, above: nil) }
         }
         selectTopLayer()
     }

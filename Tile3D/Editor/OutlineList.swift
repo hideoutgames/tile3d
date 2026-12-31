@@ -70,7 +70,15 @@ struct OutlineList: UIViewRepresentable {
             mark.isUserInteractionEnabled = false
             view.addSubview(mark)
             addSelecting(to: view)
+            view.onShrink = { [weak self, weak view] height in view.map { self?.keepInSight(in: $0, from: height) } }
             return view
+        }
+
+        /// A panel that opens above the list takes room from it. The row in hand stays in sight then, unless somebody has scrolled away from it.
+        private func keepInSight(in view: UICollectionView, from height: CGFloat) {
+            guard let index = row(of: active) else { return }
+            let place = CGFloat(index) * OutlineCell.height - view.contentOffset.y
+            if place >= -1, place + OutlineCell.height <= height + 1 { reveal(active, in: view, animated: false) }
         }
 
         private func configure(_ cell: UICollectionViewCell, _ item: Project.OutlineRow.Item) {

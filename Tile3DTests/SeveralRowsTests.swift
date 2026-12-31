@@ -53,6 +53,86 @@ import UIKit
     private func order(in object: String) -> [String] { editor.project.focusing(on: id(object)).layerTree.map(\.layer.name) }
     private var note: String? { editor.notice.map { String(localized: $0.text) } }
 
+    // MARK: Folders
+
+    private func tap(_ item: UUID) { editor.inOneStep { editor.take(rows().first { $0.item.id == item }!) } }
+    /// Every row that the list draws as one in hand.
+    private var inHand: Set<UUID> { Set(rows().filter { editor.isMarked($0) || editor.heldFolder == $0.item.id }.map(\.item.id)) }
+
+    /// A tap on a folder is about that folder, whatever was selected before and however much is in it.
+    @Test(arguments: [ElementKind.object, .face, .edge, .point]) func aFolderTakesThePlaceOfTheSelection(_ kind: ElementKind) {
+        let empty = editor.inOneStep { editor.addFolder() }, inside = ["Cherry", "Date", "Elder"].map(id)
+        modeling.elementKind = kind
+        tap(id("Bowl"))
+        let before = modeling.selection
+        #expect(!before.isEmpty && inHand == [id("Bowl")])
+        tap(empty)
+        #expect(modeling.selection.isEmpty && inHand == [empty] && modeling.elementKind == kind)
+        // Undo selects the layer again, and redo goes back to the folder.
+        editor.undo()
+        #expect(modeling.selection == before && inHand == [id("Bowl")])
+        editor.redo()
+        #expect(modeling.selection.isEmpty && inHand == [empty])
+        // Whole layers are selected with everything in the folder. Points, edges and faces only come from one layer, so there are none yet.
+        tap(id("Fig"))
+        tap(folder)
+        #expect(kind == .object ? modeling.selection.objects == Set(inside) : modeling.selection.isEmpty && editor.project.activeObjectID == inside[0])
+        #expect(inHand == Set([folder] + (kind == .object ? inside : [inside[0]])))
+        tap(empty)
+        #expect(modeling.selection.isEmpty && inHand == [empty])
+        tap(id("Fig"))
+        #expect(!modeling.selection.isEmpty && inHand == [id("Fig")])
+    }
+
+    /// The same with a tool in hand that selects nothing, and for a folder that was just made.
+    @Test func onlyTheFolderIsInHand() {
+        let empty = editor.inOneStep { editor.addFolder() }
+        modeling.tool = .tile
+        tap(id("Bowl"))
+        #expect(inHand == [id("Bowl")])
+        tap(empty)
+        #expect(inHand == [empty])
+        tap(folder)
+        #expect(inHand == [folder, id("Cherry")])
+        modeling.tool = .select
+        tap(id("Bowl"))
+        let new = editor.inOneStep { editor.addEmptyFolder() }
+        #expect(modeling.selection.isEmpty && inHand == [new])
+        editor.undoStep()
+        #expect(chosen == ["Bowl"] && inHand == [id("Bowl")])
+    }
+
+    /// Whatever is selected on the canvas takes the place of a folder, and a tap beside everything lets go of it.
+    @Test func theCanvasTakesTheFolderOutOfHand() {
+        let empty = editor.inOneStep { editor.addFolder() }, size = CGSize(width: 1000, height: 800)
+        editor.camera = OrbitCamera(target: SIMD3(5.5, 0.5, 0.5), yaw: 0.4, pitch: 0.6, distance: 8)
+        func touch(_ place: SIMD3<Float>) -> CanvasTouch { CanvasTouch(location: editor.camera.project(place, in: size)!, size: size, camera: editor.camera) }
+        func box(_ start: SIMD3<Float>, _ end: SIMD3<Float>) {
+            editor.inOneStep {
+                modeling.beginStroke(touch(start))
+                modeling.moveStroke(touch(end))
+                modeling.endStroke()
+            }
+        }
+        for kind in [ElementKind.object, .face] {
+            modeling.elementKind = kind
+            editor.activate(id("Bowl"))
+            tap(empty)
+            editor.inOneStep { modeling.tap(touch(SIMD3(5.5, 1, 0.5))) }
+            #expect(!modeling.selection.isEmpty && inHand == [id("Bowl")], "\(kind)")
+            tap(empty)
+            box(SIMD3(4, 0, 3), SIMD3(7, 1.5, -1))
+            #expect(!modeling.selection.isEmpty && inHand == [id("Bowl")], "\(kind)")
+        }
+        modeling.elementKind = .object
+        for folder in [empty, folder] {
+            tap(folder)
+            #expect(inHand.contains(folder))
+            editor.inOneStep { modeling.tap(touch(SIMD3(5.5, 0, 3))) }
+            #expect(modeling.selection.isEmpty && inHand.isEmpty)
+        }
+    }
+
     // MARK: Points, edges and faces
 
     /// With faces in hand, a layer in the list stands for all of its faces, and the same goes for points and edges.
@@ -360,6 +440,31 @@ import UIKit
         private let time: TimeInterval
         init(after time: TimeInterval) { self.time = ProcessInfo.processInfo.systemUptime + time }
         override var timestamp: TimeInterval { time }
+    }
+
+    /// A panel that opens above the list leaves less room for it. The row in hand is still there.
+    @Test func theRowInHandStaysInSight() async throws {
+        let coordinator = OutlineList.Coordinator(editor: editor, list: OutlineState(editor.project)), view = coordinator.makeView(), rows = rows(), last = rows.count - 1
+        func resize(_ height: CGFloat) {
+            view.frame = CGRect(x: 0, y: 0, width: 280, height: height)
+            view.layoutIfNeeded()
+        }
+        func isSeen(_ index: Int) -> Bool {
+            let top = CGFloat(index) * OutlineCell.height - view.contentOffset.y
+            return top >= -1 && top + OutlineCell.height <= view.bounds.height + 1
+        }
+        resize(600)
+        coordinator.show(rows, active: rows[last].item, in: view)
+        view.layoutIfNeeded()
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(isSeen(0) && isSeen(last))
+        resize(130)
+        #expect(isSeen(last) && !isSeen(0))
+        // Somebody who looks at other rows goes on with them.
+        resize(200)
+        view.contentOffset.y = 0
+        resize(130)
+        #expect(isSeen(0) && !isSeen(last))
     }
 
     /// Everything that touches a row asks whether it is one of several fingers.

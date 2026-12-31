@@ -579,6 +579,27 @@ import UIKit
         #expect(note == "This layer is hidden" && editor.project.layers.count == layers && editor.document.history.past.count == steps + 1)
     }
 
+    /// An empty folder in hand is where the next tiles go. The layer for them is a part of the same step.
+    @Test(arguments: [ModelTool.tile, .block, .solid(.box)]) func whatIsBuiltGoesIntoTheFolderInHand(_ tool: ModelTool) {
+        let old = editor.project.activeObjectID, folder = editor.inOneStep { editor.addEmptyFolder() }, steps = editor.document.history.past.count
+        modeling.tool = tool
+        modeling.hover(touch(screen(SIMD3(1.5, 0, 1.5))))
+        #expect(modeling.preview != nil)
+        tap(SIMD3(1.5, 0, 1.5))
+        #expect(editor.project.contents(ofFolder: folder) == [editor.project.activeObjectID] && !mesh.isEmpty && editor.project.objects.first { $0.id == old }?.isEmpty == true)
+        #expect(editor.document.history.past.count == steps + 1 && editor.lastStepName == tool.stepName)
+        editor.undo()
+        #expect(editor.project.contents(ofFolder: folder).isEmpty && editor.heldFolder == folder && editor.document.history.position == steps)
+        // Copied tiles go there as well.
+        buildBox(1, 1, 1)
+        modeling.select(faces: [0])
+        modeling.copySelection()
+        editor.inOneStep { editor.takeFolder(folder) }
+        editor.inOneStep { modeling.paste() }
+        #expect(editor.project.contents(ofFolder: folder) == [editor.project.activeObjectID] && mesh.faces.count == 1)
+        UIPasteboard.general.items = []
+    }
+
     /// Parts of a locked layer cannot be taken, so nothing can happen to them. As a whole it can still be chosen in the list.
     @Test func lockedTilesStayOutOfHand() {
         buildBox(1, 1, 1)

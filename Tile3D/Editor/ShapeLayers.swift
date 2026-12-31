@@ -6,7 +6,7 @@ extension Editor {
 
     /// Makes room for a new shape, which always has a layer of its own. An empty layer in hand becomes that, and otherwise a new one comes beside it.
     func addShapeLayer(named name: String) {
-        if let layer = activeLayer, layer.isEditable, !layer.isCollision, layer.mesh.isEmpty, project.activeObject.isVisible {
+        if let layer = activeLayer, layer.isEditable, !layer.isCollision, layer.mesh.isEmpty, project.activeObject.isVisible, emptyFolderInHand == nil {
             guard Self.isAutomatic(layer.name) else { return }
             // Nobody has chosen a name like Layer 2, and this one says more.
             let isAlone = project.activeObject.onlyLayer?.id == layer.id, name = isAlone ? project.freeObjectName(like: name) : project.freeLayerName(like: name)
@@ -20,8 +20,8 @@ extension Editor {
     /// Tiles that are drawn go into a layer of their own when a shape is in hand, so that it stays one.
     func leaveShape() { if activeLayer?.shape != nil { addNeighbor() } }
 
-    /// Adds a layer beside the one in hand, which goes on with the same mirror.
-    private func addNeighbor(named name: String? = nil) {
+    /// Adds a layer beside the one in hand or in the folder in hand, which goes on with the same mirror.
+    func addNeighbor(named name: String? = nil) {
         let old = project.activeObject
         addLayer(inFolder: heldFolder, named: name)
         if mirror.isOn, project.activeObjectID != old.id { mirror.pass(from: old, to: project.activeObject) }

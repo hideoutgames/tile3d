@@ -31,18 +31,36 @@ extension Editor {
     func addEmptyFolder() -> UUID {
         if project.activeObject.onlyLayer == nil { return project.row(ofLayer: addLayerFolder()).id }
         let folder = addFolder()
-        heldFolder = folder
+        takeFolder(folder)
         return folder
     }
 
-    /// Takes a folder in hand with everything in it.
+    /// Takes a folder in hand with everything in it. Whatever was selected before is not any more, also when the folder is empty.
     func takeFolder(_ id: UUID) {
         let inside = project.objects(inFolder: id)
-        if selectsWhole, !inside.isEmpty { modeling.select(objects: Set(inside)) }
-        // Bones and keys are for the object in hand, and so is moving things in a level. That has to be in there.
-        if mode == .rig || mode == .animate || mode == .level && !project.hasLevel(inFolder: id), !inside.contains(project.activeObjectID), let first = inside.first { activate(first) }
+        if selectsWhole, !inside.isEmpty {
+            modeling.select(objects: Set(inside))
+        } else if mode == .model {
+            // Points, edges and faces are always those of a single layer.
+            modeling.clearSelection()
+            modeling.scope.end()
+        }
+        // New tiles, bones and keys are for the layer in hand, and so is moving things in a level. That has to be in there.
+        let goesInside = switch mode {
+        case .model, .pixel, .rig, .animate: true
+        case .level: !project.hasLevel(inFolder: id)
+        case .export: false
+        }
+        if goesInside, !inside.contains(project.activeObjectID), let first = inside.first { activate(first) }
         // All of this moves the mark in the list, and only then this folder is the one in hand.
         heldFolder = id
+        if mode == .model { modeling.noteSelection() }
+    }
+
+    /// The folder in hand, when the layer in hand is not in there because the folder is empty. Whatever is built next makes a layer in it.
+    var emptyFolderInHand: UUID? {
+        guard mode == .model || mode == .pixel, let folder = heldFolder, !project.contents(ofFolder: folder).contains(project.activeObjectID) else { return nil }
+        return folder
     }
 
     /// The folder that a tap on something in it means: the outermost one that can be taken as a whole. Whoever is inside of it already means the
@@ -192,6 +210,7 @@ extension Editor {
     /// Goes on with a layer in the folder that is in hand, because a folder itself has no place for tiles. The tiles of a level belong to
     /// its grid, so everything else goes to a layer beside it.
     func goIntoFolder() {
+        if emptyFolderInHand != nil { return addNeighbor() }
         if let layer = activeLayer, layer.level != nil {
             if let other = project.layers.last(where: { $0.isEditable && !$0.isCollision }) { activeLayerID = other.id } else { addLayer() }
             return

@@ -137,9 +137,7 @@ private struct OutlineHeader: View {
                 Section {
                     // A folder is of no use before it has a name, so that comes first.
                     Button("New Folder", systemImage: "folder") {
-                        let folder = editor.addEmptyFolder()
-                        if editor.project.folder(folder) != nil { editor.heldFolder = folder }
-                        list.renaming = folder
+                        list.renaming = editor.addEmptyFolder()
                     }
                 }
                 Section {
@@ -245,7 +243,7 @@ struct OutlineCell: View {
 
     /// Something that stands on its own: a layer, or a folder with several that belong together.
     private func objectRow(_ object: SceneObject) -> some View {
-        let layer = object.onlyLayer, isInHand = object.id == editor.project.activeObjectID, isActive = layer.map(isActive) ?? false || editor.isMarked(row)
+        let layer = object.onlyLayer, isInHand = object.id == editor.project.activeObjectID && editor.emptyFolderInHand == nil, isActive = layer.map(isActive) ?? false || editor.isMarked(row)
         let isVisible = row.together.isEmpty ? object.isShown : editor.isAnyVisible(Set(row.together))
         return content(isVisible: isVisible, isActive: isActive) {
             if let layer, layer.isFolder || layer.isCollision {

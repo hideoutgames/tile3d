@@ -283,6 +283,24 @@ import Testing
         #expect(rows(editor.project) == ["Tree"] && editor.project.folders.isEmpty)
     }
 
+    /// The first layer in a folder comes to where the folder is, wherever the one in hand may be.
+    @Test func aFolderStaysWhereItIsWithItsFirstLayer() {
+        var project = scene(["A", "B", "C"])
+        let one = project.addFolder(named: "One")
+        project.activeObjectID = id("C", project)
+        let two = project.addFolder(named: "Two"), editor = Editor(document: ProjectDocument(project: project))
+        #expect(rows(editor.project) == ["One", "A", "B", "Two", "C"])
+        editor.takeFolder(one)
+        editor.inOneStep { editor.addLayer(inFolder: editor.heldFolder, named: "D") }
+        #expect(rows(editor.project) == ["One", "-D", "A", "B", "Two", "C"] && editor.project.activeObject.name == "D")
+        editor.takeFolder(two)
+        editor.inOneStep { editor.addLayer(inFolder: editor.heldFolder, named: "E") }
+        editor.inOneStep { editor.addLayer(inFolder: editor.heldFolder, named: "F") }
+        #expect(rows(editor.project) == ["One", "-D", "A", "B", "Two", "-E", "-F", "C"] && editor.project.contents(ofFolder: two).count == 2)
+        for _ in 0..<3 { editor.undoStep() }
+        #expect(rows(editor.project) == ["One", "A", "B", "Two", "C"])
+    }
+
     @Test func emptyFoldersKeepTheirPlace() throws {
         var project = scene(["A", "B", "C"])
         let folder = project.addFolder(with: [id("B", project)], named: "One")

@@ -92,6 +92,7 @@ extension ModelingController {
         guard let hit = sceneHit(touch) else {
             // With nothing selected, there is no button that shows how things are.
             movesOrigin = false
+            editor.heldFolder = nil
             return clearSelection()
         }
         if movesOrigin, !selection.isEmpty {

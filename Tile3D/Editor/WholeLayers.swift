@@ -23,10 +23,12 @@ extension Editor {
         return inside
     }
 
-    /// Whether the list marks an object or a layer: the one that is selected as a whole, or else the layer in hand.
+    /// Whether the list marks an object or a layer: the one that is selected as a whole, or else the layer in hand. An empty folder in hand takes
+    /// the place of that.
     func isMarked(_ id: UUID) -> Bool {
         let whole = markedObjects
-        return hasWhole ? whole.contains(id) || modeling.selection.layers.contains(id) : whole.isEmpty ? id == activeLayer?.id : whole.contains(id)
+        if hasWhole { return whole.contains(id) || modeling.selection.layers.contains(id) }
+        return whole.isEmpty ? id == activeLayer?.id && emptyFolderInHand == nil : whole.contains(id)
     }
 
     /// Whether everything in a folder is marked.
@@ -42,6 +44,7 @@ extension Editor {
     }
 
     private var markedItem: Project.OutlineRow.Item? {
+        if let emptyFolderInHand { return .folder(emptyFolderInHand) }
         guard hasWhole else {
             if mode == .level, let shape = levels.heldShape, let layer = project.object(ofLayer: shape.layer)?.layers.first(where: { $0.id == shape.layer }),
                let part = parts(of: layer).firstIndex(where: { $0.first.map(shape.faces.contains) ?? false }) { return .part(layer.id, part) }

@@ -139,7 +139,7 @@ extension ModelingController {
             selectionSteps.begin(with: now, at: state)
         } else {
             var nothing = now
-            nothing.selection = ModelSelection()
+            (nothing.selection, nothing.folder) = (ModelSelection(), nil)
             selectionSteps.add(now, after: lastSelectionStep ?? nothing, at: state, isJoined: joinsSelections)
         }
         (isNewState, joinsSelections, lastSelectionStep) = (false, false, now)
@@ -188,6 +188,8 @@ extension ModelingController {
         }
         if step.selection.isEmpty {
             if !selection.isEmpty { selection = ModelSelection() }
+            // A folder may have been in hand, with nothing in it that could be selected.
+            if step.folder != nil, project.activeObjectID != step.object, project.objectIndex(step.object) != nil { editor.activate(step.object) }
         } else if !selectionStep.looksLike(step) || scope.heldLayer != nil || step.scope != nil {
             if project.activeObjectID != step.object { editor.activate(step.object) }
             if editor.activeLayer?.id != step.layer { editor.activeLayerID = step.layer }
@@ -202,7 +204,7 @@ extension ModelingController {
             if let tiles = step.scope, let layer = editor.activeLayer { scope.hold(tiles, of: layer) }
             selection = step.selection.isWhole ? step.selection : seen(step.selection)
         }
-        if !step.selection.isEmpty { editor.heldFolder = step.folder }
+        editor.heldFolder = step.folder.flatMap { project.folder($0)?.id }
         if step.isFresh, selection.isWhole { editor.freshCopies = selection.objects.union(selection.layers) }
         knownObject = editor.project.activeObjectID
         lastSelectionStep = selectionStep

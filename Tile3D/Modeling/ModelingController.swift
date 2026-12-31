@@ -64,6 +64,8 @@ final class ModelingController: CanvasController {
             if showsModifiers, modifiedLayers.isEmpty { showsModifiers = false }
             if paintsWhole, selection.isEmpty { paintsWhole = false }
             if !editor.freshCopies.isEmpty, selection.objects.union(selection.layers) != editor.freshCopies { editor.freshCopies = [] }
+            // Whoever selects a part of a layer goes on with that and not with a folder, and nothing can be selected in an empty one.
+            if editor.heldFolder != nil, !selection.isEmpty, !selection.isWhole || editor.emptyFolderInHand != nil { editor.heldFolder = nil }
             // What is selected in the middle of a drag is of no use later.
             if !isDrawing { remember() }
             noteSelection()
@@ -402,7 +404,9 @@ final class ModelingController: CanvasController {
 
     func hover(_ touch: CanvasTouch?) {
         // Nothing is promised where nothing can go.
-        guard let touch, case .none = stroke, !tool.places || obstacle == nil || makesShapeLayers || editor.activeLayer?.isMade == true else { return preview = nil }
+        guard let touch, case .none = stroke, !tool.places || obstacle == nil || makesShapeLayers || editor.activeLayer?.isMade == true || editor.emptyFolderInHand != nil else {
+            return preview = nil
+        }
         switch tool {
         case .select, .shade: preview = nil
         case .draw: preview = tilePreview(touch).map { .tiles($0) }
